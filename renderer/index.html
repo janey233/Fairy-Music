@@ -982,6 +982,8 @@
             <h2 id="npTitle">—</h2>
             <div id="npArtist" class="np-artist">—</div>
             <div id="npAlbum" class="np-album"></div>
+            <!-- v5.46：独占直通状态移至歌曲信息下方；开启时主题色，未开启时灰色 -->
+            <span class="np-exclusive" id="npExclusive" hidden></span>
           </div>
           <div class="np-progress">
             <input type="range" class="range range-light" id="npSeek" min="0" max="1000" value="0" aria-label="播放进度">
@@ -1060,7 +1062,6 @@
           <button class="np-vol-btn" id="npVolBtn" type="button" title="静音" aria-label="静音" data-icon="volume"></button>
           <span class="np-vol-val" id="npVolVal">85%</span>
         </div>
-        <span class="np-side-ex np-vol-ex" id="npExclusive" hidden></span>
       </div>
     </div>
 

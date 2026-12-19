@@ -3594,20 +3594,38 @@
   }
 
   function updateExclusiveBadge() {
-    const on = !!state.exclusiveActive;
+    const active = !!state.exclusiveActive;
+    const armed = !!state.settings.exclusive || active;
     const info = state.exInfo;
-    for (const id of ['#pbExclusive', '#npExclusive']) {
-      const el = $(id);
-      if (!el) continue;
-      el.hidden = !on;
-      if (!on) continue;
-      el.textContent = id === '#npExclusive' ? '独占直通' : '独占';
-      if (info && info.sampleRate) {
+    const titleOf = () => {
+      if (active && info && info.sampleRate) {
         const khz = (info.sampleRate / 1000).toFixed(1).replace(/\.0$/, '');
-        el.title = `WASAPI 独占直通 · ${khz}kHz / ${info.bits}bit / ${info.channels} 声道 · ${info.device || ''}`;
-      } else {
-        el.title = 'WASAPI 独占直通';
+        return `WASAPI 独占直通 · ${khz}kHz / ${info.bits}bit / ${info.channels} 声道 · ${info.device || ''}`;
       }
+      if (active) return 'WASAPI 独占直通';
+      if (armed) return 'WASAPI 独占直通已开启 · 播放时直接驱动声卡';
+      return 'WASAPI 独占直通未开启 · 可在 设置 → 音频输出 中开启';
+    };
+    // 主界面播放条：仅在真正进入独占输出时显示
+    const pb = $('#pbExclusive');
+    if (pb) {
+      pb.hidden = !active;
+      if (active) {
+        pb.textContent = '独占';
+        pb.title = titleOf();
+      }
+    }
+    // v5.46：歌词页独占直通移到歌手名 / 专辑名下方，始终展示状态（开启主题色 / 未开启灰色）
+    const np = $('#npExclusive');
+    if (np) {
+      np.hidden = false;
+      np.textContent = '独占直通';
+      np.classList.toggle('is-on', armed);
+      np.classList.toggle('is-live', active);
+      np.title = titleOf();
+      np.setAttribute('aria-label', armed
+        ? (active ? '独占直通已开启（正在独占输出）' : '独占直通已开启，等待播放')
+        : '独占直通未开启');
     }
   }
 
@@ -4753,6 +4771,7 @@
     npLastActivity = performance.now();
     scheduleNpChromeHide();
     syncNpLyricTools();
+    updateExclusiveBadge();
     if (window.Visual) { window.Visual.setOpen(true); window.Visual.pulse(); }
     const art = $('#npArt');
     if (art && from && from.width > 8 && !reduceMotion()) {
@@ -8388,8 +8407,10 @@
     if (prev === on) return;
     state.settings.exclusive = on;
     renderSettingsOutput();
+    updateExclusiveBadge();
     await persistSettings({ exclusive: on });
     renderSettingsOutput();
+    updateExclusiveBadge();
     if (on) {
       toast('已开启独占输出：播放时将绕过 Windows 混音器，直接驱动所选声卡', 'ok', null, 3200);
       if (state.current && state.currentStream) {

@@ -124,20 +124,70 @@
   line-height: 1;
 }
 
-/* 独占直通徽标：收在胶囊底部的紧凑横排小胶囊 */
-#nowplaying .np-side-dock .np-vol-ex {
-  width: auto;
-  max-width: 52px;
-  height: 17px;
-  min-height: 0;
-  margin: 0;
-  padding: 0 5px;
+/* v5.46：15s 闲置后整只胶囊自动吸附到窗口右缘，只露出 6px 玻璃窄条；鼠标靠近右缘即滑回 */
+html[data-theme] #nowplaying.np.open.np-chrome-idle .np-side-dock {
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: none !important;
+  translate: calc(100% + 16px) 0 !important;
+  transition: translate 0.56s var(--ease-out), opacity 0.32s ease, visibility 0s linear 0s !important;
+}
+
+html[data-theme] #nowplaying.np.open.np-chrome-idle .np-side-dock > * {
+  pointer-events: none !important;
+}
+
+/* 胶囊本身就是贴边提示条，原先独立的右缘细线只保留为透明唤回热区 */
+html[data-theme] #nowplaying.np.open.np-chrome-idle .np-edge-strip {
+  opacity: 0 !important;
+}
+
+/* v5.46：独占直通移到歌手 / 专辑下方。未开启灰色，开启跟随主题色 */
+#nowplaying .np-titles .np-exclusive {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 9px;
+  padding: 3px 10px 3px 8px;
   border-radius: 999px;
-  writing-mode: horizontal-tb;
-  text-orientation: mixed;
-  font-size: 9px;
-  letter-spacing: 0.01em;
-  line-height: 1;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.38);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  transition: color 0.28s ease, background-color 0.28s ease, border-color 0.28s ease;
+}
+
+#nowplaying .np-titles .np-exclusive[hidden] {
+  display: none;
+}
+
+#nowplaying .np-titles .np-exclusive::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.65;
+  transition: opacity 0.28s ease, box-shadow 0.28s ease;
+}
+
+#nowplaying .np-titles .np-exclusive.is-on {
+  color: var(--accent, #fa2d48);
+  background: rgba(var(--accent-rgb, 250, 45, 72), 0.14);
+  border-color: rgba(var(--accent-rgb, 250, 45, 72), 0.36);
+}
+
+#nowplaying .np-titles .np-exclusive.is-on::before {
+  opacity: 1;
+}
+
+#nowplaying .np-titles .np-exclusive.is-on.is-live::before {
+  box-shadow: 0 0 0 2.5px rgba(var(--accent-rgb, 250, 45, 72), 0.18);
 }
 
 /* ---------- 2. 歌词调节入口：移入左侧歌曲信息图标行 ---------- */
@@ -299,6 +349,9 @@
 @media (max-width: 1160px) {
   #nowplaying .np-side-dock {
     right: 16px;
+  }
+  html[data-theme] #nowplaying.np.open.np-chrome-idle .np-side-dock {
+    translate: calc(100% + 10px) 0 !important;
   }
   #nowplaying .np-queue.np-side-panel {
     right: 92px;
