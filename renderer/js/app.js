@@ -4826,7 +4826,8 @@
   function syncNpSidePanels() {
     const np = $('#nowplaying');
     if (!np) return;
-    const sideOpen = !!(state.queueOpen || state.npToolsPanelOpen);
+    // v5.45：歌词调节改为居中弹窗，不再挤压歌词列；只有右侧播放列表面板展开时才收窄歌词列
+    const sideOpen = !!state.queueOpen;
     if (!sideOpen && document.activeElement && np.contains(document.activeElement)) {
       const ae = document.activeElement;
       if (ae.closest('#npQueue, #npToolsPanel')) ae.blur();
@@ -4877,6 +4878,12 @@
     if (panel) {
       panel.classList.toggle('open', open);
       panel.setAttribute('aria-hidden', String(!open));
+    }
+    // v5.45：居中弹窗的半透明遮罩，点击遮罩关闭
+    const backdrop = $('#npToolsBackdrop');
+    if (backdrop) {
+      backdrop.classList.toggle('open', open);
+      backdrop.setAttribute('aria-hidden', String(!open));
     }
     const btn = $('#npToolsBtn');
     if (btn) {
@@ -10657,6 +10664,7 @@
     $('#npQueueBtn').addEventListener('click', () => toggleQueuePanel(undefined, true));
     $('#npToolsBtn')?.addEventListener('click', () => toggleNpToolsPanel(undefined));
     $('#npToolsClose')?.addEventListener('click', () => toggleNpToolsPanel(false));
+    $('#npToolsBackdrop')?.addEventListener('click', () => toggleNpToolsPanel(false));
     $('#qpClose').addEventListener('click', () => toggleQueuePanel(false));
     $('#npQpClose').addEventListener('click', () => toggleQueuePanel(false));
     for (const id of ['#pbVolBtn', '#npVolBtn']) $(id).addEventListener('click', toggleMute);
