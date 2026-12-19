@@ -1,12 +1,9 @@
 {
-  "version": "5.37.0",
-  "notes": "v5.37.0（性能优化）：大幅降低 CPU 与内存占用——空闲时不再拉起音视频采集相关进程、去掉多余的窗口透明材质；歌词界面收起或暂停时停止逐字进度空转，桌面歌词逐字进度改用轻量通道；日文注音分词器闲置 2.5 秒自动释放并强制回收内存；关闭桌面歌词 15 秒、收起托盘面板 25 秒后销毁对应窗口进程；窗口失焦、最小化或收进托盘时暂停环境光等装饰动画并真正回收工作集（修复此前后台内存回收脚本在 Windows 上静默失效的问题）。",
-  "publishedAt": "2026-12-19T02:48:08.614Z",
-  "minVersion": "5.37.0",
-  "hotpatchUrl": "Fairy-Music-hotpatch-5.37.0.zip",
-  "sha256": "407ccb39ae792643302fcb2ef447dd1df833e287f487edc0b7053e430666e900",
-  "size": 454010,
-  "installerUrl": "Fairy-Music-Setup-5.37.0-x64.exe",
-  "installerSha256": "4b043258b678130f385150f0be3996226eed28f51ca9e648a069a85a16d02ef1",
-  "installerSize": 126289066
+  "version": "5.37.1",
+  "notes": "v5.37.1：在线更新源现在可以直接填写 GitHub 仓库名（owner/repo），优先从最新 Release 读取清单与热补丁，raw.githubusercontent.com 无法访问的网络也能正常检查并安装更新；同时修复自动打包环境缺少中文安装向导语言文件导致发布失败的问题。",
+  "publishedAt": "2026-12-19T03:16:49.837Z",
+  "minVersion": "5.37.1",
+  "hotpatchUrl": "Fairy-Music-hotpatch-5.37.1.zip",
+  "sha256": "349a8e8ffc5ab52ad664e6c628d3cfbb20efa92404ace4a7fcfda04ae1ead7af",
+  "size": 453856
 }

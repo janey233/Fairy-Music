@@ -12,7 +12,7 @@ Fairy Music 的更新分两条通道：
 ## 1. 工作原理
 
 1. 应用启动时，本地静态服务把 `http://127.0.0.1:<端口>/app/` 指向渲染层：**优先读覆盖层** `<userData>/hotpatch/current/`，没有的文件回落到安装包自带的 `renderer/`。
-2. 「设置 → 关于 → 热补丁与在线更新」里填更新源：GitHub 仓库简写 `owner/repo`（默认读 `main` / `master` 分支的 `release/manifest.json`）或任意 `https://` 清单地址。
+2. 「设置 → 关于 → 热补丁与在线更新」里填更新源：GitHub 仓库简写 `owner/repo`（优先读最新 Release 的 `manifest.json` 资产，失败再回落到 `main` / `master` 分支的 `release/manifest.json`）或任意 `https://` 清单地址。
 3. 检查更新 → 读取 `manifest.json` → 版本号比当前高即可用：
    - `hotpatchUrl` 指向的 zip 下载到暂存目录；
    - 校验 `sha256`；
@@ -69,7 +69,7 @@ node tools/make-hotpatch.mjs --notes "修复 xxx" --min-version 5.36.0
    - `Fairy-Music-Setup-<ver>-x64.exe`
    - `Fairy-Music-hotpatch-<ver>.zip`
    - `manifest.json`（其中链接已替换为 Release 资产绝对地址）
-5. 在应用里填 `owner/repo` 不适用于 Release 资产（默认读仓库里的 `release/manifest.json`）；如果只想走 Release，请直接把 `https://github.com/<owner>/<repo>/releases/download/v<ver>/manifest.json` 填进更新源，或用方式 B 让仓库里的 `release/manifest.json` 指向 Release 资产。
+5. 在应用里填 `owner/repo` 即可：客户端会先读 `https://github.com/<owner>/<repo>/releases/latest/download/manifest.json`（最新 Release 的清单资产，相对资产路径也会解析到同一 Release）；`raw.githubusercontent.com` 不可达的网络会自动跳过，不用手动填完整地址。
 
 ### 方式 B：仓库内 release/ 目录（配合 `owner/repo` 简写）
 
@@ -79,7 +79,7 @@ node tools/make-hotpatch.mjs --base-url "https://github.com/<owner>/<repo>/relea
 # 2) 把 release/manifest.json 与 release/Fairy-Music-hotpatch-5.36.0.zip 一起提交并推到 main/master
 ```
 
-之后在应用内更新源只填 `owner/repo` 即可，客户端会读 `raw.githubusercontent.com/<owner>/<repo>/main/release/manifest.json`。
+之后在应用内更新源只填 `owner/repo` 即可：客户端优先读最新 Release 的 `manifest.json` 资产，读不到时回落到 `raw.githubusercontent.com/<owner>/<repo>/main|master/release/manifest.json`。仓库内 `release/` 方式仅用于尚未发布 Release 的仓库。
 
 ## 4. 热补丁开发约定
 
@@ -107,4 +107,4 @@ GitHub Actions 的行为：
 
 热补丁的 `minVersion` 取当前版本号：低版本客户端不会拿到不兼容的渲染层补丁，而是被引导下载完整安装包。
 
-应用内「设置 → 关于 → 热补丁与在线更新」填写 `owner/repo`（读 `main` 分支的 `release/manifest.json`），或直接填 Release 资产地址 `https://github.com/<owner>/<repo>/releases/download/v<version>/manifest.json`。
+应用内「设置 → 关于 → 热补丁与在线更新」填写 `owner/repo`（优先读最新 Release 的 `manifest.json` 资产，回落到 `main` 分支的 `release/manifest.json`），或直接填清单地址 `https://github.com/<owner>/<repo>/releases/download/v<version>/manifest.json`。

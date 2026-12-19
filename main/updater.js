@@ -5,7 +5,7 @@
  *  - 渲染层（HTML / CSS / JS / 图标）以「覆盖层」方式优先从 userData/hotpatch/current 读取，
  *    由本地 StreamServer 的 /app/ 路由提供；覆盖层没有的文件回落到安装包自带的 renderer。
  *  - 更新清单（manifest.json）由发布脚本 tools/make-hotpatch.mjs 生成，可放到 GitHub Releases 资产、
- *    raw.githubusercontent.com 或任意 https 地址；设置里填 owner/repo 或清单 URL 即可。
+ *    raw.githubusercontent.com 或任意 https 地址；设置里填 owner/repo（优先 Release 资产）或清单 URL 即可。
  *  - 应用补丁 = 下载 zip → 校验 sha256 → 用系统自带 tar 解压 → 替换 current 目录 → 重启生效。
  *  - 主进程代码（main/*.js）不在热补丁范围内，需要走完整安装包更新。
  */
@@ -84,8 +84,8 @@ class Updater {
     let v = String(input == null ? this.feedValue() : input).trim();
     if (!v) return '';
     if (/^[\w.-]+\/[\w.-]+$/.test(v)) {
-      // GitHub 仓库简写 owner/repo
-      return `https://raw.githubusercontent.com/${v}/main/release/manifest.json`;
+      // GitHub 仓库简写 owner/repo：优先走最新 Release 的资产地址（raw.githubusercontent.com 在部分网络不可达）
+      return `https://github.com/${v}/releases/latest/download/manifest.json`;
     }
     return v;
   }
@@ -95,6 +95,7 @@ class Updater {
     if (!v) return [];
     if (/^[\w.-]+\/[\w.-]+$/.test(v)) {
       return [
+        `https://github.com/${v}/releases/latest/download/manifest.json`,
         `https://raw.githubusercontent.com/${v}/main/release/manifest.json`,
         `https://raw.githubusercontent.com/${v}/master/release/manifest.json`,
       ];
