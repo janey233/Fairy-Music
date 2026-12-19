@@ -201,6 +201,8 @@ function buildTrayPanelState() {
       cover: pb.cover || '',
     },
     theme: trayPanelTheme(),
+    // v5.53：全局字体同步到托盘迷你播放器与桌面悬浮小组件
+    font: String(st.uiFont || '').replace(/[\r\n]/g, '').trim().slice(0, 80),
     // v5.33：主题色（主色 / 副色）同步到托盘迷你播放器
     accent: {
       primary: hexRe.test(String(st.accentPrimary || '')) ? st.accentPrimary : '#fa2d48',
@@ -234,6 +236,7 @@ function buildWidgetState() {
       muted: !!trayPlayback.muted,
     },
     theme: base.theme,
+    font: base.font,
     accent: base.accent,
     opacity: Number.isFinite(op) ? Math.max(0.55, Math.min(1, op)) : 1,
   };
@@ -1038,6 +1041,8 @@ function dlAux() {
     scale: dlScale(s),
     opacity: clampDlOpacity(s.desktopLyricOpacity),
     font: s.desktopLyricFont || '',
+    // v5.53：全局字体；桌面歌词未单独指定字体时跟随它
+    globalFont: String(s.uiFont || '').replace(/[\r\n]/g, '').trim().slice(0, 80),
     colorMode: s.desktopLyricColorMode === 'custom' ? 'custom' : 'cover',
     color: /^#[0-9a-fA-F]{6}$/.test(String(s.desktopLyricColor || '')) ? s.desktopLyricColor : '#ffffff',
     lines: s.desktopLyricLines === 'one' ? 'one' : 'three',
@@ -1837,7 +1842,7 @@ function registerIpc() {
   });
   h('dl:setFont', (_e, font) => {
     const s = store.get('settings');
-    s.desktopLyricFont = String(font == null ? '' : font).trim().slice(0, 80);
+    s.desktopLyricFont = String(font == null ? '' : font).replace(/[\r\n]/g, '').trim().slice(0, 80);
     store.set('settings', s);
     pushLyricAux();
     return ok({ font: s.desktopLyricFont });
@@ -2245,6 +2250,9 @@ function registerIpc() {
     }
     store.set('settings', settings);
     refreshTrayMenu();
+    // v5.53：主题色 / 字体 / 明暗等设置变更后，立即同步到托盘面板与桌面小组件
+    try { pushTrayPanelState(); } catch { /* ignore */ }
+    try { pushWidgetState(); } catch { /* ignore */ }
     return ok({ settings });
   });
 

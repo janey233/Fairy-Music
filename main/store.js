@@ -80,6 +80,8 @@ const DEFAULTS = {
     // v5.50：声道布局（auto 自动 / stereo 2.0 / quad 4.0 / surround51 5.1 / surround71 7.1）
     channelLayout: 'auto',
     motion: 'full',
+    // v5.53：全局界面字体（空字符串表示默认系统字体）；桌面歌词默认跟随，可单独覆盖 desktopLyricFont
+    uiFont: '',
     lyricSize: 'md',
     lyricScale: 0.9,
     lyricTrans: true,
@@ -218,7 +220,9 @@ function normalizeSettings(raw, base) {
     if (!Number.isFinite(op)) op = 1;
     out.desktopLyricOpacity = Math.round(Math.max(0.2, Math.min(1, op)) * 100) / 100;
   }
-  out.desktopLyricFont = String((raw && raw.desktopLyricFont) || '').trim().slice(0, 80);
+  out.desktopLyricFont = String((raw && raw.desktopLyricFont) || '').replace(/[\r\n]/g, '').trim().slice(0, 80);
+  // v5.53：全局字体（本机字体家族名；空字符串回落默认系统字体）
+  out.uiFont = String((raw && raw.uiFont) || '').replace(/[\r\n]/g, '').trim().slice(0, 80);
   // v5.36：桌面歌词文字颜色（跟随封面 / 自定义颜色）
   out.desktopLyricColorMode = raw && raw.desktopLyricColorMode === 'custom' ? 'custom' : 'cover';
   {

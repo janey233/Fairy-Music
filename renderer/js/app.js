@@ -157,6 +157,8 @@
       // v5.50：声道布局（auto 自动 / stereo 2.0 / quad 4.0 / surround51 5.1 / surround71 7.1）
       channelLayout: 'auto',
       motion: 'full',
+      // v5.53：全局界面字体（空字符串 = 默认系统字体）；桌面歌词默认跟随，可单独覆盖
+      uiFont: '',
       lyricSize: 'md',
       lyricScale: 0.9,
       lyricTrans: true,
@@ -503,7 +505,58 @@
     root.dataset.scheme = base;
     // v5.33：主题色跟随明暗切换重新计算透明底（浅色 / 深色下 --accent-soft 浓度不同）
     applyAccentColors();
+    applyUiFont();
     pushDesktopLyric(false);
+  }
+
+  /* ------------------------------------------------------------------ v5.53：全局字体 & 桌面歌词独立字体 */
+  const UI_FONT_FALLBACK = '"SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Segoe UI Variable Text", "Segoe UI", sans-serif';
+  const FONT_GENERIC_FALLBACK = '"Microsoft YaHei UI", "Segoe UI", sans-serif';
+
+  function cleanFontName(v) {
+    return String(v == null ? '' : v).replace(/[\r\n]/g, '').trim().slice(0, 80);
+  }
+  function fontFamilyValue(name, fallback = UI_FONT_FALLBACK) {
+    const f = cleanFontName(name);
+    if (!f) return '';
+    const safe = f.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    return `"${safe}", ${fallback}`;
+  }
+  function uiFontName() {
+    return cleanFontName(state.settings && state.settings.uiFont);
+  }
+  function desktopLyricFontName() {
+    return cleanFontName(state.settings && state.settings.desktopLyricFont);
+  }
+  /** 桌面歌词最终生效的字体：单独指定优先，否则跟随全局字体 */
+  function effectiveDesktopLyricFont() {
+    return desktopLyricFontName() || uiFontName();
+  }
+  /** 把全局字体写入根元素 --font；歌词页、弹窗与所有控件都继承这一个变量 */
+  function applyUiFont() {
+    const root = document.documentElement;
+    const name = uiFontName();
+    if (name) {
+      root.dataset.uiFont = 'custom';
+      root.style.setProperty('--font', fontFamilyValue(name));
+    } else {
+      delete root.dataset.uiFont;
+      root.style.removeProperty('--font');
+    }
+  }
+  function syncGlobalFontControls() {
+    const name = uiFontName();
+    const fname = $('#gfFontName');
+    if (fname) {
+      fname.textContent = name || '默认（跟随系统）';
+      fname.style.fontFamily = name ? fontFamilyValue(name, FONT_GENERIC_FALLBACK) : '';
+    }
+    const st = $('#setUiFontState');
+    if (st) st.textContent = name || '默认';
+    const reset = $('#gfFontReset');
+    if (reset) reset.hidden = !name;
+    const btn = $('#gfFontBtn');
+    if (btn) btn.title = name ? `当前全局字体：${name}（点击更换）` : '选择全局字体';
   }
 
   /* ------------------------------------------------------------------ v5.33：主题色（主色 + 副色可自定义） */
@@ -6496,6 +6549,7 @@
     toast(v === 'last' ? '启动后将回到上次离开的页面' : `启动后将打开「${START_ROUTE_LABEL[v]}」`, 'ok', null, 2000);
   }
   function renderAppearanceSettings() {
+    syncGlobalFontControls();
     renderAccentSetting();
     renderThemeStyles();
     renderGlassSetting();
@@ -6685,8 +6739,7 @@
   }
 
   function renderSettings() {
-    const fontPop = document.getElementById('dlFontPop');
-    if (fontPop && !fontPop.hidden) closeDlFontPop();
+    closeAllFontPops();
     $$('#setTheme button').forEach((b) => b.classList.toggle('active', b.dataset.theme === (state.settings.theme || 'dark')));
     const dir = $('#setDownloadDir');
     if (dir) dir.textContent = state.settings.downloadDir || '—';
@@ -7216,10 +7269,19 @@
     if (ov) ov.textContent = `${op}%`;
 
     const fname = $('#dlFontName');
-    const curFont = String(state.settings.desktopLyricFont || '').trim();
+    const curFont = desktopLyricFontName();
+    const globalFont = uiFontName();
     if (fname) {
-      fname.textContent = curFont || '默认（跟随系统）';
-      fname.style.fontFamily = curFont ? `"${curFont.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}", "Microsoft YaHei UI", sans-serif` : '';
+      fname.textContent = curFont || (globalFont ? `跟随全局（${globalFont}）` : '跟随全局字体（默认）');
+      fname.style.fontFamily = curFont
+        ? fontFamilyValue(curFont, FONT_GENERIC_FALLBACK)
+        : globalFont ? fontFamilyValue(globalFont, FONT_GENERIC_FALLBACK) : '';
+    }
+    const dlFontBtn = $('#dlFontBtn');
+    if (dlFontBtn) {
+      dlFontBtn.title = curFont
+        ? `桌面歌词当前使用「${curFont}」（独立于全局字体）`
+        : `桌面歌词跟随全局字体${globalFont ? `「${globalFont}」` : '（默认）'}`;
     }
     syncDlColorControls();
   }
@@ -7345,7 +7407,7 @@
     }, 160);
   }
 
-  /* 桌面歌词字体：来自本机系统字体（queryLocalFonts），空字符串表示默认字体 */
+  /* v5.53：通用本机字体选择器（全局字体 + 桌面歌词独立字体） */
   async function ensureSystemFonts() {
     if (Array.isArray(state.systemFonts)) return state.systemFonts;
     let fams = [];
@@ -7367,11 +7429,51 @@
     return fams;
   }
 
-  function renderDlFontList(filter) {
-    const box = $('#dlFontList');
-    if (!box) return;
-    const cur = String(state.settings.desktopLyricFont || '').trim();
+  const FONT_PICKERS = {
+    global: {
+      pickSel: '#gfFontPick',
+      btnSel: '#gfFontBtn',
+      popSel: '#gfFontPop',
+      searchSel: '#gfFontSearch',
+      listSel: '#gfFontList',
+      getValue: () => uiFontName(),
+      defaultLabel: () => '默认（跟随系统）',
+      emptyNoFonts: '没有读取到本机字体，将使用默认字体',
+      choose: (value) => changeUiFont(value),
+    },
+    dl: {
+      pickSel: '#dlFontPick',
+      btnSel: '#dlFontBtn',
+      popSel: '#dlFontPop',
+      searchSel: '#dlFontSearch',
+      listSel: '#dlFontList',
+      getValue: () => desktopLyricFontName(),
+      defaultLabel: () => {
+        const g = uiFontName();
+        return g ? `跟随全局字体（${g}）` : '跟随全局字体（默认）';
+      },
+      emptyNoFonts: '没有读取到本机字体，将跟随全局 / 默认字体',
+      choose: (value) => changeDlFont(value),
+    },
+  };
+
+  function fontPicker(kind) {
+    return FONT_PICKERS[kind] || null;
+  }
+  function fontPickerEls(kind) {
+    const cfg = fontPicker(kind);
+    if (!cfg) return null;
+    return { pick: $(cfg.pickSel), btn: $(cfg.btnSel), pop: $(cfg.popSel), search: $(cfg.searchSel), list: $(cfg.listSel) };
+  }
+
+  function renderFontList(kind, filter) {
+    const cfg = fontPicker(kind);
+    const els = fontPickerEls(kind);
+    if (!cfg || !els || !els.list) return;
+    const box = els.list;
+    const cur = cfg.getValue();
     const kw = String(filter || '').trim().toLowerCase();
+    const globalName = uiFontName();
     box.innerHTML = '';
     const mk = (label, value) => {
       const b = document.createElement('button');
@@ -7381,10 +7483,12 @@
       b.setAttribute('role', 'option');
       b.setAttribute('aria-selected', String(cur === value));
       b.textContent = label;
-      if (value) b.style.fontFamily = `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}", "Microsoft YaHei UI", sans-serif`;
+      if (value) b.style.fontFamily = fontFamilyValue(value, FONT_GENERIC_FALLBACK);
+      else if (kind === 'dl' && globalName) b.style.fontFamily = fontFamilyValue(globalName, FONT_GENERIC_FALLBACK);
       box.appendChild(b);
     };
-    if (!kw || '默认（跟随系统）'.toLowerCase().includes(kw) || 'default'.includes(kw)) mk('默认（跟随系统）', '');
+    const defLabel = cfg.defaultLabel();
+    if (!kw || defLabel.toLowerCase().includes(kw) || '默认跟随全局default'.includes(kw)) mk(defLabel, '');
     const fonts = state.systemFonts || [];
     let shown = 0;
     for (const name of fonts) {
@@ -7400,17 +7504,17 @@
     } else if (shown === 0 && !fonts.length) {
       const empty = document.createElement('div');
       empty.className = 'font-pick-empty';
-      empty.textContent = '没有读取到本机字体，将使用默认字体';
+      empty.textContent = cfg.emptyNoFonts;
       box.appendChild(empty);
     }
   }
 
   /* v5.21：字体下拉挂到 body 顶层并按按钮位置 fixed 定位；下方放不下时向上翻转，不再被窗口底部裁切 */
-  function positionDlFontPop() {
-    const pop = $('#dlFontPop');
-    const btn = $('#dlFontBtn');
-    if (!pop || !btn || pop.hidden) return;
-    const bw = btn.getBoundingClientRect();
+  function positionFontPop(kind) {
+    const els = fontPickerEls(kind);
+    if (!els || !els.pop || !els.btn || els.pop.hidden) return;
+    const pop = els.pop;
+    const bw = els.btn.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const pw = pop.offsetWidth || 292;
@@ -7432,46 +7536,73 @@
     pop.style.top = `${Math.round(top)}px`;
   }
 
-  async function openDlFontPop() {
-    const pop = $('#dlFontPop');
-    const btn = $('#dlFontBtn');
-    if (!pop || !btn) return;
-    if (pop.parentElement !== document.body) document.body.appendChild(pop);
-    pop.hidden = false;
-    positionDlFontPop();
-    btn.setAttribute('aria-expanded', 'true');
-    const list = $('#dlFontList');
-    if (list && !state.systemFonts) list.innerHTML = '<div class="font-pick-empty">正在读取本机字体…</div>';
-    const search = $('#dlFontSearch');
-    if (search) search.value = '';
+  async function openFontPop(kind) {
+    const els = fontPickerEls(kind);
+    if (!els || !els.pop || !els.btn) return;
+    for (const other of Object.keys(FONT_PICKERS)) {
+      if (other !== kind) closeFontPop(other);
+    }
+    if (els.pop.parentElement !== document.body) document.body.appendChild(els.pop);
+    els.pop.hidden = false;
+    positionFontPop(kind);
+    els.btn.setAttribute('aria-expanded', 'true');
+    if (els.list && !state.systemFonts) els.list.innerHTML = '<div class="font-pick-empty">正在读取本机字体…</div>';
+    if (els.search) els.search.value = '';
     await ensureSystemFonts();
-    if (pop.hidden) return;
-    renderDlFontList('');
-    positionDlFontPop();
-    if (search) search.focus();
+    if (els.pop.hidden) return;
+    renderFontList(kind, '');
+    positionFontPop(kind);
+    if (els.search) els.search.focus();
     requestAnimationFrame(() => {
-      const act = list && list.querySelector('.font-pick-item.active');
+      const act = els.list && els.list.querySelector('.font-pick-item.active');
       if (act) act.scrollIntoView({ block: 'center' });
     });
   }
 
-  function closeDlFontPop() {
-    const pop = $('#dlFontPop');
-    const btn = $('#dlFontBtn');
-    const search = $('#dlFontSearch');
-    if (pop) pop.hidden = true;
-    if (btn) btn.setAttribute('aria-expanded', 'false');
-    if (search) search.value = '';
+  function closeFontPop(kind) {
+    const els = fontPickerEls(kind);
+    if (!els) return;
+    if (els.pop) els.pop.hidden = true;
+    if (els.btn) els.btn.setAttribute('aria-expanded', 'false');
+    if (els.search) els.search.value = '';
+  }
+
+  function closeAllFontPops() {
+    for (const kind of Object.keys(FONT_PICKERS)) closeFontPop(kind);
+  }
+
+  function chooseFromFontPicker(kind, value) {
+    const cfg = fontPicker(kind);
+    const els = fontPickerEls(kind);
+    closeFontPop(kind);
+    if (cfg) cfg.choose(value);
+    if (els && els.btn) {
+      try { els.btn.focus(); } catch { /* ignore */ }
+    }
+  }
+
+  async function changeUiFont(font) {
+    const next = cleanFontName(font);
+    if (next === uiFontName()) return;
+    state.settings.uiFont = next;
+    applyUiFont();
+    syncGlobalFontControls();
+    syncDlControls();
+    pushDesktopLyric(true);
+    const res = await persistSettings({ uiFont: next });
+    try { pushTrayState(true); } catch { /* ignore */ }
+    if (res && res.ok) toast(next ? `全局字体已切换为「${next}」` : '已恢复默认全局字体', 'ok', null, 1800);
+    else if (!res) toast('字体已应用，但保存失败', 'err', null, 2400);
   }
 
   async function changeDlFont(font) {
-    const next = String(font == null ? '' : font).trim().slice(0, 80);
-    if (next === String(state.settings.desktopLyricFont || '')) return;
+    const next = cleanFontName(font);
+    if (next === desktopLyricFontName()) return;
     state.settings.desktopLyricFont = next;
     syncDlControls();
-    renderDlFontList($('#dlFontSearch') ? $('#dlFontSearch').value : '');
     pushDesktopLyric(true);
     try { await api.desktopLyric.setFont(next); } catch { /* ignore */ }
+    toast(next ? `桌面歌词字体已改为「${next}」` : '桌面歌词已改为跟随全局字体', 'ok', null, 1800);
   }
 
   /* 桌面歌词悬浮窗发来的控制：上一首 / 播放暂停 / 下一首 */
@@ -7833,7 +7964,9 @@
       size: state.settings.desktopLyricSize || 'md',
       scale: dlScale(),
       opacity: dlOpacity(),
-      font: String(state.settings.desktopLyricFont || ''),
+      // v5.53：桌面歌词独立字体覆盖 + 全局字体（覆盖为空时跟随全局）
+      font: desktopLyricFontName(),
+      globalFont: uiFontName(),
       // v5.36：桌面歌词文字颜色（跟随封面 / 自定义）
       colorMode: dlColorMode(),
       color: dlColorValue(),
@@ -12814,45 +12947,47 @@
       const ui = $('#upFeed');
       if (ui) ui.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); updateCheck(); } });
     }
-    const dlFontBtn = $('#dlFontBtn');
-    const dlFontPop = $('#dlFontPop');
-    if (dlFontBtn && dlFontPop) {
-      dlFontBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (dlFontPop.hidden) openDlFontPop();
-        else closeDlFontPop();
-      });
-      dlFontPop.addEventListener('click', (e) => e.stopPropagation());
-      // v5.21：字体下拉挂在 body 上，窗口缩放 / 设置页滚动时重新贴合按钮位置
-      window.addEventListener('resize', positionDlFontPop);
-      const setView = $('#view-settings');
-      if (setView) setView.addEventListener('scroll', positionDlFontPop, { passive: true });
-      const dlFontSearch = $('#dlFontSearch');
-      if (dlFontSearch) {
-        dlFontSearch.addEventListener('input', () => renderDlFontList(dlFontSearch.value));
-        dlFontSearch.addEventListener('keydown', (e) => {
+    // v5.53：全局字体 + 桌面歌词独立字体（共用一个本机字体选择器）
+    {
+      const openPop = (kind) => {
+        const els = fontPickerEls(kind);
+        if (!els || !els.btn || !els.pop) return;
+        if (els.pop.hidden) openFontPop(kind);
+        else closeFontPop(kind);
+      };
+      for (const kind of Object.keys(FONT_PICKERS)) {
+        const els = fontPickerEls(kind);
+        if (!els || !els.btn || !els.pop || !els.search || !els.list) continue;
+        els.btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openPop(kind);
+        });
+        els.pop.addEventListener('click', (e) => e.stopPropagation());
+        els.search.addEventListener('input', () => renderFontList(kind, els.search.value));
+        els.search.addEventListener('keydown', (e) => {
           if (e.key === 'Escape') {
             e.stopPropagation();
-            closeDlFontPop();
-            dlFontBtn.focus();
+            closeFontPop(kind);
+            els.btn.focus();
           } else if (e.key === 'Enter') {
             e.preventDefault();
-            const first = $('#dlFontList .font-pick-item');
-            if (first) {
-              changeDlFont(first.dataset.font || '');
-              closeDlFontPop();
-              dlFontBtn.focus();
-            }
+            const first = els.list.querySelector('.font-pick-item');
+            if (first) chooseFromFontPicker(kind, first.dataset.font || '');
           }
         });
+        els.list.addEventListener('click', (e) => {
+          const item = e.target.closest('.font-pick-item');
+          if (!item) return;
+          chooseFromFontPicker(kind, item.dataset.font || '');
+        });
       }
-      $('#dlFontList').addEventListener('click', (e) => {
-        const item = e.target.closest('.font-pick-item');
-        if (!item) return;
-        changeDlFont(item.dataset.font || '');
-        closeDlFontPop();
-        dlFontBtn.focus();
-      });
+      const gfReset = $('#gfFontReset');
+      if (gfReset) gfReset.addEventListener('click', () => changeUiFont(''));
+      // v5.21：字体下拉挂在 body 上，窗口缩放 / 设置页滚动时重新贴合按钮位置
+      const reposition = () => { for (const kind of Object.keys(FONT_PICKERS)) positionFontPop(kind); };
+      window.addEventListener('resize', reposition);
+      const setView = $('#view-settings');
+      if (setView) setView.addEventListener('scroll', reposition, { passive: true });
     }
     // 搜索列表滚动到底部附近时自动加载下一页（v5.41：搜索已并入首页，滚动容器改为 #view-home）
     $('#view-home').addEventListener('scroll', () => {
@@ -13387,8 +13522,8 @@
             changed = true;
           }
         }
-        if (typeof aux.font === 'string' && String(state.settings.desktopLyricFont || '') !== aux.font) {
-          state.settings.desktopLyricFont = aux.font;
+        if (typeof aux.font === 'string' && desktopLyricFontName() !== cleanFontName(aux.font)) {
+          state.settings.desktopLyricFont = cleanFontName(aux.font);
           changed = true;
         }
         if (changed) {
@@ -13517,9 +13652,12 @@
 
     // 点击字体选择器以外的区域时收起下拉面板
     document.addEventListener('click', (e) => {
-      const pop = $('#dlFontPop');
-      const pick = $('#dlFontPick');
-      if (pop && !pop.hidden && pick && !pick.contains(e.target)) closeDlFontPop();
+      for (const kind of Object.keys(FONT_PICKERS)) {
+        const els = fontPickerEls(kind);
+        if (!els || !els.pop || els.pop.hidden) continue;
+        const inside = (els.pick && els.pick.contains(e.target)) || (els.pop && els.pop.contains(e.target)) || (els.btn && els.btn.contains(e.target));
+        if (!inside) closeFontPop(kind);
+      }
     });
 
     // 键盘快捷键
@@ -14311,7 +14449,7 @@
       { ico: 'note', title: '欢迎使用 Fairy Music', desc: '把网易云音乐、QQ 音乐、酷狗音乐、哔哩哔哩和你的本地音乐，放进一个干净、统一的播放器里。', tips: ['左侧栏切换首页、平台音乐与本地音乐，首页顶部可直接搜索全平台歌曲与联想词', '底部播放栏常驻控制播放、收藏与音量'] },
       { ico: 'heart', title: '登录平台，听你的专属内容', desc: '关联平台账号后，可以直接在软件内收听每日推荐、私人雷达（心动模式）、我喜欢的音乐与自己的歌单。', tips: ['登录后左侧会出现对应平台入口', '歌单自动加载完整曲目，可列表 / 网格查看，也支持歌手与专辑分类'] },
       { ico: 'heart-fill', title: '一颗心形，三种收藏方式', desc: '播放栏与列表里的心形支持单键三态操作，并会同步显示对应颜色。', tips: ['短按一次：收藏到软件「我收藏」（黄色）', '短按两次：喜欢到平台「我喜欢的音乐」（红色）', '长按：同时收藏并喜欢（绿色）'] },
-      { ico: 'lyrics', title: '沉浸歌词页', desc: '点开封面进入沉浸播放：背景随封面配色渲染并保持朦胧，当前歌词放大，其余歌词缩小，支持逐字歌词、罗马音注音与翻译。', tips: ['展开右侧工具栏可调节字号、翻译、注音与单行 / 多行', '桌面歌词支持锁定、颜色、字体与透明度调节'] },
+      { ico: 'lyrics', title: '沉浸歌词页', desc: '点开封面进入沉浸播放：背景随封面配色渲染并保持朦胧，当前歌词放大，其余歌词缩小，支持逐字歌词、罗马音注音与翻译。', tips: ['展开右侧工具栏可调节字号、翻译、注音与单行 / 多行', '「通用与外观」可更换全局字体（界面、弹窗与歌词页同步）；桌面歌词可在「歌词」里单独指定字体、颜色与透明度'] },
       { ico: 'folder', title: '本地音乐与母带格式', desc: '扫描本地音乐文件夹，自动匹配缺失的封面和歌词；除 MP3 / FLAC / WAV 外，还支持 DSD、APE、WV、AIFF 等母带格式播放。', tips: ['母带格式首次播放会自动解码为无损缓存，之后秒播', '支持扫描封面、匹配歌词，以及哔哩哔哩 AI 歌词回退'] },
       { ico: 'volume', title: '插件与桌面悬浮小组件', desc: '「设置 → 插件」里可以自由启用插件，例如黑胶唱盘、歌词呼吸、Poweramp 主题皮肤与桌面悬浮小组件。', tips: ['开启「桌面悬浮小组件」后，收进托盘时桌面会出现播放控制条', '可在小组件上切歌、播放/暂停、收藏、调音量与返回主界面'] },
       { ico: 'cupPhone', title: '一起听 · 纸杯电话', desc: '在歌词页点纸杯电话就能创建或加入一起听房间，跨平台同步听歌；房主有 VIP 时，没有会员的好友也能一起听 VIP 歌曲。', tips: ['第一次打开软件时给自己起个昵称（也可以随机），好友会在邀请里认出你', '弹窗底部「以前一起听过」会记住一起听过的好友，对方在线时点「邀请」即可一键发送', '随时可以在「一起听」弹窗里点「改名」调整昵称'] },

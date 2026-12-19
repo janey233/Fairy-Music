@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="v550.css">
 <link rel="stylesheet" href="v551.css">
 <link rel="stylesheet" href="v552.css">
+<link rel="stylesheet" href="v553.css">
 </head>
 <body>
   <!-- 手绘笔触滤镜：给图标加一点铅笔抖动的边缘 -->
@@ -353,7 +354,7 @@
             <nav class="st-nav" id="stNav" role="tablist" aria-label="设置分类">
               <button class="st-nav-item" data-st="appearance" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="palette"></span>
-                <span class="st-nav-tx"><b>通用与外观</b><i>主题、动态效果与账号</i></span>
+                <span class="st-nav-tx"><b>通用与外观</b><i>主题、字体、动效与账号</i></span>
               </button>
               <button class="st-nav-item" data-st="quality" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="disc"></span>
@@ -411,6 +412,30 @@
                     </div>
                     <button class="switch" id="setMotion" role="switch" aria-checked="true" title="开启 / 关闭动态效果"><span class="switch-knob"></span></button>
                   </div>
+                </div>
+                <!-- v5.53：全局字体（界面 / 弹窗 / 歌词页继承；桌面歌词默认跟随、可独立覆盖） -->
+                <div class="set-group set-group-font">
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">全局字体 <span class="set-state" id="setUiFontState">默认</span></div>
+                      <div class="set-desc">应用于软件界面、弹窗与歌词页；桌面歌词默认跟随，也可在「歌词」里单独指定。</div>
+                    </div>
+                    <div class="gf-ctl">
+                      <button class="btn btn-sm gf-reset" id="gfFontReset" type="button" hidden>恢复默认</button>
+                      <div class="font-pick" id="gfFontPick">
+                        <button class="font-pick-btn" id="gfFontBtn" type="button" aria-haspopup="listbox" aria-expanded="false" title="选择全局字体"><span class="font-pick-name" id="gfFontName">默认（跟随系统）</span><span class="font-pick-chev" data-icon="chevron-down"></span></button>
+                        <div class="font-pick-pop" id="gfFontPop" hidden>
+                          <div class="font-pick-search"><span class="font-pick-search-ic" data-icon="search"></span><input id="gfFontSearch" type="text" placeholder="搜索本机字体…" autocomplete="off" spellcheck="false" maxlength="40"></div>
+                          <div class="font-pick-list" id="gfFontList" role="listbox" aria-label="本机字体"></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="gf-preview" aria-hidden="true">
+                    <span class="gf-preview-tag">预览</span>
+                    <span class="gf-preview-text">Fairy Music · 夜曲 / 歌词预览 Aa 123</span>
+                  </div>
+                  <div class="set-note">字体读取自本机；时间、房间码等少数字段保留等宽字体，方便辨认。</div>
                 </div>
                 <!-- v5.33：主题色（三套官方配色 + 自定义主色 / 副色色盘） -->
                 <div class="set-group set-group-accent">
@@ -775,10 +800,10 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">桌面歌词字体</div>
-                      <div class="set-desc">使用本机字体，仅作用于桌面歌词。</div>
+                      <div class="set-desc">默认跟随全局字体；选择本机字体后仅作用于桌面歌词，与全局字体互相独立。</div>
                     </div>
                     <div class="font-pick" id="dlFontPick">
-                      <button class="font-pick-btn" id="dlFontBtn" type="button" aria-haspopup="listbox" aria-expanded="false" title="选择桌面歌词字体"><span class="font-pick-name" id="dlFontName">默认（跟随系统）</span><span class="font-pick-chev" data-icon="chevron-down"></span></button>
+                      <button class="font-pick-btn" id="dlFontBtn" type="button" aria-haspopup="listbox" aria-expanded="false" title="选择桌面歌词字体"><span class="font-pick-name" id="dlFontName">跟随全局字体（默认）</span><span class="font-pick-chev" data-icon="chevron-down"></span></button>
                       <div class="font-pick-pop" id="dlFontPop" hidden>
                         <div class="font-pick-search"><span class="font-pick-search-ic" data-icon="search"></span><input id="dlFontSearch" type="text" placeholder="搜索本机字体…" autocomplete="off" spellcheck="false" maxlength="40"></div>
                         <div class="font-pick-list" id="dlFontList" role="listbox" aria-label="本机字体"></div>

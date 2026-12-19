@@ -60,12 +60,24 @@
     el.muteBtn.title = muted || val === 0 ? '取消静音' : '静音';
     if (el.volWave) el.volWave.style.display = (muted || val === 0) ? 'none' : '';
   }
+  /* v5.53：同步全局字体 */
+  function applyFont(font) {
+    const f = String(font == null ? '' : font).replace(/[\r\n]/g, '').trim().slice(0, 80);
+    const rs = document.documentElement.style;
+    if (!f) {
+      rs.removeProperty('--font');
+      return;
+    }
+    const safe = f.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    rs.setProperty('--font', `"${safe}", "Microsoft YaHei UI", "Segoe UI", sans-serif`);
+  }
   function render(state) {
     if (!state || !state.playback) return;
     const next = state.playback;
     const prevFav = !!pb.favorited;
     pb = { ...pb, ...next };
     document.documentElement.dataset.theme = state.theme === 'light' ? 'light' : 'dark';
+    applyFont(state.font);
     applyAccent(state.accent);
     const has = !!next.hasSong;
     document.body.classList.toggle('is-empty', !has);

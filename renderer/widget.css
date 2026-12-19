@@ -37,7 +37,7 @@ html, body {
   background: transparent;
   user-select: none;
   -webkit-user-select: none;
-  font-family: -apple-system, "SF Pro Display", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  font-family: var(--font, -apple-system, "SF Pro Display", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif);
   color: var(--text);
 }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent; }

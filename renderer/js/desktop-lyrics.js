@@ -45,7 +45,10 @@
     locked: false,
     scale: 1,
     opacity: 1,
+    // v5.53：font 为桌面歌词独立字体覆盖（空 = 跟随全局 globalFont），appliedFont 为当前实际渲染字体
     font: '',
+    globalFont: '',
+    appliedFont: null,
     theme: '',
     accel: '',
     hot: false,
@@ -251,16 +254,31 @@
     dl.style.setProperty('--dl-opacity', String(o));
   }
 
-  function applyFont(font) {
-    const f = String(font == null ? '' : font).trim().slice(0, 80);
-    if (f === S.font) return;
-    S.font = f;
-    if (!f) {
+  function applyResolvedFont() {
+    const name = String(S.font || S.globalFont || '').replace(/[\r\n]/g, '').trim().slice(0, 80);
+    if (name === S.appliedFont) return false;
+    S.appliedFont = name;
+    if (!name) {
       dl.style.fontFamily = '';
-      return;
+      return true;
     }
-    const safe = f.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    const safe = name.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     dl.style.fontFamily = `"${safe}", ${FONT_FALLBACK}`;
+    return true;
+  }
+  /** 桌面歌词独立字体覆盖（空字符串 = 跟随全局字体） */
+  function applyFont(font) {
+    const f = String(font == null ? '' : font).replace(/[\r\n]/g, '').trim().slice(0, 80);
+    if (f === S.font) return false;
+    S.font = f;
+    return applyResolvedFont();
+  }
+  /** v5.53：全局字体；桌面歌词未单独指定字体时跟随 */
+  function applyGlobalFont(font) {
+    const f = String(font == null ? '' : font).replace(/[\r\n]/g, '').trim().slice(0, 80);
+    if (f === S.globalFont) return false;
+    S.globalFont = f;
+    return applyResolvedFont();
   }
 
   function scheduleFit() {
@@ -434,7 +452,10 @@
       if (applyScale(legacy)) needFit = true;
     }
     if (aux.opacity !== undefined) applyOpacity(aux.opacity);
-    if (typeof aux.font === 'string') applyFont(aux.font);
+    let fontChanged = false;
+    if (typeof aux.font === 'string') fontChanged = applyFont(aux.font) || fontChanged;
+    if (typeof aux.globalFont === 'string') fontChanged = applyGlobalFont(aux.globalFont) || fontChanged;
+    if (fontChanged) needFit = true;
     if (aux.colorMode !== undefined || aux.color !== undefined) {
       applyColor(aux.colorMode !== undefined ? aux.colorMode : S.colorMode, aux.color !== undefined ? aux.color : S.color);
     }
@@ -481,7 +502,10 @@
       if (applyScale(legacy)) needFit = true;
     }
     if (p.opacity !== undefined) applyOpacity(p.opacity);
-    if (typeof p.font === 'string') applyFont(p.font);
+    let fontChanged = false;
+    if (typeof p.font === 'string') fontChanged = applyFont(p.font) || fontChanged;
+    if (typeof p.globalFont === 'string') fontChanged = applyGlobalFont(p.globalFont) || fontChanged;
+    if (fontChanged) needFit = true;
     if (p.colorMode !== undefined || p.color !== undefined) {
       applyColor(p.colorMode !== undefined ? p.colorMode : S.colorMode, p.color !== undefined ? p.color : S.color);
     }
