@@ -1293,6 +1293,70 @@
       ${inner}
     </section>`;
   }
+  /* v5.48：首页横向滑动栏目（继续播放 / 雷达歌单）统一使用左右两侧的毛玻璃箭头 */
+  function homeCarouselHTML(trackCls, inner, extraCls = '', label = '横向列表') {
+    return `<div class="home-carousel${extraCls ? ` ${extraCls}` : ''}">
+      <button class="home-car-btn car-prev" type="button" data-act="home-carousel-scroll" data-dir="-1" title="向左滑动" aria-label="${U.esc(label)}向左滑动">${icon('chevron-right')}</button>
+      <div class="${trackCls} home-car-track">${inner}</div>
+      <button class="home-car-btn car-next" type="button" data-act="home-carousel-scroll" data-dir="1" title="向右滑动" aria-label="${U.esc(label)}向右滑动">${icon('chevron-right')}</button>
+    </div>`;
+  }
+  function updateHomeCarousel(car) {
+    if (!car) return;
+    const track = car.querySelector('.home-car-track');
+    if (!track) return;
+    const max = Math.max(0, track.scrollWidth - track.clientWidth);
+    const staticMode = max <= 2;
+    car.classList.toggle('is-static', staticMode);
+    const x = track.scrollLeft;
+    const prev = car.querySelector('.car-prev');
+    const next = car.querySelector('.car-next');
+    if (prev) prev.disabled = staticMode || x <= 2;
+    if (next) next.disabled = staticMode || x >= max - 2;
+  }
+  function wireHomeCarousels(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('.home-carousel').forEach((car) => {
+      const track = car.querySelector('.home-car-track');
+      if (!track) return;
+      if (track.dataset.carWired !== '1') {
+        track.dataset.carWired = '1';
+        let raf = 0;
+        track.addEventListener('scroll', () => {
+          if (raf) return;
+          raf = requestAnimationFrame(() => {
+            raf = 0;
+            updateHomeCarousel(car);
+          });
+        }, { passive: true });
+      }
+      updateHomeCarousel(car);
+      requestAnimationFrame(() => updateHomeCarousel(car));
+    });
+  }
+  function syncHomeCarousels() {
+    $$('#homeBody .home-carousel').forEach(updateHomeCarousel);
+  }
+  function scrollHomeCarousel(btn) {
+    const car = btn && btn.closest('.home-carousel');
+    const track = car && car.querySelector('.home-car-track');
+    if (!track) return;
+    const dir = Number(btn.dataset.dir) || 1;
+    const max = Math.max(0, track.scrollWidth - track.clientWidth);
+    if (max <= 2) return;
+    const first = track.firstElementChild;
+    const cs = getComputedStyle(track);
+    const gap = parseFloat(cs.columnGap || cs.gap) || 0;
+    const cardW = first ? first.getBoundingClientRect().width : 0;
+    let step = Math.round(track.clientWidth * 0.82);
+    if (cardW > 0) {
+      const per = Math.max(1, Math.floor((track.clientWidth + gap) / (cardW + gap)));
+      step = Math.max(cardW + gap, per * (cardW + gap) - gap);
+    }
+    const target = Math.max(0, Math.min(max, track.scrollLeft + dir * step));
+    const reduced = document.documentElement.dataset.motion === 'reduced' || reduceMotion();
+    track.scrollTo({ left: target, behavior: reduced ? 'auto' : 'smooth' });
+  }
   function homeContinueHTML() {
     const cur = state.current;
     const rec = homeRecentList();
@@ -1321,10 +1385,10 @@
     }
     rememberSongs(rec);
     const recentHtml = rec.length
-      ? `<div class="hc-recent">${rec.map((s, i) => `<button class="hc-mini" type="button" data-act="home-recent-play" data-index="${i}" style="--pc:${U.platformColor(s.platform)}" title="${U.esc(s.title)} — ${U.esc(s.artist || '')}">
+      ? homeCarouselHTML('hc-recent', rec.map((s, i) => `<button class="hc-mini" type="button" data-act="home-recent-play" data-index="${i}" style="--pc:${U.platformColor(s.platform)}" title="${U.esc(s.title)} — ${U.esc(s.artist || '')}">
           <span class="hc-mini-cover"><img src="${U.esc(U.coverSrc(s))}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false"><span class="hc-mini-play">${icon('play')}</span></span>
           <span class="hc-mini-tx"><b>${U.esc(s.title)}</b><i>${U.esc(s.artist || '未知歌手')}</i></span>
-        </button>`).join('')}</div>`
+        </button>`).join(''), 'hc-recent-car', '继续播放')
       : '';
     return homeSecHTML('clock', '继续播放', rec.length ? `最近听过 · ${rec.length} 首` : '', `${hero}${recentHtml}`, 'hc-sec');
   }
@@ -1425,7 +1489,7 @@
         <span class="hr-pl-meta">${U.esc(meta)}</span>
       </button>`;
     }).join('');
-    return homeSecHTML('wave', '雷达歌单', '顺着你的口味蔓延出的歌单', `<div class="hr-pl-row">${cards}</div>`, 'hpl-sec');
+    return homeSecHTML('wave', '雷达歌单', '顺着你的口味蔓延出的歌单', homeCarouselHTML('hr-pl-row', cards, '', '雷达歌单'), 'hpl-sec');
   }
   function homeForYouHTML(feed) {
     const songs = (feed && feed.forYou) || [];
@@ -1554,6 +1618,7 @@
     if (meta) meta.hidden = !searching;
     const body = $('#searchBody');
     if (body) body.hidden = !searching;
+    if (!searching) requestAnimationFrame(() => syncHomeCarousels());
   }
 
   /** 高亮匹配片段（先转义再包裹 <mark>） */
@@ -2450,6 +2515,7 @@
       else if (state.scope === 'all') el.__songs = (state.results && state.results[src] && state.results[src].list) || [];
       else el.__songs = state.results || [];
     });
+    wireHomeCarousels(container);
   }
 
   /* ------------------------------------------------------------------ v5.36：多选 */
@@ -11335,6 +11401,7 @@
       if (state.npOpen) state.lyricView.realign();
       if (state.npOpen && state.npFocus) schedulePlaceWaveHud();
       if (state.npOpen) wakeNpChrome();
+      syncHomeCarousels();
     });
 
     // 封面加载失败时替换为占位图
@@ -11443,6 +11510,9 @@
         loadMaybeLike(true);
         return;
       /* ----- v5.33：首页 ----- */
+      case 'home-carousel-scroll':
+        scrollHomeCarousel(actEl);
+        return;
       case 'home-open-plat': {
         const p = actEl.dataset.platform;
         if (U.PLATFORMS[p]) {
