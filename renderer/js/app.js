@@ -253,6 +253,7 @@
     lyricView: null,
     npOpen: false,
     queueOpen: false,
+    npToolsPanelOpen: false,
   };
 
   const audio = new Audio();
@@ -4568,7 +4569,7 @@
   let npIdleTimer = 0;
   let npLastActivity = 0;
   function npChromeHovered() {
-    for (const sel of ['#npTopActions', '#npQueueBtn', '#npQueue', '#npRestoreBtn']) {
+    for (const sel of ['#npTopActions', '#npSideDock', '#npVolDock', '#npQueueBtn', '#npToolsBtn', '#npQueue', '#npToolsPanel', '#npRestoreBtn']) {
       const el = $(sel);
       if (el && el.matches(':hover')) return true;
     }
@@ -4578,10 +4579,26 @@
     if (!state.npOpen) return true;
     if (state.npToolsOpen) return true;
     if (state.queueOpen) return true;
+    if (state.npToolsPanelOpen) return true;
     if (state.waveSeeking) return true;
     const vol = $('#npVolume');
     if (vol && vol.matches(':active')) return true;
     return false;
+  }
+  /* v5.42：歌词列尺寸变化时合并到下一帧重新对齐当前歌词行 */
+  let npLyRealignRaf = 0;
+  function realignNpLyricsNow() {
+    if (!state.npOpen || !state.lyricView) return;
+    try { state.lyricView.realign(); } catch { /* ignore */ }
+  }
+  function scheduleNpLyricRealign() {
+    // 先同步对齐一次（窗口被遮挡 / 不可见时 rAF 会暂停，仍能立即校正），下一帧再补一次
+    realignNpLyricsNow();
+    if (npLyRealignRaf) cancelAnimationFrame(npLyRealignRaf);
+    npLyRealignRaf = requestAnimationFrame(() => {
+      npLyRealignRaf = 0;
+      realignNpLyricsNow();
+    });
   }
   function scheduleNpChromeHide(delay = NP_IDLE_MS) {
     clearTimeout(npIdleTimer);
@@ -4638,7 +4655,11 @@
     const art = $('#npArt');
     const from = changed && art ? art.getBoundingClientRect() : null;
     state.npFocus = on;
-    if (on) setNpToolsOpen(false);
+    if (on) {
+      setNpToolsOpen(false);
+      toggleNpToolsPanel(false);
+      if (state.queueOpen) toggleQueuePanel(false);
+    }
     el.classList.toggle('np-focus', on);
     // FLIP：让封面在左右栏之间平滑滑到新位置
     if (from && art && from.width > 8 && !reduceMotion()) {
@@ -4782,6 +4803,8 @@
     document.body.classList.remove('np-open');
     stopLyricTick();
     if (state.queueOpen) toggleQueuePanel(false);
+    toggleNpToolsPanel(false);
+    el.classList.remove('np-side-open');
     if (window.Visual) window.Visual.setOpen(false);
     // v5.28：收起后把两张全屏封面虚化层的贴图释放掉（下次打开时按当前封面重新铺），
     // 关闭状态下不再常驻两张 1707×1067 的 56px 模糊图层，省显存与合成内存
@@ -4799,9 +4822,25 @@
     }, 620);
   }
 
-  /* ----- 播放队列（主界面玻璃面板 + 沉浸歌词页抽屉共用同一份数据） ----- */
+  /* ----- 播放队列（主界面玻璃面板 + 沉浸歌词页独立播放列表面板共用同一份数据） ----- */
+  function syncNpSidePanels() {
+    const np = $('#nowplaying');
+    if (!np) return;
+    const sideOpen = !!(state.queueOpen || state.npToolsPanelOpen);
+    if (!sideOpen && document.activeElement && np.contains(document.activeElement)) {
+      const ae = document.activeElement;
+      if (ae.closest('#npQueue, #npToolsPanel')) ae.blur();
+    }
+    np.classList.toggle('np-side-open', sideOpen);
+    // v5.42：侧栏面板开合会改变歌词列宽度，合到下一帧对齐当前行，避免多段歌词整体上移
+    scheduleNpLyricRealign();
+    requestAnimationFrame(scheduleNpLyricRealign);
+    clearTimeout(state.npSideRealignTimer);
+    state.npSideRealignTimer = setTimeout(scheduleNpLyricRealign, 480);
+  }
   function toggleQueuePanel(force, fromNp) {
     const open = force === undefined ? !state.queueOpen : !!force;
+    if (open && state.npToolsPanelOpen) toggleNpToolsPanel(false, true);
     state.queueOpen = open;
     const p = $('#queuePanel');
     if (p) {
@@ -4813,11 +4852,6 @@
       nq.classList.toggle('open', open);
       nq.setAttribute('aria-hidden', String(!open));
     }
-    const np = $('#nowplaying');
-    if (np) {
-      if (!open && document.activeElement && np.contains(document.activeElement)) document.activeElement.blur();
-      np.classList.toggle('np-side-open', open);
-    }
     for (const id of ['#pbQueueBtn', '#npQueueBtn']) {
       const b = $(id);
       if (!b) continue;
@@ -4825,11 +4859,35 @@
       b.setAttribute('aria-pressed', String(open));
       b.setAttribute('aria-expanded', String(open));
     }
-    if (open) renderQueuePanel(fromNp ? '#npQpList' : null);
-    if (state.npOpen) wakeNpChrome();
+    if (state.npOpen) {
+      syncNpSidePanels();
+      if (open) renderQueuePanel(fromNp ? '#npQpList' : null);
+      wakeNpChrome();
+    }
   }
   function closeQueuePanel() {
     if (state.queueOpen) toggleQueuePanel(false);
+  }
+  /* v5.42：歌词调节面板（独立于播放列表，与列表、竖排音量控件并立） */
+  function toggleNpToolsPanel(force, silent) {
+    const open = force === undefined ? !state.npToolsPanelOpen : !!force;
+    if (open && state.queueOpen) toggleQueuePanel(false, true);
+    state.npToolsPanelOpen = open;
+    const panel = $('#npToolsPanel');
+    if (panel) {
+      panel.classList.toggle('open', open);
+      panel.setAttribute('aria-hidden', String(!open));
+    }
+    const btn = $('#npToolsBtn');
+    if (btn) {
+      btn.classList.toggle('is-on', open);
+      btn.setAttribute('aria-pressed', String(open));
+      btn.setAttribute('aria-expanded', String(open));
+    }
+    if (state.npOpen) {
+      if (!silent) syncNpSidePanels();
+      wakeNpChrome();
+    }
   }
 
   function renderQueuePanel(scrollTarget) {
@@ -10597,6 +10655,8 @@
     }, { passive: true });
     $('#pbQueueBtn').addEventListener('click', () => toggleQueuePanel());
     $('#npQueueBtn').addEventListener('click', () => toggleQueuePanel(undefined, true));
+    $('#npToolsBtn')?.addEventListener('click', () => toggleNpToolsPanel(undefined));
+    $('#npToolsClose')?.addEventListener('click', () => toggleNpToolsPanel(false));
     $('#qpClose').addEventListener('click', () => toggleQueuePanel(false));
     $('#npQpClose').addEventListener('click', () => toggleQueuePanel(false));
     for (const id of ['#pbVolBtn', '#npVolBtn']) $(id).addEventListener('click', toggleMute);
@@ -10923,7 +10983,7 @@
     // v5.27：歌词页右侧列表栏内的调节项（翻译 / 逐字 / 注音 / 字号 / 桌面歌词）
     const npFocusBtn = $('#npFocusBtn');
     if (npFocusBtn) npFocusBtn.addEventListener('click', () => setNpFocus(true));
-    const npSide = $('#npQueue');
+    const npSide = $('#npToolsPanel');
     if (npSide) {
       npSide.addEventListener('click', (e) => {
         const btn = e.target.closest('button');
@@ -11196,6 +11256,10 @@
         }
         if (state.npOpen && state.npToolsOpen) {
           setNpToolsOpen(false);
+          return;
+        }
+        if (state.npOpen && state.npToolsPanelOpen) {
+          toggleNpToolsPanel(false);
           return;
         }
         if (state.npOpen && state.npFocus) {
@@ -11632,6 +11696,17 @@
         }
       },
     });
+    /* v5.42：歌词区尺寸变化（打开/关闭侧栏面板、窗口缩放、字号调整）时重新对齐当前行，
+       避免多段模式因换行变化导致当前歌词整体上移/偏移 */
+    try {
+      const npLyBox = $('#npLyrics');
+      if (npLyBox && window.ResizeObserver) {
+        state.npLyResizeObs = new ResizeObserver(() => {
+          if (state.npOpen) realignNpLyricsNow();
+        });
+        state.npLyResizeObs.observe(npLyBox);
+      }
+    } catch { /* ignore */ }
 
     try {
       const boot = await api.bootstrap();

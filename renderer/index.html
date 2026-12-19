@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="v538.css">
   <link rel="stylesheet" href="v539.css">
   <link rel="stylesheet" href="v541.css">
+  <link rel="stylesheet" href="v542.css">
 </head>
 <body>
   <!-- 手绘笔触滤镜：给图标加一点铅笔抖动的边缘 -->
@@ -1044,13 +1045,37 @@
     <!-- v5.17：收起界面后只保留「左歌词 + 右封面」，右上角保留唯一的恢复按钮 -->
     <button class="np-restore" id="npRestoreBtn" type="button" title="显示界面组件 (Esc)" aria-label="显示界面组件" aria-hidden="true" data-icon="expand-full"></button>
 
-    <!-- v5.27：右侧列表栏（歌词选项 / 字号 / 音量 / 桌面歌词 / 播放队列整合为一个抽屉） -->
-    <button class="np-side-float" id="npQueueBtn" type="button" title="列表与调节" aria-label="列表与调节" aria-pressed="false" data-icon="queue"></button>
+    <!-- v5.42：右侧竖排悬浮控件组 —— 音量竖条与「歌词调节 / 播放列表」两枚控件并立竖排，面板独立弹出 -->
+    <div class="np-side-dock" id="npSideDock">
+      <div class="np-vol-dock" id="npVolDock" role="group" aria-label="音量调节">
+        <button class="np-vol-btn" id="npVolBtn" type="button" title="静音" aria-label="静音" data-icon="volume"></button>
+        <div class="np-vol-rail">
+          <input type="range" class="range range-light np-vol-range" id="npVolume" min="0" max="100" value="85" aria-label="音量">
+        </div>
+        <span class="np-vol-val" id="npVolVal">85%</span>
+        <span class="np-side-ex np-vol-ex" id="npExclusive" hidden></span>
+      </div>
+      <div class="np-side-btns">
+        <button class="np-side-float" id="npQueueBtn" type="button" title="播放列表" aria-label="播放列表" aria-pressed="false" aria-expanded="false" data-icon="queue"></button>
+        <button class="np-side-float np-tools-float" id="npToolsBtn" type="button" title="歌词调节" aria-label="歌词调节" aria-pressed="false" aria-expanded="false" data-icon="sliders"></button>
+      </div>
+    </div>
+
+    <!-- v5.42：播放列表面板（从原列表与调节控件中独立出来，不再混入歌词设置） -->
     <aside class="queue-panel np-queue np-side-panel" id="npQueue" aria-hidden="true">
       <div class="qp-head">
-        <span class="qp-title">播放队列</span>
+        <span class="qp-title">播放列表</span>
         <span class="qp-count" id="npQpCount"></span>
         <button class="qp-close" id="npQpClose" title="关闭" data-icon="x"></button>
+      </div>
+      <div class="qp-list" id="npQpList"></div>
+    </aside>
+
+    <!-- v5.42：歌词调节面板（翻译 / 逐字 / 注音 / 行数 / 字号 / 桌面歌词） -->
+    <aside class="np-tools-panel np-side-panel" id="npToolsPanel" aria-hidden="true">
+      <div class="np-tools-head">
+        <span class="np-tools-title">歌词调节</span>
+        <button class="np-tools-close" id="npToolsClose" title="关闭" data-icon="x"></button>
       </div>
       <div class="np-side-tools">
         <div class="np-side-row">
@@ -1085,20 +1110,10 @@
             <button class="np-step-btn" id="npLtSizeUp" type="button" title="增大歌词字号" aria-label="增大歌词字号">+</button>
           </div>
         </div>
-        <div class="np-side-row">
-          <span class="np-side-cap">音量</span>
-          <div class="np-side-vol">
-            <button class="np-side-icbtn" id="npVolBtn" type="button" title="静音" data-icon="volume"></button>
-            <input type="range" class="range range-light np-side-range" id="npVolume" min="0" max="100" value="85" aria-label="音量">
-            <span class="np-side-val" id="npVolVal">85%</span>
-          </div>
-          <span class="np-side-ex" id="npExclusive" hidden></span>
-        </div>
         <div class="np-side-row np-side-row-end">
           <button class="np-side-toggle" id="npDeskLyric" type="button" title="桌面歌词" aria-pressed="false" data-icon="desktop-lyrics"><span>桌面歌词</span></button>
         </div>
       </div>
-      <div class="qp-list" id="npQpList"></div>
     </aside>
 
     <!-- v5.20：歌词页悬浮按钮 15s 无操作后淡出到界面外；屏幕右缘的细长透明条用于唤回 -->

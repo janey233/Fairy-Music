@@ -20,7 +20,7 @@
     { sel: '#playerbar', kind: 'chrome' },
     { sel: '.searchfield', kind: 'pill' },
     /* v5.19：歌词页的圆形悬浮按钮（收起 / 桌面歌词 / 工具面板 / 恢复）改为纯透明图标，不再套液态玻璃 */
-    { sel: '.np-lt-panel, .np-queue, .queue-panel, .popmenu, .acct-dialog, .font-pick-pop', kind: 'float' },
+    { sel: '.np-lt-panel, .np-queue, .np-tools-panel, .queue-panel, .popmenu, .acct-dialog, .font-pick-pop', kind: 'float' },
     /* v5.37：歌词页顶部胶囊与底部控制条不再套边缘折射（底层光晕播放时逐帧流动，
        会给这两个常驻控件带来每帧一次的 SVG 位移滤镜重算）；改由 CSS 的半透明玻璃填充与描边呈现 */
   ];

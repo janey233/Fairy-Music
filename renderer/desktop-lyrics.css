@@ -147,6 +147,32 @@ body {
 .dl-cur.no-karaoke .ch::after {
   display: none;
 }
+/* v5.42：空格保留正常文本流（不再被 inline-block 压成 0 宽）；不换行空格维持宽度 */
+.dl-cur .ch.ch-nbsp {
+  display: inline-block;
+}
+/* v5.42：翻译行（中文字幕）也跟随主歌词逐字过渡，与主行共用同一进度 */
+.dl-trans .ch {
+  position: relative;
+  display: inline;
+  color: var(--dl-dim);
+}
+.dl-trans .ch::after {
+  content: attr(data-c);
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: var(--dl-acc, var(--dl-text));
+  opacity: var(--k, 0);
+  pointer-events: none;
+  will-change: opacity;
+}
+.dl-trans.no-karaoke .ch {
+  color: var(--dl-trans);
+}
+.dl-trans.no-karaoke .ch::after {
+  display: none;
+}
 .dl-cur .ch.done::after {
   opacity: 1;
 }

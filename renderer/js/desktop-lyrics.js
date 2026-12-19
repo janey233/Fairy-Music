@@ -40,6 +40,7 @@
     curKey: '',
     progress: 0,
     chars: [],
+    transChars: [],
     playing: false,
     locked: false,
     scale: 1,
@@ -59,6 +60,7 @@
     colorMode: 'cover',
     color: '#ffffff',
     kVals: [],
+    transKVals: [],
     // v5.39.1：本地逐字动画锚点（由桌面歌词悬浮窗自己的 rAF 推进）
     anchorP: 0,
     anchorAt: 0,
@@ -75,10 +77,22 @@
       .replace(/"/g, '&quot;');
   }
 
+  /* v5.42：空格不再包进 inline-block 的 .ch 里 —— inline-block 会把纯空格压成 0 宽，
+     导致英文单词黏在一起；原样输出空格文本节点可保留词间距与换行点。 */
   function charsHTML(text) {
-    return Array.from(String(text || ''))
-      .map((c) => `<span class="ch" data-c="${esc(c)}">${esc(c)}</span>`)
-      .join('');
+    let out = '';
+    for (const c of Array.from(String(text || ''))) {
+      if (c === ' ' || c === '\u3000') {
+        out += c;
+      } else if (c === '\t') {
+        out += ' ';
+      } else if (c === '\u00a0') {
+        out += '<span class="ch ch-nbsp" data-c="\u00a0">\u00a0</span>';
+      } else {
+        out += `<span class="ch" data-c="${esc(c)}">${esc(c)}</span>`;
+      }
+    }
+    return out;
   }
 
   /** 按注音分段生成逐字 HTML（含 ruby） */
@@ -95,25 +109,34 @@
      不再靠「整字跳到下一个」的离散 class，跟随播放进度连续推进，不卡字、不跳字 */
   function collectChars() {
     S.chars = Array.from(elCur.querySelectorAll('.ch'));
+    S.transChars = Array.from(elTrans.querySelectorAll('.ch'));
     S.kVals = new Array(S.chars.length).fill(-1);
+    S.transKVals = new Array(S.transChars.length).fill(-1);
     for (const c of S.chars) c.style.setProperty('--k', '0');
+    for (const c of S.transChars) c.style.setProperty('--k', '0');
+  }
+
+  function paintGroup(nodes, vals, progress) {
+    const n = nodes.length;
+    if (!n) return;
+    const pos = progress * n;
+    for (let i = 0; i < n; i++) {
+      const local = pos - i;
+      // 最后一个字在行尾补齐：进度接近 1 时整行完全点亮
+      const v = progress >= 0.999 ? 1 : Math.max(0, Math.min(1, local));
+      const q = Math.round(v * 200) / 200;
+      if (q !== vals[i]) {
+        vals[i] = q;
+        nodes[i].style.setProperty('--k', q.toFixed(3));
+      }
+    }
   }
 
   function paintProgress(p) {
     S.progress = Math.max(0, Math.min(1, Number(p) || 0));
-    const n = S.chars.length;
-    if (!n) return;
-    const pos = S.progress * n;
-    for (let i = 0; i < n; i++) {
-      const local = pos - i;
-      // 最后一个字在行尾补齐：进度接近 1 时整行完全点亮
-      const v = S.progress >= 0.999 ? 1 : Math.max(0, Math.min(1, local));
-      const q = Math.round(v * 200) / 200;
-      if (q !== S.kVals[i]) {
-        S.kVals[i] = q;
-        S.chars[i].style.setProperty('--k', q.toFixed(3));
-      }
-    }
+    paintGroup(S.chars, S.kVals, S.progress);
+    // v5.42：翻译行（中文字幕）与主歌词同步逐字过渡
+    paintGroup(S.transChars, S.transKVals, S.progress);
   }
 
   /* v5.39.1：逐字动画改由桌面歌词悬浮窗自己驱动。
@@ -506,12 +529,13 @@
     if (key !== S.curKey) {
       S.curKey = key;
       elCur.classList.toggle('no-karaoke', !karaoke);
+      elTrans.classList.toggle('no-karaoke', !karaoke);
       if (line) {
         elCur.innerHTML = line.segs && line.segs.length ? segsHTML(line.segs) : charsHTML(line.text);
-        elTrans.textContent = showTrans ? line.trans || '' : '';
+        elTrans.innerHTML = showTrans && line.trans ? charsHTML(line.trans) : '';
       } else {
         elCur.innerHTML = '';
-        elTrans.textContent = '';
+        elTrans.innerHTML = '';
       }
       collectChars();
       needFit = true;
