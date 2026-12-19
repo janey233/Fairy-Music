@@ -185,6 +185,8 @@
     if (typeof opts.onChange === 'function') host.onChange = opts.onChange;
     if (typeof opts.initial === 'string') {
       var want = normId(opts.initial) || DEFAULT_ID;
+      // v5.39：纸面扁平主题已移除，旧设置自动回落到液态玻璃
+      if (want === 'flat') want = DEFAULT_ID;
       if (want === DEFAULT_ID) {
         activeId = DEFAULT_ID;
         desiredId = null;

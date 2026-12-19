@@ -123,6 +123,12 @@ const DEFAULTS = {
     updateFeed: '',
     // v5.36：历史听歌保留的来源筛选（不记也无妨）
     historyMax: 1000,
+    // v5.39：首次启动功能指引是否已跳过 / 完成
+    onboardingDone: false,
+    // v5.39：桌面悬浮小组件（由内置插件开关，默认关闭）
+    desktopWidget: false,
+    widgetOpacity: 1,
+    widgetBounds: null,
   },
   favorites: [],
   recent: [],
@@ -267,6 +273,8 @@ function normalizeSettings(raw, base) {
   // v5.11：移除扁平主题（uiStyle 字段随之作废）——旧存档里 theme: 'flat' 视为浅色，uiStyle: 'flat' 直接丢弃，回落到毛玻璃主题
   if (raw && raw.theme === 'flat') out.theme = 'light';
   delete out.uiStyle;
+  // v5.39：纸面扁平主题已移除，旧的主题风格选择回落到液态玻璃
+  if (!out.themeStyle || out.themeStyle === 'flat') out.themeStyle = 'glass';
   if (!['dark', 'light', 'auto'].includes(out.theme)) out.theme = 'dark';
   return out;
 }

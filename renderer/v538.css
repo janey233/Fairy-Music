@@ -262,12 +262,8 @@ html[data-fairy-theme-kind="poweramp"] .set-row-theme-mode { display: none !impo
   pointer-events: none;
 }
 .tm-logo-glyph svg { width: 64%; height: 64%; display: block; }
-html[data-fairy-theme-kind="flat"] .brand-mark .tm-logo-img,
-html[data-fairy-theme-kind="flat"] .st-about-mark .tm-logo-img,
 html[data-fairy-theme-kind="poweramp"] .brand-mark .tm-logo-img,
 html[data-fairy-theme-kind="poweramp"] .st-about-mark .tm-logo-img { display: none !important; }
-html[data-fairy-theme-kind="flat"] .brand-mark .tm-logo-glyph,
-html[data-fairy-theme-kind="flat"] .st-about-mark .tm-logo-glyph,
 html[data-fairy-theme-kind="poweramp"] .brand-mark .tm-logo-glyph,
 html[data-fairy-theme-kind="poweramp"] .st-about-mark .tm-logo-glyph { display: grid !important; }
 

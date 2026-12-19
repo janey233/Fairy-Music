@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="glass.css">
   <link rel="stylesheet" href="v538.css">
+  <link rel="stylesheet" href="v539.css">
 </head>
 <body>
   <!-- 手绘笔触滤镜：给图标加一点铅笔抖动的边缘 -->
@@ -286,11 +287,11 @@
           <div id="localList"></div>
         </section>
 
-        <!-- ---------- 我喜欢 ---------- -->
+        <!-- ---------- 我收藏 ---------- -->
         <section class="view" id="view-favorites">
           <div class="page-head">
             <div>
-              <h1>我喜欢</h1>
+              <h1>我收藏</h1>
               <div class="page-sub" id="favSub">—</div>
             </div>
             <div class="page-actions">
@@ -429,12 +430,12 @@
                     <button class="btn btn-sm accent-reset" id="setAccentReset" type="button" data-icon="retry">恢复默认</button>
                   </div>
                 </div>
-                <!-- v5.38：主题风格（由主题插件注册：液态玻璃 / 扁平风格 / Poweramp 风格皮肤） -->
+                <!-- v5.39：主题风格（由主题插件注册：液态玻璃 / Poweramp 风格皮肤；纸面扁平已移除） -->
                 <div class="set-group set-group-theme-style">
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">主题风格 <span class="set-state" id="setThemeStyleState">液态玻璃</span></div>
-                      <div class="set-desc">液态玻璃为默认外观；扁平风格与 Poweramp 风格皮肤由「插件」里的主题插件提供，启用插件后在这里切换。</div>
+                      <div class="set-desc">液态玻璃为默认外观；Poweramp 风格皮肤由「插件」里的主题插件提供，启用插件后在这里切换。</div>
                     </div>
                   </div>
                   <div class="theme-style-list" id="setThemeStyles" role="radiogroup" aria-label="主题风格"></div>
@@ -468,7 +469,7 @@
                     <button type="button" data-start="downloads">下载管理</button>
                     <button type="button" data-start="library">已下载</button>
                     <button type="button" data-start="local">本地音乐</button>
-                    <button type="button" data-start="favorites">我喜欢</button>
+                    <button type="button" data-start="favorites">我收藏</button>
                   </div>
                 </div>
                 <div class="set-group">
@@ -636,7 +637,7 @@
                     </div>
                     <div class="lyr-size-ctl">
                       <button class="lyr-step" id="setLyricSizeDown" title="减小歌词字号" aria-label="减小歌词字号">−</button>
-                      <label class="num-step-wrap"><input type="number" class="num-step-input" id="setLyricSizeInput" min="50" max="140" step="2" value="90" inputmode="numeric" aria-label="歌词字号（50%–140%）"><span>%</span></label>
+                      <label class="num-step-wrap"><input type="text" class="num-step-input" id="setLyricSizeInput" min="50" max="140" step="2" value="90" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" aria-label="歌词字号（50%–140%）"><span>%</span></label>
                       <button class="lyr-step" id="setLyricSizeUp" title="增大歌词字号" aria-label="增大歌词字号">+</button>
                     </div>
                   </div>
@@ -706,7 +707,7 @@
                     </div>
                     <div class="lyr-size-ctl">
                       <button class="lyr-step" id="setDlScaleDown" title="减小桌面歌词字号" aria-label="减小桌面歌词字号">−</button>
-                      <label class="num-step-wrap"><input type="number" class="num-step-input" id="setDlScaleInput" min="50" max="140" step="2" value="100" inputmode="numeric" aria-label="桌面歌词字号（50%–140%）"><span>%</span></label>
+                      <label class="num-step-wrap"><input type="text" class="num-step-input" id="setDlScaleInput" min="50" max="140" step="2" value="100" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" aria-label="桌面歌词字号（50%–140%）"><span>%</span></label>
                       <button class="lyr-step" id="setDlScaleUp" title="增大桌面歌词字号" aria-label="增大桌面歌词字号">+</button>
                     </div>
                   </div>
@@ -852,7 +853,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">更新内容</div>
-                      <div class="set-desc">v5.38.1：修正三套主题（液态玻璃 / 纸面扁平 / Poweramp 皮肤）的排版与图标同步——品牌标识与关于页图标跟随当前主题，外观页按主题只显示有效的设置项，主题风格卡片改为 2×3 网格并带类型标签；修复纸面扁平浅色模式歌词页白字不可读、右侧队列/歌词设置抽屉文字不可读、本地歌曲封面与曲目信息不同步、本地歌曲仍显示下载键，以及重启后 Poweramp 皮肤被扁平主题抢先顶掉的问题。</div>
+                      <div class="set-desc">v5.39.0：移除纸面扁平主题；重排底部播放栏（左侧仅保留封面、歌手与心形），软件「我喜欢」更名为「我收藏」，心形支持短按一次软件收藏（黄心）、短按两次平台我喜欢（红心）、长按两者都有（绿心）；本地音乐新增 DSD / APE / WV / AIFF / ALAC 等母带格式解码播放；新增首次启动新手导航与桌面悬浮小组件插件；沉浸歌词页移除顶栏与分隔线，所有主题歌词页背景均随封面变色渲染，并修正亮色主题文字过曝；所有带加减档的数字控件支持直接输入并统一对齐、去除多余框位；平台「我喜欢」歌单自动加载全部歌曲，全选不再漏歌；「关于」页改为一键自动检查并更新，自动下载热补丁或静默覆盖安装；液态玻璃更通透且去除杂色。</div>
                     </div>
                   </div>
                   <div class="set-note">仅供个人学习与体验，音乐版权归各平台及版权方所有；账号凭证仅保存在本机。</div>
@@ -860,23 +861,16 @@
                 <!-- v5.36：热补丁 / 在线更新 -->
                 <div class="set-group" id="upGroup">
                   <div class="st-label-row">
-                    <span class="set-label">热补丁与在线更新</span>
+                    <span class="set-label">一键自动更新</span>
                     <span class="st-current" id="upPatchState">未安装热补丁</span>
                   </div>
-                  <div class="set-note">填入 GitHub 仓库（owner/repo）或更新清单 manifest.json 地址。界面层补丁下载后校验、解压到用户目录并重启生效，无需重新安装完整包。</div>
+                  <div class="set-note">点击一次即可自动检索 GitHub 最新版本：优先下载并应用界面热补丁并自动重启；若需要完整版本，会自动下载安装包并静默覆盖安装，全程无需手动输入或点击其他步骤。</div>
                   <div class="up-row">
-                    <input type="text" class="up-input" id="upFeed" placeholder="例如 FairyMusic/Fairy-Music 或 https://…/manifest.json" autocomplete="off" spellcheck="false" maxlength="400">
-                    <button class="btn" id="upSave" type="button">保存</button>
-                    <button class="btn btn-accent" id="upCheck" type="button" data-icon="refresh">检查更新</button>
+                    <button class="btn btn-accent" id="upAuto" type="button" data-icon="refresh">一键检查并更新</button>
+                    <button class="btn" id="upRollback" type="button" data-icon="retry" hidden>移除热补丁</button>
                   </div>
                   <div class="up-status" id="upStatus">尚未检查更新。</div>
                   <div class="up-notes" id="upNotes" hidden></div>
-                  <div class="up-actions">
-                    <button class="btn btn-accent" id="upApply" type="button" data-icon="download" hidden>下载并应用热补丁</button>
-                    <button class="btn" id="upInstaller" type="button" data-icon="external" hidden>下载完整安装包</button>
-                    <button class="btn" id="upRollback" type="button" data-icon="retry" hidden>移除热补丁</button>
-                    <button class="btn" id="upRestart" type="button" data-icon="refresh" hidden>立即重启生效</button>
-                  </div>
                 </div>
               </div>
             </div>
@@ -903,10 +897,9 @@
           <span class="pb-cover-hint" data-icon="chevron-up"></span>
         </button>
         <div class="pb-meta">
-          <div class="pb-title" id="pbTitle">未在播放</div>
-          <div class="pb-artist" id="pbArtist">搜索一首喜欢的歌开始吧</div>
+          <div class="pb-artist" id="pbArtist">搜索一首歌开始吧</div>
         </div>
-        <button class="pb-icon-btn pb-heart" id="pbHeart" title="收藏 · 长按平台喜欢" aria-label="收藏（短按），平台喜欢（长按）" data-icon="heart"></button>
+        <button class="pb-icon-btn pb-heart" id="pbHeart" title="短按收藏（黄心）· 双击平台喜欢（红心）· 长按两者都有（绿心）" aria-label="短按收藏，双击平台喜欢，长按两者都有" data-icon="heart"></button>
       </div>
 
       <div class="pb-center">
@@ -950,10 +943,6 @@
 
     <header class="np-top" id="npTop">
       <button class="np-collapse" id="npCollapse" title="收起 (Esc)" data-icon="chevron-down-lg"></button>
-      <div class="np-top-center">
-        <span class="np-top-pulse" id="npTopPulse"><i></i><i></i><i></i></span>
-        <span class="np-top-label">正在播放</span>
-      </div>
       <div class="np-win win-controls" id="npWin">
         <button data-win="min" title="最小化" data-icon="minimize"></button>
         <button data-win="max" title="最大化" id="npWinMaxBtn" data-icon="maximize"></button>
@@ -989,7 +978,7 @@
           </div>
           <div class="np-extra">
             <div class="np-extra-icons">
-              <button id="npHeart" class="np-heart" data-icon="heart" title="短按收藏 · 长按我喜欢"></button>
+              <button id="npHeart" class="np-heart" data-icon="heart" title="短按收藏（黄心）· 双击平台喜欢（红心）· 长按两者都有（绿心）"></button>
               <button id="npComments" class="np-cmt-btn" data-icon="comment" title="歌曲评论"></button>
               <button id="npDownload" data-icon="download" title="下载"></button>
               <button id="npInfo" class="np-info-btn" data-icon="info" title="歌曲信息"></button>
@@ -1033,7 +1022,7 @@
           <button class="np-hud-btn np-hud-play" id="npFPlay" type="button" title="播放 / 暂停" aria-label="播放 / 暂停" data-icon="play"></button>
           <button class="np-hud-btn" id="npFNext" type="button" title="下一首" aria-label="下一首" data-icon="next"></button>
           <span class="np-hud-sep" aria-hidden="true"></span>
-          <button class="np-hud-btn np-hud-heart" id="npFHeart" type="button" title="短按收藏 · 长按我喜欢" aria-label="收藏 / 喜欢" aria-pressed="false" data-icon="heart"></button>
+          <button class="np-hud-btn np-hud-heart" id="npFHeart" type="button" title="短按收藏（黄心）· 双击平台喜欢（红心）· 长按两者都有（绿心）" aria-label="短按收藏，双击平台喜欢，长按两者都有" aria-pressed="false" data-icon="heart"></button>
         </div>
       </div>
     </div>
@@ -1077,7 +1066,7 @@
           <span class="np-side-cap">字号</span>
           <div class="np-step-ctl">
             <button class="np-step-btn" id="npLtSizeDown" type="button" title="减小歌词字号" aria-label="减小歌词字号">−</button>
-            <label class="np-num-wrap"><input type="number" class="np-num-input" id="npLtSizeInput" min="50" max="140" step="2" value="90" inputmode="numeric" aria-label="歌词字号（50%–140%）"><span>%</span></label>
+            <label class="np-num-wrap"><input type="text" class="np-num-input" id="npLtSizeInput" min="50" max="140" step="2" value="90" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" aria-label="歌词字号（50%–140%）"><span>%</span></label>
             <button class="np-step-btn" id="npLtSizeUp" type="button" title="增大歌词字号" aria-label="增大歌词字号">+</button>
           </div>
         </div>

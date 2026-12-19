@@ -6,3 +6,6 @@ release/*.zip
 预览图/
 .DS_Store
 Thumbs.db
+
+tools/audio-host/bin/ffmpeg.exe
+

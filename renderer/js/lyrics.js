@@ -197,7 +197,7 @@
       this.syncModeClass();
       this.container.classList.remove('is-empty');
       if (!this.lines.length) {
-        this.setMessage('暂无歌词', '这首歌暂时没有可用的歌词');
+        this.setMessage('纯音乐，无歌词，享受旋律的优美吧', '');
         return;
       }
       const frag = document.createDocumentFragment();

@@ -13,7 +13,13 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const lyricMatch = require('./lyric-match');
 
-const AUDIO_EXTS = new Set(['.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.opus']);
+// v5.39：新增母带 / 高规格本地格式（DSD / APE / WV / AIFF / ALAC / MKA / TAK / TTA / WMA / MPC）
+const AUDIO_EXTS = new Set([
+  '.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.opus', '.oga',
+  '.dsf', '.dff', '.ape', '.wv', '.aiff', '.aif', '.alac', '.mka', '.tak', '.tta', '.wma', '.mpc', '.ofr', '.caf',
+]);
+const DSD_EXTS = new Set(['.dsf', '.dff']);
+const MASTER_EXTS = new Set(['.dsf', '.dff', '.ape', '.wv', '.aiff', '.aif', '.alac', '.flac', '.wav', '.mka', '.tak', '.tta', '.caf']);
 const IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.webp'];
 const SKIP_DIRS = new Set(['system volume information', '$recycle.bin', 'node_modules', '.git', '.svn', 'recycler', 'windows', 'program files', 'program files (x86)']);
 const MAX_DEPTH = 12;
@@ -64,6 +70,48 @@ function extFromFormat(fmt) {
 
 function cleanText(v) {
   return String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+}
+
+/** v5.39：读取 DSF / DFF 文件头里的采样率与时长（毫秒），解析失败返回 null */
+function readDsdHeader(filePath) {
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buf = Buffer.alloc(4096);
+    const n = fs.readSync(fd, buf, 0, 4096, 0);
+    if (n < 16) return null;
+    const magic = buf.toString('ascii', 0, 4);
+    // DSF: "DSD "，fmt 块在 28 字节处
+    if (magic === 'DSD ' && n >= 80 && buf.toString('ascii', 28, 32) === 'fmt ') {
+      const sampleRate = buf.readUInt32LE(56);
+      const sampleCount = Number(buf.readBigUInt64LE(64));
+      if (sampleRate > 0 && sampleCount > 0) return { sampleRate, duration: sampleCount / sampleRate };
+      return null;
+    }
+    // DFF / DSDIFF: "FRM8" ... "FS  " (采样率) / "CHNL"（声道数）/ "DSD " 块（64 位大端数据字节数）
+    if (magic === 'FRM8') {
+      let sampleRate = 0;
+      let channels = 2;
+      let dataBytes = 0;
+      for (let i = 0; i + 12 <= n; i++) {
+        const id = buf.toString('ascii', i, i + 4);
+        if (id === 'FS  ' && !sampleRate) sampleRate = buf.readUInt32BE(i + 12);
+        else if (id === 'CHNL' && channels === 2) channels = Math.max(1, buf.readUInt16BE(i + 12) || 2);
+        else if (id === 'DSD ' && !dataBytes) {
+          const hi = buf.readUInt32BE(i + 4);
+          const lo = buf.readUInt32BE(i + 8);
+          dataBytes = hi * 4294967296 + lo;
+        }
+        if (sampleRate && dataBytes) break;
+      }
+      if (sampleRate > 0 && dataBytes > 0) {
+        const duration = (dataBytes * 8) / sampleRate / channels;
+        if (duration > 0.2 && duration < 36000) return { sampleRate, duration };
+      }
+    }
+    return null;
+  } finally {
+    try { fs.closeSync(fd); } catch { /* ignore */ }
+  }
 }
 
 class LocalLibrary {
@@ -202,6 +250,8 @@ class LocalLibrary {
       bitrate: Number(t.bitrate) || 0,
       sampleRate: Number(t.sampleRate) || 0,
       lossless: !!t.lossless,
+      dsd: DSD_EXTS.has('.' + String(t.ext || '').toLowerCase()),
+      master: MASTER_EXTS.has('.' + String(t.ext || '').toLowerCase()),
       hasLyric: !!(ly.lrc || lp.lrc),
       lyricSource,
       matchSource: t.match && t.match.source ? t.match.source : null,
@@ -400,6 +450,17 @@ class LocalLibrary {
     } catch { /* 标签解析失败仍保留文件 */ }
 
     const nameInfo = parseFileName(filePath);
+    // v5.39：music-metadata 解析不了 DSD 头时，自己读 DSF / DFF 头拿采样率与时长
+    if ((!format.duration || !format.sampleRate) && DSD_EXTS.has('.' + ext)) {
+      try {
+        const d = readDsdHeader(filePath);
+        if (d) {
+          if (!format.sampleRate && d.sampleRate) format.sampleRate = d.sampleRate;
+          if (!format.duration && d.duration) format.duration = d.duration;
+          format.lossless = true;
+        }
+      } catch { /* ignore */ }
+    }
     const taggedTitle = cleanText(common.title);
     const artistList = Array.isArray(common.artists) ? common.artists.filter(Boolean) : [];
     const taggedArtist = cleanText(common.artist || artistList.join(' / '));
@@ -409,8 +470,9 @@ class LocalLibrary {
     const fromName = !taggedTitle;
     const album = cleanText(common.album);
     const duration = Math.round(Number(format.duration) || 0);
-    const bitrate = format.bitrate ? Math.round(format.bitrate / 1000) : 0;
     const sampleRate = Number(format.sampleRate) || 0;
+    let bitrate = format.bitrate ? Math.round(format.bitrate / 1000) : 0;
+    if (!bitrate && st.size && duration > 0) bitrate = Math.round((st.size * 8) / duration / 1000);
 
     const keepMatchCover = !!(old && old.coverSource === 'match' && this.hasCover(old));
     const keepMatchLyric = !!(old && old.lyricSource === 'match' && this._readIfNonEmpty(this.lyricCachePath(old.id)));
@@ -472,7 +534,7 @@ class LocalLibrary {
       mtimeMs: st.mtimeMs,
       bitrate,
       sampleRate,
-      lossless: !!format.lossless,
+      lossless: !!format.lossless || MASTER_EXTS.has('.' + ext) || DSD_EXTS.has('.' + ext),
       coverFile,
       coverSource,
       lyricSource,

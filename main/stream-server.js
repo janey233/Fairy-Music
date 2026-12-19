@@ -23,6 +23,15 @@ const AUDIO_MIME = {
   '.flac': 'audio/flac',
   '.ogg': 'audio/ogg',
   '.wav': 'audio/wav',
+  '.opus': 'audio/ogg',
+  '.oga': 'audio/ogg',
+  '.aiff': 'audio/aiff',
+  '.aif': 'audio/aiff',
+  '.ape': 'audio/x-ape',
+  '.wv': 'audio/x-wavpack',
+  '.dsf': 'audio/x-dsf',
+  '.dff': 'audio/x-dff',
+  '.mka': 'audio/x-matroska',
   '.mp4': 'video/mp4',
 };
 

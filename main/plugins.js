@@ -204,6 +204,22 @@ class PluginManager {
 
   /** 首次启动 / 升级时把应用自带的示例 / 内置插件复制到用户插件目录 */
   syncBuiltin() {
+    // v5.39：清理已下线的内置插件（纸面扁平主题），并把旧的主题风格设置回落到液态玻璃
+    const RETIRED = ['fairy-theme-flat'];
+    for (const rid of RETIRED) {
+      try { fs.rmSync(path.join(this.baseDir, rid), { recursive: true, force: true }); } catch { /* ignore */ }
+      const s = this.store.get('settings') || {};
+      let dirty = false;
+      if (s.pluginsEnabled && Object.prototype.hasOwnProperty.call(s.pluginsEnabled, rid)) {
+        delete s.pluginsEnabled[rid];
+        dirty = true;
+      }
+      if (!s.themeStyle || s.themeStyle === 'flat') {
+        s.themeStyle = 'glass';
+        dirty = true;
+      }
+      if (dirty) this.store.set('settings', s);
+    }
     if (!this.builtinDir || !fs.existsSync(this.builtinDir)) return;
     let dirs = [];
     try { dirs = fs.readdirSync(this.builtinDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { return; }

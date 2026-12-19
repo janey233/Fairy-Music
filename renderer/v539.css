@@ -1,0 +1,527 @@
+/* ======================================================================
+ * v5.39 覆盖样式：三态心形 / 播放栏左侧排版 / 本地母带格式标记
+ * ====================================================================== */
+
+:root {
+  --heart-local: #ffcf3f;
+  --heart-platform: #ff4d6d;
+  --heart-both: #35d07f;
+}
+
+/* 1. 三态心形：黄=软件我收藏 / 红=平台我喜欢 / 绿=两者都有（统一走 JS 写入的 --like-color） */
+#playerbar .pb-heart.is-on,
+#playerbar .pb-heart.is-platform,
+#nowplaying .np-extra .np-heart.is-on,
+#nowplaying .np-extra .np-heart.is-platform,
+#nowplaying .np-wave-hud .np-hud-heart.is-on,
+#nowplaying .np-wave-hud .np-hud-heart.is-platform,
+.row-actions .row-fav.is-on,
+.row-actions .row-fav.is-platform {
+  color: var(--like-color, var(--heart-local)) !important;
+}
+#playerbar .pb-heart.is-on svg,
+#nowplaying .np-extra .np-heart.is-on svg,
+#nowplaying .np-wave-hud .np-hud-heart.is-on svg,
+.row-actions .row-fav.is-on svg,
+.row-actions .row-fav.is-platform svg {
+  fill: currentColor;
+  filter: none !important;
+}
+.row-actions .row-fav:not(.is-on):not(.is-platform):hover { color: var(--text); }
+
+/* 2. 底部播放栏左侧：仅封面 + 歌手名 + 心形，排版更宽松 */
+#playerbar .pb-left {
+  gap: 14px;
+  align-items: center;
+}
+#playerbar .pb-meta {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  gap: 2px;
+}
+#playerbar .pb-artist {
+  margin-top: 0;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--text, #fff);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 190px;
+}
+#playerbar .pb-heart {
+  flex: none;
+  margin-left: 2px;
+  width: 34px;
+  height: 34px;
+}
+
+/* 3. 本地母带格式标签（DSD / APE / WV / AIFF…） */
+.fmt-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  margin-right: 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.05em;
+  color: var(--text-2, rgba(255, 255, 255, 0.72));
+  background: rgba(127, 127, 127, 0.16);
+  vertical-align: middle;
+}
+.fmt-tag.is-dsd {
+  color: #fff;
+  background: linear-gradient(135deg, #6a5cff, #2ea8ff);
+}
+
+/* 4. 托盘迷你面板心形：软件收藏改为黄心（与主界面一致） */
+.tray-panel .fav.is-on,
+html .fav.is-on { color: var(--heart-local, #ffcf3f); }
+
+/* 5. v5.39 首次启动功能指引 */
+.ob-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  background: radial-gradient(120% 100% at 50% 0%, rgba(8, 8, 12, 0.58), rgba(4, 4, 7, 0.78));
+  backdrop-filter: blur(16px) saturate(130%);
+  -webkit-backdrop-filter: blur(16px) saturate(130%);
+  animation: obFade .26s ease both;
+}
+.ob-layer.is-out { animation: obOut .2s ease both; }
+@keyframes obFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes obOut { to { opacity: 0; transform: scale(.985); } }
+.ob-card {
+  position: relative;
+  width: min(560px, calc(100vw - 48px));
+  padding: 22px 26px 22px;
+  border-radius: 28px;
+  color: var(--text, #fff);
+  background: linear-gradient(158deg, rgba(30, 30, 36, 0.92), rgba(14, 14, 18, 0.94));
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.5),
+    0 2px 8px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+  isolation: isolate;
+}
+.ob-card::before {
+  content: "";
+  position: absolute;
+  inset: -40% -30% auto;
+  height: 260px;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgba(var(--accent-rgb, 250, 45, 72), 0.28), transparent 72%);
+  filter: blur(18px);
+}
+html[data-theme="light"] .ob-card {
+  color: #17171d;
+  background: linear-gradient(158deg, rgba(255, 255, 255, 0.96), rgba(240, 241, 247, 0.97));
+  box-shadow:
+    0 24px 60px rgba(30, 30, 60, 0.24),
+    0 2px 8px rgba(30, 30, 60, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 0 0 1px rgba(40, 40, 70, 0.1);
+}
+.ob-top { display: flex; align-items: center; justify-content: space-between; }
+.ob-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  color: var(--accent-hi, var(--accent, #ff5f73));
+  background: rgba(var(--accent-rgb, 250, 45, 72), 0.14);
+}
+.ob-skip {
+  height: 30px; padding: 0 14px;
+  border-radius: 999px;
+  border: 0; cursor: pointer;
+  font: inherit; font-size: 12.5px; font-weight: 600;
+  color: var(--text-2, rgba(255, 255, 255, 0.62));
+  background: rgba(127, 127, 140, 0.12);
+  transition: background .18s ease, color .18s ease;
+}
+.ob-skip:hover { color: var(--text, #fff); background: rgba(127, 127, 140, 0.22); }
+html[data-theme="light"] .ob-skip { color: rgba(28, 28, 40, 0.62); }
+html[data-theme="light"] .ob-skip:hover { color: #17171d; }
+.ob-art {
+  width: 64px; height: 64px;
+  margin: 18px auto 0;
+  border-radius: 20px;
+  display: flex; align-items: center; justify-content: center;
+  color: #fff;
+  background: linear-gradient(140deg, var(--accent-hi, var(--accent, #ff6a7d)), var(--accent, #fa2d48));
+  box-shadow: 0 10px 26px rgba(var(--accent-rgb, 250, 45, 72), 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+.ob-art svg { width: 32px; height: 32px; }
+.ob-count {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: .12em;
+  color: var(--text-2, rgba(255, 255, 255, 0.52));
+  font-variant-numeric: tabular-nums;
+}
+.ob-title {
+  margin: 6px 0 0;
+  text-align: center;
+  font-size: 23px;
+  font-weight: 750;
+  letter-spacing: .01em;
+  color: var(--text, #fff);
+}
+.ob-desc {
+  margin: 10px auto 0;
+  max-width: 440px;
+  text-align: center;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--text-2, rgba(255, 255, 255, 0.68));
+}
+html[data-theme="light"] .ob-desc, html[data-theme="light"] .ob-count { color: rgba(28, 28, 40, 0.62); }
+html[data-theme="light"] .ob-title { color: #17171d; }
+.ob-tips {
+  list-style: none;
+  margin: 16px auto 0;
+  padding: 0;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ob-tips li {
+  position: relative;
+  padding: 9px 14px 9px 32px;
+  border-radius: 14px;
+  font-size: 12.8px;
+  line-height: 1.55;
+  color: var(--text, #fff);
+  background: rgba(127, 127, 140, 0.11);
+}
+.ob-tips li::before {
+  content: "";
+  position: absolute;
+  left: 14px; top: 50%;
+  width: 7px; height: 7px;
+  margin-top: -3.5px;
+  border-radius: 50%;
+  background: var(--accent, #fa2d48);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb, 250, 45, 72), 0.2);
+}
+html[data-theme="light"] .ob-tips li { background: rgba(20, 20, 40, 0.055); }
+.ob-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 20px;
+}
+.ob-dots { display: flex; align-items: center; gap: 6px; }
+.ob-dot {
+  width: 7px; height: 7px;
+  border-radius: 99px;
+  background: rgba(127, 127, 140, 0.32);
+  transition: width .22s ease, background .22s ease;
+}
+.ob-dot.is-on { width: 22px; background: var(--accent, #fa2d48); }
+.ob-nav { display: flex; align-items: center; gap: 8px; }
+.ob-btn {
+  height: 36px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: transform .15s ease, filter .16s ease, background .16s ease;
+}
+.ob-btn:active { transform: scale(.96); }
+.ob-btn.ghost {
+  color: var(--text, #fff);
+  background: rgba(127, 127, 140, 0.14);
+}
+.ob-btn.ghost:hover { background: rgba(127, 127, 140, 0.24); }
+.ob-btn.primary {
+  color: #fff;
+  background: linear-gradient(135deg, var(--accent-hi, var(--accent, #ff6a7d)), var(--accent, #fa2d48));
+  box-shadow: 0 6px 16px rgba(var(--accent-rgb, 250, 45, 72), 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+.ob-btn.primary:hover { filter: brightness(1.07); }
+html[data-theme="light"] .ob-btn.ghost { color: #17171d; background: rgba(20, 20, 40, 0.07); }
+html[data-theme="light"] .ob-btn.ghost:hover { background: rgba(20, 20, 40, 0.12); }
+.ob-card.is-step .ob-art,
+.ob-card.is-step .ob-title,
+.ob-card.is-step .ob-desc,
+.ob-card.is-step .ob-tips { animation: obStepIn .32s cubic-bezier(.22, 1, .36, 1) both; }
+.ob-card.is-step .ob-title { animation-delay: .03s; }
+.ob-card.is-step .ob-desc { animation-delay: .06s; }
+.ob-card.is-step .ob-tips { animation-delay: .09s; }
+@keyframes obStepIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 6. v5.39 沉浸歌词页：去掉顶部「正在播放」与所有分隔线，更沉浸 */
+#npTop .np-top-center,
+#npTop .np-top-pulse,
+#npTop .np-top-label { display: none !important; }
+#nowplaying #npTop,
+.np-top {
+  border: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+.np-top::before,
+.np-top::after { display: none !important; content: none !important; }
+#nowplaying .np-top-sep,
+#nowplaying .np-top-src { display: none !important; }
+
+/* 7. v5.39 无歌词空态在所有行数模式下都垂直水平居中（修复多段模式下跑到最上方） */
+#nowplaying .np-lyrics.is-empty .lyrics-inner,
+#nowplaying .np-lyrics.lyrics-single.is-empty .lyrics-inner,
+#nowplaying .np-lyrics.lyrics-three.is-empty .lyrics-inner,
+#nowplaying .np-lyrics.lyrics-multi.is-empty .lyrics-inner {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  height: 100% !important;
+  padding: 0 24px !important;
+  transform: none !important;
+  opacity: 1 !important;
+}
+#nowplaying .np-lyrics.is-empty .lyrics-empty {
+  margin: 0 auto;
+  max-width: 520px;
+}
+#nowplaying .np-lyrics.is-empty .le-title {
+  font-size: clamp(18px, 1.8vw, 24px);
+  white-space: normal;
+  text-align: center;
+}
+
+/* 8. v5.39 数字栏步骤控件：对齐居中，可在数字栏直接输入 */
+#nowplaying .np-side-tools .np-side-row .np-step-ctl {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 29px minmax(0, 1fr) 29px;
+  align-items: center;
+  gap: 6px;
+}
+#nowplaying .np-side-tools .np-num-wrap {
+  width: auto;
+  min-width: 0;
+  height: 29px;
+  padding: 0 8px 0 10px;
+  justify-content: center;
+  cursor: text;
+}
+#nowplaying .np-num-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: center;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+  caret-color: #fff;
+}
+#nowplaying .np-num-wrap span { flex: 0 0 auto; margin-left: 1px; }
+.num-step-input {
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* 9. v5.39 去掉主界面播放栏 / 歌词页 / 列表行图标按钮的焦点框位（非沉浸框） */
+#playerbar button:focus,
+#playerbar button:focus-visible,
+#playerbar .pb-heart:focus,
+#playerbar .pb-heart:focus-visible,
+#nowplaying button:focus,
+#nowplaying button:focus-visible,
+.row-actions button:focus,
+.row-actions button:focus-visible,
+.tray-panel button:focus-visible {
+  outline: none !important;
+}
+#playerbar .pb-heart:focus,
+#playerbar .pb-heart:focus-visible {
+  box-shadow: none !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+#playerbar .pb-heart::after { display: none !important; content: none !important; }
+
+/* ----------------------------------------------------------------------
+ * 10. v5.39 液态玻璃：整体更清透，纯黑 / 纯白透明，不加任何杂色
+ * ---------------------------------------------------------------------- */
+html[data-theme="dark"]:not([data-glass="off"]) {
+  --lg-fill: rgba(14, 15, 18, 0.28);
+  --lg-fill-pill: rgba(18, 19, 23, 0.32);
+  --lg-fill-float: rgba(12, 13, 16, 0.5);
+  --lg-fill-btn: rgba(20, 21, 25, 0.26);
+  --glass-panel: rgba(16, 17, 20, 0.3);
+  --glass-panel-2: rgba(24, 25, 29, 0.42);
+  --sidebar-bg: rgba(13, 14, 17, 0.3);
+  --player-bg: rgba(13, 14, 17, 0.3);
+  --glass-strong: rgba(15, 16, 19, 0.48);
+  --surface-1: rgba(19, 20, 24, 0.5);
+  --surface-2: rgba(25, 26, 31, 0.64);
+  --card: rgba(19, 20, 24, 0.5);
+  --card-2: rgba(25, 26, 31, 0.64);
+}
+html[data-theme="light"]:not([data-glass="off"]) {
+  --lg-fill: rgba(255, 255, 255, 0.22);
+  --lg-fill-pill: rgba(255, 255, 255, 0.32);
+  --lg-fill-float: rgba(255, 255, 255, 0.52);
+  --lg-fill-btn: rgba(255, 255, 255, 0.24);
+  --lg-spec: rgba(255, 255, 255, 0.42);
+  --glass-panel: rgba(255, 255, 255, 0.2);
+  --glass-panel-2: rgba(255, 255, 255, 0.34);
+  --sidebar-bg: rgba(255, 255, 255, 0.22);
+  --player-bg: rgba(255, 255, 255, 0.22);
+  --glass-strong: rgba(255, 255, 255, 0.38);
+}
+
+/* ----------------------------------------------------------------------
+ * 11. v5.39 亮色主题：降低泛白 / 文字过曝（去掉高亮白底白字的叠加）
+ * ---------------------------------------------------------------------- */
+html[data-theme="light"] #nowplaying.np,
+html[data-theme="light"] #nowplaying.np .lyric-line,
+html[data-theme="light"] #nowplaying.np .lyric-line.active,
+html[data-theme="light"] #nowplaying.np .np-titles h2,
+html[data-theme="light"] #nowplaying.np .np-artist,
+html[data-theme="light"] #nowplaying.np .np-album,
+html[data-theme="light"] #nowplaying.np .np-times span,
+html[data-theme="light"] #nowplaying.np .lyrics-empty .le-title {
+  color: #ffffff !important;
+  text-shadow: none !important;
+}
+html[data-theme="light"] #nowplaying.np .lyric-line { color: rgba(255, 255, 255, 0.58) !important; }
+html[data-theme="light"] #nowplaying.np .lyric-line.active { color: #ffffff !important; }
+html[data-theme="light"] #nowplaying.np .np-artist,
+html[data-theme="light"] #nowplaying.np .np-album,
+html[data-theme="light"] #nowplaying.np .np-times span { color: rgba(255, 255, 255, 0.72) !important; }
+html[data-theme="light"] #nowplaying.np .lyrics-empty .le-desc { color: rgba(255, 255, 255, 0.62) !important; }
+/* 浅色主题下歌词页的浮层控件保持深色玻璃 + 白字，不再被浅色令牌提白 */
+html[data-theme="light"] #nowplaying.np {
+  --lg-fill: rgba(18, 20, 25, 0.34);
+  --lg-fill-pill: rgba(15, 17, 22, 0.42);
+  --lg-fill-float: rgba(14, 16, 21, 0.58);
+  --lg-fill-btn: rgba(255, 255, 255, 0.08);
+  --lg-spec: rgba(255, 255, 255, 0.22);
+  --lg-line: rgba(255, 255, 255, 0.2);
+  --lg-line-strong: rgba(255, 255, 255, 0.34);
+}
+html[data-theme="light"] #nowplaying.np .np-side-panel {
+  color: #ffffff !important;
+  background: linear-gradient(158deg, rgba(22, 23, 28, 0.86), rgba(12, 13, 17, 0.9)) !important;
+}
+html[data-theme="light"] #nowplaying.np .np-side-panel :is(.qp-title, .np-side-chip, .np-side-chip b, .np-side-chip small, .np-side-val, .np-side-toggle, .np-step-btn, .np-num-input, .qp-count) {
+  color: #ffffff !important;
+}
+html[data-theme="light"] #nowplaying.np .np-side-panel :is(.np-side-cap, .np-num-wrap span) { color: rgba(255, 255, 255, 0.56) !important; }
+html[data-theme="light"] #nowplaying.np .np-side-panel .np-ruby-seg button { color: rgba(255, 255, 255, 0.6) !important; }
+html[data-theme="light"] #nowplaying.np .np-side-panel .np-ruby-seg button.active { color: #ffffff !important; background: rgba(255, 255, 255, 0.2) !important; }
+html[data-theme="light"] #nowplaying.np .np-side-panel .np-side-chip { background: rgba(255, 255, 255, 0.08) !important; border-color: rgba(255, 255, 255, 0.14) !important; }
+html[data-theme="light"] #nowplaying.np .np-side-panel .np-side-chip.is-on { background: rgba(255, 255, 255, 0.2) !important; }
+html[data-theme="light"] #playerbar .pb-artist { color: var(--text, #17171d) !important; }
+
+/* ----------------------------------------------------------------------
+ * 12. v5.39 所有主题（含 Poweramp 皮肤）的歌词页背景都随封面变色渲染
+ * ---------------------------------------------------------------------- */
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np {
+  --pa-text: #ffffff;
+  --pa-text2: rgba(255, 255, 255, 0.72);
+  --pa-border: rgba(255, 255, 255, 0.14);
+  --pa-card: rgba(255, 255, 255, 0.09);
+  --pa-bg: transparent;
+  --pa-bg2: rgba(14, 15, 20, 0.92);
+  color: #ffffff !important;
+  background: #08080c !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-backdrop {
+  background: #08080c !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-bg {
+  opacity: 0.92 !important;
+  filter: blur(58px) saturate(1.35) brightness(0.46) !important;
+  mix-blend-mode: normal !important;
+  transform: scale(1.2) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-bg:not(.is-front) { opacity: 0 !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-veil {
+  display: block !important;
+  opacity: 1 !important;
+  background:
+    radial-gradient(92% 84% at 50% 6%, hsl(var(--np-c1) / 0.36), hsl(var(--np-c1) / 0.12) 44%, transparent 72%),
+    radial-gradient(82% 74% at 88% 94%, hsl(var(--np-c2) / 0.16), transparent 72%),
+    linear-gradient(to bottom, rgba(8, 8, 11, 0.42) 0%, rgba(8, 8, 11, 0.2) 36%, rgba(8, 8, 11, 0.38) 70%, rgba(8, 8, 11, 0.74) 100%) !important;
+  backdrop-filter: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-flow {
+  display: block !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-vignette {
+  display: block !important;
+  opacity: 0.65 !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-art-shadow {
+  display: block !important;
+  opacity: 0.45 !important;
+  background: radial-gradient(closest-side, rgba(var(--np-c1-rgb), 0.34), transparent) !important;
+  filter: blur(10px);
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-art-shadow::after { display: none !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .lyric-line.active,
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .lyric-line.is-active {
+  color: #ffffff !important;
+  text-shadow: 0 0 24px hsl(var(--np-c1) / 0.45) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-lyrics .lyrics-empty,
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .lyrics-empty .le-title {
+  color: #ffffff !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .lyrics-empty .le-desc { color: rgba(255, 255, 255, 0.62) !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .queue-panel {
+  background: rgba(14, 15, 20, 0.92) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-panel :is(.qp-title, .np-side-chip, .np-side-val, .np-side-toggle, .np-step-btn, .np-num-input, .qp-count, .np-side-chip b, .np-side-chip small) {
+  color: #ffffff !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-panel :is(.np-side-cap, .np-num-wrap span) { color: rgba(255, 255, 255, 0.56) !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-panel .np-ruby-seg button { color: rgba(255, 255, 255, 0.6) !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-panel .np-ruby-seg button.active { color: #ffffff !important; background: rgba(255, 255, 255, 0.2) !important; }
+
+/* 三态心形在 Poweramp 皮肤下也保持黄 / 红 / 绿语义色，不被皮肤强调色覆盖 */
+html[data-fairy-theme-kind="poweramp"] .row-actions .row-fav.is-on,
+html[data-fairy-theme-kind="poweramp"] .row-actions .row-fav.is-platform {
+  color: var(--like-color, var(--heart-local)) !important;
+}
+html[data-fairy-theme-kind="poweramp"] .row-actions .row-fav.is-on svg,
+html[data-fairy-theme-kind="poweramp"] .row-actions .row-fav.is-platform svg {
+  fill: currentColor !important;
+  filter: none !important;
+}
+/* 被 hidden 属性标记的按钮在任何布局规则下都必须真正隐藏（如未安装热补丁时的「移除热补丁」） */
+[hidden] { display: none !important; }

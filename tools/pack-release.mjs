@@ -121,8 +121,25 @@ const IGNORE = [
   '^/node_modules/zlibjs/(test|src|Gruntfile\\.js|package-lock\\.json)($|/)',
   '^/node_modules/kuromoji/.*\\.map$',
   '^/node_modules/.*/\\.github($|/)',
+  // v5.39：ffmpeg 转码器单独复制到 resources/bin，不再重复打进 app.asar
+  '^/node_modules/@ffmpeg-installer($|/)',
   '\\.(md|markdown|ts|map)$',
 ];
+
+// v5.39：准备母带格式转码器 ffmpeg.exe（从 node_modules 复制到 extra-resource 的 bin 目录；git 忽略该二进制）
+try {
+  const ffSrc = path.join(ROOT, 'node_modules', '@ffmpeg-installer', 'win32-x64', 'ffmpeg.exe');
+  const ffDst = path.join(ROOT, 'tools', 'audio-host', 'bin', 'ffmpeg.exe');
+  if (fs.existsSync(ffSrc)) {
+    fs.mkdirSync(path.dirname(ffDst), { recursive: true });
+    let need = true;
+    try { need = fs.statSync(ffDst).size !== fs.statSync(ffSrc).size; } catch { /* 不存在 */ }
+    if (need) fs.copyFileSync(ffSrc, ffDst);
+    log('已准备母带转码器 ffmpeg.exe');
+  } else {
+    log('提示：未找到 @ffmpeg-installer/win32-x64，安装包将不含母带格式转码器');
+  }
+} catch (e) { log('准备 ffmpeg 失败:', e.message || e); }
 
 const tmpDir = path.join(os.tmpdir(), 'fairy-pack-tmp');
 fs.mkdirSync(tmpDir, { recursive: true });

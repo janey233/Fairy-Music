@@ -12,6 +12,7 @@ const { Store, normalizeSettings, DEFAULTS } = require('./store');
 const { DownloadManager } = require('./downloader');
 const { providers } = require('./providers');
 const { AudioHost } = require('./audio-host');
+const { Transcoder } = require('./transcoder');
 const { Accounts } = require('./accounts');
 const { PLATFORMS } = require('./quality');
 const { PLATFORM_TRAY, PLATFORM_BY_ID } = require('./tray-menu');
@@ -38,6 +39,10 @@ let trayPanelLastHideAt = 0;
 let trayPanelBlurHideAt = 0;
 let trayPanelPin = false;
 let trayPanelPending = false;
+/* v5.39：桌面悬浮小组件（后台托盘时显示的播放控制条窗口） */
+let widgetWin = null;
+let widgetDismissed = false;
+let widgetMoveTimer = 0;
 let appQuitting = false;
 let inBackground = false;
 let bgReason = '';
@@ -56,6 +61,8 @@ let trayPlayback = {
   favorited: false,
   desktopLyric: false,
   cover: '',
+  volume: 85,
+  muted: false,
 };
 let lyricLocked = false;
 let lyricUnlockHot = false; // v5.15：锁定状态下指针是否正悬停在歌词旁的解锁小按钮上
@@ -65,6 +72,7 @@ let store = null;
 let streamServer = null;
 let downloader = null;
 let audioHost = null;
+let transcoder = null;
 let accounts = null;
 let plugins = null;
 let updater = null;
@@ -203,6 +211,139 @@ function pushTrayPanelState() {
   try { trayPanel.webContents.send('trayPanel:state', buildTrayPanelState()); } catch { /* ignore */ }
 }
 
+/* ---------------- v5.39：桌面悬浮小组件 ---------------- */
+const WIDGET_W = 360;
+const WIDGET_H = 138;
+
+function widgetEnabled() {
+  const s = (store && store.get('settings')) || {};
+  return s.desktopWidget === true;
+}
+
+function buildWidgetState() {
+  const base = buildTrayPanelState();
+  const s = (store && store.get('settings')) || {};
+  const op = Number(s.widgetOpacity);
+  return {
+    playback: {
+      ...base.playback,
+      volume: Math.max(0, Math.min(100, Math.round(Number(trayPlayback.volume) || 0))),
+      muted: !!trayPlayback.muted,
+    },
+    theme: base.theme,
+    accent: base.accent,
+    opacity: Number.isFinite(op) ? Math.max(0.55, Math.min(1, op)) : 1,
+  };
+}
+
+function pushWidgetState() {
+  if (!widgetWin || widgetWin.isDestroyed()) return;
+  try { widgetWin.webContents.send('widget:state', buildWidgetState()); } catch { /* ignore */ }
+}
+
+function widgetSavedPos() {
+  const s = (store && store.get('settings')) || {};
+  const b = s.widgetBounds;
+  if (b && Number.isFinite(b.x) && Number.isFinite(b.y)) return { x: Math.round(b.x), y: Math.round(b.y) };
+  return null;
+}
+
+function saveWidgetBounds() {
+  if (!widgetWin || widgetWin.isDestroyed() || !store) return;
+  try {
+    const b = widgetWin.getBounds();
+    const s = store.get('settings');
+    s.widgetBounds = { x: b.x, y: b.y };
+    store.set('settings', s);
+  } catch { /* ignore */ }
+}
+
+function ensureWidget() {
+  if (widgetWin && !widgetWin.isDestroyed()) return widgetWin;
+  const disp = screen.getPrimaryDisplay();
+  const wa = disp.workArea;
+  const saved = widgetSavedPos();
+  let x = saved ? saved.x : wa.x + wa.width - WIDGET_W - 24;
+  let y = saved ? saved.y : wa.y + wa.height - WIDGET_H - 24;
+  // 保证窗口完全落在某个显示器工作区内（换显示器 / 改分辨率后仍可见）
+  try {
+    const d = screen.getDisplayNearestPoint({ x: x + WIDGET_W / 2, y: y + WIDGET_H / 2 });
+    const a = d.workArea;
+    x = Math.max(a.x, Math.min(x, a.x + a.width - WIDGET_W));
+    y = Math.max(a.y, Math.min(y, a.y + a.height - WIDGET_H));
+  } catch {
+    x = Math.max(wa.x, Math.min(x, wa.x + wa.width - WIDGET_W));
+    y = Math.max(wa.y, Math.min(y, wa.y + wa.height - WIDGET_H));
+  }
+  widgetWin = new BrowserWindow({
+    width: WIDGET_W,
+    height: WIDGET_H,
+    x,
+    y,
+    show: false,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: false,
+    backgroundColor: '#00000000',
+    title: 'Fairy Music',
+    webPreferences: {
+      preload: path.join(__dirname, 'widget-preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      backgroundThrottling: false,
+      spellcheck: false,
+    },
+  });
+  try { widgetWin.setAlwaysOnTop(true, 'floating'); } catch { /* ignore */ }
+  try { const st = (store && store.get('settings')) || {}; const op = Number(st.widgetOpacity); if (Number.isFinite(op)) widgetWin.setOpacity(Math.max(0.55, Math.min(1, op))); } catch { /* ignore */ }
+  widgetWin.on('move', () => {
+    clearTimeout(widgetMoveTimer);
+    widgetMoveTimer = setTimeout(saveWidgetBounds, 260);
+  });
+  widgetWin.on('close', (e) => {
+    if (appQuitting) return;
+    e.preventDefault();
+    hideWidget();
+  });
+  widgetWin.on('closed', () => { widgetWin = null; });
+  widgetWin.loadFile(path.join(__dirname, '..', 'renderer', 'widget.html'));
+  return widgetWin;
+}
+
+function showWidget() {
+  if (appQuitting || !widgetEnabled()) return;
+  const w = ensureWidget();
+  const reveal = () => {
+    if (!widgetWin || widgetWin.isDestroyed() || appQuitting) return;
+    if (!widgetEnabled() || !inBackground || widgetDismissed) return;
+    pushWidgetState();
+    try {
+      widgetWin.showInactive();
+      widgetWin.setAlwaysOnTop(true, 'floating');
+    } catch { /* ignore */ }
+  };
+  if (w.webContents && w.webContents.isLoading()) {
+    let done = false;
+    const once = () => { if (done) return; done = true; reveal(); };
+    try { w.webContents.once('did-finish-load', once); } catch { /* ignore */ }
+    setTimeout(once, 700);
+  } else reveal();
+}
+
+function hideWidget() {
+  if (!widgetWin || widgetWin.isDestroyed()) return;
+  if (widgetWin.isVisible()) {
+    try { widgetWin.hide(); } catch { /* ignore */ }
+  }
+}
+
 function applyTrayMenu() {
   trayMenuTimer = 0;
   if (!tray || appQuitting) return;
@@ -214,6 +355,7 @@ function applyTrayMenu() {
   if (tip.length > 120) tip = tip.slice(0, 119) + '…';
   try { tray.setToolTip(tip); } catch { /* ignore */ }
   pushTrayPanelState();
+  pushWidgetState();
 }
 
 function refreshTrayMenu() {
@@ -455,6 +597,8 @@ function maybeShowTrayHint() {
 function showMainWindow() {
   if (!win || win.isDestroyed()) return;
   trayPanelBlurHideAt = 0;
+  widgetDismissed = false;
+  hideWidget();
   hideTrayPanel();
   try { if (win.isMinimized()) win.restore(); } catch { /* ignore */ }
   try {
@@ -486,6 +630,7 @@ function appPids() {
   try { if (win && !win.isDestroyed()) set.add(win.webContents.getOSProcessId()); } catch { /* ignore */ }
   try { if (lyricWin && !lyricWin.isDestroyed()) set.add(lyricWin.webContents.getOSProcessId()); } catch { /* ignore */ }
   try { if (trayPanel && !trayPanel.isDestroyed()) set.add(trayPanel.webContents.getOSProcessId()); } catch { /* ignore */ }
+  try { if (widgetWin && !widgetWin.isDestroyed()) set.add(widgetWin.webContents.getOSProcessId()); } catch { /* ignore */ }
   try {
     if (audioHost && audioHost.proc && Number.isInteger(audioHost.proc.pid)) set.add(audioHost.proc.pid);
   } catch { /* ignore */ }
@@ -547,6 +692,7 @@ function enterBackground(reason) {
   inBackground = true;
   const why = reason || 'background';
   bgReason = why;
+  widgetDismissed = false;
   const s = (store && store.get('settings')) || {};
   const lowMemory = s.backgroundLowMemory !== false;
   // 只有收进托盘（窗口完全隐藏）才整页 display:none；最小化到任务栏时保留窗口缩略图，仅暂停动画 / 玻璃并清理缓存
@@ -570,6 +716,11 @@ function enterBackground(reason) {
     bgTrimTimer = setTimeout(() => { if (inBackground) trimWorkingSets(); }, 1400);
     bgTrimTimer2 = setTimeout(() => { if (inBackground) trimWorkingSets(); }, 4200);
   }
+  // v5.39：开启桌面悬浮小组件插件后，软件退到后台托盘时在桌面上悬浮播放控制条
+  if (widgetEnabled() && !widgetDismissed) {
+    if (why === 'tray') setTimeout(() => { if (inBackground && !widgetDismissed) showWidget(); }, 160);
+    else showWidget();
+  }
   refreshTrayMenu();
 }
 
@@ -578,6 +729,7 @@ function exitBackground(reason) {
   if (!inBackground) return;
   inBackground = false;
   bgReason = '';
+  hideWidget();
   clearTimeout(bgTrimTimer);
   clearTimeout(bgTrimTimer2);
   bgTrimTimer = 0;
@@ -606,6 +758,8 @@ function quitApp() {
   trayPanelDisposeTimer = 0;
   try { if (trayPanel && !trayPanel.isDestroyed()) trayPanel.destroy(); } catch { /* ignore */ }
   trayPanel = null;
+  try { if (widgetWin && !widgetWin.isDestroyed()) widgetWin.destroy(); } catch { /* ignore */ }
+  widgetWin = null;
   try { if (win && !win.isDestroyed()) win.close(); } catch { /* ignore */ }
   app.quit();
 }
@@ -684,6 +838,13 @@ async function bootstrap() {
   audioHost = new AudioHost(resolveHelperPath());
   audioHost.on('event', (ev) => {
     if (win && !win.isDestroyed()) win.webContents.send('audio:host-event', ev);
+  });
+  // v5.39：母带格式转码器（DSD / APE / WV / AIFF 等由 ffmpeg 转无损 FLAC 缓存）
+  transcoder = new Transcoder({
+    userData: app.getPath('userData'),
+    onEvent: (ev) => {
+      if (win && !win.isDestroyed()) win.webContents.send('local:transcode', ev);
+    },
   });
 
   accounts = new Accounts(store, (statuses) => {
@@ -1330,6 +1491,11 @@ function registerIpc() {
     store.set('settings', normalizeSettings(cur, DEFAULTS.settings));
     return ok({ update: updater.info() });
   });
+  h('update:auto', async (_e, feed) => {
+    const info = await updater.autoUpdate(feed);
+    try { streamServer.setRenderer({ overlayDir: updater.overlayDir(), bundledDir: path.join(__dirname, '..', 'renderer') }); } catch { /* ignore */ }
+    return ok({ update: info });
+  });
   h('update:check', async (_e, feed) => {
     if (feed !== undefined) {
       const raw = String(feed == null ? '' : feed).trim().slice(0, 400);
@@ -1505,8 +1671,23 @@ function registerIpc() {
       if (!song.filePath || !fs.existsSync(song.filePath)) {
         throw Object.assign(new Error('本地文件不存在，可能已被移动或删除'), { code: 'MISSING' });
       }
-      const url = streamServer.registerFile(song.filePath);
-      return ok({ stream: { url, ext: path.extname(song.filePath).slice(1).toLowerCase(), quality: '本地文件', qualityTier: 'local', requestedTier: 'local', fallback: false, qualityDetail: '已下载到本地' } });
+      const srcExt = path.extname(song.filePath).slice(1).toLowerCase();
+      let url;
+      let ext = srcExt;
+      let quality = '本地文件';
+      let qualityDetail = '已下载到本地';
+      if (transcoder && !transcoder.isNative(song.filePath)) {
+        // v5.39：DSD / APE / WV / AIFF 等浏览器内核无法直接解码的母带格式 → 转码为无损 FLAC 缓存
+        const t = await transcoder.prepare(song.filePath);
+        url = streamServer.registerFile(t.filePath);
+        ext = t.ext || 'flac';
+        const label = Transcoder.extLabel(srcExt);
+        quality = t.cached ? `${label} · 已解码缓存` : `${label} · 无损解码`;
+        qualityDetail = `${label} 母带 → 无损 FLAC`;
+      } else {
+        url = streamServer.registerFile(song.filePath);
+      }
+      return ok({ stream: { url, ext, quality, qualityTier: 'local', requestedTier: 'local', fallback: false, qualityDetail } });
     }
     const p = providers[song.platform];
     if (!p) throw new Error('不支持的平台');
@@ -2069,6 +2250,57 @@ function registerIpc() {
     return ok();
   });
 
+  /* v5.39：桌面悬浮小组件 IPC（插件通过 window.sona.widget 调用；仅接受小组件窗口自身发来的控制） */
+  h('widget:setEnabled', (e, on) => {
+    const s = store.get('settings');
+    s.desktopWidget = !!on;
+    store.set('settings', s);
+    if (!on) { widgetDismissed = false; hideWidget(); }
+    else if (inBackground && !widgetDismissed) showWidget();
+    else if (!win || win.isDestroyed() || !win.isVisible()) { inBackground = true; showWidget(); }
+    return ok({ enabled: !!on });
+  });
+  h('widget:setOptions', (e, opts) => {
+    const s = store.get('settings');
+    const o = opts && typeof opts === 'object' ? opts : {};
+    if (o.opacity != null) {
+      const op = Math.max(0.55, Math.min(1, Number(o.opacity)));
+      if (Number.isFinite(op)) {
+        s.widgetOpacity = op;
+        store.set('settings', s);
+        if (widgetWin && !widgetWin.isDestroyed()) { try { widgetWin.setOpacity(op); } catch { /* ignore */ } }
+      }
+    }
+    if (o.resetPos) {
+      delete s.widgetBounds;
+      store.set('settings', s);
+      if (widgetWin && !widgetWin.isDestroyed()) {
+        try { widgetWin.setBounds({ width: WIDGET_W, height: WIDGET_H, x: screen.getPrimaryDisplay().workArea.x + screen.getPrimaryDisplay().workArea.width - WIDGET_W - 24, y: screen.getPrimaryDisplay().workArea.y + screen.getPrimaryDisplay().workArea.height - WIDGET_H - 24 }); } catch { /* ignore */ }
+      }
+    }
+    pushWidgetState();
+    return ok({ settings: { desktopWidget: s.desktopWidget === true, widgetOpacity: Number.isFinite(Number(s.widgetOpacity)) ? Number(s.widgetOpacity) : 1 } });
+  });
+  h('widget:getState', (e) => {
+    if (!widgetWin || widgetWin.isDestroyed() || e.sender !== widgetWin.webContents) return ok({});
+    return ok(buildWidgetState());
+  });
+  h('widget:control', (e, action, value) => {
+    if (!widgetWin || widgetWin.isDestroyed() || e.sender !== widgetWin.webContents) return ok({ ignored: true });
+    const act = String(action || '');
+    if (act === 'open-main') { widgetDismissed = false; showMainWindow(); }
+    else if (act === 'quit') { quitApp(); }
+    else if (act === 'hide-widget') { widgetDismissed = true; hideWidget(); }
+    else if (act === 'prev' || act === 'next' || act === 'play-pause' || act === 'fav-current' || act === 'mute-toggle' || act === 'set-volume') {
+      if (win && !win.isDestroyed() && win.webContents) {
+        const payload = { type: act };
+        if (act === 'set-volume') payload.value = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+        win.webContents.send('tray:action', payload);
+      }
+    }
+    return ok();
+  });
+
   /* v5.26：渲染层同步当前播放状态（驱动托盘提示文字与迷你播放器面板） */
   ipcMain.on('tray:state', (e, payload) => {
     if (!win || win.isDestroyed() || e.sender !== win.webContents) return;
@@ -2083,8 +2315,11 @@ function registerIpc() {
       favorited: !!payload.favorited,
       desktopLyric: !!payload.desktopLyric,
       cover: String(payload.cover || '').slice(0, 800),
+      volume: Math.max(0, Math.min(100, Math.round(Number(payload.volume) || 0))),
+      muted: !!payload.muted,
     };
     refreshTrayMenu();
+    pushWidgetState();
   });
 }
 
@@ -2099,6 +2334,10 @@ app.on('before-quit', () => {
   try { if (tray) { tray.destroy(); tray = null; } } catch { /* ignore */ }
   try { if (trayPanel && !trayPanel.isDestroyed()) trayPanel.destroy(); } catch { /* ignore */ }
   trayPanel = null;
+  try { if (widgetWin && !widgetWin.isDestroyed()) widgetWin.destroy(); } catch { /* ignore */ }
+  widgetWin = null;
+  clearTimeout(widgetMoveTimer);
+  widgetMoveTimer = 0;
   try { globalShortcut.unregisterAll(); } catch { /* ignore */ }
   try { if (lyricWin && !lyricWin.isDestroyed()) lyricWin.destroy(); } catch { /* ignore */ }
   try { audioHost?.dispose(); } catch { /* ignore */ }

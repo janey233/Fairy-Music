@@ -61,6 +61,7 @@ contextBridge.exposeInMainWorld('sona', {
     onProgress: (cb) => on('local:progress', cb),
     onUpdate: (cb) => on('local:update', cb),
     onDone: (cb) => on('local:done', cb),
+    onTranscode: (cb) => on('local:transcode', cb),
   },
 
   // v5.38：主题皮肤
@@ -85,6 +86,7 @@ contextBridge.exposeInMainWorld('sona', {
   update: {
     info: () => invoke('update:info'),
     setFeed: (feed) => invoke('update:setFeed', feed),
+    auto: (feed) => invoke('update:auto', feed),
     check: (feed) => invoke('update:check', feed),
     apply: () => invoke('update:apply'),
     rollback: () => invoke('update:rollback'),
@@ -148,6 +150,12 @@ contextBridge.exposeInMainWorld('sona', {
     close: () => invoke('win:close'),
     isMax: () => invoke('win:isMax'),
     onMaximized: (cb) => on('win:maximized', cb),
+  },
+
+  // v5.39：桌面悬浮小组件（由「桌面悬浮小组件」插件调用）
+  widget: {
+    setEnabled: (on) => invoke('widget:setEnabled', !!on),
+    setOptions: (opts) => invoke('widget:setOptions', opts || {}),
   },
 
   // v5.25：系统托盘 ↔ 主界面

@@ -12,9 +12,12 @@
 
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
+
+const DEFAULT_REPO = 'janey233/Fairy-Music';
 
 function cmpVer(a, b) {
   const pa = String(a || '0').split(/[.\-+]/).map((x) => parseInt(x, 10) || 0);
@@ -77,7 +80,8 @@ class Updater {
 
   feedValue() {
     const s = this.store.get('settings') || {};
-    return String(s.updateFeed || '').trim();
+    const v = String(s.updateFeed || '').trim();
+    return v || DEFAULT_REPO;
   }
 
   resolveFeed(input) {
@@ -119,13 +123,53 @@ class Updater {
     return this.info();
   }
 
-  async fetchJson(url) {
+  async fetchJson(url, accept) {
     const r = await fetch(url, {
-      headers: { 'User-Agent': 'FairyMusic-Updater', Accept: 'application/json, */*' },
+      headers: { 'User-Agent': 'FairyMusic-Updater', Accept: accept || 'application/json, */*' },
       signal: AbortSignal.timeout(15000),
     });
     if (!r.ok) throw new Error(`更新清单读取失败（HTTP ${r.status}）`);
     return r.json();
+  }
+
+  /** 通过 GitHub API 读取最新 Release（api.github.com 在 github.com 受限的网络里也能访问） */
+  async fetchReleaseViaApi(repo) {
+    const rel = await this.fetchJson(`https://api.github.com/repos/${repo}/releases/latest`, 'application/vnd.github+json');
+    const assets = Array.isArray(rel.assets) ? rel.assets : [];
+    const manifestAsset = assets.find((a) => /^manifest\.json$/i.test(String(a.name || '')));
+    let raw = null;
+    if (manifestAsset && manifestAsset.url) {
+      try {
+        raw = await this.fetchJson(manifestAsset.url, 'application/octet-stream');
+      } catch { raw = null; }
+    }
+    const pick = (re) => assets.find((a) => re.test(String(a.name || ''))) || null;
+    if (!raw) {
+      const hpAsset = pick(/hotpatch.*\.zip$/i);
+      const setupAsset = pick(/Setup.*x64\.exe$/i);
+      raw = {
+        version: String(rel.tag_name || rel.name || '').replace(/^v/i, ''),
+        notes: String(rel.body || '').slice(0, 4000),
+        publishedAt: String(rel.published_at || ''),
+        minVersion: '',
+        hotpatchUrl: hpAsset ? hpAsset.name : '',
+        installerUrl: setupAsset ? setupAsset.name : '',
+      };
+    }
+    const feedUrl = `https://github.com/${repo}/releases/latest/download/manifest.json`;
+    const norm = this.normalizeManifest(raw, feedUrl);
+    // 资产地址改为 api.github.com 的 asset 接口，下载时带 Accept: application/octet-stream
+    const toApi = (url) => {
+      if (!url) return '';
+      let name = '';
+      try { name = decodeURIComponent(new URL(url).pathname.split('/').pop() || ''); } catch { name = ''; }
+      const a = assets.find((x) => String(x.name || '') === name);
+      return a && a.url ? a.url : url;
+    };
+    if (!/^https?:\/\/api\.github\.com\//i.test(norm.hotpatchUrl)) norm.hotpatchUrl = toApi(norm.hotpatchUrl);
+    if (norm.installerUrl && !/^https?:\/\/api\.github\.com\//i.test(norm.installerUrl)) norm.installerUrl = toApi(norm.installerUrl);
+    norm.viaApi = true;
+    return norm;
   }
 
   normalizeManifest(raw, feedUrl) {
@@ -160,6 +204,20 @@ class Updater {
     }
     this.setState({ status: 'checking', message: '正在检查更新…', error: '', hasUpdate: false });
     let lastErr = null;
+    const shorthand = String(input == null ? this.feedValue() : input).trim();
+    const useRemote = (remote) => {
+      this.remote = remote;
+      const hasUpdate = cmpVer(remote.version, this.appVersion) > 0;
+      const patch = this.patchInfo();
+      const patchNewer = patch && cmpVer(remote.version, patch.version) <= 0;
+      const msg = hasUpdate
+        ? (remote.hotpatchUrl ? `发现新版本 v${remote.version}（可热更新，无需重新安装）` : `发现新版本 v${remote.version}`)
+        : '当前已是最新版本';
+      return this.setState({ status: hasUpdate ? 'available' : 'latest', message: msg, error: '', latest: remote, hasUpdate: hasUpdate && !patchNewer });
+    };
+    if (/^[\w.-]+\/[\w.-]+$/.test(shorthand)) {
+      try { return useRemote(await this.fetchReleaseViaApi(shorthand)); } catch (err) { lastErr = err; }
+    }
     for (const url of feeds) {
       try {
         const raw = await this.fetchJson(url);
@@ -180,10 +238,52 @@ class Updater {
     return this.setState({ status: 'error', message: '检查更新失败', error: msg, hasUpdate: false });
   }
 
+  /** 下载完整安装包并静默覆盖安装（热补丁不适用 / 版本跨度太大时） */
+  async downloadAndInstall() {
+    const remote = this.remote;
+    if (!remote || !remote.installerUrl) {
+      return this.setState({ status: 'error', message: '需要完整安装包，但更新清单里没有安装包地址', error: 'no-installer' });
+    }
+    try {
+      const dir = path.join(os.tmpdir(), 'FairyMusic-Update');
+      await fsp.mkdir(dir, { recursive: true });
+      const exe = path.join(dir, `Fairy-Music-Setup-${remote.version}-x64.exe`);
+      this.setState({ status: 'downloading', message: `正在下载完整安装包 v${remote.version}…`, error: '', progress: 0 });
+      await this.download(remote.installerUrl, exe, remote.installerSha256 || '', (got, total) => {
+        if (total > 0) this.state = { ...this.state, progress: Math.min(100, Math.round((got / total) * 100)) };
+      });
+      this.setState({ status: 'installing', message: '下载完成，正在自动覆盖安装…', error: '', progress: 100 });
+      const args = ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', '/SP-'];
+      const child = spawn(exe, args, { detached: true, stdio: 'ignore', windowsHide: true });
+      child.unref();
+      setTimeout(() => { try { this.onWillRestart(); } catch { /* ignore */ } }, 900);
+      return this.info();
+    } catch (err) {
+      return this.setState({ status: 'error', message: '完整安装包更新失败', error: (err && err.message) || '未知错误' });
+    }
+  }
+
+  /** 一键更新：自动检查 → 优先热补丁并应用，不适用时下载完整安装包静默覆盖安装 */
+  async autoUpdate(input) {
+    this.setState({ status: 'checking', message: '正在联网检索最新版本…', error: '', hasUpdate: false, progress: 0 });
+    await this.check(input);
+    if (this.state.status === 'latest') {
+      return this.setState({ message: '当前已是最新版本' });
+    }
+    if (this.state.status !== 'available' || !this.remote) return this.info();
+    const remote = this.remote;
+    const minOk = !remote.minVersion || cmpVer(this.appVersion, remote.minVersion) >= 0;
+    if (remote.hotpatchUrl && minOk) {
+      const info = await this.applyHotpatch();
+      return info;
+    }
+    return this.downloadAndInstall();
+  }
+
   async download(url, file, expectedSha, onProgress) {
     const r = await fetch(url, {
-      headers: { 'User-Agent': 'FairyMusic-Updater' },
-      signal: AbortSignal.timeout(180000),
+      headers: { 'User-Agent': 'FairyMusic-Updater', Accept: 'application/octet-stream, */*' },
+      signal: AbortSignal.timeout(300000),
     });
     if (!r.ok || !r.body) throw new Error(`下载失败（HTTP ${r.status}）`);
     const total = Number(r.headers.get('content-length') || 0);

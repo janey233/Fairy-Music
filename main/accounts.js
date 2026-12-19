@@ -534,7 +534,7 @@ class Accounts {
    */
   _plCacheKey(platform, id, opts) {
     const uid = this._uid(platform);
-    const page = platform === 'bilibili' || platform === 'netease' ? Math.max(1, parseInt((opts && opts.page), 10) || 1) : 1;
+    const page = platform === 'bilibili' || platform === 'netease' || platform === 'kugou' ? Math.max(1, parseInt((opts && opts.page), 10) || 1) : 1;
     // 网易云默认每页 100；歌手 / 专辑聚合会显式要 500，单独占一个缓存位
     const ps = platform === 'netease' ? Math.min(500, Math.max(1, parseInt((opts && opts.pageSize), 10) || 100)) : 100;
     return `${platform}:${uid}:${String(id)}:${page}${ps !== 100 ? `:${ps}` : ''}`;
@@ -1720,7 +1720,7 @@ class Accounts {
       });
   }
 
-  async _qqPlaylistSongs(id, { limit = 500 } = {}) {
+  async _qqPlaylistSongs(id, { limit = 10000 } = {}) {
     const a = this._all().qq;
     if (!a || !a.loggedIn) throw new Error('请先关联 QQ 音乐账号');
     const cred = parseQQCookie(a.cookie);
@@ -1745,7 +1745,7 @@ class Accounts {
       },
       songs: songs.slice(0, limit),
       total: songs.length,
-      more: false,
+      more: songs.length > limit,
     };
   }
 
@@ -1759,8 +1759,8 @@ class Accounts {
       const j = await json(`https://m.kugou.com/plist/list/${encodeURIComponent(a.uid)}?json=true&page=1&pagesize=50`, {
         headers: { Referer: 'https://m.kugou.com/', Cookie: a.cookie },
       });
-      const list = (j?.info?.list?.info) || (j?.info?.list) || [];
-      return list
+      const list = (j?.info?.list?.info) || (j?.info?.list) || (j?.info?.list?.list?.info) || [];
+      const out = list
         .filter((d) => d && d.specialid)
         .map((d) => ({
           platform: 'kugou',
@@ -1771,18 +1771,43 @@ class Accounts {
           count: Number(d.songcount) || Number(d.play_count) || 0,
           creator: a.nickname || '',
           mine: true,
-          special: false,
+          special: Number(d.specialid) === 1,
         }));
+      // v5.39：酷狗「我喜欢的音乐」固定为 listid=1，可能不在用户歌单列表里，单独补到最前面
+      if (!out.some((x) => x.id === '1')) {
+        try {
+          const hj = await json('https://m.kugou.com/plist/list/1?json=true&page=1&pagesize=1', {
+            headers: { Referer: 'https://m.kugou.com/', Cookie: a.cookie },
+          });
+          const hi = hj?.info || {};
+          if (hi && (hi.specialid === 1 || hi.specialid === '1' || hi.list)) {
+            out.unshift({
+              platform: 'kugou',
+              kind: 'playlist',
+              id: '1',
+              name: hi.specialname || '我喜欢的音乐',
+              cover: hi.imgurl || '',
+              count: Number(hi.songcount) || 0,
+              creator: hi.nickname || a.nickname || '',
+              mine: true,
+              special: true,
+            });
+          }
+        } catch { /* ignore */ }
+      }
+      return out;
     } catch {
       return [];
     }
   }
 
-  async _kugouPlaylistSongs(id) {
+  async _kugouPlaylistSongs(id, { page = 1, pageSize = 500 } = {}) {
     const a = this._all().kugou;
     if (!a || !a.loggedIn) throw new Error('请先关联酷狗音乐账号');
+    const pg = Math.max(1, parseInt(page, 10) || 1);
+    const ps = Math.min(1000, Math.max(1, parseInt(pageSize, 10) || 500));
     const j = await json(
-      `https://m.kugou.com/plist/list/${encodeURIComponent(id)}?json=true&page=1&pagesize=500`,
+      `https://m.kugou.com/plist/list/${encodeURIComponent(id)}?json=true&page=${pg}&pagesize=${ps}`,
       { headers: { Referer: 'https://m.kugou.com/', Cookie: a.cookie } }
     );
     const info = j?.info || {};
@@ -1813,8 +1838,9 @@ class Accounts {
         desc: info.intro || '',
       },
       songs,
-      total: songs.length,
-      more: false,
+      total: Math.max(Number(info.songcount) || 0, (pg - 1) * ps + songs.length),
+      page: pg,
+      more: songs.length >= ps && pg * ps < Math.max(Number(info.songcount) || 0, pg * ps + 1),
     };
   }
 }
