@@ -224,9 +224,7 @@ html[data-fairy-theme-kind="poweramp"] .al-card,
 html[data-fairy-theme-kind="poweramp"] .fav-card,
 html[data-fairy-theme-kind="poweramp"] .hot-card,
 html[data-fairy-theme-kind="poweramp"] .home-sync,
-html[data-fairy-theme-kind="poweramp"] .my-accounts,
-html[data-fairy-theme-kind="poweramp"] .acc-card,
-html[data-fairy-theme-kind="poweramp"] .platform-acc,
+html[data-fairy-theme-kind="poweramp"] .acct-card,
 html[data-fairy-theme-kind="poweramp"] .set-group,
 html[data-fairy-theme-kind="poweramp"] .st-panel-head,
 html[data-fairy-theme-kind="poweramp"] .st-card,
@@ -262,6 +260,21 @@ html[data-fairy-theme-kind="poweramp"] .ts-card.is-active .ts-kind { color: var(
 html[data-fairy-theme-kind="poweramp"] .ts-card:not(.is-active) .ts-check { color: transparent; border-color: var(--pa-border) !important; }
 html[data-fairy-theme-kind="poweramp"] .set-title { color: var(--pa-text) !important; }
 html[data-fairy-theme-kind="poweramp"] .set-desc { color: var(--pa-text2) !important; }
+/* v5.57：账号卡改为真正的卡片本体（去掉外层错套的双框与彩色光晕），悬停不再位移 */
+html[data-fairy-theme-kind="poweramp"] .my-accounts {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+html[data-fairy-theme-kind="poweramp"] .acct-card::before { display: none !important; }
+html[data-fairy-theme-kind="poweramp"] .acct-card:hover { transform: none !important; border-color: var(--pa-border) !important; }
+/* v5.57：设置页标题卡片化后统一内边距与下方间距，文字不再贴边、不再与首张卡片贴死 */
+html[data-fairy-theme-kind="poweramp"] .st-panel-head {
+  padding: 16px 26px 18px !important;
+  margin-bottom: 20px !important;
+}
+html[data-fairy-theme-kind="poweramp"] .st-panel-head h2 { color: var(--pa-text) !important; }
+html[data-fairy-theme-kind="poweramp"] .st-panel-head p { color: var(--pa-text2) !important; }
 html[data-fairy-theme-kind="poweramp"] .loc-folder { border-radius: 999px !important; background: rgba(127, 127, 134, 0.12) !important; border: 1px solid var(--pa-border) !important; color: var(--pa-text2) !important; }
 html[data-fairy-theme-kind="poweramp"] .loc-folder.is-active { background: var(--pa-accent) !important; border-color: var(--pa-accent) !important; color: var(--pa-on-accent) !important; }
 html[data-fairy-theme-kind="poweramp"] .locp-fill { background: var(--pa-accent) !important; }

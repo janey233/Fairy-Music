@@ -1,0 +1,22 @@
+/* ==========================================================================
+   Fairy Music v5.57 — 字体排版修正
+   · 设置页说明文字 / 弹窗与页面副标题：均衡换行，避免中文或英文末行只剩一两个孤字
+   · 全局字体说明不再被旧 max-width 限制，长描述随行宽自然铺开
+   · Poweramp 皮肤下标题卡片与账号卡的修正位于插件 style.css（v1.3.1）
+   ========================================================================== */
+
+.set-desc,
+.set-note,
+.st-panel-head p,
+.page-sub,
+.empty-desc,
+.loc-empty-desc {
+  text-wrap: balance;
+  /* 中文不在词中间断开（如「增益」「汽水音乐」被拆到两行）；过长英文单词仍允许兜底断行 */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.set-group-font .set-desc {
+  max-width: none;
+}
