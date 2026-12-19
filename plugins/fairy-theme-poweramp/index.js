@@ -158,6 +158,7 @@
         id: sk.id,
         name: sk.name,
         kind: 'poweramp',
+        tone: sk.light ? 'light' : 'dark',
         description: (sk.author ? sk.author + ' · ' : '') + (sk.description || 'Poweramp 风格皮肤'),
         swatch: [sk.bg, sk.accent, sk.card],
         vars: themeVars(sk),

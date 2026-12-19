@@ -230,7 +230,6 @@ html[data-fairy-theme-kind="poweramp"] .platform-acc,
 html[data-fairy-theme-kind="poweramp"] .set-group,
 html[data-fairy-theme-kind="poweramp"] .st-panel-head,
 html[data-fairy-theme-kind="poweramp"] .st-card,
-html[data-fairy-theme-kind="poweramp"] .st-nav,
 html[data-fairy-theme-kind="poweramp"] .plg-item,
 html[data-fairy-theme-kind="poweramp"] .plg-extra,
 html[data-fairy-theme-kind="poweramp"] .loc-empty,
@@ -267,6 +266,72 @@ html[data-fairy-theme-kind="poweramp"] .loc-folder { border-radius: 999px !impor
 html[data-fairy-theme-kind="poweramp"] .loc-folder.is-active { background: var(--pa-accent) !important; border-color: var(--pa-accent) !important; color: var(--pa-on-accent) !important; }
 html[data-fairy-theme-kind="poweramp"] .locp-fill { background: var(--pa-accent) !important; }
 html[data-fairy-theme-kind="poweramp"] .loc-empty-ic { background: var(--pa-accent-soft) !important; color: var(--pa-accent) !important; }
+
+/* 设置页导栏：去掉外框卡片与错位缩放，保持干净的纵向列表 */
+html[data-fairy-theme-kind="poweramp"] .st-nav {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 2px 0 !important;
+  gap: 4px !important;
+}
+html[data-fairy-theme-kind="poweramp"] .st-nav-item {
+  display: flex !important;
+  align-items: center !important;
+  border: 0 !important;
+  border-radius: calc(var(--pa-radius) * 0.72) !important;
+  padding: 11px 12px !important;
+  min-height: 58px !important;
+  line-height: 1.35 !important;
+  transition: background-color 0.18s ease, color 0.18s ease !important;
+}
+html[data-fairy-theme-kind="poweramp"] .st-nav-item .st-nav-ic {
+  width: 36px !important;
+  height: 36px !important;
+  display: grid !important;
+  place-items: center !important;
+  flex: none !important;
+  margin: 0 !important;
+  border-radius: calc(var(--pa-radius) * 0.55) !important;
+  background: var(--pa-bg2) !important;
+  border: 1px solid var(--pa-border) !important;
+  color: var(--pa-text2) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] .st-nav-item:is(.is-active, .active, [aria-selected="true"]) .st-nav-ic {
+  background: var(--pa-accent) !important;
+  border-color: var(--pa-accent) !important;
+  color: var(--pa-on-accent) !important;
+}
+html[data-fairy-theme-kind="poweramp"] .st-nav-item .st-nav-ic svg,
+html[data-fairy-theme-kind="poweramp"] .st-nav-item .st-nav-ic .ic {
+  width: 18px !important;
+  height: 18px !important;
+  color: inherit !important;
+  filter: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] .st-nav-item .st-nav-tx {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: center !important;
+  gap: 3px !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  text-align: left !important;
+}
+html[data-fairy-theme-kind="poweramp"] .st-nav-item .st-nav-tx b {
+  font-size: 13.5px !important;
+  line-height: 1.3 !important;
+  color: var(--pa-text) !important;
+}
+html[data-fairy-theme-kind="poweramp"] .st-nav-item .st-nav-tx i,
+html[data-fairy-theme-kind="poweramp"] .st-nav-item .st-nav-tx small {
+  font-size: 11px !important;
+  line-height: 1.35 !important;
+  color: var(--pa-text2) !important;
+}
 
 /* 底部播放条 */
 html[data-fairy-theme-kind="poweramp"] #playerbar {
@@ -328,7 +393,7 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying .np-veil {
   backdrop-filter: none !important;
 }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-top { background: transparent !important; border-bottom: 1px solid var(--pa-border); }
-html[data-fairy-theme-kind="poweramp"] #nowplaying .np-top-label { color: var(--pa-text2) !important; font-weight: 650; letter-spacing: 0.08em; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-top-label { color: rgba(255, 255, 255, 0.66) !important; font-weight: 650; letter-spacing: 0.08em; }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-top-pulse { background: var(--pa-accent) !important; }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-artwrap {
   border-radius: calc(var(--pa-radius) * 1.1) !important;
@@ -337,12 +402,13 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying .np-artwrap {
   transform: none !important;
 }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-artwrap img { border-radius: 0 !important; }
-html[data-fairy-theme-kind="poweramp"] #nowplaying .np-titles h2 { color: var(--pa-text) !important; font-weight: 800; letter-spacing: -0.02em; }
-html[data-fairy-theme-kind="poweramp"] #nowplaying .np-artist { color: var(--pa-text2) !important; }
-html[data-fairy-theme-kind="poweramp"] #nowplaying .np-album { color: var(--pa-text2) !important; opacity: 0.75; }
-html[data-fairy-theme-kind="poweramp"] #nowplaying .np-times span { color: var(--pa-text2) !important; }
-html[data-fairy-theme-kind="poweramp"] #nowplaying .np-controls > button:not(.np-play) { color: var(--pa-text2) !important; background: transparent !important; }
-html[data-fairy-theme-kind="poweramp"] #nowplaying .np-controls > button:not(.np-play):hover { color: var(--pa-text) !important; background: rgba(127, 127, 134, 0.16) !important; }
+/* 歌词页背景固定为封面取色（深浅皮肤均是深色底），其上文字/图标统一使用浅色，不跟随皮肤明暗 */
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-titles h2 { color: rgba(255, 255, 255, 0.96) !important; font-weight: 800; letter-spacing: -0.02em; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-artist { color: rgba(255, 255, 255, 0.76) !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-album { color: rgba(255, 255, 255, 0.55) !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-times span { color: rgba(255, 255, 255, 0.66) !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-controls > button:not(.np-play) { color: rgba(255, 255, 255, 0.78) !important; background: transparent !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-controls > button:not(.np-play):hover { color: #fff !important; background: rgba(255, 255, 255, 0.14) !important; }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-controls .np-play {
   background: var(--pa-accent) !important;
   color: var(--pa-on-accent) !important;
@@ -358,7 +424,7 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra > button,
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra-icons > button {
   background: transparent !important;
   border: 1px solid transparent !important;
-  color: var(--pa-text2) !important;
+  color: rgba(255, 255, 255, 0.78) !important;
   border-radius: 50% !important;
   box-shadow: none !important;
   transform: none !important;
@@ -374,9 +440,9 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra-icons > button::bef
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra-icons > button::after { display: none !important; content: none !important; }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra > button:hover,
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra-icons > button:hover {
-  background: rgba(127, 127, 134, 0.18) !important;
+  background: rgba(255, 255, 255, 0.14) !important;
   border-color: transparent !important;
-  color: var(--pa-text) !important;
+  color: #fff !important;
   transform: translateY(-2px) scale(1.05) !important;
 }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra > button:hover svg,
@@ -398,13 +464,13 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra .np-heart.is-on::be
 html[data-fairy-theme-kind="poweramp"] #nowplaying #npTogether.np-cup-btn {
   background: transparent !important;
   border: 1px solid transparent !important;
-  color: var(--pa-text2) !important;
+  color: rgba(255, 255, 255, 0.78) !important;
   border-radius: 50% !important;
   box-shadow: none !important;
 }
 html[data-fairy-theme-kind="poweramp"] #nowplaying #npTogether.np-cup-btn:hover {
-  background: rgba(127, 127, 134, 0.18) !important;
-  color: var(--pa-text) !important;
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: #fff !important;
   transform: translateY(-2px) scale(1.05) !important;
 }
 html[data-fairy-theme-kind="poweramp"] #nowplaying #npTogether.np-cup-btn.is-on {
@@ -414,33 +480,119 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying #npTogether.np-cup-btn.is-on 
 html[data-fairy-theme-kind="poweramp"] #nowplaying #npTogether.np-cup-btn.is-on::before { display: none !important; animation: none !important; }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra .np-quality { background: var(--pa-accent-soft) !important; color: var(--pa-accent) !important; border: 0 !important; font-weight: 700; }
 
-/* 悬浮按钮与收起态 */
+/* 悬浮按钮与收起态：封面背景上的幽灵圆钮，不再套皮肤卡片方框 */
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-focus-fab,
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-restore,
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-side-float,
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-collapse {
-  background: var(--pa-card) !important;
-  border: 1px solid var(--pa-border) !important;
-  color: var(--pa-text) !important;
-  border-radius: calc(var(--pa-radius) * 0.7) !important;
+  background: transparent !important;
+  border: 0 !important;
+  color: rgba(255, 255, 255, 0.82) !important;
+  border-radius: 50% !important;
   box-shadow: none !important;
   backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: color 0.2s ease, background-color 0.22s ease, transform 0.3s var(--ease-spring, ease) !important;
 }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-focus-fab:hover,
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-restore:hover,
-html[data-fairy-theme-kind="poweramp"] #nowplaying .np-side-float:hover {
-  background: var(--pa-accent) !important;
-  border-color: var(--pa-accent) !important;
-  color: var(--pa-on-accent) !important;
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-side-float:hover,
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-collapse:hover {
+  background: rgba(255, 255, 255, 0.14) !important;
+  border-color: transparent !important;
+  color: #fff !important;
 }
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-focus-fab:active,
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-restore:active,
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-side-float:active { transform: scale(0.92) !important; }
+
+/* 歌词页右侧：队列 + 音量列，无胶囊底框、无方框描边，直接悬浮在封面背景上 */
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-dock {
+  right: 20px !important;
+  width: auto !important;
+  min-width: 0 !important;
+  padding: 4px 0 8px !important;
+  gap: 2px !important;
+  background: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-dock .np-side-float {
+  width: 42px !important;
+  height: 42px !important;
+  border-radius: 50% !important;
+  color: rgba(255, 255, 255, 0.8) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-dock .np-side-float.is-on,
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-dock .np-side-float[aria-expanded="true"] {
+  color: var(--pa-accent) !important;
+  background: var(--pa-accent-soft) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-dock .np-side-float svg,
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-dock .np-vol-btn svg { filter: none !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-dock .np-vol-dock {
+  width: 52px !important;
+  padding: 4px 0 0 !important;
+  gap: 6px !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-dock .np-vol-dock::before {
+  width: 18px !important;
+  height: 1px !important;
+  background: rgba(255, 255, 255, 0.2) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-dock .np-vol-rail {
+  width: 26px !important;
+  height: 126px !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-dock .np-vol-range {
+  height: 26px !important;
+  background: transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-dock .np-vol-range::-webkit-slider-runnable-track {
+  height: 4px !important;
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.26) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-dock .np-vol-range::-webkit-slider-thumb {
+  width: 14px !important;
+  height: 14px !important;
+  margin-top: -5px !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: var(--pa-accent) !important;
+  box-shadow: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-dock .np-vol-btn {
+  width: 42px !important;
+  height: 42px !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  border: 0 !important;
+  color: rgba(255, 255, 255, 0.8) !important;
+  box-shadow: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-dock .np-vol-btn:hover {
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: #fff !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-dock .np-vol-btn:active { transform: scale(0.92) !important; }
 
 /* 歌词 */
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-lyrics { background: transparent !important; }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-lyrics::before,
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-lyrics::after { display: none !important; content: none !important; }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .lyric-line {
-  color: var(--pa-text2) !important;
-  opacity: 0.72 !important;
+  color: rgba(255, 255, 255, 0.68) !important;
+  opacity: 0.78 !important;
   text-shadow: none !important;
   filter: none !important;
 }
@@ -453,10 +605,10 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying .lyric-line.is-active {
   filter: none !important;
 }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .lyric-line .lyric-tr,
-html[data-fairy-theme-kind="poweramp"] #nowplaying .lyric-line .lyric-trans { color: var(--pa-text2) !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying .lyric-line .lyric-trans { color: rgba(255, 255, 255, 0.58) !important; }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .lyric-line .lyric-ruby { color: var(--pa-accent2) !important; }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-lyrics .lyrics-msg,
-html[data-fairy-theme-kind="poweramp"] #nowplaying .lyrics-empty { color: var(--pa-text2) !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying .lyrics-empty { color: rgba(255, 255, 255, 0.62) !important; }
 
 /* 竖向波浪进度 + 悬浮 HUD */
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-wave-base { stroke: var(--pa-border) !important; opacity: 1 !important; }
@@ -547,4 +699,299 @@ html[data-fairy-theme-kind="poweramp"] .fp-clock { background: var(--pa-card) !i
   html[data-fairy-theme-kind="poweramp"] *,
   html[data-fairy-theme-kind="poweramp"] *::before,
   html[data-fairy-theme-kind="poweramp"] *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* ==========================================================================
+   v5.55：歌词调节 / 队列面板、拟物调音台与设置导栏的 Poweramp 适配
+   ========================================================================== */
+
+/* ---------- 1. 歌词页弹窗与队列面板：实心皮肤卡片，不再半透明透底 ---------- */
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel.np-side-panel,
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np #npQueue.np-queue.np-side-panel {
+  background: var(--pa-card) !important;
+  background-image: none !important;
+  border: 1px solid var(--pa-border) !important;
+  border-radius: var(--pa-radius) !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  color: var(--pa-text) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-tools-head {
+  border-bottom: 1px solid var(--pa-border) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-tools-title {
+  color: var(--pa-text) !important;
+  letter-spacing: 0.01em;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-tools-close {
+  background: var(--pa-bg2) !important;
+  border: 1px solid var(--pa-border) !important;
+  color: var(--pa-text2) !important;
+  box-shadow: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-tools-close:hover {
+  background: var(--pa-accent-soft) !important;
+  border-color: var(--pa-accent) !important;
+  color: var(--pa-accent) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-side-cap {
+  color: var(--pa-text2) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-side-chip {
+  height: 29px !important;
+  border-radius: 999px !important;
+  background: var(--pa-bg2) !important;
+  border: 1px solid var(--pa-border) !important;
+  color: var(--pa-text2) !important;
+  box-shadow: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-side-chip :is(b, small) {
+  color: inherit !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-side-chip:hover {
+  border-color: var(--pa-accent) !important;
+  color: var(--pa-text) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-side-chip.is-on {
+  background: var(--pa-accent) !important;
+  border-color: var(--pa-accent) !important;
+  color: var(--pa-on-accent) !important;
+  box-shadow: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-ruby-seg {
+  background: var(--pa-bg2) !important;
+  border: 1px solid var(--pa-border) !important;
+  border-radius: 10px !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-ruby-seg button {
+  color: var(--pa-text2) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-ruby-seg button:hover {
+  color: var(--pa-text) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-ruby-seg button.active {
+  background: var(--pa-accent) !important;
+  color: var(--pa-on-accent) !important;
+  box-shadow: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-step-btn {
+  background: var(--pa-bg2) !important;
+  border: 1px solid var(--pa-border) !important;
+  color: var(--pa-text) !important;
+  border-radius: calc(var(--pa-radius) * 0.5) !important;
+  box-shadow: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-step-btn:hover {
+  border-color: var(--pa-accent) !important;
+  color: var(--pa-accent) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-num-wrap {
+  background: var(--pa-bg2) !important;
+  border: 1px solid var(--pa-border) !important;
+  border-radius: calc(var(--pa-radius) * 0.5) !important;
+  box-shadow: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-num-wrap:focus-within {
+  border-color: var(--pa-accent) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-num-input {
+  color: var(--pa-text) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-num-wrap span {
+  color: var(--pa-text2) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-side-val {
+  color: var(--pa-text) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-side-icbtn {
+  background: transparent !important;
+  border: 0 !important;
+  color: var(--pa-text) !important;
+  box-shadow: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel .np-side-icbtn:hover {
+  background: var(--pa-accent-soft) !important;
+  color: var(--pa-accent) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel #npDeskLyric.np-side-toggle {
+  color: var(--pa-text2) !important;
+  background: var(--pa-bg2) !important;
+  border: 1px solid var(--pa-border) !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel #npDeskLyric.np-side-toggle:hover {
+  color: var(--pa-text) !important;
+  background: var(--pa-accent-soft) !important;
+  border-color: var(--pa-accent) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-tools-panel #npDeskLyric.np-side-toggle.is-on {
+  color: var(--pa-on-accent) !important;
+  background: var(--pa-accent) !important;
+  border-color: var(--pa-accent) !important;
+  box-shadow: none !important;
+}
+
+/* 队列面板内部文字与条目（带 #npQueue 提高优先级，压过浅色主题旧规则里的 :is() 白字） */
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np #npQueue.np-queue.np-side-panel .qp-head {
+  border-bottom: 1px solid var(--pa-border) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np #npQueue.np-queue.np-side-panel .qp-title {
+  color: var(--pa-text) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np #npQueue.np-queue.np-side-panel .qp-count {
+  color: var(--pa-text2) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np #npQueue.np-queue.np-side-panel .qp-close {
+  background: transparent !important;
+  color: var(--pa-text2) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np #npQueue.np-queue.np-side-panel .qp-close:hover {
+  background: var(--pa-accent-soft) !important;
+  color: var(--pa-accent) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np #npQueue.np-queue.np-side-panel .qp-item {
+  color: var(--pa-text) !important;
+  box-shadow: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np #npQueue.np-queue.np-side-panel .qp-item:hover {
+  background: color-mix(in srgb, var(--pa-text) 7%, transparent) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np #npQueue.np-queue.np-side-panel .qp-item.current {
+  background: var(--pa-accent-soft) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np #npQueue.np-queue.np-side-panel .qp-item.current .qp-name {
+  color: var(--pa-accent) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np #npQueue.np-queue.np-side-panel :is(.qp-artist, .qp-dur, .qp-empty) {
+  color: var(--pa-text2) !important;
+}
+
+/* ---------- 2. 拟物调音台（弹窗 + 设置页）跟随 Poweramp 皮肤明暗 ---------- */
+html[data-fairy-theme-kind="poweramp"] {
+  --fx-ink-1: var(--pa-text);
+  --fx-ink-2: color-mix(in srgb, var(--pa-text) 86%, var(--pa-text2));
+  --fx-ink-3: var(--pa-text2);
+  --fx-ink-4: color-mix(in srgb, var(--pa-text2) 82%, transparent);
+  --fx-val-dim: var(--pa-text2);
+  --fx-accent-ink: var(--pa-accent);
+  --fx-pos-ink: var(--pa-accent);
+  --fx-neg-ink: #d8583c;
+  --fx-on-accent: var(--pa-on-accent);
+  --fx-top-bg: var(--pa-bg2);
+  --fx-section-bg: color-mix(in srgb, var(--pa-card) 84%, var(--pa-bg2));
+  --fx-foot-bg: var(--pa-bg2);
+  --fx-border: var(--pa-border);
+  --fx-border-2: var(--pa-border);
+  --fx-border-soft: var(--pa-border);
+  --fx-inset-hi: transparent;
+  --fx-shadow: none;
+  --fx-shadow-soft: none;
+  --fx-hover-bg: color-mix(in srgb, var(--pa-text) 7%, transparent);
+  --fx-focus-bg: color-mix(in srgb, var(--pa-text) 10%, transparent);
+  --fx-focus-ring: var(--pa-accent);
+  --fx-focus-ring-soft: var(--pa-border);
+  --fx-ticks: color-mix(in srgb, var(--pa-text) 34%, transparent);
+  --fx-ticks-hover: color-mix(in srgb, var(--pa-text) 56%, transparent);
+  --fx-ticks-active: var(--pa-accent);
+  --fx-arc-track: var(--pa-border);
+  --fx-knob-val: var(--pa-text);
+  --fx-knob-val-shadow: none;
+  --fx-chip-bg: var(--pa-bg2);
+  --fx-chip-border: var(--pa-border);
+  --fx-chip-border-hover: var(--pa-accent);
+  --fx-chip-ink: var(--pa-text2);
+  --fx-chip-hover-ink: var(--pa-text);
+  --fx-tabs-bg: var(--pa-bg2);
+  --fx-tabs-border: var(--pa-border);
+  --fx-tabs-shadow: none;
+  --fx-tab-ink: var(--pa-text2);
+  --fx-tab-hover-ink: var(--pa-text);
+  --fx-tab-active-ink: var(--pa-on-accent);
+  --fx-tab-active-shadow: none;
+  --fx-switch-track: var(--pa-bg2);
+  --fx-switch-border: var(--pa-border);
+  --fx-switch-shadow: none;
+  --fx-switch-knob: radial-gradient(circle at 35% 28%, #ffffff 0%, color-mix(in srgb, var(--pa-text) 62%, var(--pa-border)) 42%, var(--pa-border) 100%);
+  --fx-switch-knob-shadow: none;
+  --fx-switch-on-base: var(--pa-accent);
+  --fx-fader-unfilled: color-mix(in srgb, var(--pa-text) 20%, transparent);
+  --fx-fader-track-shadow: none;
+  --fx-fader-line: var(--pa-border);
+  --fx-fader-freq-ink: var(--pa-text2);
+  --fx-line-soft: var(--pa-border);
+  --fx-preamp-track-shadow: none;
+  --fx-deck-bg: var(--pa-bg2);
+  --fx-deck-border: var(--pa-border);
+  --fx-deck-shadow: none;
+  --fx-deck-shine: transparent;
+  --fx-badge-base: transparent;
+  --fx-deck-title-ink: var(--pa-text2);
+  --fx-manual-line: var(--pa-border);
+}
+
+/* Poweramp 下保留拟物控件必要的立体阴影（全局 * { box-shadow:none } 会把旋钮压扁） */
+html[data-fairy-theme-kind="poweramp"] :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob-cap {
+  box-shadow:
+    inset 0 2px 2px rgba(255, 255, 255, 0.24),
+    inset 0 -5px 8px rgba(0, 0, 0, 0.66),
+    0 4px 10px rgba(0, 0, 0, 0.34),
+    0 0 0 1px rgba(0, 0, 0, 0.5) !important;
+}
+html[data-fairy-theme-kind="poweramp"][data-fairy-theme-tone="light"] :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob-cap {
+  box-shadow:
+    inset 0 2px 2px rgba(255, 255, 255, 0.24),
+    inset 0 -5px 8px rgba(0, 0, 0, 0.62),
+    0 5px 11px rgba(62, 46, 28, 0.32),
+    0 0 0 1px rgba(52, 38, 22, 0.42) !important;
+}
+html[data-fairy-theme-kind="poweramp"] :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob.dragging .fx-knob-cap {
+  box-shadow:
+    inset 0 2px 2px rgba(255, 255, 255, 0.26),
+    inset 0 -5px 8px rgba(0, 0, 0, 0.68),
+    0 6px 14px color-mix(in srgb, var(--pa-accent) 42%, rgba(0, 0, 0, 0.4)),
+    0 0 0 1px var(--pa-accent) !important;
+}
+html[data-fairy-theme-kind="poweramp"] :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-input::-webkit-slider-thumb {
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.82),
+    0 2px 5px rgba(0, 0, 0, 0.5),
+    0 0 0 3px color-mix(in srgb, var(--pa-text) 8%, transparent) !important;
+}
+html[data-fairy-theme-kind="poweramp"] :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preamp-range::-webkit-slider-thumb {
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.82),
+    0 2px 5px rgba(0, 0, 0, 0.45) !important;
+}
+html[data-fairy-theme-kind="poweramp"] :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-switch.on {
+  background: var(--pa-accent) !important;
+  border-color: var(--pa-accent) !important;
+  box-shadow: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-switch.on > span {
+  background: var(--pa-on-accent) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35) !important;
+}
+html[data-fairy-theme-kind="poweramp"] :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preset.active {
+  background: var(--pa-accent) !important;
+  color: var(--pa-on-accent) !important;
+  box-shadow: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-tools-tab-thumb {
+  background: var(--pa-accent) !important;
+  box-shadow: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-tools-tab.active {
+  color: var(--pa-on-accent) !important;
+  text-shadow: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] :is(#nowplaying .np-fx-body, .set-fx-deck) {
+  scrollbar-color: var(--pa-border) transparent;
+}
+html[data-fairy-theme-kind="poweramp"] :is(#nowplaying .np-fx-body, .set-fx-deck) ::-webkit-scrollbar-thumb {
+  background: var(--pa-border);
 }

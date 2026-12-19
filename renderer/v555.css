@@ -1,0 +1,199 @@
+/* ==========================================================================
+   Fairy Music v5.55 — Poweramp 主题修正 + 歌词/音效调音面板浅色适配
+   1. 浅色主题的 --fx-* 调音台配色（深色默认在 v554.css）
+   2. 浅色主题下歌词调节 / 音效调整弹窗改为浅色磨砂面板与深色控件
+   （Poweramp 皮肤的面积、右侧控件与导栏修正位于插件 style.css）
+   ========================================================================== */
+
+/* ---------- 1. 浅色主题：拟物调音台配色 ---------- */
+html[data-theme="light"] {
+  --fx-ink-1: #241f19;
+  --fx-ink-2: #3a3229;
+  --fx-ink-3: #594f43;
+  --fx-ink-4: #74695b;
+  --fx-val-dim: #6d6154;
+  --fx-accent-ink: color-mix(in srgb, var(--accent) 76%, #1a130e);
+  --fx-pos-ink: color-mix(in srgb, var(--accent) 80%, #1a130e);
+  --fx-neg-ink: #b04831;
+  --fx-top-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.84), rgba(255, 255, 255, 0.46));
+  --fx-section-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.44) 46%, rgba(232, 224, 212, 0.4) 100%);
+  --fx-foot-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.74), rgba(255, 255, 255, 0.42));
+  --fx-border: rgba(66, 52, 36, 0.12);
+  --fx-border-2: rgba(66, 52, 36, 0.16);
+  --fx-border-soft: rgba(66, 52, 36, 0.09);
+  --fx-inset-hi: rgba(255, 255, 255, 0.82);
+  --fx-shadow: 0 8px 18px rgba(72, 58, 38, 0.08);
+  --fx-shadow-soft: 0 6px 14px rgba(72, 58, 38, 0.06);
+  --fx-hover-bg: rgba(66, 52, 36, 0.06);
+  --fx-focus-bg: rgba(66, 52, 36, 0.08);
+  --fx-focus-ring: color-mix(in srgb, var(--accent) 72%, #2f241b);
+  --fx-focus-ring-soft: rgba(66, 52, 36, 0.26);
+  --fx-ticks: rgba(60, 47, 33, 0.36);
+  --fx-ticks-hover: rgba(60, 47, 33, 0.56);
+  --fx-ticks-active: rgba(60, 47, 33, 0.76);
+  --fx-arc-track: rgba(60, 47, 33, 0.16);
+  --fx-knob-val: #2a221a;
+  --fx-knob-val-shadow: none;
+  --fx-chip-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.38));
+  --fx-chip-border: rgba(66, 52, 36, 0.14);
+  --fx-chip-border-hover: rgba(66, 52, 36, 0.28);
+  --fx-chip-ink: #5d5244;
+  --fx-chip-hover-ink: #241f19;
+  --fx-tabs-bg: linear-gradient(180deg, rgba(66, 52, 36, 0.1), rgba(66, 52, 36, 0.045));
+  --fx-tabs-border: rgba(66, 52, 36, 0.1);
+  --fx-tabs-shadow: inset 0 1px 3px rgba(66, 52, 36, 0.1), 0 1px 0 rgba(255, 255, 255, 0.65);
+  --fx-tab-ink: #6d6254;
+  --fx-tab-hover-ink: #3d342a;
+  --fx-tab-active-ink: #fff;
+  --fx-tab-active-shadow: none;
+  --fx-switch-track: linear-gradient(180deg, #d6cec2, #efe9dd);
+  --fx-switch-border: rgba(66, 52, 36, 0.2);
+  --fx-switch-shadow: inset 0 2px 4px rgba(66, 52, 36, 0.18), 0 1px 0 rgba(255, 255, 255, 0.72);
+  --fx-switch-knob: radial-gradient(circle at 35% 28%, #ffffff 0%, #ece7de 40%, #b9afa0 75%, #83786b 100%);
+  --fx-switch-knob-shadow: 0 2px 5px rgba(66, 52, 36, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --fx-switch-on-base: #f7f1e7;
+  --fx-fader-unfilled: rgba(66, 52, 36, 0.16);
+  --fx-fader-track-shadow: inset 0 0 0 1px rgba(66, 52, 36, 0.24), 0 0 8px rgba(66, 52, 36, 0.08);
+  --fx-fader-line: rgba(66, 52, 36, 0.16);
+  --fx-fader-freq-ink: #7a6e60;
+  --fx-line-soft: rgba(66, 52, 36, 0.1);
+  --fx-preamp-track-shadow: inset 0 1px 2px rgba(66, 52, 36, 0.22), 0 1px 0 rgba(255, 255, 255, 0.55);
+  --fx-deck-bg: radial-gradient(120% 90% at 50% -20%, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0) 55%), linear-gradient(160deg, #fbf7f0 0%, #f0e7da 48%, #e2d5c3 100%);
+  --fx-deck-border: rgba(66, 52, 36, 0.16);
+  --fx-deck-shadow: 0 18px 38px rgba(72, 58, 38, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --fx-deck-shine: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.92), transparent);
+  --fx-badge-base: rgba(66, 52, 36, 0.04);
+  --fx-deck-title-ink: #5c5143;
+  --fx-manual-line: rgba(66, 52, 36, 0.18);
+}
+
+/* 浅色主题下调音台的滚动条不再使用白色半透明 */
+html[data-theme="light"] :is(#nowplaying .np-fx-body, .set-fx-deck) {
+  scrollbar-color: rgba(66, 52, 36, 0.28) transparent;
+}
+html[data-theme="light"] :is(#nowplaying .np-fx-body, .set-fx-deck) ::-webkit-scrollbar-thumb {
+  background: rgba(66, 52, 36, 0.26);
+}
+
+/* 浅色主题：金属旋钮在浅底上需要更清晰的落影 */
+html[data-theme="light"] :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob-cap {
+  box-shadow: inset 0 2px 2px rgba(255, 255, 255, 0.22), inset 0 -5px 8px rgba(0, 0, 0, 0.62), 0 4px 10px rgba(45, 34, 22, 0.3), 0 0 0 1px rgba(40, 30, 20, 0.45);
+}
+html[data-theme="light"] :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-input::-webkit-slider-thumb {
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.8), 0 2px 5px rgba(45, 34, 22, 0.42), 0 0 0 3px rgba(66, 52, 36, 0.1);
+}
+html[data-theme="light"] :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preamp-range::-webkit-slider-thumb {
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.8), 0 2px 5px rgba(45, 34, 22, 0.4);
+}
+
+/* ---------- 2. 浅色主题：歌词调节 / 音效调整弹窗 ---------- */
+html[data-theme="light"] #nowplaying.np .np-tools-panel.np-side-panel {
+  background:
+    linear-gradient(158deg, rgba(255, 255, 255, 0.94) 0%, rgba(247, 248, 252, 0.88) 46%, rgba(237, 240, 248, 0.92) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.7) !important;
+  box-shadow: 0 28px 70px rgba(16, 20, 34, 0.32), 0 2px 10px rgba(16, 20, 34, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+  color: #20242e !important;
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-tools-head {
+  border-bottom-color: rgba(24, 28, 40, 0.09) !important;
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-tools-title {
+  color: #1c2029 !important;
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-tools-close {
+  color: rgba(26, 30, 42, 0.58) !important;
+  background: rgba(26, 30, 42, 0.05);
+  border-color: rgba(26, 30, 42, 0.08) !important;
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-tools-close:hover {
+  color: #141821 !important;
+  background: rgba(26, 30, 42, 0.1);
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-side-cap {
+  color: #6a707d !important;
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-side-chip {
+  color: #4d5462;
+  background: rgba(28, 32, 44, 0.055);
+  border-color: rgba(28, 32, 44, 0.1);
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-side-chip:hover {
+  color: #1d222c;
+  background: rgba(28, 32, 44, 0.095);
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-side-chip.is-on {
+  color: color-mix(in srgb, var(--accent) 78%, #16110d);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-ruby-seg {
+  background: rgba(28, 32, 44, 0.06);
+  border-color: rgba(28, 32, 44, 0.09);
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-ruby-seg button {
+  color: #666d7a;
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-ruby-seg button:hover {
+  color: #232833;
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-ruby-seg button.active {
+  color: #fff;
+  background: var(--accent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-step-btn {
+  color: #2c323e;
+  background: rgba(28, 32, 44, 0.06);
+  border-color: rgba(28, 32, 44, 0.1);
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-step-btn:hover {
+  color: #121722;
+  background: rgba(28, 32, 44, 0.115);
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-num-wrap {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(28, 32, 44, 0.12);
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-num-wrap:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 65%, #3b4150);
+  background: rgba(255, 255, 255, 0.92);
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-num-input {
+  color: #1c212b;
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-num-wrap span {
+  color: #7b8290;
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-side-val {
+  color: #353b47;
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-side-icbtn {
+  color: #4b5260;
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-side-icbtn:hover {
+  background: rgba(28, 32, 44, 0.08);
+  color: #1d222c;
+}
+html[data-theme="light"] #nowplaying .np-tools-panel #npDeskLyric.np-side-toggle {
+  color: #454c5a !important;
+  background: rgba(28, 32, 44, 0.055) !important;
+  border-color: rgba(28, 32, 44, 0.1) !important;
+}
+html[data-theme="light"] #nowplaying .np-tools-panel #npDeskLyric.np-side-toggle:hover {
+  color: #1d222c !important;
+  background: rgba(28, 32, 44, 0.1) !important;
+}
+html[data-theme="light"] #nowplaying .np-tools-panel #npDeskLyric.np-side-toggle.is-on {
+  color: color-mix(in srgb, var(--accent) 78%, #16110d) !important;
+  background: color-mix(in srgb, var(--accent) 15%, transparent) !important;
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55) !important;
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-side-range {
+  accent-color: var(--accent);
+}
+html[data-theme="light"] #nowplaying .np-tools-panel .np-side-range::-webkit-slider-thumb {
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(16, 20, 34, 0.32), 0 0 0 1px rgba(16, 20, 34, 0.08) !important;
+}

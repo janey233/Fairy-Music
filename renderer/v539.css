@@ -432,30 +432,27 @@ html[data-theme="light"] #nowplaying.np {
   --lg-line: rgba(255, 255, 255, 0.2);
   --lg-line-strong: rgba(255, 255, 255, 0.34);
 }
-html[data-theme="light"] #nowplaying.np .np-side-panel {
+html[data-theme="light"] #nowplaying.np .np-queue.np-side-panel {
   color: #ffffff !important;
   background: linear-gradient(158deg, rgba(22, 23, 28, 0.86), rgba(12, 13, 17, 0.9)) !important;
 }
-html[data-theme="light"] #nowplaying.np .np-side-panel :is(.qp-title, .np-side-chip, .np-side-chip b, .np-side-chip small, .np-side-val, .np-side-toggle, .np-step-btn, .np-num-input, .qp-count) {
+html[data-theme="light"] #nowplaying.np .np-queue.np-side-panel :is(.qp-title, .np-side-chip, .np-side-chip b, .np-side-chip small, .np-side-val, .np-side-toggle, .np-step-btn, .np-num-input, .qp-count) {
   color: #ffffff !important;
 }
-html[data-theme="light"] #nowplaying.np .np-side-panel :is(.np-side-cap, .np-num-wrap span) { color: rgba(255, 255, 255, 0.56) !important; }
-html[data-theme="light"] #nowplaying.np .np-side-panel .np-ruby-seg button { color: rgba(255, 255, 255, 0.6) !important; }
-html[data-theme="light"] #nowplaying.np .np-side-panel .np-ruby-seg button.active { color: #ffffff !important; background: rgba(255, 255, 255, 0.2) !important; }
-html[data-theme="light"] #nowplaying.np .np-side-panel .np-side-chip { background: rgba(255, 255, 255, 0.08) !important; border-color: rgba(255, 255, 255, 0.14) !important; }
-html[data-theme="light"] #nowplaying.np .np-side-panel .np-side-chip.is-on { background: rgba(255, 255, 255, 0.2) !important; }
+html[data-theme="light"] #nowplaying.np .np-queue.np-side-panel :is(.np-side-cap, .np-num-wrap span) { color: rgba(255, 255, 255, 0.56) !important; }
+html[data-theme="light"] #nowplaying.np .np-queue.np-side-panel .np-ruby-seg button { color: rgba(255, 255, 255, 0.6) !important; }
+html[data-theme="light"] #nowplaying.np .np-queue.np-side-panel .np-ruby-seg button.active { color: #ffffff !important; background: rgba(255, 255, 255, 0.2) !important; }
+html[data-theme="light"] #nowplaying.np .np-queue.np-side-panel .np-side-chip { background: rgba(255, 255, 255, 0.08) !important; border-color: rgba(255, 255, 255, 0.14) !important; }
+html[data-theme="light"] #nowplaying.np .np-queue.np-side-panel .np-side-chip.is-on { background: rgba(255, 255, 255, 0.2) !important; }
 html[data-theme="light"] #playerbar .pb-artist { color: var(--text, #17171d) !important; }
 
 /* ----------------------------------------------------------------------
  * 12. v5.39 所有主题（含 Poweramp 皮肤）的歌词页背景都随封面变色渲染
  * ---------------------------------------------------------------------- */
+/* v5.55：仅保留「歌词页背景随封面变色」；不再在 #nowplaying 内覆盖 --pa-* 皮肤变量，
+   否则歌词调节弹窗、音效面板、右侧控件里的 var(--pa-card) 会被改写成半透明白色，出现透明/方框。
+   封面背景上的文字与图标颜色由插件样式里的 #nowplaying 专用规则负责。 */
 html[data-fairy-theme-kind="poweramp"] #nowplaying.np {
-  --pa-text: #ffffff;
-  --pa-text2: rgba(255, 255, 255, 0.72);
-  --pa-border: rgba(255, 255, 255, 0.14);
-  --pa-card: rgba(255, 255, 255, 0.09);
-  --pa-bg: transparent;
-  --pa-bg2: rgba(14, 15, 20, 0.92);
   color: #ffffff !important;
   background: #08080c !important;
 }
@@ -502,16 +499,6 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying.np .lyrics-empty .le-title {
   color: #ffffff !important;
 }
 html[data-fairy-theme-kind="poweramp"] #nowplaying.np .lyrics-empty .le-desc { color: rgba(255, 255, 255, 0.62) !important; }
-html[data-fairy-theme-kind="poweramp"] #nowplaying.np .queue-panel {
-  background: rgba(14, 15, 20, 0.92) !important;
-  border-color: rgba(255, 255, 255, 0.14) !important;
-}
-html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-panel :is(.qp-title, .np-side-chip, .np-side-val, .np-side-toggle, .np-step-btn, .np-num-input, .qp-count, .np-side-chip b, .np-side-chip small) {
-  color: #ffffff !important;
-}
-html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-panel :is(.np-side-cap, .np-num-wrap span) { color: rgba(255, 255, 255, 0.56) !important; }
-html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-panel .np-ruby-seg button { color: rgba(255, 255, 255, 0.6) !important; }
-html[data-fairy-theme-kind="poweramp"] #nowplaying.np .np-side-panel .np-ruby-seg button.active { color: #ffffff !important; background: rgba(255, 255, 255, 0.2) !important; }
 
 /* 三态心形在 Poweramp 皮肤下也保持黄 / 红 / 绿语义色，不被皮肤强调色覆盖 */
 html[data-fairy-theme-kind="poweramp"] .row-actions .row-fav.is-on,

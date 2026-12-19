@@ -3,8 +3,71 @@
    - 顶部滑块胶囊：歌词调节 / 音效调整
    - 旋钮：金属拉丝旋钮 + 刻度 + 主题色弧形进度环
    - 推子：十段均衡金属杆 + 球形拉钮 + 前级水平滑杆
-   - 弹窗保持深色玻璃底（无论浅色/深色主题），确保拟物控件有一致的对比度
+   v5.55：配色统一抽成 --fx-* 变量：深色为默认，浅色主题与 Poweramp 皮肤分别覆盖，
+          弹窗与设置页调音台随浅色 / 深色主题切换背景与文字对比度。
    ========================================================================== */
+
+:root {
+  --fx-ink-1: rgba(255, 255, 255, 0.94);
+  --fx-ink-2: rgba(255, 255, 255, 0.78);
+  --fx-ink-3: rgba(255, 255, 255, 0.62);
+  --fx-ink-4: rgba(255, 255, 255, 0.38);
+  --fx-val-dim: rgba(255, 255, 255, 0.46);
+  --fx-accent-ink: color-mix(in srgb, var(--accent) 55%, #fff);
+  --fx-pos-ink: color-mix(in srgb, var(--accent) 52%, #fff);
+  --fx-neg-ink: #ffb08f;
+  --fx-on-accent: #fff;
+  --fx-top-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.02));
+  --fx-section-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.025) 42%, rgba(0, 0, 0, 0.14) 100%);
+  --fx-foot-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.02));
+  --fx-border: rgba(255, 255, 255, 0.085);
+  --fx-border-2: rgba(255, 255, 255, 0.12);
+  --fx-border-soft: rgba(255, 255, 255, 0.09);
+  --fx-inset-hi: rgba(255, 255, 255, 0.13);
+  --fx-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
+  --fx-shadow-soft: 0 6px 16px rgba(0, 0, 0, 0.22);
+  --fx-hover-bg: rgba(255, 255, 255, 0.035);
+  --fx-focus-bg: rgba(255, 255, 255, 0.05);
+  --fx-focus-ring: rgba(255, 255, 255, 0.65);
+  --fx-focus-ring-soft: rgba(255, 255, 255, 0.32);
+  --fx-ticks: rgba(255, 255, 255, 0.26);
+  --fx-ticks-hover: rgba(255, 255, 255, 0.44);
+  --fx-ticks-active: rgba(255, 255, 255, 0.56);
+  --fx-arc-track: rgba(255, 255, 255, 0.14);
+  --fx-knob-val: #fff;
+  --fx-knob-val-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --fx-chip-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.02));
+  --fx-chip-border: rgba(255, 255, 255, 0.085);
+  --fx-chip-border-hover: rgba(255, 255, 255, 0.2);
+  --fx-chip-ink: rgba(255, 255, 255, 0.6);
+  --fx-chip-hover-ink: #fff;
+  --fx-tabs-bg: linear-gradient(180deg, rgba(0, 0, 0, 0.52), rgba(0, 0, 0, 0.28));
+  --fx-tabs-border: rgba(255, 255, 255, 0.085);
+  --fx-tabs-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.07);
+  --fx-tab-ink: rgba(255, 255, 255, 0.55);
+  --fx-tab-hover-ink: rgba(255, 255, 255, 0.84);
+  --fx-tab-active-ink: #fff;
+  --fx-tab-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --fx-switch-track: linear-gradient(180deg, #0c0d11, #1d1f26);
+  --fx-switch-border: rgba(255, 255, 255, 0.12);
+  --fx-switch-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.75), 0 1px 0 rgba(255, 255, 255, 0.08);
+  --fx-switch-knob: radial-gradient(circle at 35% 28%, #ffffff 0%, #b8bdc9 32%, #5d626e 68%, #24262e 100%);
+  --fx-switch-knob-shadow: 0 2px 5px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  --fx-switch-on-base: #0d0f14;
+  --fx-fader-unfilled: rgba(255, 255, 255, 0.09);
+  --fx-fader-track-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.55), 0 0 8px rgba(0, 0, 0, 0.35);
+  --fx-fader-line: rgba(255, 255, 255, 0.11);
+  --fx-fader-freq-ink: rgba(255, 255, 255, 0.46);
+  --fx-line-soft: rgba(255, 255, 255, 0.07);
+  --fx-preamp-track-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 255, 255, 0.06);
+  --fx-deck-bg: radial-gradient(120% 90% at 50% -20%, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0) 55%), linear-gradient(160deg, #25272f 0%, #191b21 48%, #101116 100%);
+  --fx-deck-border: rgba(255, 255, 255, 0.1);
+  --fx-deck-shadow: 0 22px 46px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.13);
+  --fx-deck-shine: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent);
+  --fx-badge-base: rgba(255, 255, 255, 0.04);
+  --fx-deck-title-ink: rgba(255, 255, 255, 0.78);
+  --fx-manual-line: rgba(255, 255, 255, 0.13);
+}
 
 /* ---------- 1. 弹窗外框与双页结构 ---------- */
 #nowplaying .np-tools-panel.np-side-panel {
@@ -36,9 +99,9 @@
   margin: 0 22px 8px;
   padding: 4px;
   border-radius: 999px;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.52), rgba(0, 0, 0, 0.28));
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.07);
+  background: var(--fx-tabs-bg);
+  border: 1px solid var(--fx-tabs-border);
+  box-shadow: var(--fx-tabs-shadow);
   -webkit-app-region: no-drag;
 }
 #nowplaying .np-tools-tab-thumb {
@@ -72,7 +135,7 @@
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.55);
+  color: var(--fx-tab-ink);
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 700;
@@ -81,13 +144,13 @@
   transition: color 0.22s ease;
   -webkit-app-region: no-drag;
 }
-#nowplaying .np-tools-tab:hover { color: rgba(255, 255, 255, 0.84); }
+#nowplaying .np-tools-tab:hover { color: var(--fx-tab-hover-ink); }
 #nowplaying .np-tools-tab.active {
-  color: #fff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  color: var(--fx-tab-active-ink);
+  text-shadow: var(--fx-tab-active-shadow);
 }
 #nowplaying .np-tools-tab:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.72);
+  outline: 2px solid var(--fx-focus-ring);
   outline-offset: -2px;
 }
 
@@ -150,9 +213,9 @@
   gap: 10px;
   padding: 6px 11px 6px 14px;
   border-radius: 14px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.02));
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 6px 16px rgba(0, 0, 0, 0.22);
+  background: var(--fx-top-bg);
+  border: 1px solid var(--fx-border);
+  box-shadow: inset 0 1px 0 var(--fx-inset-hi), var(--fx-shadow-soft);
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-power {
   display: flex;
@@ -164,17 +227,17 @@
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.03em;
-  color: rgba(255, 255, 255, 0.94);
+  color: var(--fx-ink-1);
   white-space: nowrap;
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-power-state {
   font-size: 11px;
   font-weight: 650;
   white-space: nowrap;
-  color: color-mix(in srgb, var(--accent) 55%, #fff);
+  color: var(--fx-accent-ink);
   transition: color 0.2s ease;
 }
-:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-power-state.off { color: rgba(255, 255, 255, 0.4); }
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-power-state.off { color: var(--fx-ink-4); }
 
 /* 拟物拨动开关 */
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-switch {
@@ -184,9 +247,9 @@
   height: 25px;
   padding: 0;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: linear-gradient(180deg, #0c0d11, #1d1f26);
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.75), 0 1px 0 rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--fx-switch-border);
+  background: var(--fx-switch-track);
+  box-shadow: var(--fx-switch-shadow);
   cursor: pointer;
   transition: background 0.24s ease, border-color 0.24s ease, box-shadow 0.24s ease;
   -webkit-app-region: no-drag;
@@ -198,18 +261,18 @@
   width: 19px;
   height: 19px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 28%, #ffffff 0%, #b8bdc9 32%, #5d626e 68%, #24262e 100%);
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  background: var(--fx-switch-knob);
+  box-shadow: var(--fx-switch-knob-shadow);
   transition: transform 0.3s var(--ease-spring, cubic-bezier(0.22, 1.3, 0.36, 1)), background 0.24s ease;
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-switch.on {
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--accent) 42%, #0d0f14),
-    color-mix(in srgb, var(--accent) 22%, #0d0f14)
+    color-mix(in srgb, var(--accent) 42%, var(--fx-switch-on-base)),
+    color-mix(in srgb, var(--accent) 22%, var(--fx-switch-on-base))
   );
-  border-color: color-mix(in srgb, var(--accent) 52%, rgba(255, 255, 255, 0.12));
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.45), 0 0 12px rgba(var(--accent-rgb), 0.28);
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--fx-switch-border));
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.3), 0 0 10px color-mix(in srgb, var(--accent) 26%, transparent);
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-switch.on > span {
   transform: translateX(21px);
@@ -222,7 +285,7 @@
   );
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-switch:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.65);
+  outline: 2px solid var(--fx-focus-ring);
   outline-offset: 2px;
 }
 
@@ -231,9 +294,9 @@
   height: 28px;
   padding: 0 13px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.025));
-  color: rgba(255, 255, 255, 0.76);
+  border: 1px solid var(--fx-chip-border);
+  background: var(--fx-chip-bg);
+  color: var(--fx-chip-ink);
   font-family: inherit;
   font-size: 11.5px;
   font-weight: 650;
@@ -242,9 +305,9 @@
   -webkit-app-region: no-drag;
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-reset-mini:hover {
-  color: #fff;
-  border-color: color-mix(in srgb, var(--accent) 55%, rgba(255, 255, 255, 0.2));
-  background: color-mix(in srgb, var(--accent) 18%, rgba(255, 255, 255, 0.06));
+  color: var(--fx-chip-hover-ink);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--fx-chip-border-hover));
+  background: color-mix(in srgb, var(--accent) 18%, var(--fx-badge-base));
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-reset-mini:active { transform: scale(0.95); }
 
@@ -254,7 +317,7 @@
   font-size: 10.5px;
   line-height: 1.45;
   letter-spacing: 0.02em;
-  color: rgba(255, 255, 255, 0.38);
+  color: var(--fx-ink-4);
 }
 
 /* ---------- 3. 分区卡片 ---------- */
@@ -262,14 +325,9 @@
   flex: none;
   padding: 7px 12px 8px;
   border-radius: 18px;
-  background: linear-gradient(
-    155deg,
-    rgba(255, 255, 255, 0.085) 0%,
-    rgba(255, 255, 255, 0.025) 42%,
-    rgba(0, 0, 0, 0.14) 100%
-  );
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 8px 20px rgba(0, 0, 0, 0.22);
+  background: var(--fx-section-bg);
+  border: 1px solid var(--fx-border);
+  box-shadow: inset 0 1px 0 var(--fx-inset-hi), var(--fx-shadow);
   transition: opacity 0.24s ease, filter 0.24s ease;
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-sec-head {
@@ -285,7 +343,7 @@
   font-size: 12.5px;
   font-weight: 700;
   letter-spacing: 0.06em;
-  color: rgba(255, 255, 255, 0.9);
+  color: var(--fx-ink-1);
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-sec-head small {
   min-width: 0;
@@ -296,7 +354,7 @@
   font-weight: 650;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.33);
+  color: var(--fx-ink-4);
 }
 
 /* 音效关闭时只保留开关条可点 */
@@ -305,8 +363,8 @@
 .set-fx-deck.fx-off .fx-section,
 .set-fx-deck.fx-off .fx-foot,
 .set-fx-deck.fx-off .fx-deck-top {
-  opacity: 0.34;
-  filter: saturate(0.2);
+  opacity: 0.6;
+  filter: saturate(0.45);
   pointer-events: none;
 }
 .set-fx-deck.fx-off .fx-deck-top { pointer-events: none; }
@@ -331,10 +389,10 @@
   touch-action: none;
   transition: background 0.18s ease;
 }
-:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob:hover { background: rgba(255, 255, 255, 0.035); }
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob:hover { background: var(--fx-hover-bg); }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob:focus-visible {
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32);
+  background: var(--fx-focus-bg);
+  box-shadow: inset 0 0 0 1px var(--fx-focus-ring-soft);
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob-wrap {
   position: relative;
@@ -349,15 +407,15 @@
   width: 100%;
   height: 100%;
   fill: none;
-  stroke: rgba(255, 255, 255, 0.26);
+  stroke: var(--fx-ticks);
   stroke-width: 1.5;
   stroke-linecap: round;
   transition: stroke 0.18s ease;
   pointer-events: none;
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob:hover .fx-knob-ticks,
-:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob:focus-visible .fx-knob-ticks { stroke: rgba(255, 255, 255, 0.44); }
-:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob.dragging .fx-knob-ticks { stroke: rgba(255, 255, 255, 0.56); }
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob:focus-visible .fx-knob-ticks { stroke: var(--fx-ticks-hover); }
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob.dragging .fx-knob-ticks { stroke: var(--fx-ticks-active); }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob-arc {
   position: absolute;
   inset: 0;
@@ -365,7 +423,7 @@
   background: conic-gradient(
     from 225deg,
     var(--accent) 0deg var(--arc, 0deg),
-    rgba(255, 255, 255, 0.14) var(--arc, 0deg) 270deg,
+    var(--fx-arc-track) var(--arc, 0deg) 270deg,
     transparent 270deg 360deg
   );
   -webkit-mask: radial-gradient(circle closest-side, transparent 0 72%, #000 74.5% 90%, transparent 92%);
@@ -424,15 +482,15 @@
   font-weight: 750;
   line-height: 15px;
   font-variant-numeric: tabular-nums;
-  color: #fff;
+  color: var(--fx-knob-val);
   white-space: nowrap;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  text-shadow: var(--fx-knob-val-shadow);
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob-name {
   font-size: 11px;
   font-weight: 620;
   line-height: 14px;
-  color: rgba(255, 255, 255, 0.84);
+  color: var(--fx-ink-2);
   white-space: nowrap;
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob-sub {
@@ -440,7 +498,7 @@
   font-weight: 700;
   line-height: 10px;
   letter-spacing: 0.13em;
-  color: rgba(255, 255, 255, 0.34);
+  color: var(--fx-ink-4);
   white-space: nowrap;
 }
 
@@ -459,9 +517,9 @@
   height: 25px;
   padding: 0 9px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.02));
-  color: rgba(255, 255, 255, 0.6);
+  border: 1px solid var(--fx-chip-border);
+  background: var(--fx-chip-bg);
+  color: var(--fx-chip-ink);
   font-family: inherit;
   font-size: 10.5px;
   font-weight: 650;
@@ -470,19 +528,19 @@
   -webkit-app-region: no-drag;
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preset:hover {
-  color: #fff;
-  border-color: rgba(255, 255, 255, 0.2);
+  color: var(--fx-chip-hover-ink);
+  border-color: var(--fx-chip-border-hover);
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preset:active { transform: scale(0.95); }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preset.active {
-  color: #fff;
+  color: var(--fx-on-accent);
   border-color: transparent;
   background: linear-gradient(
     180deg,
     color-mix(in srgb, var(--accent) 76%, #fff 24%),
     color-mix(in srgb, var(--accent) 86%, #000 14%)
   );
-  box-shadow: 0 3px 10px rgba(var(--accent-rgb), 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 35%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
 /* ---------- 6. 十段金属推子 ---------- */
@@ -505,10 +563,10 @@
   font-weight: 700;
   line-height: 14px;
   font-variant-numeric: tabular-nums;
-  color: rgba(255, 255, 255, 0.46);
+  color: var(--fx-val-dim);
 }
-:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-val.pos { color: color-mix(in srgb, var(--accent) 52%, #fff); }
-:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-val.neg { color: #ffb08f; }
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-val.pos { color: var(--fx-pos-ink); }
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-val.neg { color: var(--fx-neg-ink); }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-slot {
   position: relative;
   width: 100%;
@@ -524,7 +582,7 @@
   right: -1px;
   top: 50%;
   height: 1px;
-  background: rgba(255, 255, 255, 0.11);
+  background: var(--fx-fader-line);
   pointer-events: none;
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-input {
@@ -550,12 +608,12 @@
   border-radius: 999px;
   background: linear-gradient(
     to top,
-    rgba(var(--accent-rgb), 0.9) 0%,
-    rgba(var(--accent-rgb), 0.9) var(--p),
-    rgba(255, 255, 255, 0.09) var(--p),
-    rgba(255, 255, 255, 0.09) 100%
+    color-mix(in srgb, var(--accent) 88%, transparent) 0%,
+    color-mix(in srgb, var(--accent) 88%, transparent) var(--p),
+    var(--fx-fader-unfilled) var(--p),
+    var(--fx-fader-unfilled) 100%
   );
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.55), 0 0 8px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--fx-fader-track-shadow);
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-input::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -581,14 +639,14 @@
     0 0 12px rgba(var(--accent-rgb), 0.55);
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-input:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.75), 0 0 12px rgba(var(--accent-rgb), 0.55);
+  box-shadow: 0 0 0 2px var(--fx-focus-ring), 0 0 12px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-freq {
   font-size: 9.5px;
   font-weight: 600;
   line-height: 11px;
   letter-spacing: 0.01em;
-  color: rgba(255, 255, 255, 0.46);
+  color: var(--fx-fader-freq-ink);
   white-space: nowrap;
 }
 
@@ -599,13 +657,13 @@
   gap: 10px;
   margin-top: 3px;
   padding: 5px 6px 1px;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  border-top: 1px solid var(--fx-line-soft);
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preamp-label {
   flex: none;
   font-size: 11.5px;
   font-weight: 650;
-  color: rgba(255, 255, 255, 0.62);
+  color: var(--fx-ink-3);
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preamp-range {
   flex: 1 1 auto;
@@ -625,12 +683,12 @@
   border-radius: 999px;
   background: linear-gradient(
     90deg,
-    rgba(var(--accent-rgb), 0.88) 0%,
-    rgba(var(--accent-rgb), 0.88) var(--p),
-    rgba(255, 255, 255, 0.1) var(--p),
-    rgba(255, 255, 255, 0.1) 100%
+    color-mix(in srgb, var(--accent) 88%, transparent) 0%,
+    color-mix(in srgb, var(--accent) 88%, transparent) var(--p),
+    var(--fx-fader-unfilled) var(--p),
+    var(--fx-fader-unfilled) 100%
   );
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 255, 255, 0.06);
+  box-shadow: var(--fx-preamp-track-shadow);
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preamp-range::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -645,7 +703,7 @@
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preamp-range:hover::-webkit-slider-thumb,
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preamp-range:active::-webkit-slider-thumb { transform: scale(1.12); }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preamp-range:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.75);
+  box-shadow: 0 0 0 2px var(--fx-focus-ring);
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preamp-val {
   flex: none;
@@ -654,7 +712,7 @@
   font-size: 11.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: rgba(255, 255, 255, 0.86);
+  color: var(--fx-ink-1);
   white-space: nowrap;
 }
 
@@ -663,9 +721,9 @@
   flex: none;
   padding: 9px 14px;
   border-radius: 16px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.02));
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  background: var(--fx-foot-bg);
+  border: 1px solid var(--fx-border);
+  box-shadow: inset 0 1px 0 var(--fx-inset-hi);
   transition: opacity 0.24s ease, filter 0.24s ease;
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-limiter {
@@ -683,11 +741,11 @@
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-limiter-text b {
   font-size: 12px;
   font-weight: 700;
-  color: rgba(255, 255, 255, 0.88);
+  color: var(--fx-ink-1);
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-limiter-text small {
   font-size: 10px;
-  color: rgba(255, 255, 255, 0.38);
+  color: var(--fx-ink-4);
 }
 
 /* 拖动旋钮期间禁止选中文本 */
@@ -716,12 +774,10 @@ html[data-motion="reduced"] :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-prese
   margin-top: 14px;
   padding: 14px 16px 16px;
   border-radius: 24px;
-  background:
-    radial-gradient(120% 90% at 50% -20%, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0) 55%),
-    linear-gradient(160deg, #25272f 0%, #191b21 48%, #101116 100%);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 22px 46px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.13);
-  color: #fff;
+  background: var(--fx-deck-bg);
+  border: 1px solid var(--fx-deck-border);
+  box-shadow: var(--fx-deck-shadow);
+  color: var(--fx-ink-1);
   overflow: hidden;
   isolation: isolate;
 }
@@ -730,7 +786,7 @@ html[data-motion="reduced"] :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-prese
   position: absolute;
   inset: 0 0 auto 0;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent);
+  background: var(--fx-deck-shine);
   pointer-events: none;
 }
 #setFxDeck .fx-deck-top {
@@ -754,15 +810,15 @@ html[data-motion="reduced"] :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-prese
   font-size: 8.5px;
   font-weight: 750;
   letter-spacing: 0.18em;
-  color: color-mix(in srgb, var(--accent) 58%, #fff);
-  background: color-mix(in srgb, var(--accent) 16%, rgba(255, 255, 255, 0.04));
-  border: 1px solid color-mix(in srgb, var(--accent) 38%, rgba(255, 255, 255, 0.12));
+  color: var(--fx-accent-ink);
+  background: color-mix(in srgb, var(--accent) 16%, var(--fx-badge-base));
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--fx-border-2));
 }
 #setFxDeck .fx-deck-title {
   font-size: 12.5px;
   font-weight: 650;
   letter-spacing: 0.03em;
-  color: rgba(255, 255, 255, 0.78);
+  color: var(--fx-deck-title-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -806,12 +862,12 @@ html[data-motion="reduced"] :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-prese
 #setFxDeck .fx-fader-slot::before {
   left: 4%;
   right: 4%;
-  background: rgba(255, 255, 255, 0.13);
+  background: var(--fx-manual-line);
 }
 #setFxDeck .fx-fader-input { width: 28px; height: 112px; }
 #setFxDeck .fx-fader-input::-webkit-slider-runnable-track { width: 6px; }
 #setFxDeck .fx-fader-input::-webkit-slider-thumb { width: 24px; height: 24px; margin-left: -9px; }
-#setFxDeck .fx-fader-freq { font-size: 10.5px; line-height: 12px; color: rgba(255, 255, 255, 0.52); }
+#setFxDeck .fx-fader-freq { font-size: 10.5px; line-height: 12px; color: var(--fx-fader-freq-ink); }
 #setFxDeck .fx-preamp-row {
   gap: 12px;
   margin-top: 8px;

@@ -1,9 +1,9 @@
 {
   "id": "fairy-theme-poweramp",
   "name": "Poweramp 风格皮肤",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "author": "Fairy Music",
-  "description": "主题风格插件：内置 4 套 Poweramp 风格配色皮肤（琥珀电台 / 深海蓝调 / 墨黑磁带 / 暖沙唱片），并支持导入 Poweramp 风格皮肤文件（配色 JSON / XML，或包含它们的 ZIP / APK）。v5.52 起图标控件与弹窗统一为无框圆形幽灵按钮与扁平卡片，不再出现方块外框。",
+  "description": "主题风格插件：内置 4 套 Poweramp 风格配色皮肤（琥珀电台 / 深海蓝调 / 墨黑磁带 / 暖沙唱片），并支持导入 Poweramp 风格皮肤文件（配色 JSON / XML，或包含它们的 ZIP / APK）。v5.55 起歌词页右侧控件改为无框沉浸式，歌词调节/音效面板随皮肤明暗切换实心卡片与调音台配色，设置导栏去除外框并统一对齐。",
   "category": "theme",
   "entry": "index.js",
   "style": "style.css",

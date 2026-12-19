@@ -38,6 +38,8 @@
       author: String(d.author || '').slice(0, 40),
       description: String(d.description || '').slice(0, 120),
       kind: String(d.kind || 'custom').slice(0, 24),
+      /* v5.55：可选明暗基调（light / dark），让弹窗、调音台等组件跟随当前主题风格的明暗 */
+      tone: (d.tone === 'light' || d.tone === 'dark') ? d.tone : '',
       swatch: Array.isArray(d.swatch) ? d.swatch.slice(0, 5).map(String) : [],
       css: typeof d.css === 'string' ? d.css : '',
       vars: vars,
@@ -62,11 +64,14 @@
       activeId = DEFAULT_ID;
       delete root.dataset.fairyTheme;
       delete root.dataset.fairyThemeKind;
+      delete root.dataset.fairyThemeTone;
       if (styleEl && styleEl.parentNode) styleEl.parentNode.removeChild(styleEl);
       return;
     }
     root.dataset.fairyTheme = d.id;
     root.dataset.fairyThemeKind = d.kind || 'custom';
+    if (d.tone) root.dataset.fairyThemeTone = d.tone;
+    else delete root.dataset.fairyThemeTone;
     if (d.css) {
       if (!styleEl) {
         styleEl = document.createElement('style');
