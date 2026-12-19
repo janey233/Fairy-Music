@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="v551.css">
 <link rel="stylesheet" href="v552.css">
 <link rel="stylesheet" href="v553.css">
+<link rel="stylesheet" href="v554.css">
 </head>
 <body>
   <!-- 手绘笔触滤镜：给图标加一点铅笔抖动的边缘 -->
@@ -362,7 +363,7 @@
               </button>
               <button class="st-nav-item" data-st="sound" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="sliders"></span>
-                <span class="st-nav-tx"><b>音效</b><i>均衡器与进阶音效</i></span>
+                <span class="st-nav-tx"><b>音效</b><i>拟物调音台与十段均衡器</i></span>
               </button>
               <button class="st-nav-item" data-st="output" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="usb"></span>
@@ -572,35 +573,22 @@
                 </div>
               </div>
 
-              <!-- 音效 -->
+              <!-- 音效（v5.54：与歌词弹窗同款的 Poweramp 风格拟物调音台） -->
               <div class="st-panel" data-panel="sound" role="tabpanel">
                 <div class="st-panel-head">
                   <h2>音效</h2>
-                  <p>十段均衡器、低音增强、高音增强、立体声扩展、空间混响、左右平衡与防削波限幅；独占直通输出时不参与。</p>
+                  <p>Poweramp 风格调音台：旋钮调音色与声场，推子调十段均衡，支持前级增益与防削波限幅；与歌词页「音效调整」实时同步，独占直通输出时不参与。</p>
                 </div>
-                <div class="set-group">
+                <div class="set-group set-fx-group">
                   <div class="set-row">
                     <div class="set-grow">
-                      <div class="set-title">均衡器 <span class="set-state" id="setEqState">已开启</span></div>
-                      <div class="set-desc">选择预设或拖动频段，自动保存为「自定义」。</div>
+                      <div class="set-title">音效引擎 <span class="set-state" id="setEqState">已开启</span></div>
+                      <div class="set-desc">关闭后全部音效归零直通；拖动旋钮或推子立即生效并自动保存为「自定义」。</div>
                     </div>
-                    <button class="switch" id="setEqToggle" role="switch" aria-checked="true" title="开启 / 关闭均衡器"><span class="switch-knob"></span></button>
+                    <button class="switch" id="setEqToggle" role="switch" aria-checked="true" title="开启 / 关闭音效"><span class="switch-knob"></span></button>
                   </div>
-                  <div class="eq-panel" id="eqPanel">
-                    <div class="eq-presets" id="eqPresets"></div>
-                    <div class="eq-bands" id="eqBands"></div>
-                    <div class="eq-foot">
-                      <div class="eq-preamp">
-                        <span class="eq-preamp-label">前级增益</span>
-                        <input type="range" class="range" id="eqPreamp" min="-12" max="12" step="0.5" value="0" aria-label="前级增益">
-                        <span class="eq-val" id="eqPreampVal">0.0 dB</span>
-                      </div>
-                      <button class="link-btn" id="eqReset">重置为平直</button>
-                    </div>
-                  </div>
-                  <!-- v5.36：Poweramp 风格扩展音效（低音 / 高音 / 立体声 / 混响 / 平衡 / 限幅） -->
-                  <div class="eq-ext" id="eqExt"></div>
-                  <div class="set-note">31Hz – 16kHz · ±12dB</div>
+                  <div class="set-fx-deck" id="setFxDeck"></div>
+                  <div class="set-note">31Hz – 16kHz · ±12dB · 旋钮可上下拖动 / 滚轮微调 / 双击归零 · 独占直通输出时不经过音效引擎</div>
                 </div>
               </div>
 
@@ -1136,12 +1124,19 @@
 
     <!-- v5.45：歌词调节改为画面中央弹窗（带背景遮罩） -->
     <div class="np-tools-backdrop" id="npToolsBackdrop" aria-hidden="true"></div>
-    <aside class="np-tools-panel np-side-panel" id="npToolsPanel" role="dialog" aria-modal="true" aria-label="歌词调节" aria-hidden="true">
+    <aside class="np-tools-panel np-side-panel" id="npToolsPanel" role="dialog" aria-modal="true" aria-label="播放调节" aria-hidden="true" data-tab="lyric">
       <div class="np-tools-head">
-        <span class="np-tools-title">歌词调节</span>
+        <span class="np-tools-title" id="npToolsTitle">歌词调节</span>
         <button class="np-tools-close" id="npToolsClose" title="关闭" data-icon="x"></button>
       </div>
-      <div class="np-side-tools">
+      <div class="np-tools-tabs" id="npToolsTabs" role="tablist" aria-label="调节页面">
+        <span class="np-tools-tab-thumb" aria-hidden="true"></span>
+        <button class="np-tools-tab active" type="button" role="tab" aria-selected="true" data-tools-tab="lyric">歌词调节</button>
+        <button class="np-tools-tab" type="button" role="tab" aria-selected="false" data-tools-tab="fx" tabindex="-1">音效调整</button>
+      </div>
+      <div class="np-tools-pages">
+        <div class="np-tools-page" id="npToolsPageLyric" data-page="lyric">
+          <div class="np-side-tools">
         <div class="np-side-row">
           <span class="np-side-cap">歌词</span>
           <div class="np-side-chips">
@@ -1176,6 +1171,11 @@
         </div>
         <div class="np-side-row np-side-row-end">
           <button class="np-side-toggle" id="npDeskLyric" type="button" title="桌面歌词" aria-pressed="false" data-icon="desktop-lyrics"><span>桌面歌词</span></button>
+        </div>
+          </div>
+        </div>
+        <div class="np-tools-page" id="npToolsPageFx" data-page="fx" hidden>
+          <div class="np-fx-body" id="npFxBody"></div>
         </div>
       </div>
     </aside>

@@ -1,0 +1,844 @@
+/* ==========================================================================
+   Fairy Music v5.54 — 歌词调节弹窗双页切换 + Poweramp 风格拟物化音效调整
+   - 顶部滑块胶囊：歌词调节 / 音效调整
+   - 旋钮：金属拉丝旋钮 + 刻度 + 主题色弧形进度环
+   - 推子：十段均衡金属杆 + 球形拉钮 + 前级水平滑杆
+   - 弹窗保持深色玻璃底（无论浅色/深色主题），确保拟物控件有一致的对比度
+   ========================================================================== */
+
+/* ---------- 1. 弹窗外框与双页结构 ---------- */
+#nowplaying .np-tools-panel.np-side-panel {
+  width: min(472px, calc(100% - 56px));
+  max-height: calc(100% - 20px);
+  border-radius: 30px !important;
+  overflow: hidden;
+}
+#nowplaying .np-tools-panel.np-side-panel[data-tab="fx"] {
+  height: min(820px, calc(100% - 24px));
+}
+#nowplaying .np-tools-panel .np-tools-head {
+  flex: none;
+  padding: 18px 16px 10px 24px;
+  border-bottom: 0;
+}
+#nowplaying .np-tools-panel .np-tools-title {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* 顶部分段滑块 */
+#nowplaying .np-tools-tabs {
+  position: relative;
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 0 22px 8px;
+  padding: 4px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.52), rgba(0, 0, 0, 0.28));
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.07);
+  -webkit-app-region: no-drag;
+}
+#nowplaying .np-tools-tab-thumb {
+  position: absolute;
+  z-index: 0;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 72%, #fff 28%),
+    color-mix(in srgb, var(--accent) 88%, #000 12%)
+  );
+  box-shadow:
+    0 4px 14px rgba(var(--accent-rgb), 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -2px 5px rgba(0, 0, 0, 0.24);
+  transition: transform 0.38s var(--ease-spring, cubic-bezier(0.22, 1.3, 0.36, 1));
+  pointer-events: none;
+}
+#nowplaying .np-tools-panel[data-tab="fx"] .np-tools-tab-thumb {
+  transform: translateX(100%);
+}
+#nowplaying .np-tools-tab {
+  position: relative;
+  z-index: 1;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.55);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: color 0.22s ease;
+  -webkit-app-region: no-drag;
+}
+#nowplaying .np-tools-tab:hover { color: rgba(255, 255, 255, 0.84); }
+#nowplaying .np-tools-tab.active {
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+#nowplaying .np-tools-tab:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.72);
+  outline-offset: -2px;
+}
+
+#nowplaying .np-tools-pages {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#nowplaying .np-tools-page { min-height: 0; }
+#nowplaying .np-tools-page[hidden] { display: none !important; }
+#nowplaying .np-tools-page[data-page="lyric"] {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#nowplaying .np-tools-page[data-page="lyric"] .np-side-tools {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+#nowplaying .np-tools-page[data-page="fx"] {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ---------- 2. 音效页容器 ---------- */
+#nowplaying .np-fx-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 20px 12px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+#nowplaying .np-fx-body::-webkit-scrollbar { width: 6px; }
+#nowplaying .np-fx-body::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+}
+#nowplaying .np-fx-body::-webkit-scrollbar-track { background: transparent; }
+
+/* 顶部开关条 */
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 11px 6px 14px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.02));
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 6px 16px rgba(0, 0, 0, 0.22);
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-power {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-power-label {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: rgba(255, 255, 255, 0.94);
+  white-space: nowrap;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-power-state {
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--accent) 55%, #fff);
+  transition: color 0.2s ease;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-power-state.off { color: rgba(255, 255, 255, 0.4); }
+
+/* 拟物拨动开关 */
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-switch {
+  position: relative;
+  flex: none;
+  width: 46px;
+  height: 25px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: linear-gradient(180deg, #0c0d11, #1d1f26);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.75), 0 1px 0 rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+  transition: background 0.24s ease, border-color 0.24s ease, box-shadow 0.24s ease;
+  -webkit-app-region: no-drag;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-switch > span {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, #ffffff 0%, #b8bdc9 32%, #5d626e 68%, #24262e 100%);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  transition: transform 0.3s var(--ease-spring, cubic-bezier(0.22, 1.3, 0.36, 1)), background 0.24s ease;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-switch.on {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 42%, #0d0f14),
+    color-mix(in srgb, var(--accent) 22%, #0d0f14)
+  );
+  border-color: color-mix(in srgb, var(--accent) 52%, rgba(255, 255, 255, 0.12));
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.45), 0 0 12px rgba(var(--accent-rgb), 0.28);
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-switch.on > span {
+  transform: translateX(21px);
+  background: radial-gradient(
+    circle at 35% 28%,
+    #ffffff 0%,
+    #e6fffb 30%,
+    color-mix(in srgb, var(--accent) 66%, #aab 34%) 72%,
+    color-mix(in srgb, var(--accent) 30%, #1c222c 70%) 100%
+  );
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-switch:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.65);
+  outline-offset: 2px;
+}
+
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-reset-mini {
+  flex: none;
+  height: 28px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.025));
+  color: rgba(255, 255, 255, 0.76);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: color 0.18s ease, background 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+  -webkit-app-region: no-drag;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-reset-mini:hover {
+  color: #fff;
+  border-color: color-mix(in srgb, var(--accent) 55%, rgba(255, 255, 255, 0.2));
+  background: color-mix(in srgb, var(--accent) 18%, rgba(255, 255, 255, 0.06));
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-reset-mini:active { transform: scale(0.95); }
+
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-note {
+  flex: none;
+  padding: 0 4px;
+  font-size: 10.5px;
+  line-height: 1.45;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.38);
+}
+
+/* ---------- 3. 分区卡片 ---------- */
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-section {
+  flex: none;
+  padding: 7px 12px 8px;
+  border-radius: 18px;
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.085) 0%,
+    rgba(255, 255, 255, 0.025) 42%,
+    rgba(0, 0, 0, 0.14) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 8px 20px rgba(0, 0, 0, 0.22);
+  transition: opacity 0.24s ease, filter 0.24s ease;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 2px 3px;
+  min-width: 0;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-sec-head b {
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.9);
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-sec-head small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 8.5px;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.33);
+}
+
+/* 音效关闭时只保留开关条可点 */
+#nowplaying .np-fx-body.fx-off .fx-section,
+#nowplaying .np-fx-body.fx-off .fx-foot,
+.set-fx-deck.fx-off .fx-section,
+.set-fx-deck.fx-off .fx-foot,
+.set-fx-deck.fx-off .fx-deck-top {
+  opacity: 0.34;
+  filter: saturate(0.2);
+  pointer-events: none;
+}
+.set-fx-deck.fx-off .fx-deck-top { pointer-events: none; }
+
+/* ---------- 4. 拟物旋钮 ---------- */
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  padding: 3px 0 2px;
+  border-radius: 14px;
+  outline: none;
+  cursor: ns-resize;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  transition: background 0.18s ease;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob:hover { background: rgba(255, 255, 255, 0.035); }
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob:focus-visible {
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32);
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob-wrap {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  margin-bottom: 2px;
+  flex: none;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob-ticks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.26);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  transition: stroke 0.18s ease;
+  pointer-events: none;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob:hover .fx-knob-ticks,
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob:focus-visible .fx-knob-ticks { stroke: rgba(255, 255, 255, 0.44); }
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob.dragging .fx-knob-ticks { stroke: rgba(255, 255, 255, 0.56); }
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob-arc {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 225deg,
+    var(--accent) 0deg var(--arc, 0deg),
+    rgba(255, 255, 255, 0.14) var(--arc, 0deg) 270deg,
+    transparent 270deg 360deg
+  );
+  -webkit-mask: radial-gradient(circle closest-side, transparent 0 72%, #000 74.5% 90%, transparent 92%);
+  mask: radial-gradient(circle closest-side, transparent 0 72%, #000 74.5% 90%, transparent 92%);
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 45%, transparent));
+  pointer-events: none;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob-cap {
+  position: absolute;
+  inset: 11px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.06) 28%, transparent 46%),
+    radial-gradient(circle at 68% 78%, rgba(255, 255, 255, 0.08), transparent 42%),
+    linear-gradient(145deg, #4a4e58 0%, #2d3039 38%, #171920 72%, #0c0d11 100%);
+  box-shadow:
+    inset 0 2px 2px rgba(255, 255, 255, 0.24),
+    inset 0 -5px 8px rgba(0, 0, 0, 0.72),
+    0 6px 12px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(0, 0, 0, 0.55);
+  transform: rotate(var(--ang, -135deg));
+  transition: transform 0.14s cubic-bezier(0.2, 1.2, 0.3, 1), box-shadow 0.18s ease;
+  will-change: transform;
+  pointer-events: none;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob.dragging .fx-knob-cap {
+  transition: none;
+  box-shadow:
+    inset 0 2px 2px rgba(255, 255, 255, 0.28),
+    inset 0 -5px 8px rgba(0, 0, 0, 0.72),
+    0 6px 14px rgba(0, 0, 0, 0.6),
+    0 0 0 1px rgba(0, 0, 0, 0.55),
+    0 0 16px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob-cap::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob-cap i {
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  width: 3px;
+  height: 11px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #ffffff, color-mix(in srgb, var(--accent) 55%, #fff));
+  box-shadow: 0 0 7px rgba(var(--accent-rgb), 0.75);
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob-val {
+  min-height: 15px;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob-name {
+  font-size: 11px;
+  font-weight: 620;
+  line-height: 14px;
+  color: rgba(255, 255, 255, 0.84);
+  white-space: nowrap;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob-sub {
+  font-size: 7.5px;
+  font-weight: 700;
+  line-height: 10px;
+  letter-spacing: 0.13em;
+  color: rgba(255, 255, 255, 0.34);
+  white-space: nowrap;
+}
+
+/* ---------- 5. 预设 chips ---------- */
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-presets {
+  display: flex;
+  gap: 5px;
+  margin: 0 -2px;
+  padding: 1px 2px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-presets::-webkit-scrollbar { display: none; }
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preset {
+  flex: none;
+  height: 25px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.02));
+  color: rgba(255, 255, 255, 0.6);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: color 0.18s ease, background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, transform 0.12s ease;
+  -webkit-app-region: no-drag;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preset:hover {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preset:active { transform: scale(0.95); }
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preset.active {
+  color: #fff;
+  border-color: transparent;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 76%, #fff 24%),
+    color-mix(in srgb, var(--accent) 86%, #000 14%)
+  );
+  box-shadow: 0 3px 10px rgba(var(--accent-rgb), 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+/* ---------- 6. 十段金属推子 ---------- */
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-faders {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 0;
+  padding: 1px 0 2px;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-val {
+  height: 14px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.46);
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-val.pos { color: color-mix(in srgb, var(--accent) 52%, #fff); }
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-val.neg { color: #ffb08f; }
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-slot {
+  position: relative;
+  width: 100%;
+  height: 100px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-slot::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  top: 50%;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.11);
+  pointer-events: none;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-input {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  z-index: 1;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 24px;
+  height: 100px;
+  margin: 0;
+  padding: 0;
+  outline: none;
+  background: transparent;
+  cursor: pointer;
+  --p: 50%;
+  -webkit-app-region: no-drag;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-input::-webkit-slider-runnable-track {
+  width: 5px;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(
+    to top,
+    rgba(var(--accent-rgb), 0.9) 0%,
+    rgba(var(--accent-rgb), 0.9) var(--p),
+    rgba(255, 255, 255, 0.09) var(--p),
+    rgba(255, 255, 255, 0.09) 100%
+  );
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.55), 0 0 8px rgba(0, 0, 0, 0.35);
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-left: -7.5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #ffffff 0%, #d9dde5 26%, #8b919d 48%, #3d414c 68%, #181a20 100%);
+  box-shadow:
+    0 3px 6px rgba(0, 0, 0, 0.6),
+    0 0 0 1px rgba(0, 0, 0, 0.5),
+    inset 0 1px 1px rgba(255, 255, 255, 0.8),
+    0 0 0 3px rgba(255, 255, 255, 0.04);
+  transition: transform 0.14s var(--ease-spring, cubic-bezier(0.22, 1.3, 0.36, 1)), box-shadow 0.16s ease;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-input:hover::-webkit-slider-thumb,
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-input:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+  box-shadow:
+    0 4px 10px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(0, 0, 0, 0.5),
+    inset 0 1px 1px rgba(255, 255, 255, 0.85),
+    0 0 12px rgba(var(--accent-rgb), 0.55);
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-input:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.75), 0 0 12px rgba(var(--accent-rgb), 0.55);
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-freq {
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 11px;
+  letter-spacing: 0.01em;
+  color: rgba(255, 255, 255, 0.46);
+  white-space: nowrap;
+}
+
+/* 前级水平滑杆 */
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preamp-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 3px;
+  padding: 5px 6px 1px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preamp-label {
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: rgba(255, 255, 255, 0.62);
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preamp-range {
+  flex: 1 1 auto;
+  min-width: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 20px;
+  margin: 0;
+  outline: none;
+  background: transparent;
+  cursor: pointer;
+  --p: 50%;
+  -webkit-app-region: no-drag;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preamp-range::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgba(var(--accent-rgb), 0.88) 0%,
+    rgba(var(--accent-rgb), 0.88) var(--p),
+    rgba(255, 255, 255, 0.1) var(--p),
+    rgba(255, 255, 255, 0.1) 100%
+  );
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preamp-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -5.5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, #ffffff 0%, #cfd4dd 30%, #6f7480 62%, #23252c 100%);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  transition: transform 0.15s var(--ease-spring, cubic-bezier(0.22, 1.3, 0.36, 1));
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preamp-range:hover::-webkit-slider-thumb,
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preamp-range:active::-webkit-slider-thumb { transform: scale(1.12); }
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preamp-range:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.75);
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preamp-val {
+  flex: none;
+  width: 54px;
+  text-align: right;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.86);
+  white-space: nowrap;
+}
+
+/* ---------- 7. 防削波限幅 ---------- */
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-foot {
+  flex: none;
+  padding: 9px 14px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.02));
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  transition: opacity 0.24s ease, filter 0.24s ease;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-limiter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-limiter-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-limiter-text b {
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.88);
+}
+:is(#nowplaying .np-fx-body, .set-fx-deck) .fx-limiter-text small {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.38);
+}
+
+/* 拖动旋钮期间禁止选中文本 */
+body.fx-knob-dragging { user-select: none; -webkit-user-select: none; }
+
+/* 小窗口适配 */
+@media (max-width: 520px) {
+  #nowplaying .np-tools-panel.np-side-panel { width: calc(100% - 32px); }
+  #nowplaying .np-fx-body { padding-left: 14px; padding-right: 14px; }
+  :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-sec-head small { display: none; }
+}
+
+/* 减少动画 */
+html[data-motion="reduced"] #nowplaying .np-tools-tab-thumb,
+html[data-motion="reduced"] :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-switch,
+html[data-motion="reduced"] :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-switch > span,
+html[data-motion="reduced"] :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob-cap,
+html[data-motion="reduced"] :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preset {
+  transition-duration: 0.01s !important;
+}
+/* ==========================================================================
+   8. v5.54 设置 → 音效：与歌词弹窗同款的宽版拟物调音台
+   ========================================================================== */
+.set-fx-deck {
+  position: relative;
+  margin-top: 14px;
+  padding: 14px 16px 16px;
+  border-radius: 24px;
+  background:
+    radial-gradient(120% 90% at 50% -20%, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0) 55%),
+    linear-gradient(160deg, #25272f 0%, #191b21 48%, #101116 100%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 22px 46px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.13);
+  color: #fff;
+  overflow: hidden;
+  isolation: isolate;
+}
+.set-fx-deck::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent);
+  pointer-events: none;
+}
+#setFxDeck .fx-deck-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 2px 12px;
+  transition: opacity 0.24s ease, filter 0.24s ease;
+}
+#setFxDeck .fx-deck-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+#setFxDeck .fx-deck-badge {
+  flex: none;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 8.5px;
+  font-weight: 750;
+  letter-spacing: 0.18em;
+  color: color-mix(in srgb, var(--accent) 58%, #fff);
+  background: color-mix(in srgb, var(--accent) 16%, rgba(255, 255, 255, 0.04));
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, rgba(255, 255, 255, 0.12));
+}
+#setFxDeck .fx-deck-title {
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  color: rgba(255, 255, 255, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#setFxDeck .fx-deck-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+#setFxDeck .fx-deck-pair .fx-section { margin: 0; }
+#setFxDeck .fx-section {
+  padding: 12px 14px 13px;
+  border-radius: 20px;
+}
+#setFxDeck .fx-sec-head { margin-bottom: 8px; }
+#setFxDeck .fx-sec-head b { font-size: 13px; }
+#setFxDeck .fx-sec-head small { font-size: 9px; }
+#setFxDeck .fx-knob-grid { gap: 4px; justify-items: center; }
+#setFxDeck .fx-knob { padding: 6px 0 4px; }
+#setFxDeck .fx-knob-wrap { width: 78px; height: 78px; margin-bottom: 3px; }
+#setFxDeck .fx-knob-cap { inset: 12px; }
+#setFxDeck .fx-knob-cap i { top: 3px; height: 12px; }
+#setFxDeck .fx-knob-val { min-height: 17px; font-size: 13px; line-height: 17px; }
+#setFxDeck .fx-knob-name { font-size: 12px; line-height: 16px; }
+#setFxDeck .fx-knob-sub { font-size: 8px; line-height: 11px; }
+#setFxDeck .fx-presets {
+  gap: 7px;
+  margin: 0 -2px;
+  padding: 2px 2px 9px;
+}
+#setFxDeck .fx-preset {
+  height: 28px;
+  padding: 0 14px;
+  font-size: 11.5px;
+}
+#setFxDeck .fx-faders { padding: 4px 0 2px; }
+#setFxDeck .fx-fader { gap: 5px; }
+#setFxDeck .fx-fader-val { height: 15px; font-size: 11px; line-height: 15px; }
+#setFxDeck .fx-fader-slot { height: 112px; }
+#setFxDeck .fx-fader-slot::before {
+  left: 4%;
+  right: 4%;
+  background: rgba(255, 255, 255, 0.13);
+}
+#setFxDeck .fx-fader-input { width: 28px; height: 112px; }
+#setFxDeck .fx-fader-input::-webkit-slider-runnable-track { width: 6px; }
+#setFxDeck .fx-fader-input::-webkit-slider-thumb { width: 24px; height: 24px; margin-left: -9px; }
+#setFxDeck .fx-fader-freq { font-size: 10.5px; line-height: 12px; color: rgba(255, 255, 255, 0.52); }
+#setFxDeck .fx-preamp-row {
+  gap: 12px;
+  margin-top: 8px;
+  padding: 9px 8px 1px;
+}
+#setFxDeck .fx-preamp-label { font-size: 12.5px; }
+#setFxDeck .fx-preamp-range { height: 24px; }
+#setFxDeck .fx-preamp-range::-webkit-slider-runnable-track { height: 6px; }
+#setFxDeck .fx-preamp-range::-webkit-slider-thumb { width: 19px; height: 19px; margin-top: -6.5px; }
+#setFxDeck .fx-preamp-val { width: 66px; font-size: 12.5px; }
+#setFxDeck .fx-deck-foot { margin-top: 10px; padding: 11px 16px; border-radius: 16px; }
+#setFxDeck .fx-limiter-text b { font-size: 12.5px; }
+#setFxDeck .fx-limiter-text small { font-size: 10.5px; }
+
+/* 设置分组本身在浅色主题下保持容器干净，不裁切调音台阴影 */
+.set-group.set-fx-group { overflow: visible; }
+.set-fx-group > .set-note { margin-top: 12px; }
+
+@media (max-width: 860px) {
+  #setFxDeck .fx-deck-pair { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .set-fx-deck { padding: 12px; border-radius: 20px; }
+  #setFxDeck .fx-section { padding: 10px; }
+  #setFxDeck .fx-deck-title { display: none; }
+  #setFxDeck .fx-knob-wrap { width: 68px; height: 68px; }
+  #setFxDeck .fx-knob-cap { inset: 10px; }
+  #setFxDeck .fx-preset { padding: 0 10px; font-size: 11px; }
+}
+html[data-motion="reduced"] #setFxDeck .fx-deck-top { transition-duration: 0.01s !important; }

@@ -148,7 +148,7 @@
       recentSearches: [],
       quality: { netease: 'auto', qq: 'auto', kugou: 'auto', bilibili: 'auto', qishui: 'auto', youtube: 'auto', spotify: 'auto', apple: 'auto' },
       downloadQuality: { netease: 'same', qq: 'same', kugou: 'same', bilibili: 'same', qishui: 'same', youtube: 'same', spotify: 'same', apple: 'same' },
-      eq: { enabled: true, preset: 'flat', preamp: 0, bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], bass: 0, treble: 0, stereo: 0, reverb: 0, balance: 0, limiter: true },
+      eq: { enabled: true, preset: 'flat', preamp: 0, bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], bass: 0, sub: 0, treble: 0, clarity: 0, air: 0, stereo: 0, reverb: 0, balance: 0, limiter: true },
       outputDeviceId: '',
       exclusive: false,
       // v5.31：独占播放时保持壁纸引擎联动（系统媒体会话 + 音频镜像到虚拟输出设备）
@@ -267,6 +267,7 @@
     npOpen: false,
     queueOpen: false,
     npToolsPanelOpen: false,
+    npToolsTab: 'lyric',
     /* v5.51：一起听（host 房主 / guest 听众） */
     together: { role: '', room: '', peer: null, conn: null, call: null, audio: null, silentCtx: null, state: null, recvAt: 0, status: '', connected: false, tick: 0, broadcast: 0, busy: false, peerName: '' },
     /* v5.52：本机昵称身份 / 在线状态 / 历史一起听好友 / 收到的邀请 */
@@ -409,8 +410,8 @@
   function defaultEq() {
     return {
       enabled: true, preset: 'flat', preamp: 0, bands: Array.from({ length: Engine.BANDS.length }, () => 0),
-      // v5.36：Poweramp 风格音效扩展
-      bass: 0, treble: 0, stereo: 0, reverb: 0, balance: 0, limiter: true,
+      // v5.36：Poweramp 风格音效扩展；v5.54 增加超低音 / 清晰度 / 空气感
+      bass: 0, sub: 0, treble: 0, clarity: 0, air: 0, stereo: 0, reverb: 0, balance: 0, limiter: true,
     };
   }
   const clampNum = (v, lo, hi, d) => {
@@ -429,7 +430,10 @@
       preamp: Math.max(-12, Math.min(12, Number(eq.preamp) || 0)),
       bands,
       bass: clampNum(eq.bass, 0, 100, 0),
+      sub: clampNum(eq.sub, 0, 100, 0),
       treble: clampNum(eq.treble, 0, 100, 0),
+      clarity: clampNum(eq.clarity, 0, 100, 0),
+      air: clampNum(eq.air, 0, 100, 0),
       stereo: clampNum(eq.stereo, 0, 100, 0),
       reverb: clampNum(eq.reverb, 0, 100, 0),
       balance: clampNum(eq.balance, -100, 100, 0),
@@ -476,9 +480,24 @@
     updateVolumeUI();
     try { pushTrayState(true); } catch { /* ignore */ }
   }
+  // v5.54：音效调节采用 240ms 防抖持久化；期间若发生其他设置写入，必须把待保存的 eq 一并带上，
+  // 否则服务端返回的旧 eq 会覆盖本地尚未落盘的音效改动（调完音效马上动音量/切页时必现）。
+  let eqRev = 0;
   function persistSettings(patch) {
-    return api.settings.set(patch).then((r) => {
-      if (r && r.ok) state.settings = { ...state.settings, ...r.settings };
+    const outPatch = patch ? { ...patch } : {};
+    if (!('eq' in outPatch) && commitEq.timer) {
+      clearTimeout(commitEq.timer);
+      commitEq.timer = 0;
+      outPatch.eq = JSON.parse(JSON.stringify(ensureEq()));
+    }
+    const revAt = eqRev;
+    return api.settings.set(outPatch).then((r) => {
+      if (r && r.ok) {
+        const serverSettings = r.settings || {};
+        const newerLocalEq = eqRev !== revAt ? state.settings.eq : null;
+        state.settings = { ...state.settings, ...serverSettings };
+        if (newerLocalEq) state.settings.eq = newerLocalEq;
+      }
       return r;
     }).catch(() => null);
   }
@@ -5158,6 +5177,7 @@
     if (state.queueOpen) toggleQueuePanel(false);
   }
   /* v5.42：歌词调节面板（独立于播放列表，与列表、竖排音量控件并立） */
+  /* ----- v5.54：歌词调节弹窗 — 顶部滑块切换双页（歌词调节 / 音效调整） ----- */
   function toggleNpToolsPanel(force, silent) {
     const open = force === undefined ? !state.npToolsPanelOpen : !!force;
     if (open && state.queueOpen) toggleQueuePanel(false, true);
@@ -5179,9 +5199,39 @@
       btn.setAttribute('aria-pressed', String(open));
       btn.setAttribute('aria-expanded', String(open));
     }
+    if (open) {
+      buildNpFxPanel();
+      switchNpToolsTab(state.npToolsTab || 'lyric', true);
+      renderNpFxPanel();
+    }
     if (state.npOpen) {
       if (!silent) syncNpSidePanels();
       wakeNpChrome();
+    }
+  }
+
+  function switchNpToolsTab(tab, silent = false) {
+    const key = tab === 'fx' ? 'fx' : 'lyric';
+    state.npToolsTab = key;
+    const panel = $('#npToolsPanel');
+    if (!panel) return;
+    panel.dataset.tab = key;
+    panel.setAttribute('aria-label', key === 'fx' ? '音效调整' : '歌词调节');
+    $$('.np-tools-tab', panel).forEach((b) => {
+      const active = b.dataset.toolsTab === key;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', String(active));
+      b.tabIndex = active ? 0 : -1;
+    });
+    const lyricPage = $('#npToolsPageLyric');
+    const fxPage = $('#npToolsPageFx');
+    if (lyricPage) lyricPage.hidden = key !== 'lyric';
+    if (fxPage) fxPage.hidden = key !== 'fx';
+    const title = $('#npToolsTitle');
+    if (title) title.textContent = key === 'fx' ? '音效调整' : '歌词调节';
+    if (key === 'fx') {
+      buildNpFxPanel();
+      renderNpFxPanel();
     }
   }
 
@@ -8228,45 +8278,23 @@
 
   function buildEqPanel() {
     if (state.eqBuilt) return;
-    const box = $('#eqBands');
-    const presetsBox = $('#eqPresets');
-    if (!box || !presetsBox) return;
-    presetsBox.innerHTML = Object.keys(Engine.PRESETS)
-      .map((k) => `<button class="eq-chip" data-eq-preset="${k}">${U.esc(Engine.PRESETS[k].name)}</button>`)
-      .join('');
-    box.innerHTML = Engine.BANDS.map(
-      (_freq, i) => `<div class="eq-band">
-        <span class="eq-gain" data-eq-gain="${i}">0</span>
-        <input class="eq-slider" type="range" min="-12" max="12" step="1" value="0" data-eq-band="${i}" aria-label="${EQ_FREQ_LABELS[i]} 增益" orient="vertical">
-        <span class="eq-freq">${EQ_FREQ_LABELS[i]}</span>
-      </div>`
-    ).join('');
-    // v5.36：Poweramp 风格音效扩展（低音 / 高音 / 立体声扩展 / 空间混响 / 左右平衡 / 防削波限幅）
-    const ext = $('#eqExt');
-    if (ext) {
-      const rows = EQ_EXT_DEFS.map((d) => `<div class="eq-ext-row" data-eq-ext-row="${d.key}">
-          <span class="eq-ext-name">${U.esc(d.label)}</span>
-          <input class="range eq-ext-slider" type="range" min="${d.min}" max="${d.max}" step="1" value="0" data-eq-ext="${d.key}" aria-label="${U.esc(d.label)}">
-          <span class="eq-ext-val" data-eq-ext-val="${d.key}">—</span>
-        </div>`).join('');
-      ext.innerHTML = `<div class="eq-ext-title">进阶音效</div>${rows}
-        <div class="eq-ext-row eq-ext-switch-row">
-          <div class="eq-ext-switch-text">
-            <span class="eq-ext-name">防削波限幅</span>
-            <span class="eq-ext-hint">自动压低过载峰值，大音量不破音</span>
-          </div>
-          <button class="switch on" type="button" data-eq-ext-toggle="limiter" role="switch" aria-checked="true" aria-label="防削波限幅"><span class="switch-knob"></span></button>
-        </div>`;
-    }
+    const deck = $('#setFxDeck');
+    if (!deck) return;
+    deck.innerHTML = fxDeckMarkup();
+    hydrateFxDeck(deck);
+    bindFxEvents(deck);
     state.eqBuilt = true;
   }
 
   const EQ_EXT_DEFS = [
-    { key: 'bass', label: '低音增强', min: 0, max: 100, fmt: (v) => `${v}%` },
-    { key: 'treble', label: '高音增强', min: 0, max: 100, fmt: (v) => `${v}%` },
-    { key: 'stereo', label: '立体声扩展', min: 0, max: 100, fmt: (v) => `${v}%` },
-    { key: 'reverb', label: '空间混响', min: 0, max: 100, fmt: (v) => `${v}%` },
-    { key: 'balance', label: '左右平衡', min: -100, max: 100, fmt: (v) => (v === 0 ? '居中' : v < 0 ? `左 ${-v}%` : `右 ${v}%`) },
+    { key: 'sub', label: '超低音', min: 0, max: 100, fmt: (v) => `${v}%`, hint: '45Hz 低频下潜' },
+    { key: 'bass', label: '低音增强', min: 0, max: 100, fmt: (v) => `${v}%`, hint: '90Hz 鼓点厚度' },
+    { key: 'clarity', label: '清晰度', min: 0, max: 100, fmt: (v) => `${v}%`, hint: '3.2kHz 人声细节' },
+    { key: 'treble', label: '高音增强', min: 0, max: 100, fmt: (v) => `${v}%`, hint: '7.5kHz 乐器亮度' },
+    { key: 'air', label: '空气感', min: 0, max: 100, fmt: (v) => `${v}%`, hint: '12kHz 通透延伸' },
+    { key: 'stereo', label: '立体声扩展', min: 0, max: 100, fmt: (v) => `${v}%`, hint: '声场宽度' },
+    { key: 'reverb', label: '空间混响', min: 0, max: 100, fmt: (v) => `${v}%`, hint: '临场空间感' },
+    { key: 'balance', label: '左右平衡', min: -100, max: 100, fmt: (v) => (v === 0 ? '居中' : v < 0 ? `左 ${-v}%` : `右 ${v}%`), hint: '声道居中或偏向' },
   ];
 
   function setEqExt(key, val) {
@@ -8282,7 +8310,6 @@
   }
 
   function renderEqPanel() {
-    if (!state.eqBuilt) return;
     const eq = ensureEq();
     const enabled = eq.enabled !== false;
     const toggle = $('#setEqToggle');
@@ -8290,61 +8317,342 @@
       toggle.classList.toggle('on', enabled);
       toggle.setAttribute('aria-checked', String(enabled));
     }
-    const panel = $('#eqPanel');
-    if (panel) panel.classList.toggle('off', !enabled);
     const st = $('#setEqState');
     if (st) st.textContent = enabled ? '已开启' : '已关闭';
-    $$('#eqPresets [data-eq-preset]').forEach((b) => b.classList.toggle('active', b.dataset.eqPreset === eq.preset));
-    $$('#eqBands [data-eq-band]').forEach((sl) => {
-      const i = Number(sl.dataset.eqBand);
+    // v5.54：设置页音效面板 = 与歌词弹窗同款的拟物调音台（共用状态与渲染）
+    if (state.eqBuilt) renderFxScope($('#setFxDeck'));
+  }
+
+  /* ----- v5.54：歌词弹窗内的拟物化音效调整页（Poweramp 风格旋钮 + 推子） ----- */
+  const FX_KNOBS = [
+    { key: 'bass', label: '低音', sub: 'BASS', min: 0, max: 100, step: 1, fmt: (v) => `${v}%` },
+    { key: 'sub', label: '超低音', sub: 'SUB', min: 0, max: 100, step: 1, fmt: (v) => `${v}%` },
+    { key: 'treble', label: '高音', sub: 'TREBLE', min: 0, max: 100, step: 1, fmt: (v) => `${v}%` },
+    { key: 'clarity', label: '清晰度', sub: 'CLARITY', min: 0, max: 100, step: 1, fmt: (v) => `${v}%` },
+    { key: 'stereo', label: '声场宽度', sub: 'STEREO', min: 0, max: 100, step: 1, fmt: (v) => `${v}%` },
+    { key: 'reverb', label: '空间混响', sub: 'REVERB', min: 0, max: 100, step: 1, fmt: (v) => `${v}%` },
+    { key: 'air', label: '空气感', sub: 'AIR', min: 0, max: 100, step: 1, fmt: (v) => `${v}%` },
+    { key: 'balance', label: '左右平衡', sub: 'BALANCE', min: -100, max: 100, step: 1, fmt: (v) => (v === 0 ? '居中' : v < 0 ? `左 ${-v}%` : `右 ${v}%`) },
+  ];
+
+  function fxKnobTicksMarkup() {
+    const cx = 44, cy = 44, r1 = 39.5, r2 = 43.5;
+    let out = '';
+    for (let i = 0; i <= 10; i++) {
+      const a = ((-135 + i * 27) * Math.PI) / 180;
+      const x1 = cx + Math.sin(a) * r1, y1 = cy - Math.cos(a) * r1;
+      const x2 = cx + Math.sin(a) * r2, y2 = cy - Math.cos(a) * r2;
+      out += `<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}"/>`;
+    }
+    return out;
+  }
+
+  const FX_TONE_KEYS = ['bass', 'sub', 'treble', 'clarity'];
+  const FX_SPACE_KEYS = ['stereo', 'reverb', 'air', 'balance'];
+
+  function fxKnobHtml(key) {
+    const d = FX_KNOBS.find((k) => k.key === key);
+    if (!d) return '';
+    return `<div class="fx-knob" role="slider" tabindex="0" data-fx-knob="${d.key}" aria-label="${U.esc(d.label)}" aria-valuemin="${d.min}" aria-valuemax="${d.max}" aria-valuenow="0" title="上下拖动调节 · 双击归零">
+      <div class="fx-knob-wrap">
+        <svg class="fx-knob-ticks" viewBox="0 0 88 88" aria-hidden="true">${fxKnobTicksMarkup()}</svg>
+        <span class="fx-knob-arc" aria-hidden="true"></span>
+        <span class="fx-knob-cap" aria-hidden="true"><i></i></span>
+      </div>
+      <span class="fx-knob-val">—</span>
+      <span class="fx-knob-name">${U.esc(d.label)}</span>
+      <span class="fx-knob-sub">${d.sub}</span>
+    </div>`;
+  }
+
+  function fxPresetsMarkup() {
+    return Object.keys(Engine.PRESETS)
+      .map((k) => `<button class="fx-preset" type="button" data-fx-preset="${k}">${U.esc(Engine.PRESETS[k].name)}</button>`)
+      .join('');
+  }
+
+  function fxFadersMarkup() {
+    return Engine.BANDS.map(
+      (_f, i) => `<div class="fx-fader">
+        <span class="fx-fader-val" data-fx-band-val="${i}">0</span>
+        <div class="fx-fader-slot">
+          <input class="fx-fader-input" type="range" min="-12" max="12" step="1" value="0" data-fx-band="${i}" aria-label="${EQ_FREQ_LABELS[i]}Hz 增益" orient="vertical">
+        </div>
+        <span class="fx-fader-freq">${EQ_FREQ_LABELS[i]}</span>
+      </div>`
+    ).join('');
+  }
+
+  function fxPreampMarkup() {
+    return `<div class="fx-preamp-row">
+      <span class="fx-preamp-label">前级</span>
+      <input class="fx-preamp-range" data-fx-preamp type="range" min="-12" max="12" step="0.5" value="0" aria-label="前级增益">
+      <span class="fx-preamp-val" data-fx-preamp-val>0.0 dB</span>
+    </div>`;
+  }
+
+  function fxLimiterMarkup() {
+    return `<div class="fx-limiter">
+      <div class="fx-limiter-text">
+        <b>防削波限幅</b>
+        <small>大音量自动压低峰值，避免破音</small>
+      </div>
+      <button class="fx-switch on" data-fx-limiter type="button" role="switch" aria-checked="true" aria-label="防削波限幅"><span></span></button>
+    </div>`;
+  }
+
+  function hydrateFxDeck(root) {
+    if (!root) return;
+    const tone = $('[data-fx-knobs="tone"]', root);
+    if (tone) tone.innerHTML = FX_TONE_KEYS.map(fxKnobHtml).join('');
+    const space = $('[data-fx-knobs="space"]', root);
+    if (space) space.innerHTML = FX_SPACE_KEYS.map(fxKnobHtml).join('');
+    const presets = $('[data-fx-presets]', root);
+    if (presets) presets.innerHTML = fxPresetsMarkup();
+    const faders = $('[data-fx-faders]', root);
+    if (faders) faders.innerHTML = fxFadersMarkup();
+  }
+
+  // v5.54：设置 → 音效 → 宽版拟物调音台（与弹窗共用同一套控件和渲染）
+  function fxDeckMarkup() {
+    return `
+      <div class="fx-deck-top">
+        <div class="fx-deck-brand">
+          <span class="fx-deck-badge">FX DECK</span>
+          <span class="fx-deck-title">音色 · 声场 · 十段均衡器</span>
+        </div>
+        <button class="fx-reset-mini" data-fx-reset type="button" title="重置全部音效">重置全部</button>
+      </div>
+      <div class="fx-deck-pair">
+        <section class="fx-section">
+          <div class="fx-sec-head"><b>音色</b><small>TONE · 拖动旋钮 / 双击归零</small></div>
+          <div class="fx-knob-grid" data-fx-knobs="tone"></div>
+        </section>
+        <section class="fx-section">
+          <div class="fx-sec-head"><b>声场</b><small>SPACE · 宽度 / 混响 / 空气感 / 平衡</small></div>
+          <div class="fx-knob-grid" data-fx-knobs="space"></div>
+        </section>
+      </div>
+      <section class="fx-section fx-eq-section fx-deck-eq">
+        <div class="fx-sec-head"><b>十段均衡器</b><small>GRAPHIC EQ · 31Hz – 16kHz · ±12dB</small></div>
+        <div class="fx-presets" data-fx-presets></div>
+        <div class="fx-faders" data-fx-faders></div>
+        ${fxPreampMarkup()}
+      </section>
+      <div class="fx-foot fx-deck-foot">${fxLimiterMarkup()}</div>`;
+  }
+
+  function buildNpFxPanel() {
+    if (state.fxBuilt) return;
+    const body = $('#npFxBody');
+    if (!body) return;
+    body.innerHTML = `
+      <div class="fx-top">
+        <div class="fx-power">
+          <span class="fx-power-label">音效引擎</span>
+          <button class="fx-switch on" data-fx-toggle type="button" role="switch" aria-checked="true" aria-label="开启或关闭音效"><span></span></button>
+          <span class="fx-power-state" data-fx-state>已开启</span>
+        </div>
+        <button class="fx-reset-mini" data-fx-reset type="button" title="重置全部音效">重置</button>
+      </div>
+      <div class="fx-note">独占直通输出时由声卡原声输出，不经过此处处理。</div>
+      <section class="fx-section">
+        <div class="fx-sec-head"><b>音色</b><small>TONE · 拖动旋钮 / 双击归零</small></div>
+        <div class="fx-knob-grid" data-fx-knobs="tone"></div>
+      </section>
+      <section class="fx-section">
+        <div class="fx-sec-head"><b>声场</b><small>SPACE · 宽度 / 混响 / 空气感 / 平衡</small></div>
+        <div class="fx-knob-grid" data-fx-knobs="space"></div>
+      </section>
+      <section class="fx-section fx-eq-section">
+        <div class="fx-sec-head"><b>十段均衡器</b><small>GRAPHIC EQ · 31Hz – 16kHz · ±12dB</small></div>
+        <div class="fx-presets" data-fx-presets></div>
+        <div class="fx-faders" data-fx-faders></div>
+        ${fxPreampMarkup()}
+      </section>
+      <div class="fx-foot">${fxLimiterMarkup()}</div>`;
+    hydrateFxDeck(body);
+    bindFxEvents(body);
+    state.fxBuilt = true;
+  }
+
+  function renderFxScope(root) {
+    if (!root) return;
+    const eq = ensureEq();
+    const enabled = eq.enabled !== false;
+    root.classList.toggle('fx-off', !enabled);
+    $$('[data-fx-toggle]', root).forEach((toggle) => {
+      toggle.classList.toggle('on', enabled);
+      toggle.setAttribute('aria-checked', String(enabled));
+    });
+    $$('[data-fx-state]', root).forEach((st) => {
+      st.textContent = enabled ? '已开启' : '已关闭';
+      st.classList.toggle('off', !enabled);
+    });
+    $$('[data-fx-knob]', root).forEach((el) => {
+      const d = FX_KNOBS.find((k) => k.key === el.dataset.fxKnob);
+      if (!d) return;
+      const v = Math.max(d.min, Math.min(d.max, Number(eq[d.key]) || 0));
+      const p = (v - d.min) / (d.max - d.min);
+      el.style.setProperty('--ang', `${(-135 + p * 270).toFixed(1)}deg`);
+      el.style.setProperty('--arc', `${(p * 270).toFixed(1)}deg`);
+      el.setAttribute('aria-valuenow', String(v));
+      el.setAttribute('aria-valuetext', d.fmt(v));
+      const val = $('.fx-knob-val', el);
+      if (val) val.textContent = d.fmt(v);
+    });
+    $$('[data-fx-preset]', root).forEach((b) => b.classList.toggle('active', b.dataset.fxPreset === eq.preset));
+    $$('[data-fx-band]', root).forEach((sl) => {
+      const i = Number(sl.dataset.fxBand);
       const v = eq.bands[i] || 0;
       if (sl.value !== String(v)) sl.value = String(v);
-      const min = Number(sl.min);
-      const max = Number(sl.max);
-      sl.style.setProperty('--p', `${((v - min) / (max - min)) * 100}%`);
-      const g = $(`#eqBands [data-eq-gain="${i}"]`);
-      if (g) {
-        g.textContent = v > 0 ? `+${v}` : String(v);
-        g.classList.toggle('pos', v > 0);
-        g.classList.toggle('neg', v < 0);
+      sl.style.setProperty('--p', `${((v + 12) / 24) * 100}%`);
+      const lab = $(`[data-fx-band-val="${i}"]`, root);
+      if (lab) {
+        lab.textContent = v > 0 ? `+${v}` : String(v);
+        lab.classList.toggle('pos', v > 0);
+        lab.classList.toggle('neg', v < 0);
       }
     });
-    const pre = $('#eqPreamp');
+    const pre = $('[data-fx-preamp]', root);
     if (pre) {
       const pv = eq.preamp || 0;
       if (pre.value !== String(pv)) pre.value = String(pv);
-      const min = Number(pre.min);
-      const max = Number(pre.max);
-      pre.style.setProperty('--p', `${((pv - min) / (max - min)) * 100}%`);
+      pre.style.setProperty('--p', `${((pv + 12) / 24) * 100}%`);
     }
-    const pvEl = $('#eqPreampVal');
-    if (pvEl) pvEl.textContent = `${fmtDb(eq.preamp)} dB`;
-    // v5.36：进阶音效行
-    for (const d of EQ_EXT_DEFS) {
-      const sl = $(`#eqExt [data-eq-ext="${d.key}"]`);
-      const v = Number(eq[d.key]) || 0;
-      if (sl) {
-        if (sl.value !== String(v)) sl.value = String(v);
-        sl.style.setProperty('--p', `${((v - d.min) / (d.max - d.min)) * 100}%`);
-      }
-      const lab = $(`#eqExt [data-eq-ext-val="${d.key}"]`);
-      if (lab) lab.textContent = d.fmt(v);
-    }
-    const limBtn = $('#eqExt [data-eq-ext-toggle="limiter"]');
-    if (limBtn) {
+    $$('[data-fx-preamp-val]', root).forEach((el) => {
+      el.textContent = `${fmtDb(eq.preamp)} dB`;
+    });
+    $$('[data-fx-limiter]', root).forEach((lim) => {
       const on = eq.limiter !== false;
-      limBtn.classList.toggle('on', on);
-      limBtn.setAttribute('aria-checked', String(on));
-    }
+      lim.classList.toggle('on', on);
+      lim.setAttribute('aria-checked', String(on));
+    });
+  }
+
+  function renderNpFxPanel() {
+    if (!state.fxBuilt) return;
+    renderFxScope($('#npFxBody'));
+  }
+
+  function bindFxEvents(root) {
+    if (!root) return;
+    const knobDef = (el) => (el ? FX_KNOBS.find((k) => k.key === el.dataset.fxKnob) : null);
+
+    // 旋钮：上下（或左右）拖动调节，松手后防抖持久化
+    root.addEventListener('pointerdown', (e) => {
+      const knob = e.target.closest('[data-fx-knob]');
+      if (!knob || (e.button !== undefined && e.button !== 0)) return;
+      const def = knobDef(knob);
+      if (!def) return;
+      e.preventDefault();
+      try { knob.focus({ preventScroll: true }); } catch { /* ignore */ }
+      const startVal = Number(ensureEq()[def.key]) || 0;
+      const startX = e.clientX, startY = e.clientY;
+      let cur = startVal;
+      knob.classList.add('dragging');
+      document.body.classList.add('fx-knob-dragging');
+      const onMove = (ev) => {
+        const dy = startY - ev.clientY;
+        const dx = ev.clientX - startX;
+        const sens = ev.shiftKey ? 0.28 : 1;
+        const delta = (dy + dx * 0.25) * ((def.max - def.min) / 170) * sens;
+        const next = Math.round(Math.max(def.min, Math.min(def.max, startVal + delta)));
+        if (next !== cur) {
+          cur = next;
+          setEqExt(def.key, next);
+        }
+      };
+      const onUp = () => {
+        knob.classList.remove('dragging');
+        document.body.classList.remove('fx-knob-dragging');
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    });
+
+    // 双击旋钮归零
+    root.addEventListener('dblclick', (e) => {
+      const knob = e.target.closest('[data-fx-knob]');
+      const def = knobDef(knob);
+      if (!def) return;
+      setEqExt(def.key, 0);
+    });
+
+    // 滚轮：每格 2（按住 Shift 为 1）
+    root.addEventListener('wheel', (e) => {
+      const knob = e.target.closest('[data-fx-knob]');
+      const def = knobDef(knob);
+      if (!def) return;
+      e.preventDefault();
+      const dir = e.deltaY < 0 ? 1 : -1;
+      const cur = Number(ensureEq()[def.key]) || 0;
+      setEqExt(def.key, cur + dir * (e.shiftKey ? def.step : def.step * 2));
+    }, { passive: false });
+
+    // 键盘：方向键步进、PageUp/Down 大步进、Home/End 到端点
+    root.addEventListener('keydown', (e) => {
+      const knob = e.target.closest('[data-fx-knob]');
+      const def = knobDef(knob);
+      if (!def) return;
+      const cur = Number(ensureEq()[def.key]) || 0;
+      const big = e.shiftKey ? 10 : 4;
+      let next = cur;
+      switch (e.key) {
+        case 'ArrowUp': case 'ArrowRight': next = cur + def.step; break;
+        case 'ArrowDown': case 'ArrowLeft': next = cur - def.step; break;
+        case 'PageUp': next = cur + big; break;
+        case 'PageDown': next = cur - big; break;
+        case 'Home': next = def.min; break;
+        case 'End': next = def.max; break;
+        default: return;
+      }
+      e.preventDefault();
+      setEqExt(def.key, next);
+    });
+
+    // 按钮（开关 / 预设 / 限幅 / 重置）
+    root.addEventListener('click', (e) => {
+      const preset = e.target.closest('[data-fx-preset]');
+      if (preset) {
+        setEqPreset(preset.dataset.fxPreset);
+        return;
+      }
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      if (btn.hasAttribute('data-fx-toggle')) setEqEnabled(!ensureEq().enabled);
+      else if (btn.hasAttribute('data-fx-limiter')) setEqExtLimiter(ensureEq().limiter === false);
+      else if (btn.hasAttribute('data-fx-reset')) {
+        resetEq();
+        toast('音效已重置');
+      }
+    });
+
+    // 滑块（十段均衡推子 / 前级）
+    root.addEventListener('input', (e) => {
+      const band = e.target.closest('[data-fx-band]');
+      if (band) {
+        setEqBand(Number(band.dataset.fxBand), Number(band.value));
+      } else if (e.target.closest('[data-fx-preamp]')) {
+        setEqPreamp(Number(e.target.value));
+      }
+    });
   }
 
   function commitEq(persist = true) {
+    eqRev++;
     const eq = ensureEq();
     Engine.setEq(eq);
     renderEqPanel();
+    renderNpFxPanel();
     if (persist) {
       clearTimeout(commitEq.timer);
       commitEq.timer = setTimeout(() => {
+        commitEq.timer = 0;
         persistSettings({ eq: JSON.parse(JSON.stringify(ensureEq())) });
       }, 240);
     }
@@ -8382,8 +8690,11 @@
     eq.preset = 'flat';
     eq.bands = Array.from({ length: Engine.BANDS.length }, () => 0);
     eq.preamp = 0;
+    eq.sub = 0;
     eq.bass = 0;
+    eq.clarity = 0;
     eq.treble = 0;
+    eq.air = 0;
     eq.stereo = 0;
     eq.reverb = 0;
     eq.balance = 0;
@@ -13014,6 +13325,20 @@
     $('#npToolsBtn')?.addEventListener('click', () => toggleNpToolsPanel(undefined));
     $('#npToolsClose')?.addEventListener('click', () => toggleNpToolsPanel(false));
     $('#npToolsBackdrop')?.addEventListener('click', () => toggleNpToolsPanel(false));
+  // v5.54：弹窗顶部滑块切换「歌词调节 / 音效调整」
+  $('#npToolsTabs')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tools-tab]');
+    if (!b) return;
+    switchNpToolsTab(b.dataset.toolsTab);
+  });
+  $('#npToolsTabs')?.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const next = state.npToolsTab === 'fx' ? 'lyric' : 'fx';
+    e.preventDefault();
+    switchNpToolsTab(next);
+    const b = $(`.np-tools-tab[data-tools-tab="${next}"]`);
+    if (b) b.focus();
+  });
     $('#qpClose').addEventListener('click', () => toggleQueuePanel(false));
     $('#npQpClose').addEventListener('click', () => toggleQueuePanel(false));
     for (const id of ['#pbVolBtn', '#npVolBtn']) $(id).addEventListener('click', toggleMute);
@@ -13538,32 +13863,8 @@
       });
     }
 
-    // 均衡器
+    // 音效：开关 + 调音台内控件统一由 bindFxEvents($('#setFxDeck')) 绑定（v5.54）
     $('#setEqToggle').addEventListener('click', () => setEqEnabled(!ensureEq().enabled));
-    $('#eqPresets').addEventListener('click', (e) => {
-      const b = e.target.closest('[data-eq-preset]');
-      if (b) setEqPreset(b.dataset.eqPreset);
-    });
-    $('#eqBands').addEventListener('input', (e) => {
-      const sl = e.target.closest('[data-eq-band]');
-      if (sl) setEqBand(Number(sl.dataset.eqBand), Number(sl.value));
-    });
-    $('#eqPreamp').addEventListener('input', (e) => setEqPreamp(Number(e.target.value)));
-    $('#eqReset').addEventListener('click', resetEq);
-    // v5.36：进阶音效调解
-    {
-      const ext = $('#eqExt');
-      if (ext) {
-        ext.addEventListener('input', (e) => {
-          const sl = e.target.closest('[data-eq-ext]');
-          if (sl) setEqExt(sl.dataset.eqExt, Number(sl.value));
-        });
-        ext.addEventListener('click', (e) => {
-          const tg = e.target.closest('[data-eq-ext-toggle]');
-          if (tg && tg.dataset.eqExtToggle === 'limiter') setEqExtLimiter(tg.getAttribute('aria-checked') !== 'true');
-        });
-      }
-    }
 
     // 音频输出
     $('#setDeviceBtn').addEventListener('click', openDeviceMenu);

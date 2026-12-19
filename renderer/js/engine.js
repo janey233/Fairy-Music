@@ -1,11 +1,14 @@
 /* ==========================================================================
-   Fairy Music — 音效引擎（v5.36，参考 Poweramp 的分层音效链）
+   Fairy Music — 音效引擎（v5.54，参考 Poweramp 的分层音效链）
    信号路径：
      MediaElementSource
        → 前级增益（Preamp）
        → 十段均衡器（31Hz–16kHz）
+       → 超低音增强（Low Shelf 45Hz）
        → 低音增强（Low Shelf 90Hz）
+       → 清晰度（Peaking 3.2kHz）
        → 高音 / 清晰度（High Shelf 7.5kHz）
+       → 空气感（High Shelf 12kHz）
        → 立体声扩展（Mid/Side 矩阵，0 = 原声，越大声场越宽）
        → 左右平衡（StereoPanner）
        → 干声 → 输出限幅（Limiter，防削波）→ 主音量
@@ -64,8 +67,11 @@
     src: null,
     preGain: null,
     filters: [],
+    subShelf: null,
     bassShelf: null,
+    clarityPeak: null,
     trebleShelf: null,
+    airShelf: null,
     stereoIn: null,
     stereoMid: null,
     stereoSide: null,
@@ -116,10 +122,24 @@
         bassShelf.type = 'lowshelf';
         bassShelf.frequency.value = 90;
         bassShelf.gain.value = 0;
+        // v5.54：超低音（45Hz）、清晰度（3.2kHz）、空气感（12kHz）
+        const subShelf = ctx.createBiquadFilter();
+        subShelf.type = 'lowshelf';
+        subShelf.frequency.value = 45;
+        subShelf.gain.value = 0;
+        const clarityPeak = ctx.createBiquadFilter();
+        clarityPeak.type = 'peaking';
+        clarityPeak.frequency.value = 3200;
+        clarityPeak.Q.value = 1.15;
+        clarityPeak.gain.value = 0;
         const trebleShelf = ctx.createBiquadFilter();
         trebleShelf.type = 'highshelf';
         trebleShelf.frequency.value = 7500;
         trebleShelf.gain.value = 0;
+        const airShelf = ctx.createBiquadFilter();
+        airShelf.type = 'highshelf';
+        airShelf.frequency.value = 12000;
+        airShelf.gain.value = 0;
 
         // 立体声扩展：Mid/Side 矩阵
         const split = ctx.createChannelSplitter(2);
@@ -164,9 +184,12 @@
         src.connect(pre);
         let node = pre;
         for (const f of filters) { node.connect(f); node = f; }
-        node.connect(bassShelf);
-        bassShelf.connect(trebleShelf);
-        trebleShelf.connect(split);
+        node.connect(subShelf);
+        subShelf.connect(bassShelf);
+        bassShelf.connect(clarityPeak);
+        clarityPeak.connect(trebleShelf);
+        trebleShelf.connect(airShelf);
+        airShelf.connect(split);
         merge.connect(balance);
         balance.connect(dryGain);
         dryGain.connect(limiter);
@@ -191,8 +214,11 @@
         Engine.src = src;
         Engine.preGain = pre;
         Engine.filters = filters;
+        Engine.subShelf = subShelf;
         Engine.bassShelf = bassShelf;
+        Engine.clarityPeak = clarityPeak;
         Engine.trebleShelf = trebleShelf;
+        Engine.airShelf = airShelf;
         Engine.stereoIn = split;
         Engine.stereoMid = mid;
         Engine.stereoSide = side;
@@ -281,12 +307,21 @@
       // 前级增益（-12 ~ +12 dB）
       set(Engine.preGain.gain, dbToLin(on ? clamp(cfg.preamp, -12, 12) : 0));
 
+      // 超低音：0–100 → 0 ~ +10 dB（45Hz 低架）
+      const sub = on ? clamp(cfg.sub, 0, 100) : 0;
+      set(Engine.subShelf.gain, (sub / 100) * 10);
       // 低音增强：0–100 → 0 ~ +10 dB（90Hz 低架）
       const bass = on ? clamp(cfg.bass, 0, 100) : 0;
       set(Engine.bassShelf.gain, (bass / 100) * 10);
+      // 清晰度：0–100 → 0 ~ +8 dB（3.2kHz 峰值）
+      const clarity = on ? clamp(cfg.clarity, 0, 100) : 0;
+      set(Engine.clarityPeak.gain, (clarity / 100) * 8);
       // 高音 / 清晰度：0–100 → 0 ~ +8.5 dB（7.5kHz 高架）
       const treble = on ? clamp(cfg.treble, 0, 100) : 0;
       set(Engine.trebleShelf.gain, (treble / 100) * 8.5);
+      // 空气感：0–100 → 0 ~ +6 dB（12kHz 高架）
+      const air = on ? clamp(cfg.air, 0, 100) : 0;
+      set(Engine.airShelf.gain, (air / 100) * 6);
 
       // 立体声扩展：0 → 原声（k=1），100 → 声场宽度 2.2 倍
       const stereo = on ? clamp(cfg.stereo, 0, 100) : 0;
