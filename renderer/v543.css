@@ -1,0 +1,150 @@
+/* ==========================================================================
+   Fairy Music v5.43
+   歌词页「收起界面」按钮：中空圆形 + 右缘吸附细线
+   - 与左上角「退出」按钮区分：收起按钮是可辨识的中空圆环，退出按钮保持左上角下箭头
+   - 默认吸附在窗口右上边缘，只露出一条细线；鼠标移到附近才从细线滑出圆环
+   - 鼠标移开后延迟收回细线；键盘聚焦同样会滑出；收起模式（np-focus）下自动隐藏
+   ========================================================================== */
+
+#nowplaying .np-focus-dock {
+  position: absolute;
+  top: 64px;
+  right: 0;
+  width: 96px;
+  height: 132px;
+  z-index: 26;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  -webkit-app-region: no-drag;
+  transition: opacity 0.22s ease, visibility 0s linear 0.22s;
+}
+#nowplaying.np.open:not(.np-focus) .np-focus-dock {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.22s ease, visibility 0s linear 0s;
+}
+/* 收起模式 / 退出歌词页时立即隐藏，不干扰恢复按钮与窗口控制 */
+#nowplaying.np.open.np-focus .np-focus-dock {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* ---------- 吸附细线（默认状态） ---------- */
+#nowplaying .np-focus-dock-line {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 4px;
+  height: 64px;
+  border-radius: 999px 0 0 999px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.44) 16%,
+    rgba(255, 255, 255, 0.82) 50%,
+    rgba(255, 255, 255, 0.44) 84%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  opacity: 0;
+  transform: translateY(-50%) scaleY(0.34);
+  transform-origin: right center;
+  pointer-events: none;
+  transition: opacity 0.24s ease 0.14s, transform 0.44s var(--ease-out) 0.14s;
+}
+#nowplaying.np.open:not(.np-focus) .np-focus-dock-line {
+  opacity: 1;
+  transform: translateY(-50%) scaleY(1);
+}
+/* 鼠标靠近：细线缩回边缘，圆环按钮滑出 */
+#nowplaying.np.open:not(.np-focus) .np-focus-dock:hover .np-focus-dock-line,
+#nowplaying.np.open:not(.np-focus) .np-focus-dock:focus-within .np-focus-dock-line {
+  opacity: 0;
+  transform: translateY(-50%) scaleY(0.32);
+  transition-delay: 0s;
+}
+
+/* ---------- 中空圆形收起按钮 ---------- */
+html[data-theme] #nowplaying .np-focus-dock .np-focus-fab {
+  position: absolute;
+  top: 50%;
+  right: 26px;
+  width: 46px;
+  height: 46px;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: transparent !important;
+  border: 1.6px solid rgba(255, 255, 255, 0.64) !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.32));
+  color: rgba(255, 255, 255, 0.96) !important;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  translate: 34px -50%;
+  scale: 0.7;
+  transition:
+    opacity 0.22s ease 0.12s,
+    translate 0.4s var(--ease-out) 0.12s,
+    scale 0.42s var(--ease-spring) 0.12s,
+    border-color 0.18s ease,
+    color 0.18s ease;
+}
+html[data-theme] #nowplaying .np-focus-dock .np-focus-fab svg,
+html[data-theme] #nowplaying .np-focus-dock .np-focus-fab .ic {
+  width: 20px;
+  height: 20px;
+  color: inherit;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+  pointer-events: none;
+  transition: transform 0.3s var(--ease-spring);
+}
+/* 鼠标靠近细线附近 / 键盘聚焦：圆环滑出 */
+html[data-theme] #nowplaying.np.open:not(.np-focus) .np-focus-dock:hover .np-focus-fab,
+html[data-theme] #nowplaying.np.open:not(.np-focus) .np-focus-dock:focus-within .np-focus-fab {
+  opacity: 1;
+  pointer-events: auto;
+  translate: 0 -50%;
+  scale: 1;
+  transition-delay: 0s;
+}
+html[data-theme] #nowplaying.np.open:not(.np-focus) .np-focus-dock .np-focus-fab:hover {
+  border-color: rgba(255, 255, 255, 0.96) !important;
+  color: #ffffff !important;
+  scale: 1.06;
+}
+html[data-theme] #nowplaying.np.open:not(.np-focus) .np-focus-dock .np-focus-fab:hover svg,
+html[data-theme] #nowplaying.np.open:not(.np-focus) .np-focus-dock .np-focus-fab:hover .ic {
+  transform: translateY(-1.5px);
+}
+html[data-theme] #nowplaying.np.open:not(.np-focus) .np-focus-dock .np-focus-fab:active {
+  scale: 0.93;
+}
+html[data-theme] #nowplaying .np-focus-dock .np-focus-fab:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  outline-offset: 4px;
+}
+
+/* 减少动画：直接切换，不做滑出与形变 */
+html[data-motion="reduced"] #nowplaying .np-focus-dock,
+html[data-motion="reduced"] #nowplaying .np-focus-dock-line,
+html[data-motion="reduced"] #nowplaying .np-focus-dock .np-focus-fab {
+  transition-duration: 0.01s !important;
+  transition-delay: 0s !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  #nowplaying .np-focus-dock,
+  #nowplaying .np-focus-dock-line,
+  #nowplaying .np-focus-dock .np-focus-fab {
+    transition-duration: 0.01s !important;
+    transition-delay: 0s !important;
+  }
+}

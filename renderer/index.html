@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="v539.css">
   <link rel="stylesheet" href="v541.css">
   <link rel="stylesheet" href="v542.css">
+<link rel="stylesheet" href="v543.css">
 </head>
 <body>
   <!-- 手绘笔触滤镜：给图标加一点铅笔抖动的边缘 -->
@@ -1005,10 +1006,6 @@
         </div>
       </div>
       <div class="np-right">
-        <!-- v5.27：右上角只保留放大的「收起界面」按钮，调节项全部移入右侧列表栏 -->
-        <div class="np-top-actions" id="npTopActions">
-          <button class="np-focus-fab" id="npFocusBtn" type="button" title="收起界面（仅保留封面与歌词）" aria-label="收起界面，仅保留封面与歌词" aria-pressed="false" data-icon="chevron-up"></button>
-        </div>
         <div class="np-lyrics" id="npLyrics"><div class="lyrics-inner" id="lyricsInner"></div></div>
       </div>
       <!-- v5.18：收起态时位于歌词与封面之间的竖向波浪进度线 + 悬浮播放控制胶囊 -->
@@ -1041,6 +1038,11 @@
           <button class="np-hud-btn np-hud-heart" id="npFHeart" type="button" title="短按收藏（黄心）· 双击平台喜欢（红心）· 长按两者都有（绿心）" aria-label="短按收藏，双击平台喜欢，长按两者都有" aria-pressed="false" data-icon="heart"></button>
         </div>
       </div>
+    </div>
+    <!-- v5.43：收起按钮独立成中空圆形悬浮钮：平时吸附在窗口右缘变成一条细线，鼠标移动到附近才滑出 -->
+    <div class="np-focus-dock" id="npTopActions">
+      <span class="np-focus-dock-line" aria-hidden="true"></span>
+      <button class="np-focus-fab" id="npFocusBtn" type="button" title="收起界面（仅保留封面与歌词）" aria-label="收起界面，仅保留封面与歌词" aria-pressed="false" data-icon="chevron-up"></button>
     </div>
     <!-- v5.17：收起界面后只保留「左歌词 + 右封面」，右上角保留唯一的恢复按钮 -->
     <button class="np-restore" id="npRestoreBtn" type="button" title="显示界面组件 (Esc)" aria-label="显示界面组件" aria-hidden="true" data-icon="expand-full"></button>
