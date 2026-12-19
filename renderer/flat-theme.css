@@ -1,9 +1,9 @@
 /* ======================================================================
- * Poweramp 风格皮肤插件样式
- * 变量 --pa-* 由插件 index.js 写入 <html> 行内（bg / bg2 / accent / card / border / text / radius…）
- * 视觉：实心深色面板、圆角卡片、亮色进度条与播放键，接近 Poweramp 的「材质 + 强调色」风格；
- *       不含 iOS 液态玻璃的折射、流光与高光。
- * 所有规则限定在 html[data-fairy-theme-kind="poweramp"] 下。
+ * v5.58 扁平风主题（原 Poweramp 风格皮肤，已正式并入应用）
+ * 变量 --pa-* 由 renderer/js/flat-skins.js 写入 <html> 行内
+ * （bg / bg2 / accent / card / border / text / radius / font / iconStroke…）
+ * 已兼容导入的 Poweramp 皮肤：配色、圆角、字体、图标线条粗细、背景图。
+ * 所有规则限定在 html[data-fairy-theme-kind="poweramp"] 下，避免影响液态玻璃。
  * ====================================================================== */
 
 html[data-fairy-theme-kind="poweramp"] {
@@ -73,8 +73,10 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying .np-wave-glow {
   display: none !important;
 }
 html[data-fairy-theme-kind="poweramp"] body {
-  background: var(--pa-bg) !important;
+  background: var(--pa-bg-image, none) center / cover no-repeat var(--pa-bg) !important;
   color: var(--pa-text);
+  /* v5.58：皮肤字体（Poweramp 皮肤的 42 种字体风格映射为 sans/serif/mono/rounded 四类） */
+  font-family: var(--pa-font, inherit);
 }
 html[data-fairy-theme-kind="poweramp"] ::selection { background: var(--pa-accent); color: var(--pa-on-accent); }
 html[data-fairy-theme-kind="poweramp"] ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -82,7 +84,9 @@ html[data-fairy-theme-kind="poweramp"] ::-webkit-scrollbar-thumb { background: v
 html[data-fairy-theme-kind="poweramp"] ::-webkit-scrollbar-thumb:hover { background: var(--pa-accent); }
 
 /* 外壳与侧栏 */
-html[data-fairy-theme-kind="poweramp"] #app { background: var(--pa-bg) !important; }
+html[data-fairy-theme-kind="poweramp"] #app {
+  background: var(--pa-bg-image, none) center / cover no-repeat var(--pa-bg) !important;
+}
 html[data-fairy-theme-kind="poweramp"] #sidebar {
   background: var(--pa-bg) !important;
   border: 1px solid var(--pa-border) !important;
@@ -90,23 +94,32 @@ html[data-fairy-theme-kind="poweramp"] #sidebar {
   box-shadow: none !important;
 }
 html[data-fairy-theme-kind="poweramp"] .brand-name { color: var(--pa-text) !important; font-weight: 750; }
-html[data-fairy-theme-kind="poweramp"] .brand-mark { border-radius: calc(var(--pa-radius) * 0.6) !important; }
-/* v5.38.1：品牌标识随皮肤同步为强调色底 + 耳机音符图形 */
-html[data-fairy-theme-kind="poweramp"] .brand-mark,
+/* v5.58：左上角始终保留小妖精耳机图标，不再被扁平皮肤替换成纯色音符图形 */
+html[data-fairy-theme-kind="poweramp"] .brand-mark {
+  border-radius: calc(var(--pa-radius) * 0.55) !important;
+  padding: 0 !important;
+  overflow: hidden;
+  background: transparent !important;
+  color: inherit !important;
+}
+html[data-fairy-theme-kind="poweramp"] .brand-mark .tm-logo-img { display: block !important; width: 100%; height: 100%; object-fit: cover; }
+html[data-fairy-theme-kind="poweramp"] .brand-mark .tm-logo-glyph,
+html[data-fairy-theme-kind="poweramp"] .tm-logo-glyph { display: none !important; }
+/* 关于页的小标记仍跟随皮肤强调色 */
 html[data-fairy-theme-kind="poweramp"] .st-about-mark {
   background: var(--pa-accent) !important;
   color: var(--pa-on-accent) !important;
-  box-shadow: none !important;
-  padding: 0 !important;
+  border-radius: calc(var(--pa-radius) * 1.05) !important;
   overflow: hidden;
 }
-html[data-fairy-theme-kind="poweramp"] .brand-mark { border-radius: calc(var(--pa-radius) * 0.55) !important; }
-html[data-fairy-theme-kind="poweramp"] .st-about-mark { border-radius: calc(var(--pa-radius) * 1.05) !important; }
-html[data-fairy-theme-kind="poweramp"] .tm-logo-glyph { color: var(--pa-on-accent) !important; }
-html[data-fairy-theme-kind="poweramp"] .tm-logo-glyph svg { width: 64%; height: 64%; filter: none !important; }
-/* Poweramp 插件面板按钮文字跟随皮肤对比色（浅色强调色下仍可读） */
-html[data-fairy-theme-kind="poweramp"] .pa-btn.is-primary,
-html[data-fairy-theme-kind="poweramp"] .pa-btn.is-primary:hover { color: var(--pa-on-accent) !important; }
+/* v5.58：Poweramp 图标风格兼容 —— 通过 --pa-icon-stroke 统一线条图标粗细 / 线端 */
+html[data-fairy-theme-kind="poweramp"] .nav-item svg,
+html[data-fairy-theme-kind="poweramp"] button svg,
+html[data-fairy-theme-kind="poweramp"] [data-icon] svg,
+html[data-fairy-theme-kind="poweramp"] .ico svg {
+  stroke-width: var(--pa-icon-stroke, 1.85);
+}
+html[data-fairy-theme-kind="poweramp"] .set-row { padding-top: var(--pa-gap, 6px); padding-bottom: var(--pa-gap, 6px); }
 html[data-fairy-theme-kind="poweramp"] .pa-skin.is-active { border-color: var(--pa-accent) !important; background: var(--pa-accent-soft) !important; }
 html[data-fairy-theme-kind="poweramp"] .pa-skin-sw { border-radius: calc(var(--pa-radius) * 0.45) !important; }
 html[data-fairy-theme-kind="poweramp"] #sidebar .nav-label { color: var(--pa-text2) !important; font-weight: 700; }

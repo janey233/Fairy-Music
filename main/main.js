@@ -70,9 +70,10 @@ let trayPlayback = {
 /* v5.56：主界面当前主题风格 / 明暗 / 主题色的解析快照，用于同步托盘迷你播放器 */
 let trayThemeInfo = null;
 const TRAY_THEME_VAR_KEYS = new Set([
-  '--accent', '--accent-2', '--accent-rgb', '--accent-deep',
+  '--accent', '--accent-2', '--accent-rgb', '--accent-deep', '--accent-soft', '--accent-glow',
   '--pa-bg', '--pa-bg2', '--pa-accent', '--pa-accent2', '--pa-card', '--pa-border',
   '--pa-text', '--pa-text2', '--pa-on-accent', '--pa-radius', '--pa-accent-soft', '--pa-accent-glow',
+  '--pa-font', '--pa-icon-stroke',
 ]);
 let lyricLocked = false;
 let lyricUnlockHot = false; // v5.15：锁定状态下指针是否正悬停在歌词旁的解锁小按钮上
@@ -207,7 +208,8 @@ function normalizeTrayThemeInfo(raw) {
   const src = raw.vars && typeof raw.vars === 'object' ? raw.vars : {};
   for (const key of TRAY_THEME_VAR_KEYS) {
     const val = String(src[key] == null ? '' : src[key]).replace(/[\r\n;{}<>]/g, '').trim();
-    if (val) out.vars[key] = val.slice(0, 160);
+    const limit = key === '--pa-font' ? 480 : 160;
+    if (val) out.vars[key] = val.slice(0, limit);
   }
   return out;
 }
@@ -241,7 +243,8 @@ function buildTrayThemeInfo() {
   const style = String(s.themeStyle || 'glass').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || 'glass';
   return {
     style,
-    kind: style.startsWith('pa-') ? 'poweramp' : 'glass',
+    // v5.58：扁平风主题正式内置，旧 pa-* 主题风格也归入 poweramp 皮肤渲染通道
+    kind: (style === 'flat' || style.startsWith('pa-')) ? 'poweramp' : 'glass',
     tone: '',
     name: '',
     vars: {
@@ -289,7 +292,7 @@ function pushTrayPanelState() {
   try { trayPanel.webContents.send('trayPanel:state', buildTrayPanelState()); } catch { /* ignore */ }
 }
 
-/* ---------------- v5.39：桌面悬浮小组件 ---------------- */
+/* ---------------- v5.39：桌面悬浮小组件（v5.58 起正式内置，不再作为插件） ---------------- */
 const WIDGET_W = 360;
 const WIDGET_H = 138;
 
@@ -309,6 +312,8 @@ function buildWidgetState() {
       muted: !!trayPlayback.muted,
     },
     theme: base.theme,
+    // v5.58：主题风格 / 扁平风皮肤变量与托盘迷你播放器走同一份快照
+    themeInfo: base.themeInfo,
     font: base.font,
     accent: base.accent,
     opacity: Number.isFinite(op) ? Math.max(0.55, Math.min(1, op)) : 1,
@@ -316,7 +321,8 @@ function buildWidgetState() {
 }
 
 function pushWidgetState() {
-  if (!widgetWin || widgetWin.isDestroyed()) return;
+  // v5.58：悬浮小组件隐藏时不发送 IPC，显示前统一由 showWidget() 补推最新状态
+  if (!widgetWin || widgetWin.isDestroyed() || !widgetWin.isVisible()) return;
   try { widgetWin.webContents.send('widget:state', buildWidgetState()); } catch { /* ignore */ }
 }
 
@@ -402,11 +408,11 @@ function showWidget() {
   const reveal = () => {
     if (!widgetWin || widgetWin.isDestroyed() || appQuitting) return;
     if (!widgetEnabled() || !inBackground || widgetDismissed) return;
-    pushWidgetState();
     try {
       widgetWin.showInactive();
       widgetWin.setAlwaysOnTop(true, 'floating');
     } catch { /* ignore */ }
+    pushWidgetState();
   };
   if (w.webContents && w.webContents.isLoading()) {
     let done = false;
@@ -2388,7 +2394,7 @@ function registerIpc() {
   // ---------- 主题皮肤（v5.38：Poweramp 风格皮肤导入） ----------
   h('themes:pickSkin', async () => {
     const res = await dialog.showOpenDialog(win, {
-      title: '导入 Poweramp 风格主题皮肤',
+      title: '导入扁平风主题皮肤',
       properties: ['openFile'],
       filters: [
         { name: '主题皮肤 (json / zip / apk / xml)', extensions: ['json', 'zip', 'apk', 'xml'] },
@@ -2443,9 +2449,18 @@ function registerIpc() {
     s.desktopWidget = !!on;
     store.set('settings', s);
     if (!on) { widgetDismissed = false; hideWidget(); }
-    else if (inBackground && !widgetDismissed) showWidget();
-    else if (!win || win.isDestroyed() || !win.isVisible()) { inBackground = true; showWidget(); }
-    return ok({ enabled: !!on });
+    else {
+      widgetDismissed = false;
+      if (inBackground) showWidget();
+      else if (!win || win.isDestroyed() || !win.isVisible()) { inBackground = true; showWidget(); }
+    }
+    return ok({
+      enabled: !!on,
+      settings: {
+        desktopWidget: s.desktopWidget === true,
+        widgetOpacity: Number.isFinite(Number(s.widgetOpacity)) ? Math.max(0.55, Math.min(1, Number(s.widgetOpacity))) : 1,
+      },
+    });
   });
   h('widget:setOptions', (e, opts) => {
     const s = store.get('settings');
@@ -2496,6 +2511,7 @@ function registerIpc() {
     trayThemeInfo = info;
     refreshTrayMenu();
     pushTrayPanelState();
+    pushWidgetState(); // v5.58：悬浮小组件同步主题变化
   });
 
   /* v5.26：渲染层同步当前播放状态（驱动托盘提示文字与迷你播放器面板） */

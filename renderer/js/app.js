@@ -609,11 +609,12 @@
   function matchAccentPreset(c) {
     return ACCENT_PRESETS.find((p) => p.primary === c.primary && p.secondary === c.secondary) || null;
   }
-  /* v5.56：把当前主题风格 / 明暗 / 主题色解析成快照同步给托盘迷你播放器 */
+  /* v5.56：把当前主题风格 / 明暗 / 主题色解析成快照同步给托盘迷你播放器与桌面悬浮小组件 */
   const TRAY_THEME_VAR_KEYS = [
-    '--accent', '--accent-2', '--accent-rgb', '--accent-deep',
+    '--accent', '--accent-2', '--accent-rgb', '--accent-deep', '--accent-soft', '--accent-glow',
     '--pa-bg', '--pa-bg2', '--pa-accent', '--pa-accent2', '--pa-card', '--pa-border',
     '--pa-text', '--pa-text2', '--pa-on-accent', '--pa-radius', '--pa-accent-soft', '--pa-accent-glow',
+    '--pa-font', '--pa-icon-stroke', '--pa-gap',
   ];
   function pushTrayTheme() {
     try {
@@ -652,13 +653,103 @@
     // 背景光晕也跟着主题色走，控件和背景不再撞色
     root.style.setProperty('--amb-1', `rgba(${s.r}, ${s.g}, ${s.b}, ${dark ? 0.44 : 0.5})`);
     root.style.setProperty('--amb-2', `rgba(${p.r}, ${p.g}, ${p.b}, ${dark ? 0.42 : 0.46})`);
-    // v5.38：主题风格插件（液态玻璃 / Poweramp 皮肤）在主题色之后重新套用
+    // v5.38：主题风格（液态玻璃 / 扁平风皮肤）在主题色之后重新套用
     try { if (window.FairyThemes && window.FairyThemes.reapply) window.FairyThemes.reapply(); } catch (e) {}
-    // v5.56：主题色、明暗或主题风格变化后同步托盘迷你播放器
+    // v5.58：扁平风皮肤自带明暗基调，data-theme 与皮肤基调保持一致（滚动条、原生控件、托盘同步都跟着变）
+    if (root.dataset.fairyThemeKind === 'poweramp' && root.dataset.fairyThemeTone) {
+      root.dataset.theme = root.dataset.fairyThemeTone;
+      root.dataset.scheme = root.dataset.fairyThemeTone;
+    }
+    // v5.56：主题色、明暗或主题风格变化后同步托盘迷你播放器与桌面悬浮小组件
     pushTrayTheme();
   }
 
-  /* ------------------------------------------------------------------ v5.38：主题风格（由主题插件注册） */
+  /* ------------------------------------------------------------------ v5.58：扁平风主题（原 Poweramp 皮肤转正） */
+  const FlatSkins = window.FlatSkins;
+  function flatImportedSkins() {
+    return FlatSkins ? FlatSkins.normalizeImported(state.settings && state.settings.flatSkins) : [];
+  }
+  function flatSkinList() {
+    return FlatSkins ? FlatSkins.all(flatImportedSkins()) : [];
+  }
+  function currentFlatSkin() {
+    const id = (state.settings && state.settings.flatSkin) || 'sand';
+    const list = flatSkinList();
+    return list.find((s) => s.id === id) || list[0] || null;
+  }
+  function flatThemeDef(sk) {
+    return {
+      id: 'flat',
+      name: '扁平风主题',
+      author: 'Fairy Music',
+      description: `${sk.name} · ${sk.description || (sk.light ? '浅色扁平界面' : '深色扁平界面')}`,
+      kind: 'poweramp',
+      tone: sk.light ? 'light' : 'dark',
+      swatch: [sk.bg, sk.card, sk.accent, sk.text],
+      builtin: true,
+      vars: FlatSkins.themeVars(sk, true),
+    };
+  }
+  function changeFlatSkin(id, opts) {
+    if (!FlatSkins) return;
+    const list = flatSkinList();
+    const sk = list.find((s) => s.id === id);
+    if (!sk) return;
+    const FT = window.FairyThemes;
+    if (!FT) return;
+    const o = opts || {};
+    const cur = currentFlatSkin();
+    if (!o.force && cur && cur.id === sk.id && FT.getActive() === 'flat' && state.settings.flatSkin === sk.id) return;
+    state.settings.flatSkin = sk.id;
+    const def = flatThemeDef(sk);
+    document.documentElement.dataset.flatSkin = sk.id;
+    if (FT.get('flat')) FT.update(def); else FT.register(def);
+    if (FT.getActive() !== 'flat') FT.setActive('flat');
+    persistSettings({ flatSkin: sk.id });
+    if (!o.silent) toast(`扁平风主题已切换为「${sk.name}」`, 'ok', null, 2000);
+  }
+  async function importFlatSkin() {
+    if (!FlatSkins || !api.themes || typeof api.themes.pickSkin !== 'function') {
+      toast('当前版本不支持导入皮肤', 'warn');
+      return;
+    }
+    try {
+      const r = await api.themes.pickSkin();
+      if (!r || r.canceled) return;
+      if (!r.ok) { toast((r.error && r.error.message) || '导入皮肤失败', 'err'); return; }
+      const sk = FlatSkins.enrich(r.skin || {}, true);
+      if (!sk || !r.skin) { toast('没有从文件里读到可用的配色', 'warn'); return; }
+      if (!/^pa-[a-zA-Z0-9_-]{2,40}$/.test(String(sk.id))) sk.id = 'pa-imported';
+      const next = FlatSkins.normalizeImported(flatImportedSkins().filter((x) => x.id !== sk.id).concat([sk]));
+      if (!next.some((x) => x.id === sk.id)) { toast('皮肤数据无效，无法导入', 'err'); return; }
+      state.settings.flatSkins = next;
+      persistSettings({ flatSkins: next });
+      await changeFlatSkin(sk.id, { force: true, silent: true });
+      toast(`已导入扁平风皮肤「${sk.name}」`, 'ok', null, 2400);
+    } catch (e) {
+      toast('导入皮肤失败：' + ((e && e.message) || '文件无法解析'), 'err');
+    }
+  }
+  function removeFlatSkin(id) {
+    if (!FlatSkins) return;
+    const list = flatImportedSkins();
+    if (!list.some((s) => s.id === id)) return;
+    const next = list.filter((s) => s.id !== id);
+    state.settings.flatSkins = next;
+    persistSettings({ flatSkins: next });
+    const FT = window.FairyThemes;
+    const active = FT && FT.getActive() === 'flat';
+    if (active && ((state.settings.flatSkin || '') === id)) {
+      changeFlatSkin('sand', { force: true, silent: true });
+      toast('已移除导入的皮肤，并切回暖沙唱片', 'ok', null, 2200);
+    } else {
+      if ((state.settings.flatSkin || '') === id) { state.settings.flatSkin = 'sand'; persistSettings({ flatSkin: 'sand' }); }
+      renderThemeStyles();
+      toast('已移除导入的皮肤', 'ok', null, 2000);
+    }
+  }
+
+  /* ------------------------------------------------------------------ v5.38 / v5.58：主题风格（正式主题 + 主题插件） */
   function renderThemeStyles() {
     const box = $('#setThemeStyles');
     if (!box) return;
@@ -667,6 +758,7 @@
     if (!list.length) { box.innerHTML = ''; return; }
     const kindLabel = (t) => {
       if (t.id === 'glass') return '默认';
+      if (t.id === 'flat') return '正式';
       if (t.kind === 'poweramp') return '皮肤';
       return '插件';
     };
@@ -688,44 +780,119 @@
     if (st) st.textContent = active ? active.name : '液态玻璃';
     syncThemeDependentSettings();
   }
-  /* v5.38.1：按当前主题风格显示 / 隐藏只对某类主题有效的设置项
-     - 主题色：液态玻璃生效（Poweramp 皮肤用皮肤自带强调色，改主题色无效）
-     - 毛玻璃效果：仅液态玻璃生效 */
+  function renderFlatSkinPanel() {
+    const box = $('#flatSkinPanel');
+    if (!box) return;
+    const FT = window.FairyThemes;
+    const active = !!(FT && FT.getActive() === 'flat' && FlatSkins);
+    box.hidden = !active;
+    if (!active) { box.innerHTML = ''; return; }
+    const list = flatSkinList();
+    const cur = currentFlatSkin();
+    const cards = list.map((sk) => {
+      const on = !!(cur && cur.id === sk.id);
+      const sub = sk.imported ? `导入皮肤${sk.author ? ' · ' + sk.author : ''}` : (sk.description || '内置皮肤');
+      return `<div class="pa-skin${on ? ' is-active' : ''}" data-flat-skin="${U.esc(sk.id)}" role="button" tabindex="0" aria-pressed="${on ? 'true' : 'false'}" title="${U.esc(sk.description || sk.name)}">
+        <span class="pa-skin-sw" aria-hidden="true"><i style="background:${U.esc(sk.bg)}"></i><i style="background:${U.esc(sk.card)}"></i><i style="background:${U.esc(sk.accent)}"></i></span>
+        <span class="pa-skin-tx"><b>${U.esc(sk.name)}${on ? '<span class="fs-cur">当前</span>' : ''}</b><i>${U.esc(sub)}</i></span>
+        ${sk.imported ? `<span class="pa-skin-act"><button type="button" class="pa-btn is-danger" data-flat-remove="${U.esc(sk.id)}" title="移除这个导入的皮肤">移除</button></span>` : ''}
+      </div>`;
+    }).join('');
+    box.innerHTML = `<div class="flat-skin-head"><span class="fs-title">扁平风皮肤 · 当前 ${U.esc(cur ? cur.name : '暖沙唱片')}</span><span class="fs-actions"><button type="button" class="pa-btn is-primary" id="flatSkinImport" title="导入 Poweramp 皮肤文件">导入皮肤文件</button></span></div><div class="pa-grid">${cards}</div><div class="pa-note">内置暖沙唱片 / 琥珀电台 / 深海蓝调 / 墨黑磁带；也可导入 Poweramp 皮肤文件（.apk / .zip / .json / .xml），自动读取配色、圆角、字体风格、图标线条与背景图。</div>`;
+  }
+  /* v5.38.1 / v5.58：按当前主题风格显示 / 隐藏 / 禁用只对某类主题有效的设置项
+     - 主题色：液态玻璃生效（扁平风使用皮肤自带强调色）
+     - 毛玻璃效果：仅液态玻璃生效
+     - 明暗模式：扁平风皮肤自带明暗基调，控件置灰并说明原因 */
   function syncThemeDependentSettings() {
-    const kind = document.documentElement.dataset.fairyThemeKind || 'glass';
+    const root = document.documentElement;
+    const kind = root.dataset.fairyThemeKind || 'glass';
+    const FT = window.FairyThemes;
+    const activeId = (FT && FT.getActive && FT.getActive()) || 'glass';
+    const isFlat = activeId === 'flat';
     const showAccent = kind !== 'poweramp';
     const showGlass = kind === 'glass';
     $$('.set-group-accent').forEach((el) => el.classList.toggle('is-theme-hidden', !showAccent));
     $$('.set-group-glass').forEach((el) => el.classList.toggle('is-theme-hidden', !showGlass));
+    const row = $('#setThemeModeRow');
+    const seg = $('#setTheme');
+    if (row) row.classList.toggle('is-disabled', isFlat);
+    if (seg) seg.querySelectorAll('button').forEach((b) => { b.disabled = isFlat; b.title = isFlat ? '扁平风皮肤自带明暗基调' : ''; });
+    const modeState = $('#setThemeModeState');
+    if (modeState) modeState.textContent = isFlat ? '跟随皮肤' : '';
+    const modeDesc = $('#setThemeModeDesc');
+    if (modeDesc) {
+      modeDesc.textContent = isFlat
+        ? '扁平风皮肤自带明暗基调，切换皮肤即可改变明暗；换回液态玻璃后可自由选择浅色、深色或自动。'
+        : '浅色、深色或跟随系统。';
+    }
+    renderFlatSkinPanel();
   }
   function changeThemeStyle(id) {
     const FT = window.FairyThemes;
     if (!FT || !id) return;
     const cur = FT.getActive();
     if (cur === id) return;
+    if (id === 'flat') {
+      // 扁平风：确保当前皮肤的配色先写入主题定义
+      const sk = currentFlatSkin();
+      if (sk) {
+        const def = flatThemeDef(sk);
+        if (FT.get('flat')) FT.update(def); else FT.register(def);
+        document.documentElement.dataset.flatSkin = sk.id;
+      }
+    }
     const ok = FT.setActive(id);
     if (!ok) {
       toast('该主题尚未启用，请先在「插件」中开启对应的主题插件', 'warn', null, 2800);
       return;
     }
     const t = FT.list().find((x) => x.active);
-    toast(`主题风格已切换为「${t ? t.name : id}」`, 'ok', null, 2000);
+    toast(id === 'flat' && currentFlatSkin() ? `主题风格已切换为「扁平风主题 · ${currentFlatSkin().name}」` : `主题风格已切换为「${t ? t.name : id}」`, 'ok', null, 2000);
   }
   function initThemeManager() {
     const FT = window.FairyThemes;
     if (!FT || FT.__configured) return;
-    // v5.39：纸面扁平已移除，旧配置回落到液态玻璃
-    if (!state.settings.themeStyle || state.settings.themeStyle === 'flat') {
-      state.settings.themeStyle = 'glass';
-      persistSettings({ themeStyle: 'glass' });
+    const s = state.settings;
+    let dirty = false;
+    const imported = flatImportedSkins();
+    if (JSON.stringify(imported) !== JSON.stringify(Array.isArray(s.flatSkins) ? s.flatSkins : [])) { s.flatSkins = imported; dirty = true; }
+    // v5.58：旧 Poweramp 主题风格（pa-preset-* / 导入的 pa-xxx）迁移为正式扁平风主题
+    const legacy = String(s.themeStyle || '');
+    if (legacy && legacy !== 'glass' && legacy !== 'flat' && /^pa-/.test(legacy)) {
+      const mapped = FlatSkins ? FlatSkins.fromLegacyStyle(legacy, imported) : '';
+      s.themeStyle = 'flat';
+      s.flatSkin = mapped || 'sand';
+      dirty = true;
     }
+    if (!s.themeStyle) { s.themeStyle = 'glass'; dirty = true; }
+    // v5.58：扁平风主题是正式主题，无论当前是否激活都先注册，设置里的主题卡片才会显示
+    {
+      const list = flatSkinList();
+      let sk = list.find((x) => x.id === s.flatSkin) || list[0];
+      if (!sk && FlatSkins) sk = FlatSkins.enrich(FlatSkins.PRESETS[0], false);
+      if (sk) {
+        if (s.themeStyle === 'flat' && s.flatSkin !== sk.id) { s.flatSkin = sk.id; dirty = true; }
+        FT.register(flatThemeDef(sk));
+        if (s.themeStyle === 'flat') document.documentElement.dataset.flatSkin = sk.id;
+      }
+    }
+    if (dirty) persistSettings({ themeStyle: s.themeStyle, flatSkin: s.flatSkin || 'sand', flatSkins: imported });
     FT.configure({
-      initial: state.settings.themeStyle || 'glass',
+      initial: s.themeStyle || 'glass',
       persist: (id) => { state.settings.themeStyle = id; persistSettings({ themeStyle: id }); },
       onChange: (id) => {
         state.settings.themeStyle = id;
-        // v5.38.1：主题（如 Poweramp 皮肤）会占用并覆盖 --accent* 变量，切回液态玻璃后要重新套用用户自定义主题色
-        applyAccentColors();
+        if (id === 'flat') {
+          const sk = currentFlatSkin();
+          if (sk) document.documentElement.dataset.flatSkin = sk.id;
+          applyAccentColors();
+          renderThemeStyles();
+          return;
+        }
+        delete document.documentElement.dataset.flatSkin;
+        // 切回液态玻璃 / 其它主题：applyTheme 会重新按明暗偏好套用主题色、字体并同步托盘
+        applyTheme();
         renderThemeStyles();
       },
     });
@@ -6881,6 +7048,12 @@
     setSwitch('#setCloseToTray', s.closeToTray !== false, '#setCloseToTrayState', '已开启', '已关闭');
     setSwitch('#setMinToTray', s.minimizeToTray === true, '#setMinToTrayState', '已开启', '已关闭');
     setSwitch('#setBgLowMem', s.backgroundLowMemory !== false, '#setBgLowMemState', '已开启', '已关闭');
+    // v5.58：桌面悬浮小组件正式内置（不再属于插件）
+    setSwitch('#setDesktopWidget', s.desktopWidget === true, '#setDesktopWidgetState', '已开启', '已关闭');
+    const wOp = Math.round(Math.max(0.55, Math.min(1, Number(s.widgetOpacity) || 1)) * 100);
+    const wInput = $('#setWidgetOpacityInput');
+    if (wInput && document.activeElement !== wInput) wInput.value = String(wOp);
+    syncWidgetBarButton();
     const box = $('#setBgPlatforms');
     if (box) {
       const keep = platformBgMap();
@@ -6908,6 +7081,60 @@
       const kept = BG_PLATFORMS.filter((p) => keep[p.id] !== false).length;
       now.textContent = kept === BG_PLATFORMS.length ? `${BG_PLATFORMS.length} 个平台均保持` : `${kept} / ${BG_PLATFORMS.length} 个平台保持`;
     }
+  }
+
+  /* v5.58：播放栏小组件按钮状态（替代原「显示歌词界面」控件） */
+  function syncWidgetBarButton() {
+    const b = $('#pbWidgetBtn');
+    if (!b) return;
+    const on = !!(state.settings && state.settings.desktopWidget === true);
+    b.classList.toggle('is-on', on);
+    b.setAttribute('aria-pressed', String(on));
+    b.title = on ? '桌面悬浮小组件：已开启（点击关闭）' : '桌面悬浮小组件：点击开启';
+  }
+  async function toggleDesktopWidget(on) {
+    const want = !!on;
+    try {
+      const r = api.widget && typeof api.widget.setEnabled === 'function'
+        ? await api.widget.setEnabled(want)
+        : { ok: false };
+      if (!r || r.ok === false) { toast('无法切换桌面悬浮小组件', 'err'); return; }
+      if (r.settings) state.settings = { ...state.settings, ...r.settings };
+      else state.settings.desktopWidget = want;
+      renderBackgroundSettings();
+      toast(want
+        ? '已开启桌面悬浮小组件：收进托盘后会在桌面显示播放控制条'
+        : '已关闭桌面悬浮小组件', 'ok', null, 2400);
+    } catch (e) {
+      toast('无法切换桌面悬浮小组件', 'err');
+    }
+  }
+  let widgetOpacityTimer = 0;
+  function previewWidgetOpacity(pct) {
+    const n = Math.max(55, Math.min(100, Math.round(Number(pct) || 100)));
+    state.settings.widgetOpacity = n / 100;
+    const wInput = $('#setWidgetOpacityInput');
+    if (wInput) wInput.value = String(n);
+    syncWidgetBarButton();
+    clearTimeout(widgetOpacityTimer);
+    widgetOpacityTimer = setTimeout(() => {
+      if (api.widget && typeof api.widget.setOptions === 'function') api.widget.setOptions({ opacity: n / 100 }).catch(() => {});
+    }, 120);
+  }
+  function commitWidgetOpacityInput() {
+    const wInput = $('#setWidgetOpacityInput');
+    if (!wInput) return;
+    const raw = String(wInput.value || '').replace(/[^\d]/g, '');
+    const cur = Math.round(Math.max(55, Math.min(100, Number(state.settings.widgetOpacity) || 1) * 100));
+    const n = raw === '' ? cur : Math.max(55, Math.min(100, parseInt(raw, 10)));
+    wInput.value = String(n);
+    previewWidgetOpacity(n);
+  }
+  async function resetWidgetPosition() {
+    try {
+      if (api.widget && typeof api.widget.setOptions === 'function') await api.widget.setOptions({ resetPos: true });
+      toast('悬浮小组件已复位到主屏右下角', 'ok', null, 2000);
+    } catch (e) { toast('复位失败', 'err'); }
   }
 
   async function toggleBackgroundOption(key, on) {
@@ -13132,7 +13359,7 @@
     $('#npFPlay') && $('#npFPlay').addEventListener('click', togglePlay);
     bindNpWave();
     $('#pbCoverBtn').addEventListener('click', (e) => openNowPlaying(e));
-    $('#pbLyricsBtn').addEventListener('click', (e) => (state.npOpen ? closeNowPlaying() : openNowPlaying(e)));
+    $('#pbWidgetBtn').addEventListener('click', () => toggleDesktopWidget(!(state.settings.desktopWidget === true)));
     for (const id of ['#pbDeskLyric', '#npDeskLyric']) $(id).addEventListener('click', () => toggleDesktopLyric(!state.settings.desktopLyric));
     $('#npCollapse').addEventListener('click', closeNowPlaying);
     $('#pbQuality').addEventListener('click', (e) => { e.stopPropagation(); openQualityQuickMenu(e.currentTarget); });
@@ -13207,6 +13434,30 @@
     $('#setCloseToTray').addEventListener('click', () => toggleBackgroundOption('closeToTray', !(state.settings.closeToTray !== false)));
     $('#setMinToTray').addEventListener('click', () => toggleBackgroundOption('minimizeToTray', state.settings.minimizeToTray !== true));
     $('#setBgLowMem').addEventListener('click', () => toggleBackgroundOption('backgroundLowMemory', !(state.settings.backgroundLowMemory !== false)));
+    $('#setDesktopWidget').addEventListener('click', () => toggleDesktopWidget(!(state.settings.desktopWidget === true)));
+    {
+      const wi = $('#setWidgetOpacityInput');
+      if (wi) {
+        wi.addEventListener('input', () => { wi.value = wi.value.replace(/[^\d]/g, '').slice(0, 3); });
+        wi.addEventListener('change', commitWidgetOpacityInput);
+        wi.addEventListener('blur', commitWidgetOpacityInput);
+        wi.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') { e.preventDefault(); commitWidgetOpacityInput(); wi.select(); }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); commitWidgetOpacityInput(); previewWidgetOpacity(Number(state.settings.widgetOpacity) * 100 + 5); }
+          else if (e.key === 'ArrowDown') { e.preventDefault(); commitWidgetOpacityInput(); previewWidgetOpacity(Number(state.settings.widgetOpacity) * 100 - 5); }
+        });
+      }
+      const stepW = (d) => {
+        commitWidgetOpacityInput();
+        previewWidgetOpacity(Math.round((Number(state.settings.widgetOpacity) || 1) * 100) + d);
+      };
+      const wd = $('#setWidgetOpacityDown');
+      if (wd) wd.addEventListener('click', () => stepW(-5));
+      const wu = $('#setWidgetOpacityUp');
+      if (wu) wu.addEventListener('click', () => stepW(5));
+      const wb = $('#setWidgetResetPos');
+      if (wb) wb.addEventListener('click', resetWidgetPosition);
+    }
     $('#setBgPlatforms').addEventListener('click', (e) => {
       const b = e.target.closest('[data-bgpf]');
       if (!b) return;
@@ -13769,6 +14020,24 @@
         const b = e.target.closest('[data-theme-style]');
         if (b) changeThemeStyle(b.dataset.themeStyle);
       });
+      // v5.58：扁平风皮肤切换 / 导入 / 移除
+      const fsp = $('#flatSkinPanel');
+      if (fsp) {
+        fsp.addEventListener('click', (e) => {
+          const rm = e.target.closest('[data-flat-remove]');
+          if (rm) { e.stopPropagation(); removeFlatSkin(rm.dataset.flatRemove); return; }
+          if (e.target.closest('#flatSkinImport')) { e.stopPropagation(); importFlatSkin(); return; }
+          const card = e.target.closest('[data-flat-skin]');
+          if (card) changeFlatSkin(card.dataset.flatSkin);
+        });
+        fsp.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          const card = e.target.closest('[data-flat-skin]');
+          if (!card || e.target.closest('button')) return;
+          e.preventDefault();
+          changeFlatSkin(card.dataset.flatSkin);
+        });
+      }
     }
 
     // v5.27：歌词页右侧列表栏内的调节项（翻译 / 逐字 / 注音 / 字号 / 桌面歌词）
@@ -14781,7 +15050,7 @@
       { ico: 'heart-fill', title: '一颗心形，三种收藏方式', desc: '播放栏与列表里的心形支持单键三态操作，并会同步显示对应颜色。', tips: ['短按一次：收藏到软件「我收藏」（黄色）', '短按两次：喜欢到平台「我喜欢的音乐」（红色）', '长按：同时收藏并喜欢（绿色）'] },
       { ico: 'lyrics', title: '沉浸歌词页', desc: '点开封面进入沉浸播放：背景随封面配色渲染并保持朦胧，当前歌词放大，其余歌词缩小，支持逐字歌词、罗马音注音与翻译。', tips: ['展开右侧工具栏可调节字号、翻译、注音与单行 / 多行', '「通用与外观」可更换全局字体（界面、弹窗与歌词页同步）；桌面歌词可在「歌词」里单独指定字体、颜色与透明度'] },
       { ico: 'folder', title: '本地音乐与母带格式', desc: '扫描本地音乐文件夹，自动匹配缺失的封面和歌词；除 MP3 / FLAC / WAV 外，还支持 DSD、APE、WV、AIFF 等母带格式播放。', tips: ['母带格式首次播放会自动解码为无损缓存，之后秒播', '支持扫描封面、匹配歌词，以及哔哩哔哩 AI 歌词回退'] },
-      { ico: 'volume', title: '插件与桌面悬浮小组件', desc: '「设置 → 插件」里可以自由启用插件，例如黑胶唱盘、歌词呼吸、Poweramp 主题皮肤与桌面悬浮小组件。', tips: ['开启「桌面悬浮小组件」后，收进托盘时桌面会出现播放控制条', '可在小组件上切歌、播放/暂停、收藏、调音量与返回主界面'] },
+      { ico: 'widget', title: '桌面悬浮小组件与插件', desc: '桌面悬浮小组件已正式内置：在底部播放栏音质右侧的悬浮卡片按钮即可开关，也可在「设置 → 后台与托盘」调整不透明度与位置。「设置 → 插件」仍可自由启用黑胶唱盘、歌词呼吸等扩展。', tips: ['开启后收进托盘，桌面会出现可拖动的播放控制条', '可在小组件上切歌、播放/暂停、收藏、调音量与返回主界面'] },
       { ico: 'cupPhone', title: '一起听 · 纸杯电话', desc: '在歌词页点纸杯电话就能创建或加入一起听房间，跨平台同步听歌；房主有 VIP 时，没有会员的好友也能一起听 VIP 歌曲。', tips: ['第一次打开软件时给自己起个昵称（也可以随机），好友会在邀请里认出你', '弹窗底部「以前一起听过」会记住一起听过的好友，对方在线时点「邀请」即可一键发送', '随时可以在「一起听」弹窗里点「改名」调整昵称'] },
     ];
     const layer = document.createElement('div');

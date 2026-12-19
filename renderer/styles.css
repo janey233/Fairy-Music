@@ -5753,7 +5753,7 @@ html[data-theme="dark"] :is(.q-opt[data-quality="jymaster"], .q-opt[data-dq="jym
   box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.26);
 }
 #pbDeskLyric.is-on svg,
-#pbLyricsBtn.is-on svg {
+#pbWidgetBtn.is-on svg {
   fill: none;
 }
 

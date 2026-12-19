@@ -121,6 +121,14 @@ const IGNORE = [
   '^/node_modules/zlibjs/(test|src|Gruntfile\\.js|package-lock\\.json)($|/)',
   '^/node_modules/kuromoji/.*\\.map$',
   '^/node_modules/.*/\\.github($|/)',
+  // v5.58：youtubei.js 在 Node 端只走 exports 指向的 dist/src，bundle/ 是给浏览器 / CF Worker 的独立打包产物，可整体剔除
+  '^/node_modules/youtubei\\.js/bundle($|/)',
+  // meriyah 的 UMD 构建未被 Node 端引用；peerjs-js-binarypack 的 bun.lockb 不是运行期文件
+  '^/node_modules/meriyah/dist/meriyah\\.umd\\.js$',
+  '^/node_modules/peerjs-js-binarypack/bun\\.lockb$',
+  // 其它包里附带的无用压缩包 / 文档目录
+  '^/node_modules/.*/\\.(vscode|idea)(\\/|$)',
+  '^/node_modules/.*\\.(zip|tgz)$',
   // v5.39：ffmpeg 转码器单独复制到 resources/bin，不再重复打进 app.asar
   '^/node_modules/@ffmpeg-installer($|/)',
   '\\.(md|markdown|ts|map)$',

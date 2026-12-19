@@ -204,22 +204,74 @@ class PluginManager {
 
   /** 首次启动 / 升级时把应用自带的示例 / 内置插件复制到用户插件目录 */
   syncBuiltin() {
-    // v5.39：清理已下线的内置插件（纸面扁平主题），并把旧的主题风格设置回落到液态玻璃
-    const RETIRED = ['fairy-theme-flat'];
+    /* v5.58：桌面悬浮小组件、Poweramp 皮肤已正式并入应用，清理旧插件目录并迁移数据 */
+    const RETIRED = ['fairy-theme-flat', 'fairy-desktop-widget', 'fairy-theme-poweramp'];
+    const s = this.store.get('settings') || {};
+    const pluginData = this.store.get('pluginData') || {};
+    let dirty = false;
+    let pdDirty = false;
+    // 1) 旧主题插件导入的皮肤 → settings.flatSkins（保留原 id，导入卡继续可用）
+    const oldTheme = pluginData['fairy-theme-poweramp'];
+    if (oldTheme && Array.isArray(oldTheme.skins) && oldTheme.skins.length) {
+      const cur = Array.isArray(s.flatSkins) ? s.flatSkins.slice() : [];
+      const seen = new Set(cur.map((x) => x && x.id));
+      for (const sk of oldTheme.skins) {
+        if (!sk || typeof sk !== 'object' || !sk.id || seen.has(sk.id)) continue;
+        if (!/^pa-[a-zA-Z0-9_-]{2,40}$/.test(String(sk.id))) continue;
+        cur.push(sk);
+        seen.add(sk.id);
+      }
+      if (cur.length) { s.flatSkins = cur.slice(0, 40); dirty = true; }
+    }
+    // 2) 旧悬浮小组件插件里的不透明度 → settings.widgetOpacity
+    const oldWidget = pluginData['fairy-desktop-widget'];
+    if (oldWidget && oldWidget.opacity != null) {
+      const op = Number(oldWidget.opacity);
+      // store 归一化后 widgetOpacity 默认就是 1，不能再用 == null 判断；插件数据只存在到本次迁移，直接覆盖默认值即可
+      if (Number.isFinite(op) && op >= 55 && op <= 100 && (s.widgetOpacity == null || Number(s.widgetOpacity) === 1)) {
+        s.widgetOpacity = op / 100;
+        dirty = true;
+      }
+    }
+    // 2.5) 旧悬浮小组件插件若处于开启状态，迁移为正式开关
+    if (s.pluginsEnabled && s.pluginsEnabled['fairy-desktop-widget'] === true && s.desktopWidget !== true) {
+      s.desktopWidget = true;
+      dirty = true;
+    }
+    // 3) 旧 themeStyle（pa-preset-* / pa-xxx）→ 正式扁平风主题：themeStyle='flat' + flatSkin
+    const legacyStyle = String(s.themeStyle || '');
+    if (legacyStyle.startsWith('pa-')) {
+      const presetMap = {
+        'pa-preset-sand': 'sand',
+        'pa-preset-amber': 'amber',
+        'pa-preset-ocean': 'ocean',
+        'pa-preset-mono': 'mono',
+      };
+      let skin = presetMap[legacyStyle] || '';
+      if (!skin) {
+        const imported = Array.isArray(s.flatSkins) ? s.flatSkins : [];
+        skin = imported.some((x) => x && x.id === legacyStyle) ? legacyStyle : 'sand';
+      }
+      s.flatSkin = skin;
+      s.themeStyle = 'flat';
+      dirty = true;
+    } else if (s.themeStyle === 'flat' && !s.flatSkin) {
+      s.flatSkin = 'sand';
+      dirty = true;
+    }
     for (const rid of RETIRED) {
       try { fs.rmSync(path.join(this.baseDir, rid), { recursive: true, force: true }); } catch { /* ignore */ }
-      const s = this.store.get('settings') || {};
-      let dirty = false;
       if (s.pluginsEnabled && Object.prototype.hasOwnProperty.call(s.pluginsEnabled, rid)) {
         delete s.pluginsEnabled[rid];
         dirty = true;
       }
-      if (!s.themeStyle || s.themeStyle === 'flat') {
-        s.themeStyle = 'glass';
-        dirty = true;
+      if (pluginData && Object.prototype.hasOwnProperty.call(pluginData, rid)) {
+        delete pluginData[rid];
+        pdDirty = true;
       }
-      if (dirty) this.store.set('settings', s);
     }
+    if (dirty) this.store.set('settings', s);
+    if (pdDirty) this.store.set('pluginData', pluginData);
     if (!this.builtinDir || !fs.existsSync(this.builtinDir)) return;
     let dirs = [];
     try { dirs = fs.readdirSync(this.builtinDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { return; }

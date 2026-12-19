@@ -21,6 +21,7 @@
 <link rel="stylesheet" href="v554.css">
 <link rel="stylesheet" href="v555.css">
 <link rel="stylesheet" href="v557.css">
+  <link rel="stylesheet" href="flat-theme.css">
 </head>
 <body>
   <!-- 手绘笔触滤镜：给图标加一点铅笔抖动的边缘 -->
@@ -397,10 +398,10 @@
                   <p>明暗、动效与账号。</p>
                 </div>
                 <div class="set-group">
-                  <div class="set-row set-row-theme-mode">
+                  <div class="set-row set-row-theme-mode" id="setThemeModeRow">
                     <div class="set-grow">
-                      <div class="set-title">明暗模式</div>
-                      <div class="set-desc">浅色、深色或跟随系统。</div>
+                      <div class="set-title">明暗模式 <span class="set-state" id="setThemeModeState"></span></div>
+                      <div class="set-desc" id="setThemeModeDesc">浅色、深色或跟随系统。</div>
                     </div>
                     <div class="segmented" id="setTheme">
                       <button data-theme="light">浅色</button>
@@ -476,15 +477,16 @@
                     <button class="btn btn-sm accent-reset" id="setAccentReset" type="button" data-icon="retry">恢复默认</button>
                   </div>
                 </div>
-                <!-- v5.39：主题风格（由主题插件注册：液态玻璃 / Poweramp 风格皮肤；纸面扁平已移除） -->
+                <!-- v5.58：主题风格（正式主题：液态玻璃 / 扁平风；另有主题插件注册的外观） -->
                 <div class="set-group set-group-theme-style">
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">主题风格 <span class="set-state" id="setThemeStyleState">液态玻璃</span></div>
-                      <div class="set-desc">液态玻璃为默认外观；Poweramp 风格皮肤由「插件」里的主题插件提供，启用插件后在这里切换。</div>
+                      <div class="set-desc">液态玻璃为默认外观；扁平风主题内置四套配色，并兼容 Poweramp 皮肤文件（APK / ZIP / JSON / XML 自动解析配色、排版、图标与背景图）。</div>
                     </div>
                   </div>
                   <div class="theme-style-list" id="setThemeStyles" role="radiogroup" aria-label="主题风格"></div>
+                  <div class="flat-skin-panel" id="flatSkinPanel" hidden></div>
                 </div>
                 <div class="set-group set-group-glass">
                   <div class="set-row">
@@ -848,6 +850,34 @@
                   <div class="set-note bg-plat-note">开启：后台保留该平台歌单缓存；关闭：进入后台即释放。</div>
                   <div id="setBgPlatforms" class="bg-plat-list"></div>
                 </div>
+                <div class="set-group set-group-widget">
+                  <div class="set-label">桌面悬浮小组件</div>
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">收进托盘时在桌面悬浮 <span class="set-state" id="setDesktopWidgetState">已关闭</span></div>
+                      <div class="set-desc">主窗口隐藏到托盘后，桌面角落保留一条可拖动的播放控制条：切歌、播放暂停、收藏、调音量与返回主界面。</div>
+                    </div>
+                    <button class="switch" id="setDesktopWidget" role="switch" aria-checked="false" title="开启 / 关闭桌面悬浮小组件"><span class="switch-knob"></span></button>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">悬浮窗不透明度</div>
+                      <div class="set-desc">55%–100%，可直接输入或点加减，只影响悬浮小组件。</div>
+                    </div>
+                    <div class="lyr-size-ctl">
+                      <button class="lyr-step" id="setWidgetOpacityDown" title="降低悬浮窗不透明度" aria-label="降低悬浮窗不透明度">−</button>
+                      <label class="num-step-wrap"><input type="text" class="num-step-input" id="setWidgetOpacityInput" min="55" max="100" step="5" value="100" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" aria-label="悬浮窗不透明度（55%–100%）"><span>%</span></label>
+                      <button class="lyr-step" id="setWidgetOpacityUp" title="提高悬浮窗不透明度" aria-label="提高悬浮窗不透明度">+</button>
+                    </div>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">悬浮窗位置</div>
+                      <div class="set-desc">拖到任意位置会自动记住；换了显示器找不到时可以复位到右下角。</div>
+                    </div>
+                    <button class="btn btn-sm" id="setWidgetResetPos" type="button" data-icon="retry">复位到右下角</button>
+                  </div>
+                </div>
                 <div class="set-group">
                   <div class="set-label">托盘迷你播放器</div>
                   <div class="set-note">左键打开主界面；右键打开迷你播放器。</div>
@@ -986,7 +1016,7 @@
         <span class="pb-exclusive" id="pbExclusive" hidden></span>
         <button class="pb-quality" id="pbQuality" hidden title="点击切换音质"></button>
         <button class="pb-icon-btn" id="pbDeskLyric" title="桌面歌词" data-icon="desktop-lyrics"></button>
-        <button class="pb-icon-btn" id="pbLyricsBtn" title="歌词" data-icon="lyrics"></button>
+        <button class="pb-icon-btn" id="pbWidgetBtn" title="桌面悬浮小组件" aria-pressed="false" data-icon="widget"></button>
         <button class="pb-icon-btn" id="pbQueueBtn" title="播放队列" data-icon="queue"></button>
         <button class="pb-icon-btn" id="pbVolBtn" title="静音" data-icon="volume"></button>
         <input type="range" class="range pb-volume" id="pbVolume" min="0" max="100" value="85" aria-label="音量">
@@ -1323,6 +1353,7 @@
   <script src="js/visual.js"></script>
   <script src="js/lyrics.js"></script>
   <script src="js/glass.js"></script>
+  <script src="js/flat-skins.js"></script>
   <script src="js/themes.js"></script>
   <script src="js/app.js"></script>
   <script src="js/plugins.js"></script>

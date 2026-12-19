@@ -248,12 +248,15 @@
 #view-local .page-head .page-sub { max-width: 560px; }
 #view-local .loc-actions { flex: 0 1 auto; justify-content: flex-end; }
 
-/* 1. 主题相关设置项：只在该主题下显示（Poweramp 皮肤的深浅色由皮肤自身决定，隐藏无效的明暗模式行） */
+/* 1. 主题相关设置项：只在该主题下显示；皮肤自带明暗时深浅色控件置灰（v5.58 由隐藏改为禁用态） */
 .set-group.is-theme-hidden { display: none !important; }
-html[data-fairy-theme-kind="poweramp"] .set-row-theme-mode { display: none !important; }
+.set-row-theme-mode.is-disabled .set-title,
+.set-row-theme-mode.is-disabled .set-desc { opacity: 0.48; }
+.set-row-theme-mode.is-disabled .segmented { opacity: 0.5; }
+.segmented button:disabled { opacity: 0.45; cursor: default; pointer-events: none; }
 
-/* 2. 品牌标识随主题风格同步：液态玻璃 = 应用图标；扁平 / Poweramp = 主题色方块 + 耳机音符图形 */
-.tm-logo-img { display: block; }
+/* 2. 左上角始终显示小妖精耳机应用图标（v5.58：扁平风主题不再替换为纯色音符块） */
+.tm-logo-img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .tm-logo-glyph {
   display: none;
   width: 100%; height: 100%;
@@ -262,10 +265,29 @@ html[data-fairy-theme-kind="poweramp"] .set-row-theme-mode { display: none !impo
   pointer-events: none;
 }
 .tm-logo-glyph svg { width: 64%; height: 64%; display: block; }
-html[data-fairy-theme-kind="poweramp"] .brand-mark .tm-logo-img,
+html[data-fairy-theme-kind="poweramp"] .brand-mark .tm-logo-img { display: block !important; }
+html[data-fairy-theme-kind="poweramp"] .brand-mark .tm-logo-glyph { display: none !important; }
+/* 关于页标记继续跟随主题强调色 */
 html[data-fairy-theme-kind="poweramp"] .st-about-mark .tm-logo-img { display: none !important; }
-html[data-fairy-theme-kind="poweramp"] .brand-mark .tm-logo-glyph,
 html[data-fairy-theme-kind="poweramp"] .st-about-mark .tm-logo-glyph { display: grid !important; }
+
+/* v5.58：扁平风主题皮肤选择面板（内置 4 套预设 + 导入的 Poweramp 皮肤） */
+.flat-skin-panel { margin-top: 14px; display: flex; flex-direction: column; gap: 10px; }
+.flat-skin-panel[hidden] { display: none !important; }
+.flat-skin-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.flat-skin-head .fs-title { font-size: 12.5px; font-weight: 650; color: var(--text-2, rgba(255, 255, 255, 0.7)); }
+.flat-skin-head .fs-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.flat-skin-panel .pa-skin { cursor: pointer; transition: background .16s, border-color .16s; }
+.flat-skin-panel .pa-skin:hover { background: var(--control-bg-hover, rgba(255, 255, 255, 0.1)); }
+.flat-skin-panel .pa-skin.is-active { cursor: default; }
+.flat-skin-panel .pa-btn { display: inline-flex; align-items: center; gap: 5px; }
+.flat-skin-panel .pa-btn svg { width: 13px; height: 13px; flex: none; }
+.flat-skin-panel .pa-skin .pa-skin-tx b { display: flex; align-items: center; gap: 6px; }
+.flat-skin-panel .pa-skin .fs-cur {
+  font-size: 10px; font-weight: 650; padding: 1px 6px; border-radius: 99px;
+  background: var(--accent, #fa2d48); color: var(--accent-on, #fff); flex: none;
+}
+html[data-fairy-theme-kind="poweramp"] .flat-skin-panel .fs-cur { background: var(--pa-accent); color: var(--pa-on-accent); }
 
 /* 3. 主题风格卡片：更宽松的排版与当前状态标记 */
 .theme-style-list { gap: 12px; }

@@ -36,52 +36,17 @@
     cover: '',
   };
   let coverUrl = '';
-  /* v5.56：主题风格 / 明暗变化同步（液态玻璃主题色、Poweramp 皮肤等） */
-  const THEME_VAR_KEYS = [
-    '--accent', '--accent-2', '--accent-rgb', '--accent-deep',
-    '--pa-bg', '--pa-bg2', '--pa-accent', '--pa-accent2', '--pa-card', '--pa-border',
-    '--pa-text', '--pa-text2', '--pa-on-accent', '--pa-radius', '--pa-accent-soft', '--pa-accent-glow',
-  ];
-  let appliedThemeVars = [];
-  function clearThemeVars() {
-    const rs = document.documentElement.style;
-    for (const key of appliedThemeVars) {
-      try { rs.removeProperty(key); } catch { /* ignore */ }
+  /* v5.58：主题同步统一走 FairyThemeSync（与桌面悬浮小组件共用一套逻辑） */
+  function applyPanelTheme(state) {
+    const ts = window.FairyThemeSync;
+    if (!ts) {
+      document.documentElement.dataset.theme = state.theme === 'light' ? 'light' : 'dark';
+      return;
     }
-    appliedThemeVars = [];
-  }
-  function applyThemeInfo(info, fallbackMode) {
-    const root = document.documentElement;
-    const tone = info && (info.tone === 'light' || info.tone === 'dark') ? info.tone : '';
-    const mode = tone || (info && (info.mode === 'light' || info.mode === 'dark')
-      ? info.mode
-      : (fallbackMode === 'light' ? 'light' : 'dark'));
-    root.dataset.theme = mode;
-    const clean = (v, max) => String(v == null ? '' : v).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, max);
-    const style = info ? clean(info.style, 48) : '';
-    const kind = info ? clean(info.kind, 24) : '';
-    if (style && style !== 'glass') root.dataset.fairyTheme = style; else delete root.dataset.fairyTheme;
-    if (kind && kind !== 'glass') root.dataset.fairyThemeKind = kind; else delete root.dataset.fairyThemeKind;
-    if (info && (info.tone === 'light' || info.tone === 'dark')) root.dataset.fairyThemeTone = info.tone;
-    else delete root.dataset.fairyThemeTone;
-    if (!info || !info.vars || typeof info.vars !== 'object') return;
-    const rs = root.style;
-    for (const key of THEME_VAR_KEYS) {
-      const val = info.vars[key];
-      if (typeof val !== 'string' || !val || val.length > 200) continue;
-      try {
-        rs.setProperty(key, val);
-        appliedThemeVars.push(key);
-      } catch { /* ignore */ }
-    }
-    // 托盘样式使用 --accent-hi；主界面 CSS 变量名是 --accent-2
-    const hi = info.vars['--accent-2'];
-    if (typeof hi === 'string' && hi && hi.length <= 200) {
-      try {
-        rs.setProperty('--accent-hi', hi);
-        appliedThemeVars.push('--accent-hi');
-      } catch { /* ignore */ }
-    }
+    ts.clearVars();
+    ts.applyFont(state.font);
+    ts.applyAccent(state.accent);
+    ts.applyThemeInfo(state.themeInfo, state.theme);
   }
 
   function applyCover(url) {
@@ -119,47 +84,13 @@
     if (ms) setTimeout(() => node.classList.remove(cls), ms);
   }
 
-  function applyAccent(ac) {
-    if (!ac) return;
-    const hexRe = /^#[0-9a-fA-F]{6}$/;
-    const prim = hexRe.test(String(ac.primary || '')) ? ac.primary : '#fa2d48';
-    const sec = hexRe.test(String(ac.secondary || '')) ? ac.secondary : '#ff5f73';
-    const n = parseInt(prim.slice(1), 16);
-    const mix = (a, b, t) => Math.round(a + (b - a) * t);
-    const deep = '#' + [
-      mix((n >> 16) & 255, 0, 0.24),
-      mix((n >> 8) & 255, 0, 0.24),
-      mix(n & 255, 0, 0.24),
-    ].map((v) => v.toString(16).padStart(2, '0')).join('');
-    const rs = document.documentElement.style;
-    rs.setProperty('--accent', prim);
-    rs.setProperty('--accent-hi', sec);
-    rs.setProperty('--accent-rgb', `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`);
-    rs.setProperty('--accent-deep', deep);
-  }
-
-  /* v5.53：同步全局字体 */
-  function applyFont(font) {
-    const f = String(font == null ? '' : font).replace(/[\r\n]/g, '').trim().slice(0, 80);
-    const rs = document.documentElement.style;
-    if (!f) {
-      rs.removeProperty('--font');
-      return;
-    }
-    const safe = f.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-    rs.setProperty('--font', `"${safe}", "Microsoft YaHei UI", "Segoe UI", sans-serif`);
-  }
-
   function render(state) {
     if (!state || !state.playback) return;
     const next = state.playback;
     const prevFav = !!pb.favorited;
     pb = next;
 
-    clearThemeVars();
-    applyFont(state.font);
-    applyAccent(state.accent);
-    applyThemeInfo(state.themeInfo, state.theme);
+    applyPanelTheme(state);
     const has = !!next.hasSong;
     document.body.classList.toggle('is-empty', !has);
 

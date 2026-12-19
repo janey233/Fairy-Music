@@ -176,6 +176,7 @@
         author: d.author,
         description: d.description,
         kind: d.kind,
+        tone: d.tone || '',
         swatch: d.swatch,
         builtin: d.builtin,
         active: activeId === d.id,
@@ -190,8 +191,7 @@
     if (typeof opts.onChange === 'function') host.onChange = opts.onChange;
     if (typeof opts.initial === 'string') {
       var want = normId(opts.initial) || DEFAULT_ID;
-      // v5.39：纸面扁平主题已移除，旧设置自动回落到液态玻璃
-      if (want === 'flat') want = DEFAULT_ID;
+      // v5.58：flat 已成为正式扁平风主题，不再回落到液态玻璃
       if (want === DEFAULT_ID) {
         activeId = DEFAULT_ID;
         desiredId = null;
@@ -207,11 +207,25 @@
     }
   }
 
+  /* v5.58：更新已注册主题的配色 / 描述 / 明暗基调（扁平风切换皮肤时用） */
+  function update(def) {
+    if (!def || typeof def !== 'object') return false;
+    var id = normId(def.id);
+    if (!id || !defs.has(id)) return false;
+    var prev = defs.get(id);
+    var next = normalizeDef(Object.assign({}, prev, def, { id: id, builtin: prev.builtin }));
+    if (!next) return false;
+    defs.set(id, next);
+    if (activeId === id) { apply(); notify(); }
+    return true;
+  }
+
   window.FairyThemes = {
     DEFAULT_ID: DEFAULT_ID,
     configure: configure,
     register: register,
     unregister: unregister,
+    update: update,
     setActive: setActive,
     getActive: function () { return activeId; },
     /* v5.38.1：是否有一个已保存、但对应主题插件还没加载完的待应用主题 */

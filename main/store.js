@@ -123,6 +123,9 @@ const DEFAULTS = {
     accentSecondary: '#ff5f73',
     // v5.38：主题风格（默认液态玻璃；插件主题写入对应主题 id）
     themeStyle: 'glass',
+    // v5.58：扁平风主题（原 Poweramp 皮肤转正）当前皮肤与导入的皮肤列表
+    flatSkin: 'sand',
+    flatSkins: [],
     // v5.36：热补丁在线更新清单地址（留空表示未配置更新源）
     updateFeed: '',
     // v5.36：历史听歌保留的来源筛选（不记也无妨）
@@ -254,8 +257,45 @@ function normalizeSettings(raw, base) {
   if (!['full', 'balanced', 'lite', 'off'].includes(out.glassLevel)) out.glassLevel = 'full';
   if (!['last', 'home', 'search', 'mymusic', 'downloads', 'library', 'favorites', 'history', 'local'].includes(out.startRoute)) out.startRoute = 'last';
   if (!['home', 'search', 'mymusic', 'downloads', 'library', 'favorites', 'history', 'local'].includes(out.lastRoute)) out.lastRoute = 'home';
-  // v5.38：主题风格（glass 为默认液态玻璃，其余由主题插件注册）
+  // v5.58：扁平风主题（glass 为默认液态玻璃，flat 为正式扁平风主题，其余由主题插件注册）
   out.themeStyle = (typeof out.themeStyle === 'string' && /^[a-zA-Z0-9_-]{1,48}$/.test(out.themeStyle)) ? out.themeStyle : 'glass';
+  if (!out.themeStyle) out.themeStyle = 'glass';
+  {
+    const RAW_HEX = /^#[0-9a-fA-F]{6}$/;
+    const cleanStr = (v, n) => String(v == null ? '' : v).replace(/[\r\n<>]/g, '').slice(0, n);
+    const allowedFonts = ['', 'sans', 'serif', 'mono', 'rounded'];
+    const allowedIcons = ['', 'thin', 'line', 'regular', 'bold', 'solid', 'rounded'];
+    const allowedDensity = ['compact', 'normal', 'spacious'];
+    const skins = [];
+    const seen = new Set();
+    for (const s of Array.isArray(out.flatSkins) ? out.flatSkins : []) {
+      if (!s || typeof s !== 'object') continue;
+      const id = String(s.id || '');
+      if (!/^pa-[a-zA-Z0-9_-]{2,40}$/.test(id) || seen.has(id)) continue;
+      seen.add(id);
+      const sk = { id, name: cleanStr(s.name, 40) || '导入的皮肤', author: cleanStr(s.author, 40), description: cleanStr(s.description, 120) };
+      for (const k of ['bg', 'bg2', 'accent', 'accent2', 'card', 'border', 'text', 'text2']) {
+        if (RAW_HEX.test(String(s[k] || ''))) sk[k] = String(s[k]).toLowerCase();
+      }
+      sk.light = s.light === true;
+      sk.radius = Math.max(0, Math.min(28, parseInt(s.radius, 10) || 12));
+      if (allowedFonts.includes(s.font)) sk.font = s.font;
+      if (allowedIcons.includes(s.iconStyle)) sk.iconStyle = s.iconStyle;
+      if (allowedDensity.includes(s.density)) sk.density = s.density;
+      const img = String(s.bgImage || '');
+      if (/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]{64,}$/.test(img) && img.length <= 900000) sk.bgImage = img;
+      skins.push(sk);
+      if (skins.length >= 40) break;
+    }
+    out.flatSkins = skins;
+    const skin = String(out.flatSkin || '');
+    out.flatSkin = /^[a-zA-Z0-9_-]{1,40}$/.test(skin) ? skin : 'sand';
+    if (typeof out.desktopWidget !== 'boolean') out.desktopWidget = out.desktopWidget === true;
+    const op = Number(out.widgetOpacity);
+    out.widgetOpacity = Number.isFinite(op) ? Math.max(0.55, Math.min(1, op)) : 1;
+    const b = out.widgetBounds;
+    out.widgetBounds = b && Number.isFinite(b.x) && Number.isFinite(b.y) ? { x: Math.round(b.x), y: Math.round(b.y) } : null;
+  }
   out.pluginsEnabled = out.pluginsEnabled && typeof out.pluginsEnabled === 'object' && !Array.isArray(out.pluginsEnabled) ? out.pluginsEnabled : {};
   // v5.33：主题色（非法值回落到官方默认「绯红」）
   {
@@ -280,8 +320,8 @@ function normalizeSettings(raw, base) {
   // v5.11：移除扁平主题（uiStyle 字段随之作废）——旧存档里 theme: 'flat' 视为浅色，uiStyle: 'flat' 直接丢弃，回落到毛玻璃主题
   if (raw && raw.theme === 'flat') out.theme = 'light';
   delete out.uiStyle;
-  // v5.39：纸面扁平主题已移除，旧的主题风格选择回落到液态玻璃
-  if (!out.themeStyle || out.themeStyle === 'flat') out.themeStyle = 'glass';
+  // v5.58：扁平风主题已正式纳入，themeStyle='flat' 合法（旧 paper 主题时代的值会在渲染层迁移）
+  if (!out.themeStyle) out.themeStyle = 'glass';
   if (!['dark', 'light', 'auto'].includes(out.theme)) out.theme = 'dark';
   return out;
 }

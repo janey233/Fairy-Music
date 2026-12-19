@@ -39,16 +39,17 @@
     node.classList.add(cls);
     if (ms) setTimeout(() => node.classList.remove(cls), ms);
   }
-  function applyAccent(ac) {
-    if (!ac) return;
-    const hexRe = /^#[0-9a-fA-F]{6}$/;
-    const prim = hexRe.test(String(ac.primary || '')) ? ac.primary : '#fa2d48';
-    const sec = hexRe.test(String(ac.secondary || '')) ? ac.secondary : '#ff5f73';
-    const n = parseInt(prim.slice(1), 16);
-    const rs = document.documentElement.style;
-    rs.setProperty('--accent', prim);
-    rs.setProperty('--accent-hi', sec);
-    rs.setProperty('--accent-rgb', `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`);
+  /* v5.58：主题风格、明暗、字体统一走 FairyThemeSync（与托盘迷你播放器、主界面同一套变量） */
+  function syncTheme(state) {
+    const ts = window.FairyThemeSync;
+    if (!ts) {
+      if (state.theme) document.documentElement.dataset.theme = state.theme === 'light' ? 'light' : 'dark';
+      return;
+    }
+    ts.clearVars();
+    ts.applyFont(state.font);
+    ts.applyAccent(state.accent);
+    ts.applyThemeInfo(state.themeInfo, state.theme);
   }
   function renderVolume(v, muted) {
     const val = Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
@@ -60,25 +61,12 @@
     el.muteBtn.title = muted || val === 0 ? '取消静音' : '静音';
     if (el.volWave) el.volWave.style.display = (muted || val === 0) ? 'none' : '';
   }
-  /* v5.53：同步全局字体 */
-  function applyFont(font) {
-    const f = String(font == null ? '' : font).replace(/[\r\n]/g, '').trim().slice(0, 80);
-    const rs = document.documentElement.style;
-    if (!f) {
-      rs.removeProperty('--font');
-      return;
-    }
-    const safe = f.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-    rs.setProperty('--font', `"${safe}", "Microsoft YaHei UI", "Segoe UI", sans-serif`);
-  }
   function render(state) {
     if (!state || !state.playback) return;
     const next = state.playback;
     const prevFav = !!pb.favorited;
     pb = { ...pb, ...next };
-    document.documentElement.dataset.theme = state.theme === 'light' ? 'light' : 'dark';
-    applyFont(state.font);
-    applyAccent(state.accent);
+    syncTheme(state);
     const has = !!next.hasSong;
     document.body.classList.toggle('is-empty', !has);
     el.title.textContent = has ? (next.title || '未知歌曲') : 'Fairy Music';

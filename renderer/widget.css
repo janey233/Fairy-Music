@@ -168,3 +168,56 @@ html[data-theme="light"] .ctl.play { color: #fff; }
 }
 .range:hover::-webkit-slider-thumb { transform: scale(1.15); }
 .vol-val { flex: 0 0 auto; width: 32px; text-align: right; font-size: 11px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+/* ======================================================================
+ * v5.58：扁平风主题同步（含导入的 Poweramp 皮肤）
+ * 与主界面扁平风样式一致：去掉玻璃高光与橙色渐变，改用皮肤底色 / 强调色 / 圆角。
+ * ====================================================================== */
+html[data-fairy-theme-kind="poweramp"] {
+  --card-a: var(--pa-card, #1d1a16);
+  --card-b: var(--pa-card, #1d1a16);
+  --card-line: var(--pa-border, #3a332a);
+  --card-hi: transparent;
+  --text: var(--pa-text, #f5efe2);
+  --text-2: var(--pa-text2, #b3a68f);
+  --hover: var(--pa-accent-soft, rgba(127, 127, 134, 0.16));
+  --cover-bg: var(--pa-bg2, #1c1916);
+  --fav: var(--pa-accent, #ff9f1c);
+  --shadow-a: transparent;
+  --shadow-b: transparent;
+}
+html[data-fairy-theme-kind="poweramp"] body {
+  font-family: var(--pa-font, var(--font, -apple-system, "SF Pro Display", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif));
+}
+html[data-fairy-theme-kind="poweramp"] .card {
+  border-radius: var(--pa-radius, 12px);
+  background: var(--pa-card, #1d1a16);
+  box-shadow: inset 0 0 0 1px var(--pa-border, #3a332a);
+  backdrop-filter: none;
+}
+html[data-fairy-theme-kind="poweramp"] .card::before { display: none; }
+html[data-fairy-theme-kind="poweramp"] .cover {
+  border-radius: max(4px, calc(var(--pa-radius, 12px) - 4px));
+  box-shadow: inset 0 0 0 1px var(--pa-border, #3a332a);
+}
+html[data-fairy-theme-kind="poweramp"] .ico,
+html[data-fairy-theme-kind="poweramp"] .ctl,
+html[data-fairy-theme-kind="poweramp"] .vol-btn { border-radius: calc(var(--pa-radius, 12px) * 0.65); }
+html[data-fairy-theme-kind="poweramp"] .ctl svg,
+html[data-fairy-theme-kind="poweramp"] .ico svg { stroke-width: var(--pa-icon-stroke, 1.8); }
+html[data-fairy-theme-kind="poweramp"] .ctl.play {
+  color: var(--pa-on-accent, #ffffff);
+  background: var(--pa-accent, #ff9f1c);
+  box-shadow: none;
+}
+html[data-fairy-theme-kind="poweramp"] .ctl.play:hover { filter: brightness(1.06); }
+html[data-fairy-theme-kind="poweramp"] .ico.heart.is-on { color: var(--pa-accent, #ff9f1c); }
+html[data-fairy-theme-kind="poweramp"] .range::-webkit-slider-runnable-track {
+  height: 3px;
+  background: linear-gradient(to right, var(--pa-accent, #ff9f1c) 0%, var(--pa-accent, #ff9f1c) var(--p), var(--pa-border, #3a332a) var(--p), var(--pa-border, #3a332a) 100%);
+}
+html[data-fairy-theme-kind="poweramp"] .range::-webkit-slider-thumb {
+  width: 11px; height: 11px; margin-top: -4px;
+  background: var(--pa-accent, #ff9f1c);
+  box-shadow: none;
+}
