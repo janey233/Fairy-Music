@@ -112,6 +112,8 @@
     homeLoading: false,
     homeError: '',
     homeSeq: 0,
+    // v5.49：首页「已同步的平台」默认收起，点击展开
+    homeSyncOpen: false,
     maybeLike: null,
     maybeLikeLoading: false,
     maybeLikeError: '',
@@ -1262,6 +1264,18 @@
     const box = $('#homeSync');
     if (!box) return;
     const logged = loggedPlatforms();
+    const open = !!state.homeSyncOpen;
+    box.classList.toggle('is-open', open);
+    const peek = logged.length
+      ? `<span class="hs-peek" aria-hidden="true">${logged.slice(0, 5).map((p) => {
+          const info = PLATFORM_ACCOUNT_INFO[p] || { name: U.platformName(p), color: U.platformColor(p) };
+          const a = acctOf(p);
+          const inner = a.avatar
+            ? `<img src="${U.esc(U.imgProxy(a.avatar, p))}" alt="" data-fallback="1" draggable="false">`
+            : icon(p);
+          return `<span class="hs-peek-i" style="--pc:${info.color}" title="${U.esc(info.name)}">${inner}</span>`;
+        }).join('')}${logged.length > 5 ? `<span class="hs-peek-more">+${logged.length - 5}</span>` : ''}</span>`
+      : '';
     const cards = PLATFORM_ORDER.map((p) => {
       const info = PLATFORM_ACCOUNT_INFO[p] || { name: U.platformName(p), color: U.platformColor(p) };
       const a = acctOf(p);
@@ -1285,7 +1299,27 @@
         <span class="hs-plus">${icon('plus')}</span>
       </button>`;
     }).join('');
-    box.innerHTML = `<div class="hs-head"><span class="hs-title">已同步的平台</span><span class="hs-count">${logged.length ? `已关联 ${logged.length} / ${PLATFORM_ORDER.length}` : '还没有关联平台账号'}</span></div><div class="hs-grid">${cards}</div>`;
+    box.innerHTML = `<div class="hs-head"><button class="hs-toggle" id="homeSyncToggle" type="button" data-act="home-sync-toggle" aria-expanded="${open}" title="${open ? '收起已同步的平台' : '展开已同步的平台'}">
+        <span class="hs-title">已同步的平台</span>${peek}
+        <span class="hs-count">${logged.length ? `已关联 ${logged.length} / ${PLATFORM_ORDER.length}` : '还没有关联平台账号'}</span>
+        <span class="hs-toggle-tx">${open ? '收起' : '展开'}</span>
+        <span class="hs-chev">${icon('chevron-right')}</span>
+      </button></div><div class="hs-collapse"><div class="hs-collapse-inner"><div class="hs-grid">${cards}</div></div></div>`;
+  }
+  /* v5.49：展开 / 收起首页「已同步的平台」 */
+  function toggleHomeSync() {
+    state.homeSyncOpen = !state.homeSyncOpen;
+    const box = $('#homeSync');
+    if (!box) return;
+    const open = state.homeSyncOpen;
+    box.classList.toggle('is-open', open);
+    const btn = $('#homeSyncToggle', box);
+    if (btn) {
+      btn.setAttribute('aria-expanded', String(open));
+      btn.title = open ? '收起已同步的平台' : '展开已同步的平台';
+      const tx = btn.querySelector('.hs-toggle-tx');
+      if (tx) tx.textContent = open ? '收起' : '展开';
+    }
   }
   function homeSecHTML(ic, title, sub, inner, cls = '') {
     return `<section class="home-sec ${cls}">
@@ -1451,31 +1485,72 @@
       </div>
     </section>`;
   }
+  /* v5.49：每日推荐改为整宽栏目，框内用横向堆叠的歌曲封面展示，点击封面直接播放 */
   function homeDailyHTML(feed) {
     const list = (feed && feed.daily) || [];
     if (!list.length) {
       return homeSecHTML('sparkle', '每日推荐', '', '<div class="home-empty-line">关联平台账号后，这里会显示每个平台今天的每日推荐。</div>', 'hd-sec');
     }
-    const cards = list.map((d) => {
+    const rows = list.map((d) => {
       const p = d.platform;
       const info = PLATFORM_ACCOUNT_INFO[p] || { name: U.platformName(p), color: U.platformColor(p) };
       if (d.error || !(d.songs && d.songs.length)) {
-        return `<div class="hd-card is-error" style="--pc:${info.color}">
-          <span class="hd-cover hd-cover-ph">${icon(p)}</span>
-          <span class="hd-tx"><span class="hd-plat">${U.esc(info.name)}</span><b>每日推荐</b><i>${U.esc(d.error || '暂时没有内容')}</i></span>
+        return `<div class="hd-row is-error" style="--pc:${info.color}">
+          <span class="hd-mark">${icon(p)}</span>
+          <span class="hd-info-tx"><span class="hd-plat">${U.esc(info.name)}</span><b>每日推荐</b><i>${U.esc(d.error || '暂时没有内容')}</i></span>
         </div>`;
       }
-      const cover = d.cover || (d.songs[0] && d.songs[0].cover) || '';
       const dateTxt = d.date ? String(d.date).replace(/^\d{4}-(\d{2})-(\d{2})$/, '$1月$2日') : '';
-      return `<div class="hd-card" style="--pc:${info.color}">
-        <button class="hd-main" type="button" data-act="home-daily-open" data-platform="${p}" title="打开${U.esc(info.name)}每日推荐">
-          <span class="hd-cover">${cover ? `<img src="${U.esc(U.imgProxy(cover, p))}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">` : `<span class="hd-cover-ph">${icon(p)}</span>`}<span class="hd-badge">${icon(p)}</span></span>
-          <span class="hd-tx"><span class="hd-plat">${U.esc(info.name)}</span><b>每日推荐</b><i>${dateTxt ? dateTxt + ' · ' : ''}${d.total || d.songs.length} 首</i></span>
+      const total = d.total || d.songs.length;
+      const stack = d.songs.slice(0, 8);
+      const covers = stack.map((s, i) => {
+        const src = U.coverSrc(s);
+        return `<button class="hd-stk" type="button" data-act="home-daily-track" data-platform="${p}" data-index="${i}" style="--i:${i};z-index:${i + 1}" title="${U.esc(s.title || '未知歌曲')} — ${U.esc(s.artist || '')}（点击播放）">
+          ${src ? `<img src="${U.esc(src)}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">` : `<span class="hd-stk-ph">${icon(p)}</span>`}
+          <span class="hd-stk-play">${icon('play')}</span>
+        </button>`;
+      }).join('');
+      const more = d.songs.length > stack.length
+        ? `<button class="hd-more" type="button" data-act="home-daily-open" data-platform="${p}" title="查看全部 ${total} 首">+${total - stack.length}</button>`
+        : '';
+      return `<div class="hd-row" style="--pc:${info.color}">
+        <button class="hd-info" type="button" data-act="home-daily-open" data-platform="${p}" title="打开${U.esc(info.name)}每日推荐">
+          <span class="hd-mark">${icon(p)}</span>
+          <span class="hd-info-tx"><span class="hd-plat">${U.esc(info.name)}</span><b>每日推荐</b><i>${dateTxt ? dateTxt + ' · ' : ''}${total} 首</i></span>
         </button>
-        <button class="hd-play" type="button" data-act="home-daily-play" data-platform="${p}" title="播放${U.esc(info.name)}每日推荐">${icon('play')}</button>
+        <div class="hd-stack" aria-label="${U.esc(info.name)}每日推荐歌曲封面">${covers}${more}</div>
+        <button class="hd-play" type="button" data-act="home-daily-play" data-platform="${p}" title="播放${U.esc(info.name)}每日推荐" aria-label="播放${U.esc(info.name)}每日推荐">${icon('play')}</button>
       </div>`;
     }).join('');
-    return homeSecHTML('sparkle', '每日推荐', '各平台今天为你准备的歌', `<div class="hd-grid">${cards}</div>`, 'hd-sec');
+    return homeSecHTML('sparkle', '每日推荐', '各平台今天为你准备的歌 · 点击封面直接播放', `<div class="hd-panel">${rows}</div>`, 'hd-sec');
+  }
+  /* v5.49：心动电波从平台页搬到首页，与私人雷达并排 */
+  function homeRadioPlatform() {
+    const logged = loggedPlatforms();
+    for (const p of PICK_RADIO_PLATFORMS) if (logged.includes(p)) return p;
+    return '';
+  }
+  function homeRadioHTML() {
+    const p = homeRadioPlatform();
+    if (!p) return '';
+    const info = PLATFORM_ACCOUNT_INFO[p] || { name: U.platformName(p), color: U.platformColor(p) };
+    const desc = (PICK_DESC[p] && PICK_DESC[p].radio) || '以你的红心歌单与当前歌曲为电波源，持续接收合拍的歌';
+    return `<section class="home-sec hw-sec">
+      <div class="hw-card" style="--pc:${info.color}">
+        <div class="hw-main">
+          <div class="hw-kicker">${icon('wave')}<span>心动电波 · ${U.esc(info.name)}</span></div>
+          <h2 class="hw-title">心动电波</h2>
+          <div class="hw-sub">${U.esc(desc)}</div>
+          <div class="hw-actions">
+            <button class="btn btn-accent btn-sm" type="button" data-act="home-radio-open" data-platform="${p}">${icon('play')}<span>接收电波</span></button>
+          </div>
+        </div>
+        <div class="hw-visual" aria-hidden="true">
+          <span class="hw-ring"></span><span class="hw-ring"></span><span class="hw-ring"></span>
+          <span class="hw-eq"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        </div>
+      </div>
+    </section>`;
   }
   function homeRadarPlsHTML(feed) {
     const list = (feed && feed.radarPlaylists) || [];
@@ -1514,8 +1589,9 @@
     return `<div class="home-skel">
       <div class="home-skel-grid">
         <div class="skel hs-skel-radar"></div>
-        <div class="home-skel-daily">${Array.from({ length: 4 }, () => '<div class="skel hs-skel-dcard"></div>').join('')}</div>
+        <div class="skel hs-skel-radio"></div>
       </div>
+      <div class="skel hs-skel-daily-row"></div>
       <div class="skel-rows">${skRow}</div>
     </div>`;
   }
@@ -1580,9 +1656,11 @@
     }
     html += `<div id="homeContinueBox">${homeContinueHTML()}</div>`;
     const radarHtml = homeRadarSectionHTML(feed);
-    const dailyHtml = homeDailyHTML(feed);
-    if (radarHtml && dailyHtml) html += `<div class="home-radar-grid">${radarHtml}${dailyHtml}</div>`;
-    else html += radarHtml + dailyHtml;
+    const radioHtml = homeRadioHTML();
+    if (radarHtml || radioHtml) {
+      html += `<div class="home-radar-grid${radarHtml && radioHtml ? '' : ' is-single'}">${radarHtml}${radioHtml}</div>`;
+    }
+    html += homeDailyHTML(feed);
     html += homeRadarPlsHTML(feed);
     html += homeForYouHTML(feed);
     box.innerHTML = html;
@@ -8652,61 +8730,16 @@
     if (kicker) kicker.innerHTML = `<span class="res-dot" style="background:${info.color}"></span>我的音乐`;
     box.innerHTML = acctCardHTML(p);
     hydrateIcons(box);
-    renderMyPicks();
     updateMyToolbar();
     renderMyPlaylists();
     updateAccountBadge();
-  }
-
-  /* ----- 为你推荐：只展示当前平台的一张「每日推荐」与「心动电波」入口 ----- */
-  function renderMyPicks() {
-    const box = $('#myPicks');
-    const head = $('#myPicksHead');
-    const countEl = $('#myPicksCount');
-    if (!box || !head) return;
-    const p = state.myPlatform;
-    if (!acctOf(p).loggedIn) {
-      head.hidden = true;
-      box.hidden = true;
-      box.innerHTML = '';
-      if (countEl) countEl.textContent = '';
-      return;
-    }
-    const info = PLATFORM_ACCOUNT_INFO[p];
-    const d = PICK_DESC[p] || {};
-    if (!d.daily) {
-      head.hidden = true;
-      box.hidden = true;
-      box.innerHTML = '';
-      if (countEl) countEl.textContent = '';
-      return;
-    }
-    const radio = PICK_RADIO_PLATFORMS.includes(p)
-      ? `<button class="pick-card pick-radio" data-act="pick-radio" data-platform="${p}" style="--pc:${info.color}" title="心动电波">
-          <span class="pick-ic">${icon('wave')}</span>
-          <span class="pick-tx"><b>心动电波</b><i>${U.esc(d.radio || '持续接收合拍的歌')}</i></span>
-          <span class="pick-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-          <span class="pick-go">${icon('chevron-right')}</span>
-        </button>`
-      : '';
-    head.hidden = false;
-    box.hidden = false;
-    box.innerHTML = `<div class="pick-row${radio ? '' : ' is-single'}">
-      <button class="pick-card pick-daily" data-act="pick-daily" data-platform="${p}" style="--pc:${info.color}" title="每日推荐">
-        <span class="pick-ic">${icon('sparkle')}</span>
-        <span class="pick-tx"><b>每日推荐</b><i>${U.esc(d.daily || '每天为你更新')}</i></span>
-        <span class="pick-go">${icon('chevron-right')}</span>
-      </button>
-      ${radio}
-    </div>`;
-    if (countEl) countEl.textContent = '';
   }
 
   function mySubtitle() {
     const p = state.myPlatform;
     const a = acctOf(p);
     const info = PLATFORM_ACCOUNT_INFO[p] || { name: U.platformName(p) };
-    if (!a.loggedIn) return `关联${info.name}账号，在 Fairy Music 里直接听自己的歌单、每日推荐与心动电波`;
+    if (!a.loggedIn) return `关联${info.name}账号，在 Fairy Music 里直接听自己的歌单与收藏`;
     const parts = [];
     if (a.nickname) parts.push(a.nickname);
     if (a.vip && a.vipLabel) parts.push(a.vipLabel);
@@ -11510,6 +11543,9 @@
         loadMaybeLike(true);
         return;
       /* ----- v5.33：首页 ----- */
+      case 'home-sync-toggle':
+        toggleHomeSync();
+        return;
       case 'home-carousel-scroll':
         scrollHomeCarousel(actEl);
         return;
@@ -11573,8 +11609,24 @@
         }
         return;
       }
+      case 'home-daily-track': {
+        const p = actEl.dataset.platform;
+        const i = Number(actEl.dataset.index) || 0;
+        const d = ((state.homeFeed && state.homeFeed.daily) || []).find((x) => x.platform === p);
+        if (d && d.songs && d.songs[i]) {
+          rememberSongs(d.songs);
+          playSongAt(d.songs, i);
+        }
+        return;
+      }
       case 'home-daily-open':
         openPick(actEl.dataset.platform, 'daily', null, 'home');
+        return;
+      case 'home-radio-open':
+        openPick(actEl.dataset.platform || homeRadioPlatform() || 'netease', 'radio', null, 'home');
+        return;
+      case 'open-repo':
+        if (api && typeof api.openExternal === 'function') api.openExternal('https://github.com/janey233/Fairy-Music');
         return;
       case 'maybe-artist': {
         const p = actEl.dataset.platform || 'netease';

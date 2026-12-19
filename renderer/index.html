@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="v543.css">
 <link rel="stylesheet" href="v545.css">
 <link rel="stylesheet" href="v548.css">
+<link rel="stylesheet" href="v549.css">
 </head>
 <body>
   <!-- 手绘笔触滤镜：给图标加一点铅笔抖动的边缘 -->
@@ -163,7 +164,7 @@
             <div class="my-head-main">
               <div class="page-kicker" id="myKicker">我的音乐</div>
               <h1 id="myTitle">我的音乐</h1>
-              <div class="page-sub" id="mySub">关联你的音乐账号，在 Fairy Music 里直接听自己的歌单、每日推荐与心动电波</div>
+              <div class="page-sub" id="mySub">关联你的音乐账号，在 Fairy Music 里直接听自己的歌单与收藏</div>
             </div>
             <div class="my-toolbar">
               <div class="my-tabs" id="myTabs" role="tablist" aria-label="分类">
@@ -183,11 +184,6 @@
             <input id="myArtistSearch" type="text" placeholder="搜索歌手：先在当前歌单里找，同时搜索各平台歌手…" autocomplete="off" spellcheck="false" maxlength="60" aria-label="搜索歌手">
             <button id="myArtistSearchClear" class="my-as-clear" title="清空" hidden data-icon="x"></button>
           </div>
-          <div class="my-section-head my-picks-head" id="myPicksHead" hidden>
-            <h2>为你推荐</h2>
-            <span class="my-section-count" id="myPicksCount"></span>
-          </div>
-          <div id="myPicks" class="pick-wrap" hidden></div>
           <div class="my-section-head my-list-head">
             <h2 id="myListHead">歌单</h2>
             <span class="my-section-count" id="myPlaylistCount"></span>
@@ -872,10 +868,25 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">更新内容</div>
-                      <div class="set-desc">v5.39.1：修复桌面歌词逐字动画在播放时卡住的问题——逐字进度改由桌面歌词悬浮窗本地按「行时长 + 起始进度」连续插值推进，主窗口最小化、收进托盘、切到其他页面或未打开沉浸歌词页时都能流畅逐字点亮；暂停立即停住，继续播放从当前进度接上。同时包含 v5.39.0 更新：移除纸面扁平主题；底部播放栏重排与三态心形（短按一次软件收藏黄心 / 短按两次平台我喜欢红心 / 长按两者都有绿心）；软件「我喜欢」更名「我收藏」；本地音乐支持 DSD / APE / WV / AIFF / ALAC 等母带格式；首次启动新手导航；桌面悬浮小组件插件；沉浸歌词页去顶栏与分隔线、全主题歌词页封面变色背景并修复亮色过曝；带加减档数字控件支持直接输入；平台「我喜欢」歌单完整加载；「关于」页一键自动检查并更新。</div>
+                      <div class="set-desc">v5.49.0：首页「已同步的平台」改为默认收起的折叠控件，点击即可展开完整平台列表；「每日推荐」延长为整宽栏目，框内以横向堆叠的歌曲封面展示，点击封面可直接播放；网易云音乐页内的「每日推荐 / 心动电波」入口已移除，「心动电波」搬到首页与私人雷达并排；设置 → 关于新增 GitHub 仓库地址与仅供学习声明。</div>
                     </div>
                   </div>
-                  <div class="set-note">仅供个人学习与体验，音乐版权归各平台及版权方所有；账号凭证仅保存在本机。</div>
+                  <div class="set-row about-repo-row">
+                    <div class="set-grow">
+                      <div class="set-title">GitHub 仓库</div>
+                      <div class="set-desc">源码、更新日志与全部版本安装包：<span class="about-repo-url">https://github.com/janey233/Fairy-Music</span></div>
+                    </div>
+                    <button class="btn btn-sm" type="button" data-act="open-repo" data-icon="external">打开仓库</button>
+                  </div>
+                </div>
+                <div class="set-group">
+                  <div class="about-learn">
+                    <span class="about-learn-ic" data-icon="info" aria-hidden="true"></span>
+                    <div class="about-learn-tx">
+                      <b>仅供学习与研究</b>
+                      <span>本软件为个人学习、技术研究与体验交流项目，仅供学习使用，请勿用于任何商业用途或侵权用途。音乐版权归各平台及版权方所有，请支持正版；账号凭证仅保存在本机。</span>
+                    </div>
+                  </div>
                 </div>
                 <!-- v5.36：热补丁 / 在线更新 -->
                 <div class="set-group" id="upGroup">
