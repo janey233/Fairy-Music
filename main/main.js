@@ -67,6 +67,13 @@ let trayPlayback = {
   volume: 85,
   muted: false,
 };
+/* v5.56：主界面当前主题风格 / 明暗 / 主题色的解析快照，用于同步托盘迷你播放器 */
+let trayThemeInfo = null;
+const TRAY_THEME_VAR_KEYS = new Set([
+  '--accent', '--accent-2', '--accent-rgb', '--accent-deep',
+  '--pa-bg', '--pa-bg2', '--pa-accent', '--pa-accent2', '--pa-card', '--pa-border',
+  '--pa-text', '--pa-text2', '--pa-on-accent', '--pa-radius', '--pa-accent-soft', '--pa-accent-glow',
+]);
 let lyricLocked = false;
 let lyricUnlockHot = false; // v5.15：锁定状态下指针是否正悬停在歌词旁的解锁小按钮上
 let lastDlPayload = null;
@@ -183,6 +190,70 @@ function trayPanelTheme() {
   return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
 }
 
+/** v5.56：校验并缓存渲染层上报的主题快照，避免把任意内容透传到托盘窗口 */
+function normalizeTrayThemeInfo(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const safeId = (v, fb, max) => {
+    const out = String(v == null ? '' : v).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, max);
+    return out || fb;
+  };
+  const out = {
+    style: safeId(raw.style, 'glass', 48),
+    kind: safeId(raw.kind, 'glass', 24),
+    tone: raw.tone === 'light' || raw.tone === 'dark' ? raw.tone : '',
+    name: String(raw.name || '').replace(/\s+/g, ' ').trim().slice(0, 40),
+    vars: {},
+  };
+  const src = raw.vars && typeof raw.vars === 'object' ? raw.vars : {};
+  for (const key of TRAY_THEME_VAR_KEYS) {
+    const val = String(src[key] == null ? '' : src[key]).replace(/[\r\n;{}<>]/g, '').trim();
+    if (val) out.vars[key] = val.slice(0, 160);
+  }
+  return out;
+}
+
+function hexToRgbTriplet(hex) {
+  const n = parseInt(String(hex || '').slice(1), 16);
+  if (!Number.isFinite(n)) return '250, 45, 72';
+  return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
+}
+
+/** 合并主进程解析的明暗与渲染层上报的主题风格变量 */
+function buildTrayThemeInfo() {
+  const s = (store && store.get('settings')) || {};
+  const hexRe = /^#[0-9a-fA-F]{6}$/;
+  const prim = hexRe.test(String(s.accentPrimary || '')) ? s.accentPrimary : '#fa2d48';
+  const sec = hexRe.test(String(s.accentSecondary || '')) ? s.accentSecondary : '#ff5f73';
+  const mode = trayPanelTheme();
+  const pref = s.theme === 'light' || s.theme === 'dark' || s.theme === 'auto' ? s.theme : 'dark';
+  if (trayThemeInfo) {
+    const vars = { ...trayThemeInfo.vars };
+    if (!vars['--accent']) vars['--accent'] = prim;
+    if (!vars['--accent-2']) vars['--accent-2'] = sec;
+    if (!vars['--accent-rgb']) vars['--accent-rgb'] = hexToRgbTriplet(vars['--accent']);
+    return {
+      ...trayThemeInfo,
+      vars,
+      mode,
+      pref,
+    };
+  }
+  const style = String(s.themeStyle || 'glass').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || 'glass';
+  return {
+    style,
+    kind: style.startsWith('pa-') ? 'poweramp' : 'glass',
+    tone: '',
+    name: '',
+    vars: {
+      '--accent': prim,
+      '--accent-2': sec,
+      '--accent-rgb': hexToRgbTriplet(prim),
+    },
+    mode,
+    pref,
+  };
+}
+
 function buildTrayPanelState() {
   const pb = trayPlayback;
   const info = pb.platform ? PLATFORM_BY_ID[pb.platform] : null;
@@ -201,6 +272,8 @@ function buildTrayPanelState() {
       cover: pb.cover || '',
     },
     theme: trayPanelTheme(),
+    // v5.56：主题风格（液态玻璃 / Poweramp 皮肤等）、明暗与主题色同步到托盘迷你播放器
+    themeInfo: buildTrayThemeInfo(),
     // v5.53：全局字体同步到托盘迷你播放器与桌面悬浮小组件
     font: String(st.uiFont || '').replace(/[\r\n]/g, '').trim().slice(0, 80),
     // v5.33：主题色（主色 / 副色）同步到托盘迷你播放器
@@ -2413,6 +2486,16 @@ function registerIpc() {
       }
     }
     return ok();
+  });
+
+  /* v5.56：渲染层上报当前主题风格 / 明暗 / 主题色解析快照，立即同步托盘迷你播放器 */
+  ipcMain.on('tray:theme', (e, payload) => {
+    if (!win || win.isDestroyed() || e.sender !== win.webContents) return;
+    const info = normalizeTrayThemeInfo(payload);
+    if (!info) return;
+    trayThemeInfo = info;
+    refreshTrayMenu();
+    pushTrayPanelState();
   });
 
   /* v5.26：渲染层同步当前播放状态（驱动托盘提示文字与迷你播放器面板） */

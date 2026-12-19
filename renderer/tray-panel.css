@@ -371,3 +371,48 @@ html[data-motion="reduced"] .play-ico svg.spin { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .fav.is-bump svg, .play-ico svg.spin { animation: none; }
 }
+
+/* ======================================================================
+ * v5.56：主题风格同步 —— Poweramp 皮肤（琥珀电台 / 深海蓝调 / 墨黑磁带 / 暖沙唱片）
+ * 与主界面的无玻璃扁平卡片一致：皮肤底色、强调色、圆角与文字色全部取自 --pa-* 变量。
+ * 放在浅色 / 深色规则之后，确保 Poweramp 皮肤优先于系统明暗配色。
+ * ====================================================================== */
+html[data-fairy-theme-kind="poweramp"] {
+  --card-a: var(--pa-card, #1d1a16);
+  --card-b: var(--pa-bg2, #121110);
+  --card-line: var(--pa-border, #3a332a);
+  --card-hi: transparent;
+  --text: var(--pa-text, #f5efe2);
+  --text-2: var(--pa-text2, #b3a68f);
+  --hover: var(--pa-accent-soft, rgba(127, 127, 134, 0.16));
+  --divider: var(--pa-border, #3a332a);
+  --cover-bg: var(--pa-bg2, #1c1916);
+  --fav: var(--pa-accent, #ff9f1c);
+  --quit: var(--pa-accent, #ff9f1c);
+  --shadow-a: transparent;
+  --shadow-b: transparent;
+}
+html[data-fairy-theme-kind="poweramp"] .card {
+  border-radius: var(--pa-radius, 12px);
+  background: var(--pa-card, #1d1a16);
+  box-shadow: inset 0 0 0 1px var(--pa-border, #3a332a);
+}
+html[data-fairy-theme-kind="poweramp"] .card::before { display: none; }
+html[data-fairy-theme-kind="poweramp"] .cover {
+  border-radius: max(6px, calc(var(--pa-radius, 12px) - 4px));
+  box-shadow: inset 0 0 0 1px var(--pa-border, #3a332a);
+}
+html[data-fairy-theme-kind="poweramp"] .cover-sheen { display: none; }
+html[data-fairy-theme-kind="poweramp"] .cover-ph { color: var(--pa-text2, #b3a68f); }
+html[data-fairy-theme-kind="poweramp"] .ctl.play {
+  color: var(--pa-on-accent, #ffffff);
+  background: var(--pa-accent, #ff9f1c);
+  box-shadow: none;
+}
+html[data-fairy-theme-kind="poweramp"] .ctl.play:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pa-accent, #ff9f1c) 86%, #ffffff 14%);
+  box-shadow: none;
+}
+html[data-fairy-theme-kind="poweramp"] .ctl.play:active:not(:disabled) { box-shadow: none; }
+html[data-fairy-theme-kind="poweramp"] .foot { border-top-color: var(--pa-border, #3a332a); }
+html[data-fairy-theme-kind="poweramp"] .fav.is-on { color: var(--pa-accent, #ff9f1c); }

@@ -166,6 +166,8 @@ contextBridge.exposeInMainWorld('sona', {
   // v5.25：系统托盘 ↔ 主界面
   tray: {
     setState: (payload) => ipcRenderer.send('tray:state', payload),
+    // v5.56：主题风格 / 明暗 / 主题色解析结果同步到托盘迷你播放器
+    setTheme: (payload) => ipcRenderer.send('tray:theme', payload),
     onAction: (cb) => on('tray:action', cb),
     onPlatformBg: (cb) => on('tray:platform-bg', cb),
   },

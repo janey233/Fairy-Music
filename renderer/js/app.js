@@ -609,6 +609,33 @@
   function matchAccentPreset(c) {
     return ACCENT_PRESETS.find((p) => p.primary === c.primary && p.secondary === c.secondary) || null;
   }
+  /* v5.56：把当前主题风格 / 明暗 / 主题色解析成快照同步给托盘迷你播放器 */
+  const TRAY_THEME_VAR_KEYS = [
+    '--accent', '--accent-2', '--accent-rgb', '--accent-deep',
+    '--pa-bg', '--pa-bg2', '--pa-accent', '--pa-accent2', '--pa-card', '--pa-border',
+    '--pa-text', '--pa-text2', '--pa-on-accent', '--pa-radius', '--pa-accent-soft', '--pa-accent-glow',
+  ];
+  function pushTrayTheme() {
+    try {
+      const root = document.documentElement;
+      const cs = getComputedStyle(root);
+      const vars = {};
+      for (const key of TRAY_THEME_VAR_KEYS) {
+        const val = cs.getPropertyValue(key).trim();
+        if (val) vars[key] = val;
+      }
+      const FT = window.FairyThemes;
+      const style = (FT && FT.getActive && FT.getActive()) || 'glass';
+      const def = FT && typeof FT.get === 'function' ? FT.get(style) : null;
+      api.tray.setTheme({
+        style,
+        kind: root.dataset.fairyThemeKind || (def && def.kind) || 'glass',
+        tone: root.dataset.fairyThemeTone || (def && def.tone) || '',
+        name: def && def.name ? def.name : '',
+        vars,
+      });
+    } catch (e) { /* 忽略：托盘不可用时不影响主界面 */ }
+  }
   function applyAccentColors() {
     const root = document.documentElement;
     const c = accentColors();
@@ -627,6 +654,8 @@
     root.style.setProperty('--amb-2', `rgba(${p.r}, ${p.g}, ${p.b}, ${dark ? 0.42 : 0.46})`);
     // v5.38：主题风格插件（液态玻璃 / Poweramp 皮肤）在主题色之后重新套用
     try { if (window.FairyThemes && window.FairyThemes.reapply) window.FairyThemes.reapply(); } catch (e) {}
+    // v5.56：主题色、明暗或主题风格变化后同步托盘迷你播放器
+    pushTrayTheme();
   }
 
   /* ------------------------------------------------------------------ v5.38：主题风格（由主题插件注册） */

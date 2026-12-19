@@ -36,6 +36,53 @@
     cover: '',
   };
   let coverUrl = '';
+  /* v5.56：主题风格 / 明暗变化同步（液态玻璃主题色、Poweramp 皮肤等） */
+  const THEME_VAR_KEYS = [
+    '--accent', '--accent-2', '--accent-rgb', '--accent-deep',
+    '--pa-bg', '--pa-bg2', '--pa-accent', '--pa-accent2', '--pa-card', '--pa-border',
+    '--pa-text', '--pa-text2', '--pa-on-accent', '--pa-radius', '--pa-accent-soft', '--pa-accent-glow',
+  ];
+  let appliedThemeVars = [];
+  function clearThemeVars() {
+    const rs = document.documentElement.style;
+    for (const key of appliedThemeVars) {
+      try { rs.removeProperty(key); } catch { /* ignore */ }
+    }
+    appliedThemeVars = [];
+  }
+  function applyThemeInfo(info, fallbackMode) {
+    const root = document.documentElement;
+    const tone = info && (info.tone === 'light' || info.tone === 'dark') ? info.tone : '';
+    const mode = tone || (info && (info.mode === 'light' || info.mode === 'dark')
+      ? info.mode
+      : (fallbackMode === 'light' ? 'light' : 'dark'));
+    root.dataset.theme = mode;
+    const clean = (v, max) => String(v == null ? '' : v).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, max);
+    const style = info ? clean(info.style, 48) : '';
+    const kind = info ? clean(info.kind, 24) : '';
+    if (style && style !== 'glass') root.dataset.fairyTheme = style; else delete root.dataset.fairyTheme;
+    if (kind && kind !== 'glass') root.dataset.fairyThemeKind = kind; else delete root.dataset.fairyThemeKind;
+    if (info && (info.tone === 'light' || info.tone === 'dark')) root.dataset.fairyThemeTone = info.tone;
+    else delete root.dataset.fairyThemeTone;
+    if (!info || !info.vars || typeof info.vars !== 'object') return;
+    const rs = root.style;
+    for (const key of THEME_VAR_KEYS) {
+      const val = info.vars[key];
+      if (typeof val !== 'string' || !val || val.length > 200) continue;
+      try {
+        rs.setProperty(key, val);
+        appliedThemeVars.push(key);
+      } catch { /* ignore */ }
+    }
+    // 托盘样式使用 --accent-hi；主界面 CSS 变量名是 --accent-2
+    const hi = info.vars['--accent-2'];
+    if (typeof hi === 'string' && hi && hi.length <= 200) {
+      try {
+        rs.setProperty('--accent-hi', hi);
+        appliedThemeVars.push('--accent-hi');
+      } catch { /* ignore */ }
+    }
+  }
 
   function applyCover(url) {
     if (url === coverUrl) return;
@@ -109,9 +156,10 @@
     const prevFav = !!pb.favorited;
     pb = next;
 
-    document.documentElement.dataset.theme = state.theme === 'light' ? 'light' : 'dark';
+    clearThemeVars();
     applyFont(state.font);
     applyAccent(state.accent);
+    applyThemeInfo(state.themeInfo, state.theme);
     const has = !!next.hasSong;
     document.body.classList.toggle('is-empty', !has);
 
