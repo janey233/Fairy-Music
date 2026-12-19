@@ -97,7 +97,7 @@ node tools/make-hotpatch.mjs --base-url "https://github.com/<owner>/<repo>/relea
 npm run publish            # 或 npm run publish -- "自定义提交说明"
 ```
 
-脚本会 `git add -A` → 提交 → 推送 `main` → 若 tag `v<version>` 不存在则创建并推送。
+脚本会 `git add -A` → 提交 → 推送 `main`；tag `v<version>` 由 Actions 在检测到新版本号后自动创建，不需要手动打 tag。
 
 GitHub Actions 的行为：
 

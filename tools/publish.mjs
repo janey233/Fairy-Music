@@ -4,8 +4,9 @@
  *   npm run publish              # 自动按版本号生成提交说明
  *   npm run publish -- "说明"    # 自定义提交说明
  *
- * 流程：git add -A → 有改动就 commit → 推送当前分支 → 若版本号对应的 tag（vX.Y.Z）不存在则创建并推送，
- * 由 GitHub Actions 自动打包安装包 + 热补丁并发布 Release。
+ * 流程：git add -A → 有改动就 commit → 推送当前分支。
+ * tag（vX.Y.Z）与 Release 由 GitHub Actions 在检测到新版本号后自动创建、打包并发布，
+ * 这里不再单独推送 tag，避免一次更新触发两轮重复构建。
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -72,21 +73,7 @@ if (out(['status', '--porcelain'])) {
 const push = run(['push', '-u', 'origin', 'HEAD']);
 if (push.status !== 0) process.exit(push.status || 1);
 
-let localTag = out(['rev-parse', '-q', '--verify', `refs/tags/${tag}`]);
-if (!localTag) {
-  const t = run(['tag', '-a', tag, '-m', `Fairy Music ${tag}`]);
-  if (t.status !== 0) process.exit(t.status || 1);
-  localTag = tag;
-}
-const remoteTag = out(['ls-remote', '--tags', 'origin', `refs/tags/${tag}`]);
-if (!remoteTag) {
-  console.log(`[publish] 推送 tag ${tag}，GitHub Actions 将自动打包并发布 Release`);
-  const p = run(['push', 'origin', `refs/tags/${tag}`]);
-  if (p.status !== 0) process.exit(p.status || 1);
-} else {
-  console.log(`[publish] 远端已存在 tag ${tag}（未升版本号时不重复发布）`);
-}
-
+console.log(`[publish] 已推送分支 ${branch}（版本 ${tag}）；Actions 会在 tag 不存在时自动打包并发布 Release`);
 const remote = out(['remote', 'get-url', 'origin']).replace(/\.git$/, '').replace(/^git@github\.com:/, 'https://github.com/');
 console.log(`[publish] 完成：分支 ${branch}，版本 ${tag}`);
 if (remote.startsWith('http')) console.log(`[publish] Actions: ${remote}/actions`);

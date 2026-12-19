@@ -55,7 +55,7 @@ npm run hotpatch   # 生成渲染层热补丁与 release/manifest.json
 ## 发版与自动更新
 
 1. 修改 `package.json` 的 `version`，并在 `release/notes/<version>.md` 写好更新说明。
-2. 执行 `npm run publish`（或 `npm run publish -- "提交说明"`）：自动 `git add/commit`、推送 `main`，并为新版本打 tag `v<version>`。
+2. 执行 `npm run publish`（或 `npm run publish -- "提交说明"`）：自动 `git add/commit` 并推送 `main`；tag `v<version>` 由 Actions 自动创建。
 3. GitHub Actions 检测到 `main` 上的新版本号（或收到 `v*` tag）后，会自动打包安装包 + 热补丁、生成 `manifest.json` 并发布到 Releases。
 
 推送普通改动到 `main` 但没升版本号时，Actions 只跑语法检查，不会重复发版。

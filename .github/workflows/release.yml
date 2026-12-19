@@ -13,7 +13,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: fairy-music-release
   cancel-in-progress: false
 
 jobs:
