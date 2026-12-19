@@ -3579,8 +3579,6 @@
       if (slider.value !== String(val)) slider.value = val;
       slider.style.setProperty('--p', `${val}%`);
     }
-    const lbl = $('#npVolVal');
-    if (lbl) lbl.textContent = `${val}%`;
     for (const id of ['#pbVolBtn', '#npVolBtn']) {
       const btn = $(id);
       if (!btn) continue;

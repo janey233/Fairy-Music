@@ -96,50 +96,74 @@
   width: 124px !important;
 }
 
-/* 底部：静音小图标 + 百分比读数并排居中 */
+/* 底部：仅保留静音图标并居中（v5.47 去掉百分比读数） */
 #nowplaying .np-side-dock .np-vol-foot {
   width: 100%;
-  height: 22px;
+  height: 24px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
 }
 
 #nowplaying .np-side-dock .np-vol-btn {
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
 }
 
 #nowplaying .np-side-dock .np-vol-btn svg {
-  width: 15px;
-  height: 15px;
+  width: 17px;
+  height: 17px;
 }
 
-#nowplaying .np-side-dock .np-vol-val {
-  min-width: 26px;
-  text-align: left;
-  font-size: 10.5px;
-  line-height: 1;
-}
-
-/* v5.46：15s 闲置后整只胶囊自动吸附到窗口右缘，只露出 6px 玻璃窄条；鼠标靠近右缘即滑回 */
+/* v5.47：15s 闲置后整只胶囊完整收出窗口；右缘改为与 v5.43「收起界面」按钮一致的吸附细线（4×64px 渐隐短线），
+   鼠标靠近细线区域才把胶囊滑回来 */
 html[data-theme] #nowplaying.np.open.np-chrome-idle .np-side-dock {
-  opacity: 1 !important;
-  visibility: visible !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
   pointer-events: none !important;
-  translate: calc(100% + 16px) 0 !important;
-  transition: translate 0.56s var(--ease-out), opacity 0.32s ease, visibility 0s linear 0s !important;
+  translate: calc(100% + 72px) 0 !important;
+  transition: opacity 0.34s ease, translate 0.56s var(--ease-out), visibility 0s linear 0.56s !important;
 }
 
 html[data-theme] #nowplaying.np.open.np-chrome-idle .np-side-dock > * {
   pointer-events: none !important;
 }
 
-/* 胶囊本身就是贴边提示条，原先独立的右缘细线只保留为透明唤回热区 */
-html[data-theme] #nowplaying.np.open.np-chrome-idle .np-edge-strip {
-  opacity: 0 !important;
+/* 唤回热区：与收起按钮的 dock 同尺寸（96×132），细线本身完全复用 .np-focus-dock-line 规格 */
+#nowplaying.np.open.np-chrome-idle .np-edge-strip {
+  top: 50%;
+  right: 0;
+  width: 96px;
+  height: 132px;
+  cursor: default;
+  pointer-events: auto;
+}
+
+#nowplaying .np-edge-strip i,
+html[data-theme] #nowplaying.np.open.np-chrome-idle .np-edge-strip i {
+  width: 4px !important;
+  height: 64px;
+  border-radius: 999px 0 0 999px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.44) 16%,
+    rgba(255, 255, 255, 0.82) 50%,
+    rgba(255, 255, 255, 0.44) 84%,
+    rgba(255, 255, 255, 0) 100%
+  ) !important;
+  box-shadow: none !important;
+  opacity: 0;
+  transform: scaleY(0.34) translateX(0);
+  transform-origin: right center;
+  transition: opacity 0.24s ease 0.14s, transform 0.44s var(--ease-out) 0.14s !important;
+}
+
+#nowplaying.np.open.np-chrome-idle .np-edge-strip i,
+html[data-theme] #nowplaying.np.open.np-chrome-idle .np-edge-strip i {
+  opacity: 1;
+  transform: scaleY(1) translateX(0);
 }
 
 /* v5.46：独占直通移到歌手 / 专辑下方。未开启灰色，开启跟随主题色 */
@@ -345,13 +369,28 @@ html[data-theme] #nowplaying.np.open.np-chrome-idle .np-edge-strip {
   white-space: nowrap;
 }
 
+/* ---------- 4.5 歌单详情返回按钮：长列表滚动时吸附在左上角，随时可点 ---------- */
+#view-playlist > .pl-top {
+  position: sticky;
+  top: 0;
+  z-index: 24;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 10px 0 12px;
+  pointer-events: none;
+}
+
+#view-playlist > .pl-top .pl-back {
+  pointer-events: auto;
+  background: color-mix(in srgb, var(--app-bg, #e7e9ee) 88%, transparent) !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16), inset 0 1px 0 var(--hi-soft);
+}
+
 /* ---------- 5. 响应式：窄屏与矮屏 ---------- */
 @media (max-width: 1160px) {
   #nowplaying .np-side-dock {
     right: 16px;
-  }
-  html[data-theme] #nowplaying.np.open.np-chrome-idle .np-side-dock {
-    translate: calc(100% + 10px) 0 !important;
   }
   #nowplaying .np-queue.np-side-panel {
     right: 92px;
@@ -384,7 +423,9 @@ html[data-theme] #nowplaying.np.open.np-chrome-idle .np-edge-strip {
 
 /* 减少动画 */
 html[data-motion="reduced"] #nowplaying .np-tools-backdrop,
-html[data-motion="reduced"] #nowplaying .np-tools-panel.np-side-panel {
+html[data-motion="reduced"] #nowplaying .np-tools-panel.np-side-panel,
+html[data-motion="reduced"] #nowplaying .np-edge-strip i,
+html[data-motion="reduced"] #nowplaying.np.open.np-chrome-idle .np-edge-strip i {
   transition-duration: 0.01s !important;
   transition-delay: 0s !important;
 }
