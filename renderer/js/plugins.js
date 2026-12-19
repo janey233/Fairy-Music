@@ -187,6 +187,20 @@
         getActive: function () {
           return window.FairyThemes ? window.FairyThemes.getActive() : 'glass';
         },
+        hasPending: function () {
+          return !!(window.FairyThemes && typeof window.FairyThemes.hasPending === 'function' && window.FairyThemes.hasPending());
+        },
+        /* v5.38.1：订阅主题切换（含其他插件 / 设置页触发的切换）；插件停用时自动解除 */
+        onChange: function (fn) {
+          if (!window.FairyThemes || typeof window.FairyThemes.subscribe !== 'function' || typeof fn !== 'function') return function () {};
+          var off = window.FairyThemes.subscribe(fn);
+          themeOffs.push(off);
+          return function () {
+            try { off(); } catch (err) { /* ignore */ }
+            var i = themeOffs.indexOf(off);
+            if (i >= 0) themeOffs.splice(i, 1);
+          };
+        },
         list: function () {
           return window.FairyThemes ? window.FairyThemes.list() : [];
         },

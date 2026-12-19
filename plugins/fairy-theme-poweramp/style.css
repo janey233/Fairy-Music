@@ -91,6 +91,24 @@ html[data-fairy-theme-kind="poweramp"] #sidebar {
 }
 html[data-fairy-theme-kind="poweramp"] .brand-name { color: var(--pa-text) !important; font-weight: 750; }
 html[data-fairy-theme-kind="poweramp"] .brand-mark { border-radius: calc(var(--pa-radius) * 0.6) !important; }
+/* v5.38.1：品牌标识随皮肤同步为强调色底 + 耳机音符图形 */
+html[data-fairy-theme-kind="poweramp"] .brand-mark,
+html[data-fairy-theme-kind="poweramp"] .st-about-mark {
+  background: var(--pa-accent) !important;
+  color: var(--pa-on-accent) !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  overflow: hidden;
+}
+html[data-fairy-theme-kind="poweramp"] .brand-mark { border-radius: calc(var(--pa-radius) * 0.55) !important; }
+html[data-fairy-theme-kind="poweramp"] .st-about-mark { border-radius: calc(var(--pa-radius) * 1.05) !important; }
+html[data-fairy-theme-kind="poweramp"] .tm-logo-glyph { color: var(--pa-on-accent) !important; }
+html[data-fairy-theme-kind="poweramp"] .tm-logo-glyph svg { width: 64%; height: 64%; filter: none !important; }
+/* Poweramp 插件面板按钮文字跟随皮肤对比色（浅色强调色下仍可读） */
+html[data-fairy-theme-kind="poweramp"] .pa-btn.is-primary,
+html[data-fairy-theme-kind="poweramp"] .pa-btn.is-primary:hover { color: var(--pa-on-accent) !important; }
+html[data-fairy-theme-kind="poweramp"] .pa-skin.is-active { border-color: var(--pa-accent) !important; background: var(--pa-accent-soft) !important; }
+html[data-fairy-theme-kind="poweramp"] .pa-skin-sw { border-radius: calc(var(--pa-radius) * 0.45) !important; }
 html[data-fairy-theme-kind="poweramp"] #sidebar .nav-label { color: var(--pa-text2) !important; font-weight: 700; }
 html[data-fairy-theme-kind="poweramp"] .nav-item {
   border-radius: calc(var(--pa-radius) * 0.62) !important;
@@ -240,6 +258,9 @@ html[data-fairy-theme-kind="poweramp"] .st-nav-item[aria-selected="true"] {
 }
 html[data-fairy-theme-kind="poweramp"] .ts-card.is-active .ts-tx b { color: var(--pa-text) !important; }
 html[data-fairy-theme-kind="poweramp"] .ts-card.is-active .ts-tag { background: var(--pa-accent) !important; color: var(--pa-on-accent) !important; }
+html[data-fairy-theme-kind="poweramp"] .ts-card.is-active .ts-check { background: var(--pa-accent) !important; border-color: var(--pa-accent) !important; color: var(--pa-on-accent) !important; }
+html[data-fairy-theme-kind="poweramp"] .ts-card.is-active .ts-kind { color: var(--pa-accent) !important; }
+html[data-fairy-theme-kind="poweramp"] .ts-card:not(.is-active) .ts-check { color: transparent; border-color: var(--pa-border) !important; }
 html[data-fairy-theme-kind="poweramp"] .set-title { color: var(--pa-text) !important; }
 html[data-fairy-theme-kind="poweramp"] .set-desc { color: var(--pa-text2) !important; }
 html[data-fairy-theme-kind="poweramp"] .loc-folder { border-radius: 999px !important; background: rgba(127, 127, 134, 0.12) !important; border: 1px solid var(--pa-border) !important; color: var(--pa-text2) !important; }

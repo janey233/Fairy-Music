@@ -1,7 +1,7 @@
 {
   "id": "fairy-theme-poweramp",
   "name": "Poweramp 风格皮肤",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Fairy Music",
   "description": "主题风格插件：内置 4 套 Poweramp 风格配色皮肤（琥珀电台 / 深海蓝调 / 墨黑磁带 / 暖沙唱片），并支持导入 Poweramp 风格皮肤文件（配色 JSON / XML，或包含它们的 ZIP / APK）。安卓 APK 皮肤是编译后的资源包，无法直接运行，本插件会尝试读取其中可识别的颜色表。",
   "category": "theme",

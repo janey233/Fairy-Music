@@ -12,7 +12,9 @@ define({
       swatch: ['#15161a', '#f2efe8', '#fa2d48'],
       vars: {},
     });
-    if (api.theme.getActive() === 'glass') api.theme.setActive('flat');
+    // v5.38.1：只有用户没有保存其他主题（例如上次选的是 Poweramp 皮肤）时才自动切到扁平；
+    // 已保存的主题会在对应插件注册时自动生效，这里不能抢先切走
+    if (api.theme.getActive() === 'glass' && !(api.theme.hasPending && api.theme.hasPending())) api.theme.setActive('flat');
   },
   onDisable() {
     if (this._unreg) {

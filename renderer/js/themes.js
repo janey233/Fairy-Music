@@ -16,6 +16,7 @@
   var desiredId = null;
   var appliedVars = [];
   var host = { persist: null, onChange: null };
+  var subs = [];
 
   function normId(id) {
     return String(id == null ? '' : id).trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
@@ -86,9 +87,23 @@
   }
 
   function notify() {
+    var snapshot = subs.slice();
+    for (var i = 0; i < snapshot.length; i++) {
+      try { snapshot[i](activeId); } catch (err) { console.error('[FairyThemes] 主题订阅回调出错：', err); }
+    }
     if (typeof host.onChange === 'function') {
       try { host.onChange(activeId); } catch (err) { console.error('[FairyThemes] onChange 出错：', err); }
     }
+  }
+
+  /* v5.38.1：主题切换订阅（插件 / 面板用）。返回取消订阅函数。 */
+  function subscribe(fn) {
+    if (typeof fn !== 'function') return function () {};
+    subs.push(fn);
+    return function () {
+      var i = subs.indexOf(fn);
+      if (i >= 0) subs.splice(i, 1);
+    };
   }
 
   function persist() {
@@ -192,8 +207,11 @@
     unregister: unregister,
     setActive: setActive,
     getActive: function () { return activeId; },
+    /* v5.38.1：是否有一个已保存、但对应主题插件还没加载完的待应用主题 */
+    hasPending: function () { return !!desiredId; },
     get: function (id) { return defs.get(normId(id)) || null; },
     list: list,
+    subscribe: subscribe,
     apply: apply,
     reapply: apply,
   };

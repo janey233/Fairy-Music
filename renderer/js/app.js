@@ -501,19 +501,39 @@
     const FT = window.FairyThemes;
     const list = FT ? FT.list() : [];
     if (!list.length) { box.innerHTML = ''; return; }
+    const kindLabel = (t) => {
+      if (t.id === 'glass') return '默认';
+      if (t.kind === 'flat') return '扁平';
+      if (t.kind === 'poweramp') return '皮肤';
+      return '插件';
+    };
     box.innerHTML = list.map((t) => {
       const sw = (Array.isArray(t.swatch) && t.swatch.length ? t.swatch : ['#1a1a1e', '#2a2a30']).slice(0, 4)
         .map((c) => `<i style="background:${U.esc(String(c))}"></i>`).join('');
-      const tag = t.id === 'glass' ? '默认' : (t.builtin ? '内置' : '插件');
       return `<button type="button" class="ts-card${t.active ? ' is-active' : ''}" data-theme-style="${U.esc(t.id)}" role="radio" aria-checked="${t.active ? 'true' : 'false'}">
         <span class="ts-sw" aria-hidden="true">${sw}</span>
-        <span class="ts-tx"><b>${U.esc(t.name || t.id)}</b><i>${U.esc(t.description || '')}</i></span>
-        <em class="ts-tag">${tag}</em>
+        <span class="ts-tx">
+          <span class="ts-head"><b>${U.esc(t.name || t.id)}</b><em class="ts-kind">${kindLabel(t)}</em></span>
+          <i>${U.esc(t.description || '')}</i>
+        </span>
+        <span class="ts-check" aria-hidden="true">${icon('check')}</span>
       </button>`;
     }).join('');
+    hydrateIcons(box);
     const active = list.find((t) => t.active) || list[0];
     const st = $('#setThemeStyleState');
     if (st) st.textContent = active ? active.name : '液态玻璃';
+    syncThemeDependentSettings();
+  }
+  /* v5.38.1：按当前主题风格显示 / 隐藏只对某类主题有效的设置项
+     - 主题色：液态玻璃 / 纸面扁平生效（Poweramp 皮肤用皮肤自带强调色，改主题色无效）
+     - 毛玻璃效果：仅液态玻璃生效 */
+  function syncThemeDependentSettings() {
+    const kind = document.documentElement.dataset.fairyThemeKind || 'glass';
+    const showAccent = kind !== 'poweramp';
+    const showGlass = kind === 'glass';
+    $$('.set-group-accent').forEach((el) => el.classList.toggle('is-theme-hidden', !showAccent));
+    $$('.set-group-glass').forEach((el) => el.classList.toggle('is-theme-hidden', !showGlass));
   }
   function changeThemeStyle(id) {
     const FT = window.FairyThemes;
@@ -534,7 +554,12 @@
     FT.configure({
       initial: state.settings.themeStyle || 'glass',
       persist: (id) => { state.settings.themeStyle = id; persistSettings({ themeStyle: id }); },
-      onChange: (id) => { state.settings.themeStyle = id; renderThemeStyles(); },
+      onChange: (id) => {
+        state.settings.themeStyle = id;
+        // v5.38.1：主题（如 Poweramp 皮肤）会占用并覆盖 --accent* 变量，切回液态玻璃 / 扁平后要重新套用用户自定义主题色
+        applyAccentColors();
+        renderThemeStyles();
+      },
     });
     FT.__configured = true;
   }
@@ -3175,13 +3200,17 @@
     const b = $('#npDownload');
     if (!b) return;
     const s = state.current;
+    // v5.38.1：本地文件没有「下载」概念，隐藏沉浸页的下载按钮
+    const isLocal = !!(s && (s.local || s.platform === 'local'));
+    b.hidden = isLocal;
+    if (isLocal) { b.classList.remove('is-done', 'act-task'); b.dataset.key = ''; return; }
     b.classList.remove('is-done', 'act-task');
     let key = 'idle';
     let name = 'download';
     let title = '下载';
     if (!s) {
       key = 'idle';
-    } else if (s.local || state.libraryMap[s.uid]) {
+    } else if (state.libraryMap[s.uid]) {
       key = 'done'; name = 'check'; title = '已下载'; b.classList.add('is-done');
     } else if (findTaskFor(s.uid)) {
       key = 'task'; name = 'loader'; title = '正在下载'; b.classList.add('act-task');
@@ -5175,19 +5204,71 @@
       for (const r of rows) {
         const img = r.querySelector('.row-cover');
         if (img && song.coverFile) setImg(img, U.coverSrc(song));
+        for (const tx of r.querySelectorAll('.row-title, .row-artist')) {
+          const f = tx.classList.contains('row-title') ? 'title' : 'artist';
+          if (song[f]) tx.textContent = song[f];
+        }
       }
     } catch { /* ignore */ }
-    // 正在播放的就是这首歌：合并新封面 / 歌词
-    const cur = state.current;
-    if (cur && cur.uid === song.uid) {
-      const merged = { ...cur, ...song };
-      state.current = merged;
-      if (state.queue[state.queueIndex] && state.queue[state.queueIndex].uid === song.uid) state.queue[state.queueIndex] = merged;
-      // 封面可能刚匹配出来：清掉调色板缓存，让背景色随新封面重新取色
-      if (song.coverFile) state.paletteUid = '';
-      renderCurrent();
-      if (song.hasLyric && (!state.lyricLines || !state.lyricLines.length)) loadLyric(merged, state.loadSeq);
+    // v5.38.1：正在播放、播放队列、我喜欢、历史听歌里的同一首歌一起换成最新元数据
+    reconcileLocalRefs({ lyricChanged: !!(song.hasLyric) });
+  }
+  /* v5.38.1：把本地曲库里的最新元数据（匹配后的歌名 / 歌手 / 封面 / 歌词标记）同步到所有引用处。
+     之前只更新当前曲目与队列里正在播的那一项，导致队列其他歌曲、我喜欢、历史听歌仍显示对调的歌名或占位封面。 */
+  function absorbLocalMeta(s) {
+    if (!s || !s.uid) return s;
+    const n = state.local.byUid && state.local.byUid.get(s.uid);
+    if (!n) return s;
+    if (n.updatedAt && s.updatedAt && n.updatedAt <= s.updatedAt) return s;
+    let changed = false;
+    for (const k of ['title', 'artist', 'album', 'duration', 'coverFile', 'coverSource', 'hasLyric', 'lyricSource', 'matchSource', 'updatedAt']) {
+      if (n[k] !== undefined && n[k] !== s[k]) { changed = true; break; }
     }
+    return changed ? { ...s, ...n } : s;
+  }
+  function reconcileLocalRefs(opts = {}) {
+    let curUpdated = false;
+    const cur = state.current;
+    if (cur) {
+      const n = absorbLocalMeta(cur);
+      if (n !== cur) { state.current = n; curUpdated = true; }
+    }
+    let queueUpdated = false;
+    if (Array.isArray(state.queue)) {
+      for (let i = 0; i < state.queue.length; i++) {
+        const n = absorbLocalMeta(state.queue[i]);
+        if (n !== state.queue[i]) { state.queue[i] = n; queueUpdated = true; }
+      }
+    }
+    let favUpdated = false;
+    if (Array.isArray(state.favorites)) {
+      for (let i = 0; i < state.favorites.length; i++) {
+        const n = absorbLocalMeta(state.favorites[i]);
+        if (n !== state.favorites[i]) { state.favorites[i] = n; favUpdated = true; }
+      }
+    }
+    let histUpdated = false;
+    if (Array.isArray(state.history)) {
+      for (const e of state.history) {
+        if (!e || !e.song) continue;
+        const n = absorbLocalMeta(e.song);
+        if (n !== e.song) { e.song = n; histUpdated = true; }
+      }
+    }
+    if (queueUpdated) {
+      queuePanelDirty = true;
+      if (state.queueOpen) renderQueuePanel();
+    }
+    if (favUpdated && state.route === 'favorites') renderFavorites();
+    if (histUpdated && state.route === 'history') renderHistory();
+    if (curUpdated) {
+      if (state.current && state.current.coverFile) state.paletteUid = ''; // 封面刚补全：让背景色随新封面重新取色
+      renderCurrent();
+      if (opts.lyricChanged || !state.lyricLines || !state.lyricLines.length) {
+        loadLyric(state.current, state.loadSeq);
+      }
+    }
+    return curUpdated;
   }
   function renderLocalProgress() {
     const box = $('#localProgress');
@@ -5252,7 +5333,7 @@
     const missing = localCountMissing();
     const sub = $('#localSub');
     if (sub) {
-      if (!folders) sub.textContent = '添加电脑里的音乐文件夹，Fairy Music 会在软件内直接播放，并自动补全封面和歌词';
+      if (!folders) sub.textContent = '添加电脑里的音乐文件夹，直接播放并自动补全封面与歌词';
       else if (L.scanning) sub.textContent = `${total ? `${total} 首歌曲 · ` : ''}正在扫描本地文件夹…`;
       else if (L.matching) sub.textContent = `${total} 首歌曲 · ${folders} 个文件夹 · 正在为 ${missing} 首歌曲匹配封面与歌词…`;
       else sub.textContent = `${total} 首歌曲 · ${folders} 个文件夹${missing ? ` · ${missing} 首待匹配封面或歌词` : ' · 封面与歌词已齐'}`;
@@ -5321,7 +5402,11 @@
     if (!LA) return;
     try {
       const r = await LA.list();
-      if (r && r.ok) applyLocalState(r);
+      if (r && r.ok) {
+        applyLocalState(r);
+        // v5.38.1：扫描 / 匹配结束后统一对齐当前曲目、队列、收藏与历史里的本地歌曲信息
+        reconcileLocalRefs();
+      }
     } catch { /* ignore */ }
     if (state.route === 'local') renderLocal();
   }

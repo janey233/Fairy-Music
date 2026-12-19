@@ -123,9 +123,15 @@
         title: 'Poweramp 风格皮肤 · 预设与导入',
         render: function (body) { self._body = body; self._render(body); },
       });
+      // v5.38.1：无论主题是从设置页卡片、其他插件还是面板本身切换，面板状态都跟着刷新
+      this._offTheme = api.theme.onChange(function () { self._renderRoot(); });
     },
     onDisable() {
       var self = this;
+      if (typeof this._offTheme === 'function') {
+        try { this._offTheme(); } catch (e) { /* ignore */ }
+        this._offTheme = null;
+      }
       Object.keys(this._regs || {}).forEach(function (id) {
         try { self._regs[id](); } catch (e) { /* ignore */ }
       });
@@ -167,13 +173,11 @@
       var ok = this.api.theme.setActive(id);
       if (ok) this.api.toast('已应用 Poweramp 风格「' + sk.name + '」', 'ok');
       else this.api.toast('应用皮肤失败，请重试', 'err');
-      this._renderRoot();
     },
     _toGlass() {
       if (this.api.theme.getActive() === 'glass') { this.api.toast('当前已是液态玻璃', 'info'); return; }
       this.api.theme.setActive('glass');
       this.api.toast('已切回液态玻璃', 'ok');
-      this._renderRoot();
     },
     _importFile() {
       var self = this;
@@ -200,7 +204,6 @@
         self._register(enrich(raw, true));
         self.api.theme.setActive(raw.id);
         self.api.toast('已导入并应用皮肤「' + String(raw.name || '未命名').slice(0, 24) + '」', 'ok');
-        self._renderRoot();
       }).catch(function (err) {
         var msg = (err && err.message) || '导入失败';
         // Electron invoke 抛错时前缀 "Error invoking remote method 'themes:pickSkin': Error: "
@@ -219,7 +222,6 @@
       this._imported = (this._imported || []).filter(function (s) { return s.id !== id; });
       this.api.storage.set('skins', this._imported);
       this.api.toast('已删除皮肤「' + sk.name + '」' + (this.api.theme.getActive() === 'glass' ? '，已回到液态玻璃' : ''), 'info');
-      this._renderRoot();
     },
     _renderRoot() {
       if (this._body && this._body.isConnected) this._render(this._body);
@@ -242,7 +244,10 @@
           '<span class="pa-skin-act">' + act + '</span>' +
           '</div>';
       }).join('');
-      var activeName = active === 'glass' ? '液态玻璃' : ((all.filter(function (s) { return s.id === active; })[0] || {}).name || active);
+      // v5.38.1：当前主题名从完整主题列表解析（flat / glass / 其他插件的主题也能正确显示中文名，而不是原始 id）
+      var themeList = this.api.theme.list() || [];
+      var curDef = themeList.filter(function (t) { return t && t.id === active; })[0] || null;
+      var activeName = curDef ? curDef.name : (active === 'glass' ? '液态玻璃' : active);
       body.innerHTML =
         '<div class="pa-panel">' +
           '<div class="pa-note">内置 4 套 Poweramp 风格配色，也可以导入皮肤文件：<b>配色 JSON / XML</b>，或包含它们的 <b>ZIP / APK</b>。' +

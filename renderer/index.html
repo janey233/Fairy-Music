@@ -62,7 +62,7 @@
     <!-- ======================= 侧边栏 ======================= -->
     <aside id="sidebar">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true"><img src="assets/app-icon.png" alt="" draggable="false"></div>
+        <div class="brand-mark" aria-hidden="true"><img class="tm-logo-img" src="assets/app-icon.png" alt="" draggable="false"><span class="tm-logo-glyph"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.1 15.1v-2.3a7.9 7.9 0 0 1 15.8 0v2.3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><rect x="2.3" y="12.7" width="5.3" height="7.7" rx="2.5" fill="currentColor"/><rect x="16.4" y="12.7" width="5.3" height="7.7" rx="2.5" fill="currentColor"/><circle cx="12" cy="13.1" r="1.75" fill="currentColor"/></svg></span></div>
         <span class="brand-name">Fairy Music</span>
         <button class="brand-edit" id="navEditBtn" type="button" title="自定义侧边栏" aria-label="自定义侧边栏" aria-pressed="false" data-icon="list"></button>
       </div>
@@ -261,7 +261,7 @@
           <div class="page-head">
             <div>
               <h1>本地音乐</h1>
-              <div class="page-sub" id="localSub">—</div>
+              <div class="page-sub" id="localSub">添加电脑里的音乐文件夹，自动补全封面与歌词</div>
             </div>
             <div class="page-actions loc-actions">
               <button class="btn" id="localSelect" data-icon="check">多选</button>
@@ -374,7 +374,7 @@
                   <p>明暗、动效与账号。</p>
                 </div>
                 <div class="set-group">
-                  <div class="set-row">
+                  <div class="set-row set-row-theme-mode">
                     <div class="set-grow">
                       <div class="set-title">明暗模式</div>
                       <div class="set-desc">浅色、深色或跟随系统。</div>
@@ -394,7 +394,7 @@
                   </div>
                 </div>
                 <!-- v5.33：主题色（三套官方配色 + 自定义主色 / 副色色盘） -->
-                <div class="set-group">
+                <div class="set-group set-group-accent">
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">主题色 <span class="set-state" id="setAccentState">绯红</span></div>
@@ -439,7 +439,7 @@
                   </div>
                   <div class="theme-style-list" id="setThemeStyles" role="radiogroup" aria-label="主题风格"></div>
                 </div>
-                <div class="set-group">
+                <div class="set-group set-group-glass">
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">毛玻璃效果 <span class="set-state" id="setGlassState">完整</span></div>
@@ -841,7 +841,7 @@
                 </div>
                 <div class="set-group">
                   <div class="st-about">
-                    <div class="st-about-mark" aria-hidden="true"><img src="assets/app-icon.png" alt="" draggable="false"></div>
+                    <div class="st-about-mark" aria-hidden="true"><img class="tm-logo-img" src="assets/app-icon.png" alt="" draggable="false"><span class="tm-logo-glyph"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.1 15.1v-2.3a7.9 7.9 0 0 1 15.8 0v2.3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><rect x="2.3" y="12.7" width="5.3" height="7.7" rx="2.5" fill="currentColor"/><rect x="16.4" y="12.7" width="5.3" height="7.7" rx="2.5" fill="currentColor"/><circle cx="12" cy="13.1" r="1.75" fill="currentColor"/></svg></span></div>
                     <div class="st-about-main">
                       <div class="st-about-name">Fairy Music <span class="ver" id="setVersion"></span></div>
                       <div class="set-desc">聚合网易云音乐、QQ 音乐、酷狗音乐与哔哩哔哩。</div>
@@ -852,7 +852,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">更新内容</div>
-                      <div class="set-desc">v5.38：新增「本地音乐」——扫描本机音乐文件夹并直接在软件内播放，缺少封面或歌词的歌曲会自动跨平台匹配补全；哔哩哔哩歌曲优先读取 B 站 AI 字幕作为歌词，没有字幕时按视频标题提取歌名回退匹配；新增主题风格插件（独立审美的扁平风格、接入 Poweramp 风格皮肤的配色导入），在「插件」中开启后到「外观」里切换。</div>
+                      <div class="set-desc">v5.38.1：修正三套主题（液态玻璃 / 纸面扁平 / Poweramp 皮肤）的排版与图标同步——品牌标识与关于页图标跟随当前主题，外观页按主题只显示有效的设置项，主题风格卡片改为 2×3 网格并带类型标签；修复纸面扁平浅色模式歌词页白字不可读、右侧队列/歌词设置抽屉文字不可读、本地歌曲封面与曲目信息不同步、本地歌曲仍显示下载键，以及重启后 Poweramp 皮肤被扁平主题抢先顶掉的问题。</div>
                     </div>
                   </div>
                   <div class="set-note">仅供个人学习与体验，音乐版权归各平台及版权方所有；账号凭证仅保存在本机。</div>

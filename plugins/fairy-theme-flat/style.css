@@ -15,6 +15,7 @@ html[data-fairy-theme="flat"] {
   --flat-ink: #f4f2ec;
   --flat-ink-2: #9fa0a6;
   --flat-ink-3: #6d6f76;
+  --flat-ink-un: rgba(244, 242, 236, 0.34);
   --flat-line: #30323a;
   --flat-line-2: #434650;
   --flat-accent: var(--accent, #fa2d48);
@@ -77,6 +78,7 @@ html[data-fairy-theme="flat"][data-theme="light"] {
   --flat-ink: #17181b;
   --flat-ink-2: #5d5b55;
   --flat-ink-3: #8b877d;
+  --flat-ink-un: rgba(23, 24, 27, 0.34);
   --flat-line: #d3ccbd;
   --flat-line-2: #b9b09e;
   --flat-on-accent: #ffffff;
@@ -143,12 +145,23 @@ html[data-fairy-theme="flat"] .brand {
 }
 html[data-fairy-theme="flat"] .brand-mark {
   width: 34px !important; height: 34px !important;
+  border-radius: 5px !important;
+  background: var(--flat-accent) !important;
+  padding: 0 !important;
+  overflow: hidden;
+  color: var(--flat-on-accent) !important;
+}
+html[data-fairy-theme="flat"] .brand-mark .tm-logo-glyph { color: var(--flat-on-accent) !important; }
+html[data-fairy-theme="flat"] .brand-mark .tm-logo-glyph svg,
+html[data-fairy-theme="flat"] .st-about-mark .tm-logo-glyph svg { width: 64%; height: 64%; filter: none !important; }
+html[data-fairy-theme="flat"] .st-about-mark {
   border-radius: 8px !important;
   background: var(--flat-accent) !important;
-  padding: 4px;
+  padding: 0 !important;
+  color: var(--flat-on-accent) !important;
   overflow: hidden;
 }
-html[data-fairy-theme="flat"] .brand-mark img { border-radius: 4px; }
+html[data-fairy-theme="flat"] .st-about-mark .tm-logo-glyph { color: var(--flat-on-accent) !important; }
 html[data-fairy-theme="flat"] .brand-name {
   font-size: 18px !important;
   font-weight: 800 !important;
@@ -528,7 +541,13 @@ html[data-fairy-theme="flat"] .theme-style-list .ts-card { border-radius: 4px !i
 html[data-fairy-theme="flat"] .ts-card.is-active { background: var(--flat-accent) !important; border-color: var(--flat-accent) !important; color: var(--flat-on-accent) !important; }
 html[data-fairy-theme="flat"] .ts-card.is-active .ts-tx b,
 html[data-fairy-theme="flat"] .ts-card.is-active .ts-tx i { color: var(--flat-on-accent) !important; }
-html[data-fairy-theme="flat"] .ts-card.is-active .ts-tag { background: var(--flat-on-accent) !important; color: var(--flat-accent) !important; }
+html[data-fairy-theme="flat"] .ts-card.is-active .ts-check {
+  background: var(--flat-on-accent) !important;
+  border-color: var(--flat-on-accent) !important;
+  color: var(--flat-accent) !important;
+}
+html[data-fairy-theme="flat"] .ts-card.is-active .ts-kind { color: rgba(255, 255, 255, 0.8) !important; }
+html[data-fairy-theme="flat"] .ts-card:not(.is-active) .ts-check { color: transparent; border-color: var(--flat-line-2) !important; }
 
 /* ---------- 5. 设置页 ---------- */
 html[data-fairy-theme="flat"] .st-shell { gap: 26px !important; }
@@ -669,24 +688,21 @@ html[data-fairy-theme="flat"] #nowplaying {
   background: var(--flat-bg) !important;
   color: var(--flat-ink) !important;
 }
+/* v5.38.1：纯纸面背景（不再保留模糊的封面照片）+ 很淡的斜向油墨色块，避免画面脏 */
 html[data-fairy-theme="flat"] #nowplaying .np-backdrop {
-  background: var(--flat-surface) !important;
+  background: var(--flat-bg) !important;
   opacity: 1 !important;
 }
-html[data-fairy-theme="flat"] #nowplaying .np-bg {
-  opacity: 0.16 !important;
-  filter: saturate(1.25) contrast(1.05) !important;
-  mix-blend-mode: normal !important;
+html[data-fairy-theme="flat"] #nowplaying .np-backdrop::before {
+  content: '';
+  position: absolute; inset: 0;
+  background:
+    linear-gradient(135deg, transparent 0 56%, rgba(var(--accent-rgb, 250, 45, 72), 0.065) 56% 73%, transparent 73%),
+    linear-gradient(135deg, transparent 0 68%, rgba(var(--accent-rgb, 250, 45, 72), 0.045) 68% 100%);
+  pointer-events: none;
 }
-html[data-fairy-theme="flat"] #nowplaying .np-veil {
-  display: block !important;
-  background: linear-gradient(180deg, rgba(20, 21, 24, 0.55), var(--flat-bg) 72%) !important;
-  opacity: 1 !important;
-  backdrop-filter: none !important;
-}
-html[data-fairy-theme="flat"][data-theme="light"] #nowplaying .np-veil {
-  background: linear-gradient(180deg, rgba(241, 237, 228, 0.6), var(--flat-bg) 72%) !important;
-}
+html[data-fairy-theme="flat"] #nowplaying .np-bg,
+html[data-fairy-theme="flat"] #nowplaying .np-veil { display: none !important; }
 html[data-fairy-theme="flat"] #nowplaying .np-top {
   border-bottom: 1px solid var(--flat-line);
   background: transparent !important;
@@ -806,6 +822,20 @@ html[data-fairy-theme="flat"] #nowplaying .lyric-line.active .lyric-tr,
 html[data-fairy-theme="flat"] #nowplaying .lyric-line.is-active .lyric-tr { color: var(--flat-ink-2) !important; }
 html[data-fairy-theme="flat"] #nowplaying .np-lyrics .lyrics-msg,
 html[data-fairy-theme="flat"] #nowplaying .lyrics-empty { color: var(--flat-ink-2) !important; }
+/* v5.38.1：逐字歌词（单行/三行/多段共用）——玻璃主题里 .ch / .lrc-text / .trans 写死了白色，
+   这里统一改回纸面油墨色，浅色模式下不再“白字白底”看不见 */
+html[data-fairy-theme="flat"] #nowplaying .np-lyrics .lyric-line .lrc-text { color: inherit !important; text-shadow: none !important; }
+html[data-fairy-theme="flat"] #nowplaying .np-lyrics .lyric-line.active .lrc-text,
+html[data-fairy-theme="flat"] #nowplaying .np-lyrics .lyric-line.is-active .lrc-text { color: var(--flat-ink) !important; text-shadow: none !important; }
+html[data-fairy-theme="flat"] #nowplaying .np-lyrics .lyric-line .ch { color: inherit !important; text-shadow: none !important; transition: color 0.14s linear !important; }
+html[data-fairy-theme="flat"] #nowplaying .np-lyrics .lyric-line.active .ch,
+html[data-fairy-theme="flat"] #nowplaying .np-lyrics .lyric-line.is-active .ch { color: var(--flat-ink-un) !important; }
+html[data-fairy-theme="flat"] #nowplaying .np-lyrics .lyric-line.active .ch.on,
+html[data-fairy-theme="flat"] #nowplaying .np-lyrics .lyric-line.is-active .ch.on,
+html[data-fairy-theme="flat"] #nowplaying.no-karaoke .np-lyrics .lyric-line.active .ch,
+html[data-fairy-theme="flat"] #nowplaying.no-karaoke .np-lyrics .lyric-line.is-active .ch { color: var(--flat-ink) !important; }
+html[data-fairy-theme="flat"] #nowplaying .np-lyrics .lyric-line .trans { color: var(--flat-ink-2) !important; text-shadow: none !important; background: none !important; }
+html[data-fairy-theme="flat"] #nowplaying .np-lyrics .lyric-line rt { color: var(--flat-ink-2) !important; opacity: 1 !important; text-shadow: none !important; }
 
 /* 收起态波浪进度：实心线 + 主题色 */
 html[data-fairy-theme="flat"] #nowplaying .np-wave-base { stroke: var(--flat-line-2) !important; opacity: 1 !important; }
@@ -867,6 +897,29 @@ html[data-fairy-theme="flat"] .np-side-chip[aria-pressed="true"] {
 }
 html[data-fairy-theme="flat"] .qp-item.is-current,
 html[data-fairy-theme="flat"] .qp-row.is-current { background: rgba(var(--accent-rgb, 250, 45, 72), 0.12) !important; }
+/* v5.38.1：右侧队列 / 歌词设置抽屉里的文字与控件改用纸面变量（玻璃版写死的白色在浅色纸面上不可见） */
+html[data-fairy-theme="flat"] #nowplaying .queue-panel .qp-title { color: var(--flat-ink) !important; }
+html[data-fairy-theme="flat"] #nowplaying .queue-panel .qp-count { color: var(--flat-ink-3) !important; }
+html[data-fairy-theme="flat"] #nowplaying .queue-panel .qp-close { color: var(--flat-ink-2) !important; border-radius: 3px !important; }
+html[data-fairy-theme="flat"] #nowplaying .queue-panel .qp-close:hover { background: var(--flat-surface-2) !important; color: var(--flat-ink) !important; }
+html[data-fairy-theme="flat"] #nowplaying .queue-panel .np-side-tools { border-top-color: var(--flat-line) !important; }
+html[data-fairy-theme="flat"] #nowplaying .queue-panel .np-side-cap { color: var(--flat-ink-3) !important; }
+html[data-fairy-theme="flat"] #nowplaying .queue-panel .np-num-wrap { background: var(--flat-surface-2) !important; border: 1px solid var(--flat-line) !important; border-radius: 3px !important; color: var(--flat-ink-2) !important; }
+html[data-fairy-theme="flat"] #nowplaying .queue-panel .np-side-val { color: var(--flat-ink-2) !important; }
+html[data-fairy-theme="flat"] #nowplaying .queue-panel .np-side-ex { background: var(--flat-surface-2) !important; border: 1px solid var(--flat-line) !important; color: var(--flat-ink-2) !important; border-radius: 3px !important; }
+html[data-fairy-theme="flat"] #nowplaying .queue-panel #npDeskLyric.np-side-toggle { background: var(--flat-surface-2) !important; border: 1px solid var(--flat-line) !important; color: var(--flat-ink) !important; border-radius: 3px !important; }
+html[data-fairy-theme="flat"] #nowplaying .queue-panel #npDeskLyric.np-side-toggle:hover { border-color: var(--flat-accent) !important; color: var(--flat-accent) !important; background: var(--flat-surface-2) !important; }
+html[data-fairy-theme="flat"] #nowplaying .queue-panel #npDeskLyric.np-side-toggle.is-on { background: var(--flat-accent) !important; border-color: var(--flat-accent) !important; color: var(--flat-on-accent) !important; }
+html[data-fairy-theme="flat"] #nowplaying .queue-panel .qp-item { border-radius: 3px !important; }
+html[data-fairy-theme="flat"] #nowplaying .queue-panel .qp-item:hover { background: var(--flat-surface-2) !important; }
+html[data-fairy-theme="flat"] #nowplaying .queue-panel .qp-name { color: var(--flat-ink) !important; }
+html[data-fairy-theme="flat"] #nowplaying .queue-panel .qp-artist { color: var(--flat-ink-2) !important; }
+html[data-fairy-theme="flat"] #nowplaying .queue-panel .qp-dur { color: var(--flat-ink-3) !important; }
+html[data-fairy-theme="flat"] #nowplaying .queue-panel .qp-eq { color: var(--flat-accent) !important; }
+html[data-fairy-theme="flat"] #nowplaying .queue-panel .qp-item.current,
+html[data-fairy-theme="flat"] #nowplaying .queue-panel .qp-item.is-current { background: rgba(var(--accent-rgb, 250, 45, 72), 0.14) !important; }
+html[data-fairy-theme="flat"] #nowplaying .queue-panel .qp-item.current .qp-name,
+html[data-fairy-theme="flat"] #nowplaying .queue-panel .qp-item.is-current .qp-name { color: var(--flat-accent) !important; }
 html[data-fairy-theme="flat"] .mp-edge,
 html[data-fairy-theme="flat"] #npQpList::-webkit-scrollbar-thumb { background: var(--flat-line-2) !important; }
 
