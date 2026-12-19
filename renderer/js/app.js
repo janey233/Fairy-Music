@@ -29,17 +29,17 @@
     qishui: { name: '汽水音乐', color: '#1fc36b', id: 'qishui', methods: ['web', 'cookie'], web: true, hint: '点击「官方网页登录」打开抖音/汽水音乐网页扫码登录；也可以粘贴包含 sessionid 的 Cookie。未登录也能搜索和播放试听。' },
     youtube: { name: 'YouTube Music', color: '#ff0033', id: 'youtube', methods: ['cookie'], hint: '登录 music.youtube.com 后复制 Cookie（需包含 SAPISID / SID 等）粘贴到下方；需要能访问 YouTube 的网络环境。未登录也能搜索和播放。', emptyNote: '未读取到 YouTube Music 歌单：请确认 Cookie 有效，且当前网络能访问 YouTube Music。' },
     spotify: { name: 'Spotify', color: '#1ed760', id: 'spotify', methods: ['cookie'], hint: '粘贴 Spotify 应用凭证（client_id=...; client_secret=...）或 access_token=...；受官方限制只能搜索与试听 30 秒片段。', emptyNote: '没有读取到 Spotify 歌单：只有粘贴 access_token 的登录才能读取个人歌单；仅填 client_id / client_secret 时只支持搜索与试听。' },
-    apple: { name: 'Apple Music', color: '#fa2d48', id: 'apple', methods: ['enable'], hint: 'Apple Music 免登录：点击「启用」即可搜索歌曲、专辑与歌手，并试听 30 秒片段（FairPlay 限制无法播放完整曲目）。', emptyNote: 'Apple Music 不提供网页歌单同步：可以在全局搜索里搜歌曲、专辑和歌手，并试听 30 秒片段。' },
+    apple: { name: 'Apple Music', color: '#fa2d48', id: 'apple', methods: ['enable'], hint: 'Apple Music 免登录：点击「启用」即可搜索歌曲、专辑与歌手，并试听 30 秒片段（FairPlay 限制无法播放完整曲目）。', emptyNote: 'Apple Music 不提供网页歌单同步：可以在首页搜索里搜歌曲、专辑和歌手，并试听 30 秒片段。' },
   };
   const EQ_FREQ_LABELS = ['31', '62', '125', '250', '500', '1K', '2K', '4K', '8K', '16K'];
   const DEVICE_KIND_LABEL = { usb: 'USB 声卡', bluetooth: '蓝牙', hdmi: 'HDMI 输出', builtin: '内置声卡', virtual: '虚拟声卡', other: '其他' };
 
   /* v5.20：左侧栏可自定义排序 / 移除的导航项（设置项固定在最底部）
-     v5.21：去掉各平台搜索入口与「我的音乐」总入口；全局搜索常驻，平台入口只在关联该平台账号后出现，点击进入该平台的「我的音乐」 */
+     v5.21：去掉各平台搜索入口与「我的音乐」总入口；平台入口只在关联该平台账号后出现，点击进入该平台的「我的音乐」
+     v5.41：全局搜索并入首页（不再占独立导航项） */
   const NAV_DEFS = [
-    // v5.33：全新首页（已同步平台 / 继续播放 / 私人雷达 / 雷达歌单 / 每日推荐 / 为你推荐）
+    // v5.33：全新首页（已同步平台 / 继续播放 / 私人雷达 / 雷达歌单 / 每日推荐 / 为你推荐）；v5.41：首页常驻搜索与联想
     { key: 'home', cat: '', label: '首页', route: 'home', icon: 'home' },
-    { key: 'search-all', cat: '搜索', label: '全局搜索', route: 'search', platform: 'all', icon: 'search' },
     { key: 'plat-netease', cat: '我的音乐', label: '网易云音乐', route: 'mymusic', platform: 'netease', icon: 'netease', plat: true, color: '#e5423e', dynamic: 'account' },
     { key: 'plat-qq', cat: '我的音乐', label: 'QQ音乐', route: 'mymusic', platform: 'qq', icon: 'qq', plat: true, color: '#17b26a', dynamic: 'account' },
     { key: 'plat-kugou', cat: '我的音乐', label: '酷狗音乐', route: 'mymusic', platform: 'kugou', icon: 'kugou', plat: true, color: '#2f8fff', dynamic: 'account' },
@@ -77,7 +77,7 @@
     base: '',
     port: 0,
     version: '',
-    route: 'search',
+    route: 'home',
     scope: 'all',
     keyword: '',
     lastQuery: '',
@@ -761,7 +761,8 @@
     $$('.nav-item').forEach((b) => {
       if (!b.dataset || !b.dataset.route) return;
       let active = false;
-      if (b.dataset.route === 'search') active = state.route === 'search';
+      // v5.41：搜索已并入首页，搜索态下高亮首页
+      if (b.dataset.route === 'home') active = state.route === 'home' || state.route === 'search';
       else if (b.dataset.route === 'mymusic') {
         const pf = b.dataset.platform;
         active = (state.route === 'mymusic' && pf === state.myPlatform) || (plFromMy && pf === pl.platform);
@@ -1126,12 +1127,7 @@
       if (state.navEditing) return; // 编辑模式下不触发页面跳转
       const route = b.dataset.route;
       if (!route) return;
-      if (route === 'search') {
-        state.scope = 'all';
-        routeTo('search', 'all');
-        const si = $('#searchInput');
-        if (si) si.focus();
-      } else if (route === 'mymusic') {
+      if (route === 'mymusic') {
         // v5.21：侧栏平台入口直接进入该平台的「我的音乐」
         const p = b.dataset.platform;
         if (!U.PLATFORMS[p] || !acctOf(p).loggedIn) return;
@@ -1171,19 +1167,32 @@
     rowFeedToken++;
     if (route === 'home') {
       state.route = 'home';
+      // v5.41：回到首页推荐时清空搜索态（下次搜索从「全部」开始）
+      state.keyword = '';
+      state.lastQuery = '';
+      state.scope = 'all';
+      const si = $('#searchInput');
+      if (si) si.value = '';
+      const sc = $('#searchClear');
+      if (sc) sc.hidden = true;
     } else if (route === 'search') {
       if (platform) state.scope = platform;
       state.route = 'search';
     } else {
       state.route = route;
     }
+    closeSuggest();
     // v5.32：记住上次停留的主页面，供「启动后打开：上次的页面」使用
     if (state.booted && TOP_ROUTES.includes(state.route) && state.settings.lastRoute !== state.route) {
       state.settings.lastRoute = state.route;
       if (api && api.settings) api.settings.set({ lastRoute: state.route }).catch(() => {});
       if (window.FairyPlugins && window.FairyPlugins.emit) window.FairyPlugins.emit('route', { route: state.route });
     }
-    $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${state.route}`));
+    // v5.41：搜索态也展示首页容器（#view-home），由 syncHomeSearchMode 切换推荐区 / 搜索结果区
+    $$('.view').forEach((v) =>
+      v.classList.toggle('active', v.id === `view-${state.route}` || (v.id === 'view-home' && state.route === 'search'))
+    );
+    syncHomeSearchMode();
     syncNavActive();
     updateTopbarTitle();
     syncTopbarScroll();
@@ -1522,6 +1531,276 @@
     renderHomeBody();
   }
 
+  /* ------------------------------------------------------------------ v5.41：首页搜索态 + 搜索引擎式联想 */
+  const SUGGEST_HOT = HOT_SEARCHES.slice(0, 8);
+  const sug = { open: false, index: -1, nav: [], list: [], pending: false, ignoreFocus: false };
+  let suggestSeq = 0;
+  let suggestTimer = 0;
+  let suggestComposing = false;
+  const suggestCache = new Map();
+
+  /** 首页容器在「推荐态 / 搜索态」之间切换 */
+  function syncHomeSearchMode() {
+    const view = $('#view-home');
+    if (!view) return;
+    const searching = state.route === 'search';
+    view.classList.toggle('is-searching', searching);
+    const head = $('#homeHead');
+    if (head) head.hidden = searching;
+    const dash = $('#homeDash');
+    if (dash) dash.hidden = searching;
+    const meta = $('#homeSearchResults');
+    if (meta) meta.hidden = !searching;
+    const body = $('#searchBody');
+    if (body) body.hidden = !searching;
+  }
+
+  /** 高亮匹配片段（先转义再包裹 <mark>） */
+  function hlMatch(text, q) {
+    const t = String(text || '');
+    const query = String(q || '').trim();
+    if (!query) return U.esc(t);
+    const low = t.toLowerCase();
+    const ql = query.toLowerCase();
+    let i = 0;
+    let out = '';
+    while (i < t.length) {
+      const idx = low.indexOf(ql, i);
+      if (idx < 0) {
+        out += U.esc(t.slice(i));
+        break;
+      }
+      out += U.esc(t.slice(i, idx)) + '<mark>' + U.esc(t.slice(idx, idx + query.length)) + '</mark>';
+      i = idx + query.length;
+    }
+    return out;
+  }
+
+  function suggestScope() {
+    return state.route === 'search' ? state.scope || 'all' : 'all';
+  }
+
+  /** 组装下拉列表：首项固定为「直接搜索关键词」 */
+  function buildSuggestItems(q, list) {
+    const out = [{ text: q, type: 'search', sub: '', tag: '', platform: '' }];
+    const seen = new Set([q.replace(/\s+/g, '').toLowerCase()]);
+    for (const it of list || []) {
+      const t = String((it && it.text) || '').replace(/\s+/g, ' ').trim();
+      if (!t) continue;
+      const k = t.replace(/\s+/g, '').toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push({ text: t, type: it.type || 'keyword', sub: it.sub || '', tag: it.tag || '', platform: it.platform || '' });
+      if (out.length >= 9) break;
+    }
+    return out;
+  }
+
+  /** 联想请求返回前的即时本地兜底：最近搜索 + 热门词中命中当前输入的词 */
+  function localSuggest(q) {
+    const ql = q.toLowerCase();
+    const pool = [...(state.settings.recentSearches || []), ...HOT_SEARCHES];
+    const seen = new Set();
+    const out = [];
+    for (const k of pool) {
+      const t = String(k || '').trim();
+      if (!t) continue;
+      const low = t.toLowerCase();
+      if (seen.has(low)) continue;
+      if (!low.includes(ql)) continue;
+      seen.add(low);
+      out.push({ text: t, type: 'keyword', tag: '热词', platform: '' });
+      if (out.length >= 6) break;
+    }
+    return out;
+  }
+
+  function closeSuggest() {
+    clearTimeout(suggestTimer);
+    suggestSeq++;
+    sug.open = false;
+    sug.index = -1;
+    sug.pending = false;
+    const panel = $('#searchSuggest');
+    if (panel) panel.hidden = true;
+    const field = $('#searchField');
+    if (field) field.classList.remove('has-suggest');
+    const inp = $('#searchInput');
+    if (inp) inp.setAttribute('aria-expanded', 'false');
+  }
+
+  /** 渲染联想下拉：空输入显示最近搜索 + 热门榜，有输入显示直接搜索 + 多平台联想词 */
+  function renderSuggestPanel() {
+    const panel = $('#searchSuggest');
+    const field = $('#searchField');
+    const input = $('#searchInput');
+    if (!panel) return;
+    if (!sug.open) {
+      panel.hidden = true;
+      if (field) field.classList.remove('has-suggest');
+      if (input) input.setAttribute('aria-expanded', 'false');
+      return;
+    }
+    panel.hidden = false;
+    if (field) field.classList.add('has-suggest');
+    if (input) input.setAttribute('aria-expanded', 'true');
+    const q = (input ? input.value : '').trim();
+    let html = '';
+    if (!q) {
+      const recent = (state.settings.recentSearches || []).filter(Boolean).slice(0, 4);
+      sug.nav = [...recent, ...SUGGEST_HOT];
+      if (recent.length) {
+        html += `<div class="sug-sec"><div class="sug-sec-head"><span>最近搜索</span><button type="button" class="sug-clear-recent" data-sug-act="clear-recent">清空</button></div>`;
+        html += recent
+          .map(
+            (k, i) =>
+              `<button type="button" class="sug-row" role="option" data-sug-index="${i}"><span class="sug-ic">${icon('history')}</span><span class="sug-text">${U.esc(k)}</span></button>`
+          )
+          .join('');
+        html += '</div>';
+      }
+      html += `<div class="sug-sec"><div class="sug-sec-head"><span>热门搜索</span></div><div class="sug-hot-grid">`;
+      html += SUGGEST_HOT.map((k, i) => {
+        const idx = recent.length + i;
+        return `<button type="button" class="sug-hot" role="option" data-sug-index="${idx}"><span class="sug-rank${i < 3 ? ' top' : ''}">${i + 1}</span><span class="sug-text">${U.esc(k)}</span></button>`;
+      }).join('');
+      html += '</div></div>';
+    } else {
+      const items = sug.list.length ? sug.list : buildSuggestItems(q, []);
+      sug.nav = items.map((x) => x.text);
+      if (sug.index >= sug.nav.length) sug.index = -1;
+      html += '<div class="sug-list">';
+      html += items
+        .map((it, i) => {
+          const isDirect = it.type === 'search';
+          const ic = isDirect ? 'search' : it.type === 'artist' ? 'user' : it.type === 'song' ? 'note' : 'search';
+          const label = isDirect ? `搜索 “${U.esc(q)}”` : hlMatch(it.text, q);
+          const tag = isDirect ? '' : it.tag || (it.type === 'song' ? '单曲' : it.type === 'artist' ? '歌手' : '');
+          return `<button type="button" class="sug-row${i === sug.index ? ' active' : ''}" role="option" id="sugOpt${i}" aria-selected="${i === sug.index}" data-sug-index="${i}">
+            <span class="sug-ic">${icon(ic)}</span>
+            <span class="sug-text">${label}</span>
+            ${tag ? `<span class="sug-tag">${U.esc(tag)}</span>` : ''}
+          </button>`;
+        })
+        .join('');
+      html += '</div>';
+      if (sug.pending && items.length <= 1) html += '<div class="sug-loading"><span class="sug-spin"></span>正在联想…</div>';
+      html += '<div class="sug-foot"><span><span class="sug-kbd">↑↓</span> 选择</span><span><span class="sug-kbd">Enter</span> 搜索</span><span><span class="sug-kbd">Esc</span> 关闭</span></div>';
+    }
+    panel.innerHTML = html;
+    if (sug.index >= 0) syncSuggestActive();
+  }
+
+  function syncSuggestActive() {
+    const panel = $('#searchSuggest');
+    if (!panel) return;
+    panel.querySelectorAll('.active').forEach((el) => el.classList.remove('active'));
+    if (sug.index < 0) return;
+    const el = panel.querySelector(`[data-sug-index="${sug.index}"]`);
+    if (el) {
+      el.classList.add('active');
+      try {
+        el.scrollIntoView({ block: 'nearest' });
+      } catch { /* ignore */ }
+    }
+  }
+
+  function moveSuggest(delta) {
+    if (!sug.open) openSuggest();
+    const n = sug.nav.length;
+    if (!n) return;
+    if (delta > 0) sug.index = sug.index >= n - 1 ? 0 : sug.index + 1;
+    else sug.index = sug.index <= 0 ? n - 1 : sug.index - 1;
+    syncSuggestActive();
+  }
+
+  function openSuggest() {
+    if (!sug.open) {
+      sug.open = true;
+      sug.index = -1;
+      renderSuggestPanel();
+    }
+  }
+
+  async function fetchSuggestions(q, scope) {
+    const seq = ++suggestSeq;
+    const ck = `${scope}|${q.toLowerCase()}`;
+    let list = [];
+    try {
+      const r = api && api.suggestSearch ? await api.suggestSearch(q, scope) : null;
+      if (r && r.ok && Array.isArray(r.list)) list = r.list;
+    } catch {
+      list = [];
+    }
+    if (suggestCache.size > 120) suggestCache.delete(suggestCache.keys().next().value);
+    suggestCache.set(ck, list);
+    if (seq !== suggestSeq) return;
+    const input = $('#searchInput');
+    const cur = input ? input.value.trim() : '';
+    if (!sug.open || cur !== q || suggestScope() !== scope) return;
+    sug.list = buildSuggestItems(q, list);
+    sug.nav = sug.list.map((x) => x.text);
+    sug.index = -1;
+    sug.pending = false;
+    renderSuggestPanel();
+  }
+
+  function queueSuggest(q) {
+    clearTimeout(suggestTimer);
+    if (!q) {
+      sug.list = [];
+      sug.nav = [];
+      sug.index = -1;
+      sug.pending = false;
+      renderSuggestPanel();
+      return;
+    }
+    const scope = suggestScope();
+    const ck = `${scope}|${q.toLowerCase()}`;
+    if (suggestCache.has(ck)) {
+      sug.list = buildSuggestItems(q, suggestCache.get(ck));
+      sug.nav = sug.list.map((x) => x.text);
+      sug.index = -1;
+      sug.pending = false;
+      renderSuggestPanel();
+      return;
+    }
+    sug.list = buildSuggestItems(q, localSuggest(q));
+    sug.nav = sug.list.map((x) => x.text);
+    sug.index = -1;
+    sug.pending = true;
+    renderSuggestPanel();
+    suggestTimer = setTimeout(() => fetchSuggestions(q, scope), 130);
+  }
+
+  /** 提交搜索：首页推荐区切换为搜索结果区 */
+  function submitSearch(keyword, opts = {}) {
+    const q = String(keyword == null ? '' : keyword).replace(/\s+/g, ' ').trim();
+    if (!q) return;
+    clearTimeout(suggestTimer);
+    sug.open = false;
+    sug.index = -1;
+    sug.pending = false;
+    const input = $('#searchInput');
+    if (input) input.value = q;
+    const clear = $('#searchClear');
+    if (clear) clear.hidden = false;
+    if (!opts.keepType && state.searchType !== 'all') {
+      state.searchType = 'all';
+      syncSearchTypeTabs();
+    }
+    state.keyword = q;
+    if (state.route !== 'search') {
+      // routeTo('search') → renderSearchView 会同步输入框并调用 runSearch
+      routeTo('search', state.scope || 'all');
+    } else {
+      runSearch(q);
+    }
+    const view = $('#view-home');
+    if (view) view.scrollTop = 0;
+    if (input) input.blur();
+  }
+
   /* ------------------------------------------------------------------ 搜索 */
   function syncSearchTypeTabs() {
     $$('#searchTypes button').forEach((b) => b.classList.toggle('active', b.dataset.stype === state.searchType));
@@ -1533,12 +1812,13 @@
   }
 
   function renderSearchView() {
-    $('#searchTitle').textContent = state.scope === 'all' ? '搜索' : U.platformName(state.scope);
+    syncHomeSearchMode();
     $$('#scopes button').forEach((b) => b.classList.toggle('active', b.dataset.scope === state.scope));
     syncSearchTypeTabs();
     const input = $('#searchInput');
-    if (input.value !== state.keyword) input.value = state.keyword;
-    $('#searchClear').hidden = !input.value;
+    if (input && input.value !== state.keyword) input.value = state.keyword;
+    const clearBtn = $('#searchClear');
+    if (clearBtn) clearBtn.hidden = !(input && input.value);
     const kw = state.keyword.trim();
     if (!kw) {
       state.lastQuery = '';
@@ -1562,12 +1842,12 @@
     if (state.route !== 'search') {
       state.scope = scope;
       routeTo('search', scope);
-      $('#searchInput').focus();
+      const si = $('#searchInput');
+      if (si) si.focus();
       return;
     }
     if (state.scope === scope) return;
     state.scope = scope;
-    $('#searchTitle').textContent = scope === 'all' ? '搜索' : U.platformName(scope);
     $$('#scopes button').forEach((b) => b.classList.toggle('active', b.dataset.scope === scope));
     syncNavActive();
     updateTopbarTitle();
@@ -1652,7 +1932,7 @@
     state.searchMoreLoading = false;
     startSearchExt(kw, scope, seq);
     renderSearchBody();
-    const view = $('#view-search');
+    const view = $('#view-home');
     if (view) view.scrollTop = 0;
 
     let result = null;
@@ -1709,12 +1989,15 @@
     const clear = $('#searchClear');
     if (clear) clear.hidden = false;
     if (state.npOpen && typeof closeNowPlaying === 'function') closeNowPlaying();
-    routeTo('search', 'all');
-    const title = $('#searchTitle');
-    if (title) title.textContent = '搜索';
-    runSearch(q);
+    closeSuggest();
+    sug.ignoreFocus = true;
+    if (state.route !== 'search') routeTo('search', 'all');
+    else runSearch(q);
     const inp = $('#searchInput');
-    if (inp) setTimeout(() => { try { inp.focus({ preventScroll: true }); } catch { /* ignore */ } }, 220);
+    if (inp) setTimeout(() => {
+      try { inp.focus({ preventScroll: true }); } catch { /* ignore */ }
+      sug.ignoreFocus = false;
+    }, 220);
   }
 
   function renderSearchBody() {
@@ -5888,10 +6171,11 @@
   }
 
   /* ----- v5.32：启动后打开的页面 ----- */
-  const START_ROUTES = ['last', 'home', 'search', 'mymusic', 'downloads', 'library', 'local', 'favorites'];
-  const START_ROUTE_LABEL = { last: '上次离开的页面', home: '首页', search: '搜索', mymusic: '我的音乐', downloads: '下载管理', library: '已下载', local: '本地音乐', favorites: '我收藏' };
+  const START_ROUTES = ['last', 'home', 'mymusic', 'downloads', 'library', 'local', 'favorites'];
+  const START_ROUTE_LABEL = { last: '上次离开的页面', home: '首页（含搜索）', mymusic: '我的音乐', downloads: '下载管理', library: '已下载', local: '本地音乐', favorites: '我收藏' };
   function startRouteValue() {
     const v = state.settings.startRoute;
+    if (v === 'search') return 'home'; // v5.41：旧「搜索」启动项合并到首页
     return START_ROUTES.includes(v) ? v : 'last';
   }
   function renderStartRouteSetting() {
@@ -8631,7 +8915,7 @@
     } else if (platCards.length) {
       html += `<div class="my-as-sec">${platHead}<div class="pl-grid ext-grid is-artist">${platCards.map((it) => extCardHTML('artist', { ...it, platform: p })).join('')}</div></div>`;
     } else {
-      html += `<div class="my-as-sec">${platHead}<div class="my-empty is-inline"><div class="my-empty-title">没有找到相关歌手</div><div class="my-empty-desc">换个关键词试试，或者去全局搜索里跨平台找。</div><button class="btn" type="button" data-act="my-artist-go-global" data-icon="search">在全局搜索中查找「${U.esc(kw)}」</button></div></div>`;
+      html += `<div class="my-as-sec">${platHead}<div class="my-empty is-inline"><div class="my-empty-title">没有找到相关歌手</div><div class="my-empty-desc">换个关键词试试，或者去首页搜索里跨平台找。</div><button class="btn" type="button" data-act="my-artist-go-global" data-icon="search">在首页搜索中查找「${U.esc(kw)}」</button></div></div>`;
     }
     box.innerHTML = html;
   }
@@ -9605,7 +9889,7 @@
           <div class="acct-web-title">${U.esc(info.name)} 免登录启用</div>
           <ul class="acct-web-list">
             <li>${U.esc(info.hint)}</li>
-            <li>启用后会在左侧栏显示入口，并在全局搜索与首页「已同步的平台」里出现。</li>
+            <li>启用后会在左侧栏显示入口，并在首页搜索与首页「已同步的平台」里出现。</li>
           </ul>
           <button class="btn btn-accent acct-web-btn" data-act="acct-enable" data-platform="${platform}" data-icon="check">启用 ${U.esc(info.name)}</button>
         </div>
@@ -9976,34 +10260,111 @@
       if (b) setScope(b.dataset.scope);
     });
 
-    // 搜索框
+    // 搜索框（v5.41：首页常驻搜索 + 搜索引擎式联想下拉；回车 / 点击联想词才提交搜索）
     const input = $('#searchInput');
-    const debounced = U.debounce(() => {
-      if (state.route !== 'search') return;
-      runSearch(input.value);
-    }, 420);
-    input.addEventListener('input', () => {
-      state.keyword = input.value;
-      $('#searchClear').hidden = !input.value;
-      debounced();
-    });
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        debounced.cancel();
-        if (state.route !== 'search') routeTo('search', state.scope || 'all');
-        runSearch(input.value);
-      } else if (e.key === 'Escape') {
-        input.blur();
-      }
-    });
-    $('#searchClear').addEventListener('click', () => {
-      input.value = '';
-      state.keyword = '';
-      $('#searchClear').hidden = true;
-      debounced.cancel();
-      runSearch('');
-      input.focus();
+    const clearBtn = $('#searchClear');
+    const sugPanel = $('#searchSuggest');
+    if (input) {
+      input.addEventListener('compositionstart', () => {
+        suggestComposing = true;
+      });
+      input.addEventListener('compositionend', () => {
+        suggestComposing = false;
+        if (clearBtn) clearBtn.hidden = !input.value;
+        if (!sug.open) openSuggest();
+        queueSuggest(input.value.trim());
+      });
+      input.addEventListener('input', () => {
+        if (clearBtn) clearBtn.hidden = !input.value;
+        if (suggestComposing) return;
+        if (!sug.open) openSuggest();
+        queueSuggest(input.value.trim());
+      });
+      input.addEventListener('focus', () => {
+        if (sug.ignoreFocus) {
+          sug.ignoreFocus = false;
+          return;
+        }
+        openSuggest();
+        const q = input.value.trim();
+        if (q) queueSuggest(q);
+      });
+      input.addEventListener('keydown', (e) => {
+        if (e.isComposing || suggestComposing || e.keyCode === 229) return;
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const pick = sug.open && sug.index >= 0 && sug.nav[sug.index] ? sug.nav[sug.index] : input.value;
+          submitSearch(pick);
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          moveSuggest(1);
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          moveSuggest(-1);
+        } else if (e.key === 'Tab') {
+          if (sug.open && sug.index >= 0 && sug.nav[sug.index]) {
+            e.preventDefault();
+            input.value = sug.nav[sug.index];
+            if (clearBtn) clearBtn.hidden = false;
+            closeSuggest();
+          }
+        } else if (e.key === 'Escape') {
+          if (sug.open) {
+            e.preventDefault();
+            closeSuggest();
+          } else {
+            input.blur();
+          }
+        }
+      });
+      input.addEventListener('blur', () => {
+        setTimeout(() => {
+          if (document.activeElement !== input) closeSuggest();
+        }, 90);
+      });
+    }
+    if (clearBtn && input) {
+      clearBtn.addEventListener('click', () => {
+        input.value = '';
+        clearBtn.hidden = true;
+        clearTimeout(suggestTimer);
+        if (state.route === 'search') routeTo('home');
+        input.focus();
+        openSuggest();
+        queueSuggest('');
+      });
+    }
+    if (sugPanel && input) {
+      // 防止点击下拉项时输入框失焦导致下拉提前关闭
+      sugPanel.addEventListener('mousedown', (e) => e.preventDefault());
+      sugPanel.addEventListener('click', (e) => {
+        const clr = e.target.closest('[data-sug-act="clear-recent"]');
+        if (clr) {
+          api.db.recentSearchClear().then((r) => {
+            if (r && r.ok) {
+              state.settings.recentSearches = r.recentSearches || [];
+              renderSuggestPanel();
+            }
+          }).catch(() => {});
+          return;
+        }
+        const row = e.target.closest('[data-sug-index]');
+        if (!row) return;
+        const idx = Number(row.dataset.sugIndex);
+        const text = sug.nav[idx];
+        if (text) submitSearch(text);
+      });
+    }
+    const sfField = $('#searchField');
+    if (sfField && input) {
+      sfField.addEventListener('click', (e) => {
+        if (e.target && e.target.closest && e.target.closest('button')) return;
+        if (document.activeElement !== input) input.focus();
+      });
+    }
+    document.addEventListener('pointerdown', (e) => {
+      if (!sug.open) return;
+      if (!e.target || !e.target.closest || !e.target.closest('#homeSearch')) closeSuggest();
     });
 
     // 播放器按钮
@@ -10214,11 +10575,11 @@
         dlFontBtn.focus();
       });
     }
-    // 搜索列表滚动到底部附近时自动加载下一页
-    $('#view-search').addEventListener('scroll', () => {
+    // 搜索列表滚动到底部附近时自动加载下一页（v5.41：搜索已并入首页，滚动容器改为 #view-home）
+    $('#view-home').addEventListener('scroll', () => {
       if (state.route !== 'search' || state.scope === 'all' || state.searching || state.searchMoreLoading) return;
       if (!state.searchHasMore || state.searchPage >= MAX_SEARCH_PAGES) return;
-      const v = $('#view-search');
+      const v = $('#view-home');
       if (v.scrollTop + v.clientHeight >= v.scrollHeight - 320) loadMoreResults();
     }, { passive: true });
     // v5.31：歌单列表滚动到底部附近时自动加载下一页（如哔哩哔哩收藏夹分页），防抖避免连续触发
@@ -10371,7 +10732,7 @@
         state.searchType = t;
         syncSearchTypeTabs();
         renderSearchBody();
-        const viewEl = $('#view-search');
+        const viewEl = $('#view-home');
         if (viewEl) viewEl.scrollTo({ top: 0, behavior: 'smooth' });
       });
     }
@@ -10956,11 +11317,7 @@
       }
       case 'chip': {
         const kw = actEl.dataset.kw || '';
-        const input = $('#searchInput');
-        input.value = kw;
-        state.keyword = kw;
-        $('#searchClear').hidden = !kw;
-        runSearch(kw);
+        submitSearch(kw);
         return;
       }
       case 'clear-recent-search':
@@ -10968,6 +11325,7 @@
           if (r && r.ok) {
             state.settings.recentSearches = r.recentSearches || [];
             if (state.route === 'search' && !state.keyword.trim()) renderSearchBody();
+            if (sug.open) renderSuggestPanel();
           }
         }).catch(() => {});
         return;
@@ -11185,12 +11543,18 @@
         return;
       case 'my-artist-go-global': {
         const kw = (state.myArtistKw || '').trim();
+        if (!kw) return;
         const inp = $('#searchInput');
         if (inp) inp.value = kw;
+        state.keyword = kw;
         state.searchType = 'artist';
         state.scope = 'all';
-        routeTo('search', 'all');
-        runSearch(kw);
+        if (state.route !== 'search') {
+          routeTo('search', 'all');
+        } else {
+          syncSearchTypeTabs();
+          runSearch(kw);
+        }
         return;
       }
       case 'my-artist':
@@ -11231,10 +11595,17 @@
         scrollPlaylistToTools();
         return;
       case 'go-search': {
-        routeTo('search', state.scope || 'all');
+        // v5.41：搜索已并入首页——优先回到首页搜索框并聚焦
+        const q = String(state.lastQuery || state.keyword || '').trim();
+        if (state.route !== 'search' && !q) {
+          routeTo('home');
+          const si = $('#searchInput');
+          if (si) setTimeout(() => { try { si.focus({ preventScroll: true }); openSuggest(); } catch { /* ignore */ } }, 120);
+          return;
+        }
+        if (state.route !== 'search') routeTo('search', state.scope || 'all');
         const inp = $('#searchInput');
-        // 视图切换有 0.26s 的淡入过渡，输入框在过渡开始前仍是 visibility:hidden，直接 focus 会落空
-        if (inp) setTimeout(() => { inp.focus({ preventScroll: true }); inp.select(); }, 160);
+        if (inp) setTimeout(() => { try { inp.focus({ preventScroll: true }); inp.select(); } catch { /* ignore */ } }, 160);
         return;
       }
       default:
@@ -11423,11 +11794,15 @@
     state.booted = true;
     {
       const sr = state.settings.startRoute || 'last';
-      const allowed = ['search', 'mymusic', 'downloads', 'library', 'local', 'favorites', 'history'];
-      let first = 'search';
-      if (sr === 'last') first = allowed.includes(state.settings.lastRoute) ? state.settings.lastRoute : 'search';
-      else if (allowed.includes(sr)) first = sr;
-      routeTo(first, first === 'search' ? 'all' : undefined);
+      // v5.41：全局搜索已并入首页，启动路由不再单独提供 search
+      const allowed = ['home', 'mymusic', 'downloads', 'library', 'local', 'favorites', 'history'];
+      let first = 'home';
+      const srNorm = sr === 'search' ? 'home' : sr;
+      if (srNorm === 'last') {
+        const lr = state.settings.lastRoute === 'search' ? 'home' : state.settings.lastRoute;
+        first = allowed.includes(lr) ? lr : 'home';
+      } else if (allowed.includes(srNorm)) first = srNorm;
+      routeTo(first, undefined);
     }
     refreshDevices();
     refreshAllRowStates();
@@ -11463,7 +11838,7 @@
   function openOnboarding() {
     if (document.getElementById('onboarding')) return;
     const steps = [
-      { ico: 'note', title: '欢迎使用 Fairy Music', desc: '把网易云音乐、QQ 音乐、酷狗音乐、哔哩哔哩和你的本地音乐，放进一个干净、统一的播放器里。', tips: ['左侧栏切换首页、全局搜索、平台音乐与本地音乐', '底部播放栏常驻控制播放、收藏与音量'] },
+      { ico: 'note', title: '欢迎使用 Fairy Music', desc: '把网易云音乐、QQ 音乐、酷狗音乐、哔哩哔哩和你的本地音乐，放进一个干净、统一的播放器里。', tips: ['左侧栏切换首页、平台音乐与本地音乐，首页顶部可直接搜索全平台歌曲与联想词', '底部播放栏常驻控制播放、收藏与音量'] },
       { ico: 'heart', title: '登录平台，听你的专属内容', desc: '关联平台账号后，可以直接在软件内收听每日推荐、私人雷达（心动模式）、我喜欢的音乐与自己的歌单。', tips: ['登录后左侧会出现对应平台入口', '歌单自动加载完整曲目，可列表 / 网格查看，也支持歌手与专辑分类'] },
       { ico: 'heart-fill', title: '一颗心形，三种收藏方式', desc: '播放栏与列表里的心形支持单键三态操作，并会同步显示对应颜色。', tips: ['短按一次：收藏到软件「我收藏」（黄色）', '短按两次：喜欢到平台「我喜欢的音乐」（红色）', '长按：同时收藏并喜欢（绿色）'] },
       { ico: 'lyrics', title: '沉浸歌词页', desc: '点开封面进入沉浸播放：背景随封面配色渲染并保持朦胧，当前歌词放大，其余歌词缩小，支持逐字歌词、罗马音注音与翻译。', tips: ['展开右侧工具栏可调节字号、翻译、注音与单行 / 多行', '桌面歌词支持锁定、颜色、字体与透明度调节'] },

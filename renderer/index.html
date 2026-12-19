@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="glass.css">
   <link rel="stylesheet" href="v538.css">
   <link rel="stylesheet" href="v539.css">
+  <link rel="stylesheet" href="v541.css">
 </head>
 <body>
   <!-- 手绘笔触滤镜：给图标加一点铅笔抖动的边缘 -->
@@ -90,7 +91,7 @@
     <!-- ======================= 主区域 ======================= -->
     <section id="stage">
       <header id="topbar">
-        <div id="topbar-title">搜索</div>
+        <div id="topbar-title">首页</div>
         <div id="win-controls">
           <button data-win="min" title="最小化" data-icon="minimize"></button>
           <button data-win="max" title="最大化" id="winMaxBtn" data-icon="maximize"></button>
@@ -99,9 +100,9 @@
       </header>
 
       <div id="content">
-        <!-- ---------- 首页（v5.33）：已同步平台 / 继续播放 / 私人雷达 / 雷达歌单 / 每日推荐 / 为你推荐 ---------- -->
+        <!-- ---------- 首页（v5.33）：已同步平台 / 继续播放 / 私人雷达 / 雷达歌单 / 每日推荐 / 为你推荐；v5.41：全局搜索并入首页 ---------- -->
         <section class="view" id="view-home">
-          <div class="page-head home-head">
+          <div class="page-head home-head" id="homeHead">
             <div class="home-head-main">
               <div class="page-kicker" id="homeKicker">Fairy Music</div>
               <h1 id="homeTitle">首页</h1>
@@ -111,38 +112,45 @@
               <button class="btn" id="homeRefreshBtn" type="button" data-icon="retry">刷新推荐</button>
             </div>
           </div>
-          <div class="home-sync" id="homeSync"></div>
-          <div class="home-body" id="homeBody"></div>
-        </section>
 
-        <!-- ---------- 搜索 ---------- -->
-        <section class="view" id="view-search">
-          <div class="search-hero">
-            <h1 id="searchTitle">搜索</h1>
-            <div class="searchfield" id="searchField">
-              <span class="sf-icon" data-icon="search"></span>
-              <input id="searchInput" type="text" placeholder="搜索歌曲、歌手、歌单" autocomplete="off" spellcheck="false" maxlength="80">
-              <button id="searchClear" class="sf-clear" title="清空" hidden data-icon="x"></button>
+          <!-- v5.41：常驻首页的搜索栏 + 搜索引擎式联想下拉 -->
+          <div class="home-search" id="homeSearch">
+            <div class="search-wrap" id="searchWrap">
+              <div class="searchfield" id="searchField">
+                <span class="sf-icon" data-icon="search"></span>
+                <input id="searchInput" type="text" placeholder="搜索歌曲、歌手、歌单、专辑" autocomplete="off" spellcheck="false" maxlength="80" role="combobox" aria-autocomplete="list" aria-controls="searchSuggest" aria-expanded="false">
+                <button id="searchClear" class="sf-clear" title="清空" hidden data-icon="x"></button>
+              </div>
+              <div class="search-suggest" id="searchSuggest" role="listbox" aria-label="搜索联想" hidden></div>
             </div>
-            <div class="scopes" id="scopes" role="tablist">
-              <button data-scope="all" class="active">全部</button>
-              <button data-scope="netease">网易云音乐</button>
-              <button data-scope="qq">QQ音乐</button>
-              <button data-scope="kugou">酷狗音乐</button>
-              <button data-scope="bilibili">哔哩哔哩</button>
+            <div class="home-search-results" id="homeSearchResults" hidden>
+              <div class="scopes" id="scopes" role="tablist">
+                <button data-scope="all" class="active">全部</button>
+                <button data-scope="netease">网易云音乐</button>
+                <button data-scope="qq">QQ音乐</button>
+                <button data-scope="kugou">酷狗音乐</button>
+                <button data-scope="bilibili">哔哩哔哩</button>
                 <button data-scope="qishui">汽水音乐</button>
                 <button data-scope="youtube">YouTube Music</button>
                 <button data-scope="spotify">Spotify</button>
                 <button data-scope="apple">Apple Music</button>
-            </div>
-            <div class="search-types" id="searchTypes" role="tablist" aria-label="结果类型">
-              <button data-stype="all" class="active">综合</button>
-              <button data-stype="song">歌曲</button>
-              <button data-stype="artist">歌手</button>
-              <button data-stype="playlist">歌单</button>
+              </div>
+              <div class="search-types" id="searchTypes" role="tablist" aria-label="结果类型">
+                <button data-stype="all" class="active">综合</button>
+                <button data-stype="song">歌曲</button>
+                <button data-stype="artist">歌手</button>
+                <button data-stype="playlist">歌单</button>
+              </div>
             </div>
           </div>
-          <div id="searchBody" class="search-body"></div>
+
+          <div class="home-dash" id="homeDash">
+            <div class="home-sync" id="homeSync"></div>
+            <div class="home-body" id="homeBody"></div>
+          </div>
+
+          <!-- 搜索结果（随首页展示；空关键词时不显示，回到首页推荐） -->
+          <div id="searchBody" class="search-body" hidden></div>
         </section>
 
         <!-- ---------- 我的音乐（按平台：账号 + 推荐 + 歌单 / 歌手 / 专辑） ---------- -->
@@ -467,8 +475,7 @@
                   </div>
                   <div class="start-route-list" id="setStartRoute" role="radiogroup" aria-label="启动后打开的页面">
                     <button type="button" data-start="last">上次的页面</button>
-                    <button type="button" data-start="home">首页</button>
-                    <button type="button" data-start="search">搜索</button>
+                    <button type="button" data-start="home">首页（含搜索）</button>
                     <button type="button" data-start="mymusic">我的音乐</button>
                     <button type="button" data-start="downloads">下载管理</button>
                     <button type="button" data-start="library">已下载</button>

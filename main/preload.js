@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('sona', {
   bootstrap: () => invoke('app:bootstrap'),
 
   search: (platform, keyword, page = 1, limit) => invoke('search', { platform, keyword, page, limit }),
+  // v5.41：搜索词联想（首页搜索框下拉）
+  suggestSearch: (keyword, scope = 'all') => invoke('search:suggest', { keyword, scope }),
   aggregateSearch: (keyword, limit = 6) => invoke('search:aggregate', { keyword, limit }),
   // v5.21：歌单 / 专辑搜索与公开详情
   searchExt: (platform, type, keyword, page = 1, limit) => invoke('search:ext', { platform, type, keyword, page, limit }),

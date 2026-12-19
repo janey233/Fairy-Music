@@ -23,6 +23,7 @@ const { Updater } = require('./updater');
 const { LocalLibrary } = require('./local-library');
 const lyricMatch = require('./lyric-match');
 const powerampSkin = require('./poweramp-skin');
+const { suggest } = require('./suggest');
 
 app.setAppUserModelId('com.sona.music');
 // v5.25：允许渲染层在后台低内存模式主动触发 V8 垃圾回收（window.gc）
@@ -1618,6 +1619,18 @@ function registerIpc() {
     if (!kw) return ok({ list: [] });
     const list = await p.search(kw, { page, limit });
     return ok({ list });
+  });
+
+  // v5.41：搜索词联想（首页搜索框下拉）
+  h('search:suggest', async (_e, { keyword, scope = 'all' } = {}) => {
+    const kw = String(keyword || '').trim();
+    if (!kw) return ok({ list: [] });
+    try {
+      const list = await suggest(kw, scope);
+      return ok({ list });
+    } catch {
+      return ok({ list: [] });
+    }
   });
 
   h('search:aggregate', async (_e, { keyword, limit = 6 } = {}) => {
