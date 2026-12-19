@@ -87,7 +87,7 @@ jobs:
           $p = "release/notes/$env:VER.md"
           if (-not (Test-Path $p)) { "Fairy Music v$env:VER" | Set-Content $p -Encoding UTF8 }
 
-      - name: Build hotpatch + manifest
+      - name: Build update manifest (installer only)
         if: steps.gate.outputs.release == 'true'
         shell: pwsh
         env:
@@ -95,8 +95,7 @@ jobs:
           VER_TAG: ${{ steps.ver.outputs.tag }}
         run: |
           $base = "${{ github.server_url }}/${{ github.repository }}/releases/download/$env:VER_TAG"
-          # 热补丁只覆盖渲染层：min-version 取当前版本，低于该版本的旧安装会被引导去下载完整安装包
-          node tools/make-hotpatch.mjs --base-url "$base" --min-version "$env:VER"
+          node tools/make-hotpatch.mjs --installer-only --base-url "$base"
 
       - name: Publish GitHub Release
         if: steps.gate.outputs.release == 'true'
@@ -109,5 +108,4 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             dist/installer/Fairy-Music-Setup-${{ steps.ver.outputs.version }}-x64.exe
-            release/Fairy-Music-hotpatch-${{ steps.ver.outputs.version }}.zip
             release/manifest.json

@@ -1,0 +1,645 @@
+/* ==========================================================================
+   Fairy Music v5.51
+   1) 歌词页右侧音量/列表控件提高不透明度
+   2) 封面点击放大 + 下载
+   3) 一起听（液态玻璃纸杯电话图标、房间弹窗）
+   4) 多设备登录（加密配对面板）
+   ========================================================================== */
+
+/* ---------- 1. 右侧列表与音量控件：提高不透明度，背景更扎实 ---------- */
+#nowplaying .np-side-dock {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.05) 24%, rgba(255, 255, 255, 0.03) 68%, rgba(255, 255, 255, 0.08) 100%),
+    rgba(18, 20, 26, 0.86) !important;
+  border-color: rgba(255, 255, 255, 0.26) !important;
+  box-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.42),
+    0 3px 10px rgba(0, 0, 0, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(155%) !important;
+  backdrop-filter: blur(26px) saturate(155%) !important;
+}
+#nowplaying .np-queue.np-side-panel,
+#nowplaying .np-tools-panel.np-side-panel {
+  background:
+    linear-gradient(152deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.035) 30%, rgba(255, 255, 255, 0.02) 64%, rgba(255, 255, 255, 0.07) 100%),
+    rgba(15, 17, 24, 0.96) !important;
+  border-color: rgba(255, 255, 255, 0.22) !important;
+}
+
+/* ---------- 2. 歌词页封面：可点击查看 / 下载 ---------- */
+#nowplaying .np-artwrap#npArt {
+  display: block;
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: zoom-in;
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#nowplaying .np-artwrap#npArt:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 6px;
+}
+#nowplaying .np-art-open {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 6;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(14, 16, 22, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  backdrop-filter: blur(14px) saturate(150%);
+  opacity: 0;
+  transform: translateY(5px) scale(0.94);
+  transition: opacity 0.22s ease, transform 0.26s var(--ease-spring, ease);
+  pointer-events: none;
+}
+#nowplaying .np-art-open svg {
+  width: 15px;
+  height: 15px;
+}
+#nowplaying #npArt:hover .np-art-open,
+#nowplaying #npArt:focus-visible .np-art-open {
+  opacity: 1;
+  transform: none;
+}
+#nowplaying #npArt:hover .np-art-rim {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28), 0 26px 60px rgba(0, 0, 0, 0.34);
+}
+
+#coverLayer {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+}
+#coverLayer.open {
+  display: flex;
+}
+.cv-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(4, 5, 9, 0.72);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  backdrop-filter: blur(22px) saturate(140%);
+  animation: v3-fade 0.24s ease both;
+}
+.cv-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  max-width: min(90vw, 760px);
+  max-height: calc(100vh - 56px);
+  color: #fff;
+  animation: v3-dialog-in 0.34s var(--ease-spring, ease) both;
+}
+.cv-art {
+  position: relative;
+  border-radius: 24px;
+  overflow: hidden;
+  box-shadow: 0 40px 110px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.06);
+  max-width: 100%;
+  max-height: calc(100vh - 210px);
+  aspect-ratio: 1 / 1;
+}
+.cv-art img {
+  display: block;
+  width: min(62vh, 72vw, 560px);
+  max-width: 100%;
+  max-height: calc(100vh - 210px);
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+}
+.cv-meta {
+  text-align: center;
+  max-width: 560px;
+}
+.cv-title {
+  font-size: 19px;
+  font-weight: 760;
+  letter-spacing: -0.01em;
+  color: #fff;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.4);
+}
+.cv-artist {
+  margin-top: 4px;
+  font-size: 13.5px;
+  color: rgba(255, 255, 255, 0.72);
+}
+.cv-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cv-x {
+  position: absolute;
+  top: -46px;
+  right: 0;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  background: rgba(18, 20, 26, 0.56);
+  color: #fff;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+.cv-x:hover {
+  background: rgba(255, 255, 255, 0.18);
+  transform: scale(1.06);
+}
+.cv-x svg {
+  width: 16px;
+  height: 16px;
+}
+#cvSave {
+  min-width: 150px;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--accent, #3b82f6);
+  color: #fff;
+  border-color: transparent;
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--accent, #3b82f6) 42%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+}
+#cvSave:hover {
+  filter: brightness(1.07);
+}
+#cvSave:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+@media (max-width: 760px) {
+  .cv-art img { width: min(56vh, 82vw); }
+  .cv-x { top: -42px; right: 0; }
+}
+
+/* ---------- 3. 一起听：纸杯电话液态玻璃按钮 + 状态胶囊 ---------- */
+#npTogether.np-cup-btn {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.58);
+  background:
+    radial-gradient(120% 120% at 28% 10%, rgba(255, 255, 255, 0.86) 0%, rgba(255, 255, 255, 0.3) 24%, rgba(255, 255, 255, 0.05) 50%, rgba(255, 255, 255, 0) 68%),
+    linear-gradient(158deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.1) 44%, rgba(255, 255, 255, 0.04) 62%, rgba(255, 255, 255, 0.26) 100%),
+    linear-gradient(180deg, color-mix(in srgb, var(--accent, #3b82f6) 26%, transparent), color-mix(in srgb, var(--accent, #3b82f6) 10%, transparent));
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.34),
+    0 1px 2px rgba(0, 0, 0, 0.22),
+    0 0 0 1px rgba(0, 0, 0, 0.1),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.92),
+    inset 0 -2px 7px rgba(255, 255, 255, 0.24),
+    inset 0 0 14px rgba(255, 255, 255, 0.12);
+  -webkit-backdrop-filter: blur(20px) saturate(200%);
+  backdrop-filter: blur(20px) saturate(200%);
+  transition: transform 0.22s var(--ease-spring, ease), box-shadow 0.22s ease, border-color 0.22s ease, background 0.22s ease;
+}
+#npTogether.np-cup-btn::after {
+  content: "";
+  position: absolute;
+  left: 17%;
+  right: 17%;
+  top: 4%;
+  height: 38%;
+  border-radius: 50%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.68), rgba(255, 255, 255, 0));
+  pointer-events: none;
+  opacity: 0.85;
+}
+#npTogether.np-cup-btn:hover {
+  transform: translateY(-1px) scale(1.07);
+  border-color: rgba(255, 255, 255, 0.62);
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.36),
+    inset 0 1px 1px rgba(255, 255, 255, 0.86),
+    inset 0 -2px 8px rgba(255, 255, 255, 0.18),
+    0 0 0 1px color-mix(in srgb, var(--accent, #3b82f6) 35%, transparent);
+}
+#npTogether.np-cup-btn:active {
+  transform: scale(0.94);
+}
+#npTogether.np-cup-btn svg {
+  position: relative;
+  z-index: 1;
+  width: 22px;
+  height: 22px;
+  filter: drop-shadow(0 1.5px 2.5px rgba(0, 0, 0, 0.42));
+}
+#npTogether.np-cup-btn.is-on {
+  border-color: color-mix(in srgb, var(--accent, #3b82f6) 62%, #fff 20%);
+  box-shadow:
+    0 8px 26px color-mix(in srgb, var(--accent, #3b82f6) 40%, transparent),
+    inset 0 1px 1px rgba(255, 255, 255, 0.8),
+    inset 0 -2px 8px rgba(255, 255, 255, 0.2);
+}
+#npTogether.np-cup-btn.is-on::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--accent, #3b82f6) 58%, transparent);
+  animation: tg-pulse 2.2s ease-out infinite;
+  pointer-events: none;
+}
+@keyframes tg-pulse {
+  0% { opacity: 0.65; transform: scale(0.9); }
+  70% { opacity: 0; transform: scale(1.28); }
+  100% { opacity: 0; transform: scale(1.28); }
+}
+
+#npTogetherChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 3px 10px 3px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent, #3b82f6) 38%, rgba(255, 255, 255, 0.18));
+  background: color-mix(in srgb, var(--accent, #3b82f6) 16%, rgba(15, 17, 24, 0.46));
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  backdrop-filter: blur(12px) saturate(150%);
+  width: fit-content;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+#npTogetherChip[hidden] { display: none; }
+#sideTogether.is-on {
+  color: var(--accent, #fa2d48);
+  background: color-mix(in srgb, var(--accent, #fa2d48) 14%, transparent);
+}
+#sideTogether.is-on .nav-ic { color: var(--accent, #fa2d48); }
+#npTogetherChip:hover { transform: translateY(-1px); background: color-mix(in srgb, var(--accent, #3b82f6) 26%, rgba(15, 17, 24, 0.5)); }
+#npTogetherChip svg { width: 13px; height: 13px; }
+#npTogetherChip i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #3ddc84;
+  box-shadow: 0 0 8px #3ddc84;
+  flex: none;
+}
+
+#togetherLayer {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+}
+#togetherLayer.open { display: flex; }
+.tg-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(4, 5, 10, 0.52);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  backdrop-filter: blur(18px) saturate(135%);
+  animation: v3-fade 0.24s ease both;
+}
+.tg-dialog {
+  position: relative;
+  width: min(460px, 100%);
+  max-height: calc(100vh - 60px);
+  overflow-y: auto;
+  padding: 20px 24px 22px;
+  border-radius: 28px;
+  color: var(--text);
+  background: var(--menu-bg);
+  border: 1px solid var(--menu-stroke);
+  box-shadow: var(--shadow-lg), inset 0 1px 0 var(--hi);
+  -webkit-backdrop-filter: blur(52px) saturate(190%);
+  backdrop-filter: blur(52px) saturate(190%);
+  animation: v3-dialog-in 0.36s var(--ease-spring, ease) both;
+}
+html[data-theme="light"] .tg-dialog {
+  background: rgba(252, 252, 255, 0.94);
+  border-color: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 32px 84px rgba(48, 26, 70, 0.28), 0 0 0 1px rgba(90, 60, 120, 0.08), inset 0 1px 0 #ffffff;
+}
+.tg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.tg-head-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 17px;
+  font-weight: 760;
+  letter-spacing: -0.02em;
+}
+.tg-head-ic {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  color: #fff;
+  background: linear-gradient(155deg, color-mix(in srgb, var(--accent) 80%, #fff 12%), color-mix(in srgb, var(--accent) 72%, #000 18%));
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 34%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+.tg-head-ic svg { width: 17px; height: 17px; }
+.tg-x {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+.tg-x:hover { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+.tg-x svg { width: 16px; height: 16px; }
+.tg-lead {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--text-2);
+}
+.tg-block {
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
+  background: color-mix(in srgb, var(--text) 4.5%, transparent);
+}
+.tg-block + .tg-block { margin-top: 10px; }
+.tg-block-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 9px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+.tg-block-title svg { width: 15px; height: 15px; color: var(--accent); }
+.tg-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 6px 0 4px;
+}
+.tg-code {
+  font-family: "SF Mono", "Cascadia Mono", Consolas, monospace;
+  font-size: 34px;
+  font-weight: 760;
+  letter-spacing: 0.22em;
+  padding-left: 0.22em;
+  color: var(--text);
+  user-select: all;
+}
+.tg-copy {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.tg-copy:hover { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 42%, transparent); }
+.tg-copy svg { width: 15px; height: 15px; }
+.tg-status {
+  margin-top: 8px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+  min-height: 20px;
+}
+.tg-status.ok { color: #1c9e5b; }
+html[data-theme="dark"] .tg-status.ok { color: #56d896; }
+.tg-status.err { color: #d3445a; }
+html[data-theme="dark"] .tg-status.err { color: #ff7d8d; }
+.tg-input-row {
+  display: flex;
+  gap: 8px;
+}
+.tg-code-input {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  color: var(--text);
+  font-family: "SF Mono", "Cascadia Mono", Consolas, monospace;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.tg-code-input::placeholder { color: var(--text-3, color-mix(in srgb, var(--text) 38%, transparent)); font-size: 13px; letter-spacing: 0.08em; }
+.tg-code-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.tg-btn {
+  height: 42px;
+  padding: 0 18px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.18s ease, filter 0.2s ease, background 0.2s ease;
+}
+.tg-btn:active { transform: scale(0.97); }
+.tg-btn:disabled { opacity: 0.55; cursor: default; }
+.tg-btn-primary {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 30%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+.tg-btn-primary:hover:not(:disabled) { filter: brightness(1.06); }
+.tg-btn-ghost {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border-color: color-mix(in srgb, var(--text) 12%, transparent);
+  color: var(--text);
+}
+.tg-btn-ghost:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.tg-btn-danger {
+  background: color-mix(in srgb, #e0435c 12%, transparent);
+  border-color: color-mix(in srgb, #e0435c 28%, transparent);
+  color: #d84056;
+}
+html[data-theme="dark"] .tg-btn-danger { color: #ff8c9a; }
+.tg-now {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+}
+.tg-now img {
+  width: 52px;
+  height: 52px;
+  border-radius: 11px;
+  object-fit: cover;
+  flex: none;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.tg-now-main { min-width: 0; flex: 1; }
+.tg-now-title { font-size: 13.5px; font-weight: 720; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tg-now-sub { margin-top: 3px; font-size: 11.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tg-now-live {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--accent);
+}
+.tg-now-live i { width: 6px; height: 6px; border-radius: 50%; background: #3ddc84; box-shadow: 0 0 8px #3ddc84; }
+.tg-foot {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.tg-hint { font-size: 11.5px; color: var(--text-3, var(--text-2)); line-height: 1.5; flex: 1; min-width: 160px; }
+.tg-waiting {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 10px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.tg-waiting svg { width: 17px; height: 17px; color: var(--accent); }
+.tg-pulse-dot { display: inline-flex; gap: 4px; }
+.tg-pulse-dot i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); animation: tg-bounce 1.1s infinite ease-in-out; }
+.tg-pulse-dot i:nth-child(2) { animation-delay: 0.15s; }
+.tg-pulse-dot i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes tg-bounce { 0%, 80%, 100% { opacity: 0.3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+
+/* ---------- 4. 多设备登录（加密配对） ---------- */
+.acct-devices-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.pair-box {
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+  background: color-mix(in srgb, var(--text) 4.5%, transparent);
+}
+.pair-code-lg {
+  text-align: center;
+  font-family: "SF Mono", "Cascadia Mono", Consolas, monospace;
+  font-size: 32px;
+  font-weight: 760;
+  letter-spacing: 0.22em;
+  padding: 4px 0 2px 0.22em;
+  color: var(--text);
+  user-select: all;
+}
+.pair-wait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.pair-steps {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--text-2);
+}
+.pair-steps li::marker { color: var(--accent); font-weight: 700; }
+.pair-field {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.pair-input {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  color: var(--text);
+  font-family: "SF Mono", "Cascadia Mono", Consolas, monospace;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  outline: none;
+}
+.pair-input::placeholder { font-size: 13px; letter-spacing: 0.08em; color: var(--text-3, color-mix(in srgb, var(--text) 38%, transparent)); }
+.pair-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.pair-note {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  font-size: 11.8px;
+  line-height: 1.6;
+  color: var(--text-2);
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.pair-note svg { width: 15px; height: 15px; flex: none; margin-top: 1px; color: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  #npTogether.np-cup-btn.is-on::before,
+  .tg-pulse-dot i { animation: none; }
+}

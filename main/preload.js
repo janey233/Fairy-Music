@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('sona', {
   getComments: (platform, song, opts) => invoke('song:comments', { platform, song, ...(opts || {}) }),
   resolveStream: (song) => invoke('stream:resolve', song),
   getLyric: (song) => invoke('lyric', song),
+  saveCover: (payload) => invoke('cover:save', payload),
   annotateLyric: (lines, mode) => invoke('lyric:annotate', { lines, mode }),
 
   downloads: {
@@ -111,7 +112,8 @@ contextBridge.exposeInMainWorld('sona', {
     playlists: (platform) => invoke('account:playlists', platform),
     playlistSongs: (platform, id, opts) => invoke('account:playlistSongs', platform, id, opts),
     prefetchPlaylist: (platform, id) => invoke('account:prefetchPlaylist', platform, id),
-    playlistPreview: (platform, id, limit) => invoke('account:playlistPreview', platform, id, limit || 2),
+    playlistPreview: (platform, id, limit, cover) => invoke('account:playlistPreview', platform, id, limit || 2, cover || ''),
+    exportCredential: (platform) => invoke('account:exportCredential', platform),
     dailyRecommend: (platform, opts) => invoke('account:dailyRecommend', platform, opts),
     radio: (platform, opts) => invoke('account:radio', platform, opts),
     likeStatus: (platform, song) => invoke('account:likeStatus', platform, song),

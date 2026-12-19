@@ -2,7 +2,7 @@
 <html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:*; media-src 'self' blob: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-eval'; connect-src 'self' http://127.0.0.1:*">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:*; media-src 'self' blob: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-eval'; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* wss://0.peerjs.com https://0.peerjs.com">
   <title>Fairy Music</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="glass.css">
@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="v548.css">
 <link rel="stylesheet" href="v549.css">
 <link rel="stylesheet" href="v550.css">
+<link rel="stylesheet" href="v551.css">
 </head>
 <body>
   <!-- 手绘笔触滤镜：给图标加一点铅笔抖动的边缘 -->
@@ -88,6 +89,9 @@
       <nav class="nav" id="nav" aria-label="主导航"></nav>
 
       <div class="sidebar-foot">
+        <button class="nav-item" id="sideTogether" type="button" title="一起听（纸杯电话）">
+          <span class="nav-ic" data-icon="cupPhone"></span><span>一起听</span>
+        </button>
         <button class="nav-item" data-route="settings">
           <span class="nav-ic" data-icon="settings"></span><span>设置</span>
         </button>
@@ -998,10 +1002,11 @@
     <div class="np-layout">
       <div class="np-left">
         <div class="np-art-col">
-          <div class="np-artwrap" id="npArt">
+          <button class="np-artwrap" id="npArt" type="button" title="点击查看 / 下载封面" aria-label="查看歌曲封面">
             <img id="npCover" alt="" draggable="false">
             <div class="np-art-rim" aria-hidden="true"></div>
-          </div>
+            <span class="np-art-open" aria-hidden="true"></span>
+          </button>
           <div class="np-art-shadow" aria-hidden="true"></div>
         </div>
         <div class="np-info">
@@ -1011,6 +1016,7 @@
             <div id="npAlbum" class="np-album"></div>
             <!-- v5.46：独占直通状态移至歌曲信息下方；开启时主题色，未开启时灰色 -->
             <span class="np-exclusive" id="npExclusive" hidden></span>
+            <button class="np-together-chip" id="npTogetherChip" type="button" hidden title="一起听房间"></button>
           </div>
           <div class="np-progress">
             <input type="range" class="range range-light" id="npSeek" min="0" max="1000" value="0" aria-label="播放进度">
@@ -1030,6 +1036,7 @@
               <button id="npDownload" data-icon="download" title="下载"></button>
               <button id="npToolsBtn" class="np-tools-btn" type="button" title="歌词调节" aria-label="歌词调节" aria-pressed="false" aria-expanded="false" aria-controls="npToolsPanel" data-icon="sliders"></button>
               <button id="npInfo" class="np-info-btn" data-icon="info" title="歌曲信息"></button>
+              <button id="npTogether" class="np-cup-btn" type="button" title="一起听（纸杯电话）" aria-label="一起听" data-icon="cupPhone"></button>
             </div>
             <span class="np-extra-div" aria-hidden="true"></span>
             <button id="npQuality" class="np-quality" title="音质"></button>
@@ -1157,6 +1164,34 @@
     <div class="acct-dialog" id="acctDialog" role="dialog" aria-modal="true"></div>
   </div>
 
+  <!-- v5.51：一起听（纸杯电话） -->
+  <div id="togetherLayer" aria-hidden="true">
+    <div class="tg-backdrop" id="tgBackdrop"></div>
+    <div class="tg-dialog" id="tgDialog" role="dialog" aria-modal="true" aria-label="一起听">
+      <div class="tg-head">
+        <div class="tg-head-title"><span class="tg-head-ic" id="tgHeadIc"></span><span>一起听</span></div>
+        <button class="tg-x" id="tgX" type="button" title="关闭" data-icon="close"></button>
+      </div>
+      <div class="tg-body" id="tgBody"></div>
+    </div>
+  </div>
+
+  <!-- v5.51：歌词页封面查看 / 下载 -->
+  <div id="coverLayer" aria-hidden="true">
+    <div class="cv-backdrop" id="cvBackdrop"></div>
+    <div class="cv-dialog" id="cvDialog" role="dialog" aria-modal="true" aria-label="歌曲封面">
+      <button class="cv-x" id="cvX" type="button" title="关闭" data-icon="close"></button>
+      <div class="cv-art"><img id="cvImg" alt="" draggable="false"></div>
+      <div class="cv-meta">
+        <div class="cv-title" id="cvTitle">—</div>
+        <div class="cv-artist" id="cvArtist">—</div>
+      </div>
+      <div class="cv-actions">
+        <button class="btn cv-save" id="cvSave" type="button" data-icon="download">下载封面</button>
+      </div>
+    </div>
+  </div>
+
   <!-- v5.32：下载前选择音质与格式（音质 × 格式 不匹配的选项置灰） -->
   <div id="dlPickLayer" aria-hidden="true">
     <div class="dlp-backdrop" id="dlpBackdrop"></div>
@@ -1253,6 +1288,7 @@
   <div id="toastLayer"></div>
 
   <script src="js/vendor/qrcode.js"></script>
+  <script src="js/vendor/peerjs.min.js"></script>
   <script src="js/icons.js"></script>
   <script src="js/util.js"></script>
   <script src="js/engine.js"></script>

@@ -1279,6 +1279,8 @@ function createWindow() {
       sandbox: false,
       spellcheck: false,
       backgroundThrottling: false,
+      // v5.51：一起听听众端远程音频流无需再次手势即可播放
+      autoplayPolicy: 'no-user-gesture-required',
     },
   };
   win = new BrowserWindow(opts);
@@ -1976,7 +1978,31 @@ function registerIpc() {
   h('account:playlistSongs', async (_e, platform, id, opts) => ok(await accounts.playlistSongs(platform, id, opts || {})));
   h('account:prefetchPlaylist', async (_e, platform, id) => ok({ cached: await accounts.prefetchPlaylistSongs(platform, id) }));
   // v5.50：歌单卡片后层歌曲封面预览
-  h('account:playlistPreview', async (_e, platform, id, limit) => ok(await accounts.playlistPreview(platform, id, limit || 2)));
+  h('account:playlistPreview', async (_e, platform, id, limit, cover) => ok(await accounts.playlistPreview(platform, id, limit || 2, cover || '')));
+  h('account:exportCredential', (_e, platform) => ok(accounts.exportCredential(platform)));
+  h('cover:save', async (e, payload = {}) => {
+    try {
+      const url = String(payload.url || '');
+      if (!/^https?:\/\//i.test(url)) return fail(new Error('没有可下载的封面'));
+      const platform = String(payload.platform || '');
+      const referer = platform === 'netease' ? 'https://music.163.com/' : platform === 'qq' ? 'https://y.qq.com/' : platform === 'bilibili' ? 'https://www.bilibili.com/' : platform === 'kugou' ? 'https://www.kugou.com/' : '';
+      const item = await streamServer.fetchImage(`${url}|${referer}`, url, referer);
+      const ext = item.type === 'image/png' ? '.png' : item.type === 'image/webp' ? '.webp' : item.type === 'image/gif' ? '.gif' : '.jpg';
+      const rawName = `${payload.artist ? String(payload.artist) + ' - ' : ''}${payload.title || '歌曲封面'}`;
+      const base = rawName.replace(/[\\/:*?"<>|\r\n]+/g, '_').trim().slice(0, 90) || '歌曲封面';
+      const win = BrowserWindow.fromWebContents(e.sender) || mainWindow;
+      const r = await dialog.showSaveDialog(win, {
+        title: '保存歌曲封面',
+        defaultPath: path.join(app.getPath('pictures'), `${base}${ext}`),
+        filters: [{ name: '图片', extensions: [ext.slice(1)] }],
+      });
+      if (r.canceled || !r.filePath) return ok({ canceled: true });
+      await fsp.writeFile(r.filePath, item.buf);
+      return ok({ saved: true, path: r.filePath });
+    } catch (err) {
+      return fail(err);
+    }
+  });
   h('account:dailyRecommend', async (_e, platform, opts) => ok(await accounts.dailyRecommend(platform, opts || {})));
   h('account:radio', async (_e, platform, opts) => ok(await accounts.radio(platform, opts || {})));
   // v5.33：首页聚合（每日推荐 / 私人雷达 / 雷达歌单 / 为你推荐）与搜索页猜你喜欢

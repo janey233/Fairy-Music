@@ -152,6 +152,8 @@ class Accounts {
     // v5.50：歌单卡片后层歌曲封面预览（只缓存封面 URL，轻量）
     this._plPreviewCache = new Map();
     this._plPreviewInflight = new Map();
+    // v5.51：封面缩略图签名缓存（8×8 缩略图，用于识别同系列 / 几乎相同的封面）
+    this._coverSigCache = new Map();
     this._refreshNeteaseProfileSoon();
   }
 
@@ -581,6 +583,15 @@ class Accounts {
     throw new Error('不支持的平台');
   }
 
+  /** v5.51：多设备登录——导出当前平台的本机凭证（只在渲染层加密后经 P2P 发给已配对的新设备，不显示、不上传服务器） */
+  exportCredential(platform) {
+    if (!ALL_PLATFORMS.includes(platform)) throw new Error('不支持的平台');
+    if (platform === 'apple') throw new Error('Apple Music 为免凭证模式，直接在新设备启用即可');
+    const a = this._all()[platform];
+    if (!a || !a.loggedIn || !a.cookie) throw new Error('请先登录该平台账号');
+    return { platform, cookie: a.cookie };
+  }
+
   logout(platform) {
     this._remove(platform);
     return { ok: true, accounts: this.status() };
@@ -671,17 +682,133 @@ class Accounts {
     }
   }
 
-  /* v5.50：歌单卡片预览——只取歌单最前面几首歌的封面（不含完整歌曲列表，尽量轻量） */
-  _previewCoversFromSongs(songs, limit) {
+  /* v5.50：歌单卡片预览——只取歌单最前面几首歌的封面（不含完整歌曲列表，尽量轻量）
+     v5.51：按归一化 URL 去重，并最多取 fetchLimit 张候选交给感知去重挑选 */
+  _previewCoverKey(url) {
+    if (!url || typeof url !== 'string') return '';
+    let s = url.trim().toLowerCase();
+    try { s = new URL(s, 'https://local.invalid').pathname || ''; } catch { /* keep raw */ }
+    s = s.split(/[?#]/)[0];
+    s = s.replace(/t002r\d+x\d+m000/g, 't002rm000').replace(/r\d+x\d+m000/g, 'rm000');
+    if (s.includes('/bfs/')) s = s.replace(/@[^/]*$/, '');
+    return s;
+  }
+
+  _previewCoversFromSongs(songs, limit, scanLimit = 0) {
     const out = [];
     const seen = new Set();
+    let scanned = 0;
     for (const s of songs || []) {
+      if (scanLimit && scanned++ >= scanLimit) break;
       const c = s && s.cover;
-      if (!c || typeof c !== 'string' || seen.has(c) || /placeholder/i.test(c)) continue;
-      seen.add(c);
+      if (!c || typeof c !== 'string' || /placeholder/i.test(c)) continue;
+      const k = this._previewCoverKey(c) || c;
+      if (seen.has(k)) continue;
+      seen.add(k);
       out.push(c);
       if (out.length >= limit) break;
     }
+    return out;
+  }
+
+  /** 把封面缩略为 120px 左右的小图并采样 8×8 调色板；用于判断两张封面是否“看起来是同一张/同系列” */
+  _thumbUrlForCover(url) {
+    const s = String(url || '');
+    if (/music\.126\.net\//i.test(s)) {
+      if (/[?&]param=/i.test(s)) return s.replace(/([?&]param=)[^&]*/i, (_m, p1) => `${p1}120y120`);
+      return s + (s.includes('?') ? '&' : '?') + 'param=120y120';
+    }
+    if (/y\.qq\.com\/music\/photo_new|qq\.com\/music\/photo/i.test(s)) return s.replace(/R\d+x\d+/i, 'R90x90');
+    return s;
+  }
+
+  async _coverSig(url) {
+    if (!url) return null;
+    const key = this._previewCoverKey(url) || url;
+    const hit = this._coverSigCache.get(key);
+    if (hit && Date.now() - hit.ts < 30 * 60 * 1000) return hit.sig;
+    let sig = null;
+    try {
+      let nativeImage = null;
+      try { nativeImage = require('electron').nativeImage; } catch { nativeImage = null; }
+      if (nativeImage) {
+        const headers = { 'User-Agent': DEFAULT_UA, Accept: 'image/*,*/*;q=0.8' };
+        if (/music\.126\.net|163\.com/i.test(url)) headers.Referer = 'https://music.163.com/';
+        else if (/qq\.com/i.test(url)) headers.Referer = 'https://y.qq.com/';
+        else if (/bilibili|hdslb/i.test(url)) headers.Referer = 'https://www.bilibili.com/';
+        else if (/kugou/i.test(url)) headers.Referer = 'https://www.kugou.com/';
+        const res = await fetch(this._thumbUrlForCover(url), { headers, signal: AbortSignal.timeout(3200), redirect: 'follow' });
+        if (res.ok) {
+          const buf = Buffer.from(await res.arrayBuffer());
+          const img = nativeImage.createFromBuffer(buf);
+          if (!img.isEmpty()) {
+            const small = img.resize({ width: 8, height: 8, quality: 'good' });
+            const size = small.getSize();
+            if (size.width === 8 && size.height === 8) {
+              const bmp = small.toBitmap(); // BGRA, 8×8
+              const rgb = new Array(64 * 3);
+              const gray = new Array(64);
+              let gsum = 0;
+              for (let i = 0; i < 64; i++) {
+                const b = bmp[i * 4], g = bmp[i * 4 + 1], r = bmp[i * 4 + 2];
+                rgb[i * 3] = r; rgb[i * 3 + 1] = g; rgb[i * 3 + 2] = b;
+                const y = r * 0.299 + g * 0.587 + b * 0.114;
+                gray[i] = y; gsum += y;
+              }
+              const mean = gsum / 64;
+              sig = { rgb, gray: gray.map((v) => v - mean) };
+            }
+          }
+        }
+      }
+    } catch { sig = null; }
+    this._coverSigCache.set(key, { ts: Date.now(), sig });
+    if (this._coverSigCache.size > 500) this._coverSigCache.delete(this._coverSigCache.keys().next().value);
+    return sig;
+  }
+
+  _coverSigSimilar(a, b) {
+    if (!a || !b) return false;
+    let cm = 0, lm = 0;
+    for (let i = 0; i < 192; i++) cm += Math.abs(a.rgb[i] - b.rgb[i]);
+    cm /= 192;
+    for (let i = 0; i < 64; i++) lm += Math.abs(a.gray[i] - b.gray[i]);
+    lm /= 64;
+    // 色调与版式都很接近（如两张同系列 Soundtracks 封面）就视为重复，跳过
+    return cm < 36 && lm < 46;
+  }
+
+  /** 从候选封面前后挑选最多 want 张：既按 URL 去重，也跳过与歌单封面 / 已选封面视觉上几乎相同的图 */
+  async _pickPreviewCovers(candidates, plCover, want) {
+    const list = [];
+    const seen = new Set();
+    for (const c of candidates || []) {
+      if (!c || typeof c !== 'string') continue;
+      const k = this._previewCoverKey(c) || c;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      list.push(c);
+      if (list.length >= 16) break;
+    }
+    if (!list.length) return [];
+    const plKey = this._previewCoverKey(plCover);
+    const targets = [plCover || '', ...list];
+    const sigs = await Promise.all(targets.map((u) => this._coverSig(u)));
+    const plSig = sigs[0] || null;
+    const out = [];
+    const pickedSigs = [];
+    for (let i = 0; i < list.length && out.length < want; i++) {
+      const c = list[i];
+      const k = this._previewCoverKey(c);
+      const cs = sigs[i + 1];
+      const sameAsPl = plKey && k === plKey;
+      if (!sameAsPl && plSig && cs && this._coverSigSimilar(cs, plSig)) continue;
+      if (cs && pickedSigs.some((ps) => this._coverSigSimilar(cs, ps))) continue;
+      out.push(c);
+      if (cs) pickedSigs.push(cs);
+    }
+    // 极端情况下（全部封面都被判定相似）退回 URL 去重结果，至少保证有封面可显示
+    if (!out.length) return list.slice(0, want);
     return out;
   }
 
@@ -694,47 +821,51 @@ class Accounts {
     const pl = (j && j.playlist) || {};
     const tracks = Array.isArray(pl.tracks) ? pl.tracks.filter(Boolean) : [];
     if (tracks.length) return tracks.map(mapNetease);
-    const ids = (pl.trackIds || []).slice(0, n).map((t) => t && t.id).filter(Boolean);
+    const ids = (pl.trackIds || []).slice(0, Math.max(n, 20)).map((t) => t && t.id).filter(Boolean);
     if (!ids.length) return [];
     const extra = await weapi('/v3/song/detail', { c: JSON.stringify(ids.map((x) => ({ id: x }))) }, a.cookie);
     return (extra.songs || []).map(mapNetease);
   }
 
-  async playlistPreview(platform, id, limit = 2) {
+  async playlistPreview(platform, id, limit = 2, plCover = '') {
     const n = Math.min(6, Math.max(1, parseInt(limit, 10) || 2));
     const uid = this._uid(platform);
-    const key = `pv:${platform}:${uid}:${String(id)}:${n}`;
+    const coverKey = crypto.createHash('sha1').update(String(plCover || '')).digest('hex').slice(0, 10);
+    const key = `pv2:${platform}:${uid}:${String(id)}:${n}:${coverKey}`;
     const hit = this._plPreviewCache.get(key);
     if (hit && Date.now() - hit.ts < 10 * 60 * 1000) return { covers: hit.covers };
     const inflight = this._plPreviewInflight.get(key);
     if (inflight) return inflight;
 
     const run = (async () => {
-      let covers = [];
+      let candidates = [];
       // 已有完整歌单缓存（刚打开过 / 后台预热过）直接复用，不再发网络请求
       const pfx = `${platform}:${uid}:${String(id)}:`;
+      const fetchN = Math.min(18, Math.max(n * 3, 10));
       for (const [k, v] of this._plCache) {
         if (!k.startsWith(pfx)) continue;
         if (Date.now() - v.ts > 10 * 60 * 1000) continue;
-        covers = this._previewCoversFromSongs((v.data && v.data.songs) || [], n);
-        if (covers.length) break;
+        candidates = this._previewCoversFromSongs((v.data && v.data.songs) || [], fetchN, 80);
+        if (candidates.length) break;
       }
-      if (!covers.length) {
+      if (!candidates.length) {
         try {
           let songs = [];
-          if (platform === 'netease') songs = await this._nePlaylistPreviewSongs(id, n);
+          if (platform === 'netease') songs = await this._nePlaylistPreviewSongs(id, fetchN);
           else if (platform === 'bilibili') songs = ((await this._biliPlaylistSongs(id, { page: 1 })) || {}).songs || [];
-          else if (platform === 'qq') songs = ((await this._qqPlaylistSongs(id, { limit: n })) || {}).songs || [];
-          else if (platform === 'kugou') songs = ((await this._kugouPlaylistSongs(id, { page: 1, pageSize: n })) || {}).songs || [];
-          else if (platform === 'qishui') songs = ((await this._qishuiPlaylistSongs(id, { page: 1, pageSize: n })) || {}).songs || [];
-          else if (platform === 'youtube') songs = ((await this._youtubePlaylistSongs(id, { page: 1, pageSize: n })) || {}).songs || [];
-          else if (platform === 'spotify') songs = ((await this._spotifyPlaylistSongs(id, { page: 1, pageSize: n })) || {}).songs || [];
+          else if (platform === 'qq') songs = ((await this._qqPlaylistSongs(id, { limit: fetchN })) || {}).songs || [];
+          else if (platform === 'kugou') songs = ((await this._kugouPlaylistSongs(id, { page: 1, pageSize: fetchN })) || {}).songs || [];
+          else if (platform === 'qishui') songs = ((await this._qishuiPlaylistSongs(id, { page: 1, pageSize: fetchN })) || {}).songs || [];
+          else if (platform === 'youtube') songs = ((await this._youtubePlaylistSongs(id, { page: 1, pageSize: fetchN })) || {}).songs || [];
+          else if (platform === 'spotify') songs = ((await this._spotifyPlaylistSongs(id, { page: 1, pageSize: fetchN })) || {}).songs || [];
           else if (platform === 'apple') songs = ((await this._applePlaylistSongs(id)) || {}).songs || [];
-          covers = this._previewCoversFromSongs(songs, n);
+          candidates = this._previewCoversFromSongs(songs, fetchN, 80);
         } catch {
-          covers = [];
+          candidates = [];
         }
       }
+      let covers = [];
+      try { covers = await this._pickPreviewCovers(candidates, plCover, n); } catch { covers = candidates.slice(0, n); }
       this._plPreviewCache.set(key, { ts: Date.now(), covers });
       while (this._plPreviewCache.size > 120) this._plPreviewCache.delete(this._plPreviewCache.keys().next().value);
       return { covers };

@@ -63,6 +63,7 @@ const INCLUDE = [
   'v548.css',
   'v549.css',
   'v550.css',
+  'v551.css',
   'desktop-lyrics.css',
   'tray-panel.css',
   'tray-panel.js',
@@ -91,8 +92,50 @@ function makeZip(stageDir, zipPath) {
   }
 }
 
+const installerOnly = hasFlag('installer-only');
+
 async function main() {
   await fsp.mkdir(outDir, { recursive: true });
+
+  // 完整安装包（同目录 dist/installer 下按版本号找）
+  let installerName = '';
+  let installerSha = '';
+  let installerSize = 0;
+  const setupDir = path.join(ROOT, 'dist', 'installer');
+  const candidates = [
+    arg('installer', ''),
+    path.join(setupDir, `Fairy-Music-Setup-${version}-x64.exe`),
+  ].filter(Boolean);
+  for (const c of candidates) {
+    if (fs.existsSync(c)) {
+      installerName = path.basename(c);
+      installerSha = await sha256File(c);
+      installerSize = (await fsp.stat(c)).size;
+      break;
+    }
+  }
+
+  const abs = (name) => (baseUrl ? `${baseUrl}/${name}` : name);
+
+  // v5.51：发布资源精简为「安装包 + manifest.json」；保留 --installer-only 供默认发版使用
+  if (installerOnly) {
+    if (!installerName) throw new Error(`未找到安装包 dist/installer/Fairy-Music-Setup-${version}-x64.exe`);
+    const manifest = {
+      version,
+      notes,
+      publishedAt,
+      installerUrl: abs(installerName),
+      installerSha256: installerSha,
+      installerSize,
+    };
+    const manifestPath = path.join(outDir, 'manifest.json');
+    await fsp.writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+    console.log(`✔ 安装包：${installerName}  (${(installerSize / 1048576).toFixed(2)} MB, sha256 ${installerSha.slice(0, 12)}…)`);
+    console.log(`✔ 清单  ：${path.relative(ROOT, manifestPath)}（仅安装包更新）`);
+    if (!hasFlag('quiet')) console.log(JSON.stringify(manifest, null, 2));
+    return;
+  }
+
   const stage = path.join(outDir, '.stage-hotpatch');
   await fsp.rm(stage, { recursive: true, force: true });
   await fsp.mkdir(stage, { recursive: true });
@@ -119,25 +162,6 @@ async function main() {
 
   const [sha256, stat] = await Promise.all([sha256File(zipPath), fsp.stat(zipPath)]);
 
-  // 完整安装包（同目录 dist/installer 下按版本号找）
-  let installerName = '';
-  let installerSha = '';
-  let installerSize = 0;
-  const setupDir = path.join(ROOT, 'dist', 'installer');
-  const candidates = [
-    arg('installer', ''),
-    path.join(setupDir, `Fairy-Music-Setup-${version}-x64.exe`),
-  ].filter(Boolean);
-  for (const c of candidates) {
-    if (fs.existsSync(c)) {
-      installerName = path.basename(c);
-      installerSha = await sha256File(c);
-      installerSize = (await fsp.stat(c)).size;
-      break;
-    }
-  }
-
-  const abs = (name) => (baseUrl ? `${baseUrl}/${name}` : name);
   const manifest = {
     version,
     notes,

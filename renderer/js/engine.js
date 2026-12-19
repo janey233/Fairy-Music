@@ -77,6 +77,8 @@
     wetGain: null,
     master: null,
     analyser: null,
+    // v5.51：一起听 —— 限幅后的干声（不受本机音量影响）分流到 WebRTC 音频流
+    streamDest: null,
     freq: null,
     failed: false,
     gain: 0.85,
@@ -176,6 +178,14 @@
         // 输出
         master.connect(analyser);
         analyser.connect(ctx.destination);
+        // v5.51：一起听音频分流（限幅后、本机音量前），平时禁用轨道避免额外编码开销
+        let streamDest = null;
+        try {
+          streamDest = ctx.createMediaStreamDestination();
+          limiter.connect(streamDest);
+          const track = streamDest.stream.getAudioTracks()[0];
+          if (track) track.enabled = false;
+        } catch { streamDest = null; }
 
         Engine.ctx = ctx;
         Engine.src = src;
@@ -196,6 +206,7 @@
         Engine.wetGain = wetGain;
         Engine.master = master;
         Engine.analyser = analyser;
+        Engine.streamDest = streamDest;
         Engine.freq = new Uint8Array(analyser.frequencyBinCount);
         Engine.applyEq();
         Engine.applyGain();
@@ -212,6 +223,14 @@
       if (Engine.ctx && Engine.ctx.state === 'suspended') {
         Engine.ctx.resume().catch(() => {});
       }
+    },
+
+    /** 一起听：开启 / 关闭音频流捕获；返回 MediaStream（已开启时） */
+    captureStream(enabled) {
+      if (!Engine.streamDest) return null;
+      const track = Engine.streamDest.stream.getAudioTracks()[0];
+      if (track) track.enabled = !!enabled;
+      return enabled ? Engine.streamDest.stream : null;
     },
 
     /** 读取实时频谱（无音频图 / 独占输出时返回 null，由可视化层改用律动模拟） */

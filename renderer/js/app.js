@@ -261,6 +261,12 @@
     npOpen: false,
     queueOpen: false,
     npToolsPanelOpen: false,
+    /* v5.51：一起听（host 房主 / guest 听众） */
+    together: { role: '', room: '', peer: null, conn: null, call: null, audio: null, silentCtx: null, state: null, recvAt: 0, status: '', connected: false, tick: 0, broadcast: 0, busy: false },
+    /* v5.51：封面查看器 */
+    coverViewer: { open: false },
+    /* v5.51：多设备登录配对 */
+    pairing: { role: '', code: '', peer: null, conn: null, timer: 0, tick: 0, status: '', type: '', platform: '', busy: false },
   };
 
   const audio = new Audio();
@@ -424,6 +430,14 @@
     return state.muted ? 0 : clamp01(state.settings.volume);
   }
   function currentPos() {
+    // v5.51：一起听听众端 —— 按房主广播的位置 + 本地经过时间推进
+    if (state.together.role === 'guest' && state.together.state) {
+      const ts = state.together.state;
+      const base = Number(ts.position) || 0;
+      const extra = ts.playing ? Math.max(0, (Date.now() - (state.together.recvAt || Date.now())) / 1000) : 0;
+      const dur = state.duration || Number(ts.duration) || 0;
+      return dur > 0 ? Math.max(0, Math.min(dur, base + extra)) : Math.max(0, base + extra);
+    }
     return state.exclusiveActive ? state.currentTime || 0 : audio.currentTime || 0;
   }
   function ensureEngine() {
@@ -444,6 +458,10 @@
   function applyVolume() {
     pushEngineState();
     if (state.exclusiveActive) api.audio.exclusiveControl('volume', effectiveVolume()).catch(() => {});
+    // v5.51：一起听听众端远程音频跟随本机音量
+    try {
+      if (state.together.audio) state.together.audio.volume = effectiveVolume();
+    } catch { /* ignore */ }
     updateVolumeUI();
     try { pushTrayState(true); } catch { /* ignore */ }
   }
@@ -3457,6 +3475,8 @@
     if (window.FairyPlugins && typeof window.FairyPlugins.emit === 'function') {
       window.FairyPlugins.emit('state', { playing: !!(state.isPlaying && !state.loading) });
     }
+    // v5.51：房主播放状态变化立即同步给一起听好友
+    if (state.together.role === 'host') { try { tgBroadcastSoon(); } catch { /* ignore */ } }
   }
 
   /* 队列面板已打开时只移动 current 标记与迷你均衡器，不重建列表 */
@@ -4014,6 +4034,10 @@
 
   function playSongAt(list, index, opts = {}) {
     if (!list || !list[index]) return;
+    if (state.together.role === 'guest') {
+      toast('正在一起听，退出一起听后才能播放本机的歌曲', 'info', null, 2600);
+      return;
+    }
     state.queue = list.slice();
     state.queueIndex = index;
     state.autoSkip = 0;
@@ -4219,6 +4243,10 @@
   }
 
   async function loadCurrent(autoplay = true, opts = {}) {
+    if (state.together.role === 'guest' && !opts.fromTogether) {
+      toast('正在一起听，播放由房主控制', 'info', null, 2400);
+      return;
+    }
     const raw = state.queue[state.queueIndex];
     if (!raw) {
       stopPlayback();
@@ -4360,6 +4388,10 @@
   }
 
   function togglePlay() {
+    if (state.together.role === 'guest' && state.together.conn && state.together.conn.open) {
+      togetherSend({ t: 'cmd', cmd: 'toggle' });
+      return;
+    }
     if (!state.current) {
       toast('先搜索并选择一首歌曲吧', 'info', null, 2000);
       return;
@@ -4393,6 +4425,19 @@
   }
 
   function seekTo(seconds) {
+    if (state.together.role === 'guest') {
+      if (!state.together.state) return;
+      const d = state.duration || 0;
+      const t = Math.max(0, Math.min(Number(seconds) || 0, d || Number(seconds) || 0));
+      togetherSend({ t: 'cmd', cmd: 'seek', pos: t });
+      // 立即反馈进度条（房主随后广播权威位置）
+      state.together.state = { ...state.together.state, position: t };
+      state.together.recvAt = Date.now();
+      state.currentTime = t;
+      updateProgressUI();
+      updateLyric(true);
+      return;
+    }
     if (!state.current || !state.currentStream) return;
     const d = state.duration || 0;
     const t = Math.max(0, Math.min(Number(seconds) || 0, d || Number(seconds) || 0));
@@ -4403,12 +4448,14 @@
       updateProgressUI();
       updateLyric(true);
       api.audio.exclusiveControl('seek', t).catch(() => {});
+      if (state.together.role === 'host') tgBroadcastSoon();
       return;
     }
     try { audio.currentTime = t; } catch { /* ignore */ }
     state.currentTime = t;
     updateProgressUI();
     updateLyric(true);
+    if (state.together.role === 'host') tgBroadcastSoon();
   }
 
   function randomOtherIndex(cur, len) {
@@ -4419,6 +4466,11 @@
   }
 
   function restartCurrent() {
+    if (state.together.role === 'guest') {
+      togetherSend({ t: 'cmd', cmd: 'seek', pos: 0 });
+      if (!state.isPlaying) togetherSend({ t: 'cmd', cmd: 'play' });
+      return;
+    }
     state.wantPlay = true;
     if (state.exclusiveActive) {
       state.currentTime = 0;
@@ -4439,6 +4491,10 @@
   }
 
   function nextTrack(opts = {}) {
+    if (state.together.role === 'guest') {
+      togetherSend({ t: 'cmd', cmd: 'next' });
+      return;
+    }
     if (!state.queue.length) return;
     if (state.repeat === 'one' && opts.auto) {
       restartCurrent();
@@ -4460,6 +4516,11 @@
   }
 
   function prevTrack() {
+    if (state.together.role === 'guest') {
+      if (currentPos() > 3) togetherSend({ t: 'cmd', cmd: 'seek', pos: 0 });
+      else togetherSend({ t: 'cmd', cmd: 'prev' });
+      return;
+    }
     if (!state.queue.length) return;
     if (state.currentStream && currentPos() > 3) {
       seekTo(0);
@@ -8899,7 +8960,7 @@
   let plPreviewActive = 0;
   const PL_PREVIEW_TTL = 10 * 60 * 1000;
   const PL_PREVIEW_CONCURRENCY = 3;
-  const PL_PREVIEW_FETCH = 5; // 多取几首，抵消同专辑重复封面，至少保留 3 张不同封面
+  const PL_PREVIEW_FETCH = 8; // 主进程会先做 URL + 感知去重，多取几张保证后层有足够不同的封面
   const PL_PREVIEW_KEEP = 4;
 
   function plPreviewKey(platform, id) {
@@ -9030,7 +9091,7 @@
         let covers = [];
         try {
           if (api && api.accounts && typeof api.accounts.playlistPreview === 'function') {
-            const r = await api.accounts.playlistPreview(item.platform, item.id, PL_PREVIEW_FETCH);
+            const r = await api.accounts.playlistPreview(item.platform, item.id, PL_PREVIEW_FETCH, item.cover || '');
             if (r && r.ok && Array.isArray(r.covers)) {
               const raw = r.covers.filter((c) => typeof c === 'string' && c).map((cover) => ({ cover }));
               covers = plPreviewCoversFromSongs(raw, PL_PREVIEW_KEEP);
@@ -9070,7 +9131,7 @@
       if (state.plPreviewCache.has(key)) return;
       if (state.plPreviewPending.has(key)) return;
       state.plPreviewPending.add(key);
-      plPreviewQueue.push({ key, platform, id });
+      plPreviewQueue.push({ key, platform, id, cover: card.dataset.plCover || '' });
       pumpPlPreview();
     };
     if (typeof IntersectionObserver !== 'function') {
@@ -10267,6 +10328,1029 @@
     renderSongRowsChunked(box, viewSongs, { showPill: false, local: false, dlBadge: true }, 'playlist', moreHtml + footHtml);
   }
 
+  /* ================================================================== v5.51：一起听（纸杯电话） */
+  const TG_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  function tgRandomCode(n = 6) {
+    let out = '';
+    try {
+      const buf = new Uint32Array(n);
+      crypto.getRandomValues(buf);
+      for (let i = 0; i < n; i++) out += TG_ALPHABET[buf[i] % TG_ALPHABET.length];
+    } catch {
+      for (let i = 0; i < n; i++) out += TG_ALPHABET[Math.floor(Math.random() * TG_ALPHABET.length)];
+    }
+    return out;
+  }
+  function iceOptions() {
+    return {
+      debug: 0,
+      config: {
+        iceServers: [
+          { urls: 'stun:stun.cloudflare.com:3478' },
+          { urls: 'stun:stun.l.google.com:19302' },
+        ],
+      },
+    };
+  }
+  function tgSanitizeSong(song) {
+    if (!song) return null;
+    return {
+      uid: song.uid,
+      platform: song.platform || '',
+      id: song.id || '',
+      title: song.title || '',
+      artist: song.artist || '',
+      album: song.album && song.album !== '哔哩哔哩视频' ? song.album : '',
+      duration: Number(song.duration) || 0,
+      cover: /^https?:\/\//i.test(String(song.cover || '')) ? song.cover : '',
+    };
+  }
+  function tgSnapshot() {
+    const s = state.current;
+    return {
+      song: s ? tgSanitizeSong(s) : null,
+      playing: !!(state.isPlaying && s),
+      position: currentPos(),
+      duration: state.duration || 0,
+      ts: Date.now(),
+    };
+  }
+  function togetherSend(msg) {
+    const c = state.together.conn;
+    if (c && c.open) {
+      try { c.send(msg); return true; } catch { /* ignore */ }
+    }
+    return false;
+  }
+  function tgSilentStream() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AC();
+    try { if (ctx.state === 'suspended') ctx.resume().catch(() => {}); } catch { /* ignore */ }
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    const dest = ctx.createMediaStreamDestination();
+    osc.connect(gain);
+    gain.connect(dest);
+    try { osc.start(); } catch { /* ignore */ }
+    const stream = dest.stream;
+    const orig = stream.getTracks()[0];
+    if (orig) orig.addEventListener('ended', () => { try { osc.stop(); ctx.close(); } catch { /* ignore */ } });
+    return stream;
+  }
+  let tgBcastTimer = 0;
+  function tgBroadcastSoon() {
+    if (state.together.role !== 'host') return;
+    const layer = $('#togetherLayer');
+    if (layer && layer.classList.contains('open')) renderTogetherModal();
+    clearTimeout(tgBcastTimer);
+    tgBcastTimer = setTimeout(tgBroadcastNow, 80);
+  }
+  function tgBroadcastNow() {
+    const T = state.together;
+    if (T.role !== 'host' || !T.conn || !T.conn.open) return;
+    try { T.conn.send({ t: 'state', state: tgSnapshot() }); } catch { /* ignore */ }
+    const layer = $('#togetherLayer');
+    if (layer && layer.classList.contains('open')) renderTogetherModal();
+  }
+  function tgStartBroadcast() {
+    clearInterval(state.together.broadcast);
+    state.together.broadcast = setInterval(() => { tgBroadcastNow(); }, 600);
+  }
+  function tgStopBroadcast() {
+    clearInterval(state.together.broadcast);
+    state.together.broadcast = 0;
+  }
+  function tgStartGuestTick() {
+    clearInterval(state.together.tick);
+    state.together.tick = setInterval(() => {
+      const T = state.together;
+      if (T.role !== 'guest' || !T.state || !T.state.song) return;
+      state.currentTime = currentPos();
+      updateProgressUI();
+      if (state.isPlaying) updateLyric(false);
+      if (state.route === 'home') syncHomeContinueLive();
+    }, 250);
+  }
+  function tgStopGuestTick() {
+    clearInterval(state.together.tick);
+    state.together.tick = 0;
+  }
+  function updateTogetherChrome() {
+    const T = state.together;
+    const btn = $('#npTogether');
+    if (btn) {
+      btn.classList.toggle('is-on', !!T.role);
+      btn.title = T.role === 'host'
+        ? `一起听 · 房间 ${T.room}（点击查看）`
+        : T.role === 'guest'
+          ? '一起听 · 正在和房主一起听（点击查看）'
+          : '一起听（纸杯电话）';
+    }
+    const chip = $('#npTogetherChip');
+    if (chip) {
+      if (!T.role) {
+        chip.hidden = true;
+        chip.innerHTML = '';
+      } else {
+        chip.hidden = false;
+        const txt = T.role === 'host'
+          ? (T.connected ? `一起听 · 房间 ${T.room}` : `一起听 · 等待好友 ${T.room}`)
+          : (state.current ? '一起听 · 房主正在播放' : '一起听 · 等待房主播放');
+        const html = `<i></i>${icon('cupPhone')}<span>${U.esc(txt)}</span>`;
+        if (chip.dataset.html !== html) {
+          chip.dataset.html = html;
+          chip.innerHTML = html;
+        }
+      }
+    }
+    const sideBtn = $('#sideTogether');
+    if (sideBtn) {
+      sideBtn.classList.toggle('is-on', !!T.role);
+      const sideLabel = sideBtn.querySelector('span:last-child');
+      if (sideLabel) sideLabel.textContent = T.role === 'host' ? `一起听 · ${T.room}` : T.role === 'guest' ? '一起听中' : '一起听';
+      sideBtn.title = T.role === 'host'
+        ? `一起听 · 房间 ${T.room}（点击查看）`
+        : T.role === 'guest'
+          ? '一起听 · 正在和房主一起听（点击查看）'
+          : '一起听（纸杯电话）';
+    }
+    const tgLayer = $('#togetherLayer');
+    if (tgLayer && tgLayer.classList.contains('open')) renderTogetherModal();
+  }
+  function togetherStatusClass() {
+    return state.together.statusType === 'err' ? ' err' : state.together.statusType === 'ok' ? ' ok' : '';
+  }
+  function tgNowCard(s) {
+    if (!s) {
+      return `<div class="tg-waiting">${icon('loader', 'spin')}<span>${state.together.role === 'host' ? '还没有播放歌曲，放一首歌好友就能听到' : '等待房主播放歌曲…'}</span></div>`;
+    }
+    const cover = U.coverSrc(s) || U.PLACEHOLDER;
+    return `<div class="tg-now">
+      <img src="${U.esc(cover)}" alt="" draggable="false">
+      <div class="tg-now-main">
+        <div class="tg-now-title">${U.esc(s.title || '—')}</div>
+        <div class="tg-now-sub">${U.esc(s.artist || '未知歌手')}${s.album ? ' · ' + U.esc(s.album) : ''}</div>
+      </div>
+      <span class="tg-now-live"><i></i>${state.together.role === 'host' ? '房主' : '房主直播'}</span>
+    </div>`;
+  }
+  function renderTogetherModal() {
+    const T = state.together;
+    const body = $('#tgBody');
+    const dlg = $('#tgDialog');
+    if (!body || !dlg) return;
+    let html = '';
+    let sig = '';
+    if (!T.role) {
+      sig = `idle|${state.together.status || ''}|${state.together.statusType || ''}|${state.together.busy ? 1 : 0}`;
+      if (dlg.dataset.sig !== sig) {
+        html = `<p class="tg-lead">把纸杯电话递给好友：一方创建房间，另一方输入 6 位房间码，就能听到同一首歌。歌曲由房主的电脑实时传给你，房主有会员时，没有会员的好友也能一起听 VIP 歌曲。</p>
+          <div class="tg-block">
+            <div class="tg-block-title">${icon('wave')}<span>我是房主 · 创建房间</span></div>
+            <div class="tg-hint" style="margin-bottom:10px">你播放什么，房间里的好友就同步听到什么（支持拖动进度与切歌）。开启后会自动改用共享音频输出，独占直通会暂时关闭。</div>
+            <button class="tg-btn tg-btn-primary" id="tgCreate" type="button" style="width:100%" ${state.together.busy ? 'disabled' : ''}>${state.together.busy ? '正在准备…' : '创建一起听房间'}</button>
+          </div>
+          <div class="tg-block">
+            <div class="tg-block-title">${icon('cupPhone')}<span>我是听众 · 输入房间码加入</span></div>
+            <div class="tg-input-row">
+              <input class="tg-code-input" id="tgJoinCode" type="text" maxlength="6" spellcheck="false" autocomplete="off" placeholder="6 位房间码" aria-label="房间码">
+              <button class="tg-btn tg-btn-primary" id="tgJoin" type="button">加入</button>
+            </div>
+          </div>
+          <div class="tg-status${togetherStatusClass()}" id="tgStatus">${U.esc(state.together.status || '')}</div>`;
+        const firstOpen = !dlg.dataset.sig;
+        dlg.dataset.sig = sig;
+        body.innerHTML = html;
+        hydrateIcons(body);
+        if (firstOpen) {
+          const inp = $('#tgJoinCode');
+          if (inp) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); togetherGuestJoin(inp.value); } });
+        }
+      } else {
+        const st = $('#tgStatus');
+        if (st) { st.textContent = state.together.status || ''; st.className = `tg-status${togetherStatusClass()}`; }
+        const b = $('#tgCreate');
+        if (b) { b.disabled = !!state.together.busy; b.textContent = state.together.busy ? '正在准备…' : '创建一起听房间'; }
+      }
+      return;
+    }
+    if (T.role === 'host') {
+      sig = `host|${T.room}|${T.connected ? 1 : 0}|${state.current ? state.current.uid : ''}|${state.together.status || ''}|${state.together.statusType || ''}|${T.busy ? 1 : 0}`;
+      if (dlg.dataset.sig === sig) return;
+      dlg.dataset.sig = sig;
+      html = `<p class="tg-lead">房间已开启。把下面的 6 位房间码告诉好友，让 TA 在「一起听」里输入加入。</p>
+        <div class="tg-block">
+          <div class="tg-block-title">${icon('cupPhone')}<span>房间码</span></div>
+          <div class="tg-code-row">
+            <span class="tg-code" id="tgRoomCode">${U.esc(T.room)}</span>
+            <button class="tg-copy" id="tgCopy" type="button" title="复制房间码">${icon('copy')}</button>
+          </div>
+          ${T.connected
+            ? `<div class="tg-status ok" id="tgStatus">好友已加入，正在实时同步播放</div>`
+            : `<div class="tg-waiting"><span class="tg-pulse-dot"><i></i><i></i><i></i></span><span>等待好友输入房间码…</span></div>`}
+        </div>
+        <div style="margin-top:10px">${tgNowCard(state.current)}</div>
+        <div class="tg-foot">
+          <span class="tg-hint">播放、暂停、切歌、拖动进度都会实时同步给好友；好友也可以控制播放。退出即关闭房间。</span>
+          <button class="tg-btn tg-btn-danger" id="tgLeave" type="button">关闭房间</button>
+        </div>`;
+      body.innerHTML = html;
+      hydrateIcons(body);
+      return;
+    }
+    // guest
+    sig = `guest|${T.room}|${T.connected ? 1 : 0}|${state.current ? state.current.uid : ''}|${T.state ? T.state.playing ? 1 : 0 : -1}|${state.together.status || ''}|${state.together.statusType || ''}`;
+    if (dlg.dataset.sig === sig) return;
+    dlg.dataset.sig = sig;
+    html = `<p class="tg-lead">你正在通过纸杯电话听房主播放的歌。播放、暂停、切歌和进度条都可以由你控制，音乐会实时从房主那边传过来。</p>
+      <div class="tg-block">
+        <div class="tg-block-title">${icon('cupPhone')}<span>房间 ${U.esc(T.room)}</span></div>
+        <div class="tg-status${T.connected ? ' ok' : ''}" id="tgStatus">${T.connected ? (state.together.status || '已连接房主，正在同步播放') : (state.together.status || '正在连接房主…')}</div>
+      </div>
+      <div style="margin-top:10px">${tgNowCard(state.current)}</div>
+      <div class="tg-foot">
+        <span class="tg-hint">听到的声音来自房主实时传过来的音频流，音量跟随本机音量滑杆。</span>
+        <button class="tg-btn tg-btn-danger" id="tgLeave" type="button">退出一起听</button>
+      </div>`;
+    body.innerHTML = html;
+    hydrateIcons(body);
+  }
+  function openTogetherModal() {
+    const layer = $('#togetherLayer');
+    if (!layer) return;
+    const dlg = $('#tgDialog');
+    if (dlg) { dlg.dataset.sig = ''; }
+    renderTogetherModal();
+    layer.classList.add('open');
+    layer.setAttribute('aria-hidden', 'false');
+    updateTogetherChrome();
+  }
+  function closeTogetherModal() {
+    const layer = $('#togetherLayer');
+    if (!layer) return;
+    layer.classList.remove('open');
+    layer.setAttribute('aria-hidden', 'true');
+  }
+  function tgResetState(keepModalStatus) {
+    const T = state.together;
+    clearTimeout(T.joinTimer);
+    clearInterval(T.broadcast);
+    clearInterval(T.tick);
+    clearTimeout(tgBcastTimer);
+    try { if (T.conn) T.conn.close(); } catch { /* ignore */ }
+    try { if (T.call) T.call.close(); } catch { /* ignore */ }
+    try { if (T.peer) T.peer.destroy(); } catch { /* ignore */ }
+    const st = keepModalStatus ? { status: T.status, statusType: T.statusType } : { status: '', statusType: '' };
+    if (T.audio) {
+      try { T.audio.pause(); T.audio.srcObject = null; } catch { /* ignore */ }
+    }
+    state.together = { role: '', room: '', peer: null, conn: null, call: null, audio: T.audio || null, silentCtx: null, state: null, recvAt: 0, status: st.status, statusType: st.statusType, connected: false, tick: 0, broadcast: 0, busy: false };
+    try { Engine.captureStream(false); } catch { /* ignore */ }
+    updateTogetherChrome();
+  }
+  async function togetherLeave(keepModal) {
+    const wasGuest = state.together.role === 'guest';
+    if (state.together.role === 'host') {
+      if (state.together.conn && state.together.conn.open) {
+        try { state.together.conn.send({ t: 'bye' }); } catch { /* ignore */ }
+      }
+    }
+    tgResetState(false);
+    if (!keepModal) {
+      closeTogetherModal();
+      // 直接清掉节点签名，下次打开重新渲染
+      const dlg = $('#tgDialog');
+      if (dlg) dlg.dataset.sig = '';
+    } else {
+      renderTogetherModal();
+    }
+    if (wasGuest) {
+      stopPlayback();
+      toast('已退出一起听', 'info', null, 1800);
+    } else {
+      toast('已关闭一起听房间', 'info', null, 1800);
+    }
+  }
+  function tgHostCommand(msg) {
+    if (state.together.role !== 'host') return;
+    if (!state.current) {
+      if (state.together.conn && state.together.conn.open) {
+        try { state.together.conn.send({ t: 'host-empty' }); } catch { /* ignore */ }
+      }
+      return;
+    }
+    switch (msg.cmd) {
+      case 'toggle': togglePlay(); break;
+      case 'play': if (!state.isPlaying) togglePlay(); break;
+      case 'pause': if (state.isPlaying) togglePlay(); break;
+      case 'seek': seekTo(Number(msg.pos) || 0); break;
+      case 'next': nextTrack(); break;
+      case 'prev': prevTrack(); break;
+      default: break;
+    }
+    tgBroadcastSoon();
+  }
+  function tgHostOnConn(conn) {
+    const T = state.together;
+    if (T.conn && T.conn !== conn) {
+      try { T.conn.send({ t: 'busy' }); T.conn.close(); } catch { /* ignore */ }
+    }
+    T.conn = conn;
+    conn.on('open', () => {
+      if (state.together.role !== 'host' || state.together.conn !== conn) return;
+      T.connected = true;
+      T.status = '';
+      T.statusType = '';
+      updateTogetherChrome();
+      try { conn.send({ t: 'state', state: tgSnapshot() }); } catch { /* ignore */ }
+      renderTogetherModal();
+      toast('好友已加入一起听房间', 'ok', null, 2400);
+    });
+    conn.on('data', (msg) => {
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.t === 'cmd') tgHostCommand(msg);
+    });
+    conn.on('close', () => {
+      if (state.together.conn !== conn) return;
+      T.conn = null;
+      T.connected = false;
+      T.status = '好友已离开房间，等待重新加入…';
+      T.statusType = '';
+      updateTogetherChrome();
+      renderTogetherModal();
+    });
+    conn.on('error', () => {});
+  }
+  async function togetherHostStart() {
+    const T = state.together;
+    if (T.busy || T.role) return;
+    if (typeof window.Peer !== 'function') {
+      T.status = '一起听组件未加载，请检查安装包是否完整';
+      T.statusType = 'err';
+      renderTogetherModal();
+      return;
+    }
+    T.busy = true;
+    T.status = '正在创建房间…';
+    T.statusType = '';
+    renderTogetherModal();
+    try {
+      // 独占直通下无法捕获 WebAudio 引擎输出：自动切回共享输出（保留当前歌曲与进度）
+      if (state.exclusiveActive || state.settings.exclusive) {
+        const wasPlaying = state.isPlaying;
+        const at = currentPos();
+        const had = !!state.current;
+        if (state.settings.exclusive) {
+          state.settings = { ...state.settings, exclusive: false };
+          persistSettings({ exclusive: false }).catch(() => {});
+        }
+        if (state.exclusiveActive) await stopExclusive();
+        if (had && state.current) {
+          loadCurrent(wasPlaying, { resumeAt: at });
+        }
+        if (state.current) toast('一起听需要共享音频流，已暂时关闭独占直通', 'info', null, 3400);
+      }
+      ensureEngine();
+      Engine.resume();
+      const stream = Engine.captureStream(true);
+      if (!stream) throw new Error('音频捕获不可用，请检查音频输出设置');
+      const code = tgRandomCode(6);
+      const peer = new window.Peer(`fairylisten-v1-${code}`, iceOptions());
+      T.role = 'host';
+      T.room = code;
+      T.peer = peer;
+      T.conn = null;
+      T.call = null;
+      T.connected = false;
+      T.state = null;
+      T.busy = false;
+      T.status = '';
+      T.statusType = '';
+      peer.on('open', () => {
+        if (state.together.role !== 'host' || state.together.peer !== peer) return;
+        state.together.status = '';
+        updateTogetherChrome();
+        renderTogetherModal();
+        tgStartBroadcast();
+      });
+      peer.on('connection', (conn) => {
+        if (state.together.role !== 'host' || state.together.peer !== peer) { try { conn.close(); } catch { /* ignore */ } return; }
+        tgHostOnConn(conn);
+      });
+      peer.on('call', (call) => {
+        if (state.together.role !== 'host' || state.together.peer !== peer) { try { call.close(); } catch { /* ignore */ } return; }
+        try {
+          const answer = Engine.captureStream(true) || tgSilentStream();
+          call.answer(answer);
+          state.together.call = call;
+          call.on('close', () => { if (state.together.call === call) state.together.call = null; });
+          call.on('error', () => {});
+        } catch { try { call.close(); } catch { /* ignore */ } }
+      });
+      peer.on('error', (err) => {
+        if (state.together.role !== 'host' || state.together.peer !== peer) return;
+        const type = err && err.type;
+        const msg = type === 'unavailable-id'
+          ? '房间码冲突，请再试一次'
+          : type === 'network'
+            ? '信令服务器连接失败，请检查网络后重试'
+            : `一起听连接出错：${type || '未知错误'}`;
+        tgResetState(false);
+        state.together.status = msg;
+        state.together.statusType = 'err';
+        updateTogetherChrome();
+        renderTogetherModal();
+      });
+      updateTogetherChrome();
+      renderTogetherModal();
+    } catch (err) {
+      T.busy = false;
+      T.status = (err && err.message) || '创建房间失败';
+      T.statusType = 'err';
+      renderTogetherModal();
+      toast(T.status, 'err', null, 3200);
+    }
+  }
+  function applyTogetherState(ts) {
+    const T = state.together;
+    if (T.role !== 'guest' || !ts || typeof ts !== 'object') return;
+    clearTimeout(T.joinTimer);
+    const song = ts.song;
+    const prevUid = state.current ? state.current.uid : '';
+    const prevPlaying = state.isPlaying;
+    const changed = song ? String(song.uid) !== String(prevUid) : !!state.current;
+    T.state = ts;
+    T.recvAt = Date.now();
+    if (!T.connected) {
+      T.connected = true;
+      T.status = '';
+      T.statusType = '';
+    }
+    if (!song) {
+      if (state.current) stopPlayback();
+      state.isPlaying = false;
+      state.loading = false;
+      state.duration = 0;
+      state.currentTime = 0;
+      updatePlayUI();
+      updateProgressUI();
+      updateTogetherChrome();
+      renderTogetherModal();
+      return;
+    }
+    if (changed) {
+      const seq = ++state.loadSeq;
+      const uid = song.uid || `tg-${song.platform || ''}-${song.id || ''}`;
+      state.current = { ...song, uid };
+      state.currentStream = { url: '', quality: '', qualityTier: '', qualityDetail: '一起听 · 来自房主的实时音频', together: true };
+      state.loading = false;
+      state.resumeAt = 0;
+      state.duration = Number(ts.duration) || Number(song.duration) || 0;
+      state.lyricLines = [];
+      state.lyricSegs = [];
+      state.rubyKey = '';
+      state.lyricIndex = -1;
+      state.recoveredFor = '';
+      state.lyricView.setMessage('一起听', '歌词加载中…');
+      renderCurrent();
+      loadLyric(state.current, seq);
+    }
+    state.loading = false;
+    state.isPlaying = !!ts.playing;
+    state.wantPlay = !!ts.playing;
+    state.duration = Number(ts.duration) || state.duration || 0;
+    state.currentTime = currentPos();
+    updatePlayUI();
+    updateProgressUI();
+    updateLyric(changed || prevPlaying !== state.isPlaying);
+    updateTogetherChrome();
+    try {
+      if (T.audio) {
+        T.audio.volume = effectiveVolume();
+        if (ts.playing) {
+          if (T.audio.paused) {
+            const pr = T.audio.play();
+            if (pr && pr.catch) pr.catch(() => {});
+          }
+        } else {
+          T.audio.pause();
+        }
+      }
+    } catch { /* ignore */ }
+    if (changed || prevPlaying !== state.isPlaying) renderTogetherModal();
+  }
+  function tgGuestOnData(msg, conn) {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.t === 'state') {
+      applyTogetherState(msg.state);
+      return;
+    }
+    if (msg.t === 'bye') {
+      togetherGuestEnd('房主已关闭一起听房间');
+      return;
+    }
+    if (msg.t === 'busy') {
+      togetherGuestEnd('房主的房间已经有听众了');
+      return;
+    }
+    if (msg.t === 'host-empty') {
+      toast('房主还没有开始播放歌曲，稍等片刻', 'info', null, 2400);
+    }
+  }
+  function togetherGuestEnd(reason) {
+    const T = state.together;
+    if (T.role !== 'guest') return;
+    tgResetState(false);
+    state.together.status = reason || '';
+    state.together.statusType = reason ? 'err' : '';
+    updateTogetherChrome();
+    // 退出远程听歌状态，回到本机未播放
+    stopPlayback();
+    if (reason) toast(reason, 'warn', null, 3600);
+    const layer = $('#togetherLayer');
+    if (layer && layer.classList.contains('open')) renderTogetherModal();
+  }
+  async function togetherGuestJoin(rawCode) {
+    const T = state.together;
+    if (T.busy || T.role) return;
+    if (typeof window.Peer !== 'function') {
+      T.status = '一起听组件未加载，请检查安装包是否完整';
+      T.statusType = 'err';
+      renderTogetherModal();
+      return;
+    }
+    const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 6) {
+      T.status = '请输入 6 位房间码（字母与数字）';
+      T.statusType = 'err';
+      renderTogetherModal();
+      return;
+    }
+    T.busy = true;
+    T.status = '正在连接房主…';
+    T.statusType = '';
+    renderTogetherModal();
+    try {
+      // 停止本机播放，避免两路声音叠加
+      stopPlayback();
+      await stopExclusive();
+      if (state.settings.exclusive) {
+        state.settings = { ...state.settings, exclusive: false };
+        persistSettings({ exclusive: false }).catch(() => {});
+      }
+      if (!T.audio) {
+        const el = new Audio();
+        el.autoplay = true;
+        el.playsInline = true;
+        el.preload = 'auto';
+        T.audio = el;
+      }
+      T.audio.volume = effectiveVolume();
+      const peer = new window.Peer(undefined, iceOptions());
+      T.role = 'guest';
+      T.room = code;
+      T.peer = peer;
+      T.conn = null;
+      T.call = null;
+      T.state = null;
+      T.recvAt = 0;
+      T.connected = false;
+      T.busy = false;
+      T.status = '';
+      T.statusType = '';
+      const hostId = `fairylisten-v1-${code}`;
+      peer.on('open', () => {
+        if (state.together.role !== 'guest' || state.together.peer !== peer) return;
+        try {
+          const conn = peer.connect(hostId, { reliable: true });
+          state.together.conn = conn;
+          conn.on('open', () => {
+            if (state.together.role !== 'guest' || state.together.conn !== conn) return;
+            state.together.connected = true;
+            state.together.status = '';
+            updateTogetherChrome();
+            renderTogetherModal();
+            toast('已连接房主，正在接收音乐', 'ok', null, 2200);
+          });
+          conn.on('data', (msg) => { if (state.together.role === 'guest') tgGuestOnData(msg, conn); });
+          conn.on('close', () => {
+            if (state.together.role === 'guest' && state.together.conn === conn) togetherGuestEnd('与房主的连接已断开');
+          });
+          conn.on('error', () => {});
+          const call = peer.call(hostId, tgSilentStream());
+          state.together.call = call;
+          if (call) {
+            call.on('stream', (remote) => {
+              const cur = state.together;
+              if (cur.role !== 'guest' || cur.peer !== peer || !cur.audio) return;
+              try {
+                cur.audio.srcObject = remote;
+                cur.audio.volume = effectiveVolume();
+                const pr = cur.audio.play();
+                if (pr && pr.catch) pr.catch(() => {});
+              } catch { /* ignore */ }
+            });
+            call.on('error', () => {});
+          }
+          tgStartGuestTick();
+        } catch (err) {
+          togetherGuestEnd(`无法连接房主：${(err && err.message) || '未知错误'}`);
+        }
+      });
+      peer.on('error', (err) => {
+        if (state.together.role !== 'guest' || state.together.peer !== peer) return;
+        const type = err && err.type;
+        const msg = type === 'peer-unavailable'
+          ? '找不到这个房间：房间码不对，或房主已关闭房间'
+          : type === 'network'
+            ? '信令服务器连接失败，请检查网络'
+            : `一起听连接出错：${type || '未知错误'}`;
+        if (!state.together.connected || !state.together.state) togetherGuestEnd(msg);
+        else {
+          state.together.status = msg;
+          state.together.statusType = 'err';
+          renderTogetherModal();
+        }
+      });
+      clearTimeout(T.joinTimer);
+      T.joinTimer = setTimeout(() => {
+        const cur = state.together;
+        if (cur.role === 'guest' && cur.peer === peer && !cur.state) togetherGuestEnd('连接超时：没有找到房主，请确认房间码是否正确');
+      }, 22000);
+      updateTogetherChrome();
+      renderTogetherModal();
+    } catch (err) {
+      T.busy = false;
+      const cur = state.together;
+      if (cur.role === 'guest') togetherGuestEnd((err && err.message) || '加入房间失败');
+      else {
+        cur.status = (err && err.message) || '加入房间失败';
+        cur.statusType = 'err';
+        renderTogetherModal();
+      }
+    }
+  }
+
+  /* ================================================================== v5.51：封面查看 / 下载 */
+  function coverViewerOpen() {
+    const s = state.current;
+    if (!s) return;
+    const cover = U.coverSrc(s);
+    if (!cover || cover === U.PLACEHOLDER) {
+      toast('当前歌曲没有可查看的封面', 'info', null, 2000);
+      return;
+    }
+    const layer = $('#coverLayer');
+    const img = $('#cvImg');
+    if (!layer || !img) return;
+    img.src = cover;
+    $('#cvTitle').textContent = s.title || '—';
+    const sub = [s.artist || '', s.album && s.album !== '哔哩哔哩视频' ? s.album : ''].filter(Boolean).join(' · ');
+    $('#cvArtist').textContent = sub || '—';
+    const save = $('#cvSave');
+    if (save) {
+      const canSave = /^https?:\/\//i.test(String(s.cover || ''));
+      save.disabled = !canSave;
+      save.title = canSave ? '下载封面到本地' : '这首歌的封面不是在线图片，无法另行下载';
+      save.innerHTML = `${icon('download')}<span>下载封面</span>`;
+    }
+    layer.classList.add('open');
+    layer.setAttribute('aria-hidden', 'false');
+    state.coverViewer.open = true;
+  }
+  function coverViewerClose() {
+    const layer = $('#coverLayer');
+    if (!layer) return;
+    layer.classList.remove('open');
+    layer.setAttribute('aria-hidden', 'true');
+    state.coverViewer.open = false;
+  }
+  async function coverViewerSave() {
+    const s = state.current;
+    const btn = $('#cvSave');
+    if (!s || !btn) return;
+    if (!/^https?:\/\//i.test(String(s.cover || ''))) {
+      toast('这首歌的封面是在线图片以外的来源，无法下载', 'info', null, 2200);
+      return;
+    }
+    if (btn.disabled) return;
+    const restore = () => { btn.innerHTML = `${icon('download')}<span>下载封面</span>`; };
+    btn.disabled = true;
+    btn.innerHTML = `${icon('loader', 'spin')}<span>正在保存…</span>`;
+    try {
+      const r = await api.saveCover({ url: s.cover, platform: s.platform || '', title: s.title || '歌曲封面', artist: s.artist || '' });
+      if (r && r.ok) {
+        if (r.canceled) toast('已取消保存封面', 'info', null, 1600);
+        else {
+          toast('封面已保存', 'ok', { text: '打开所在文件夹', fn: () => api.downloads.openFolder(r.path) }, 3600);
+        }
+      } else {
+        throw new Error((r && r.error && r.error.message) || '封面保存失败');
+      }
+    } catch (err) {
+      toast((err && err.message) || '封面保存失败', 'err', null, 3000);
+    } finally {
+      btn.disabled = false;
+      restore();
+    }
+  }
+
+  /* ================================================================== v5.51：多设备加密登录（配对码） */
+  function b64u8(u8) {
+    let s = '';
+    for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
+    return btoa(s);
+  }
+  function u8b64(str) {
+    const bin = atob(String(str || ''));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  async function pairDeriveKey(code, salt) {
+    const enc = new TextEncoder();
+    const km = await crypto.subtle.importKey('raw', enc.encode(`fairypair-v1:${code}`), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations: 120000, hash: 'SHA-256' },
+      km,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+  }
+  function pairReset(keepStatus) {
+    const P = state.pairing;
+    clearTimeout(P.timer);
+    clearInterval(P.tick);
+    try { if (P.conn) P.conn.close(); } catch { /* ignore */ }
+    try { if (P.peer) P.peer.destroy(); } catch { /* ignore */ }
+    const platform = P.platform || '';
+    state.pairing = {
+      role: '', code: '', peer: null, conn: null, timer: 0, tick: 0,
+      status: keepStatus ? P.status : '', statusType: keepStatus ? P.statusType : '',
+      type: '', platform, busy: false,
+    };
+  }
+  function pairFail(msg) {
+    pairReset(false);
+    state.pairing.status = msg;
+    state.pairing.statusType = 'err';
+    if (state.acctMode === 'share' || state.acctMode === 'recv') renderAccountModal();
+  }
+  async function pairSendStart() {
+    const platform = state.acctPlatform;
+    const P = state.pairing;
+    if (P.busy || P.role) return;
+    if (typeof window.Peer !== 'function') {
+      pairFail('配对组件未加载，请检查安装包是否完整');
+      return;
+    }
+    P.platform = platform;
+    P.busy = true;
+    P.status = '正在读取本机登录凭证…';
+    P.statusType = '';
+    renderAccountModal();
+    let cred = null;
+    try {
+      const r = await api.accounts.exportCredential(platform);
+      if (!r || !r.ok) throw new Error((r && r.error && r.error.message) || '无法读取本机凭证');
+      if (!r.cookie) throw new Error('该平台没有可导出的登录凭证');
+      cred = { platform: r.platform || platform, cookie: r.cookie };
+    } catch (err) {
+      state.pairing.busy = false;
+      state.pairing.status = (err && err.message) || '无法读取本机凭证';
+      state.pairing.statusType = 'err';
+      if (state.acctPlatform === platform && state.acctMode === 'share') renderAccountModal();
+      return;
+    }
+    if (state.acctPlatform !== platform || state.acctMode !== 'share') {
+      state.pairing.busy = false;
+      cred.cookie = '';
+      return;
+    }
+    const C = state.pairing;
+    const code = tgRandomCode(6);
+    const peer = new window.Peer(`fairypair-v1-${code}`, iceOptions());
+    C.role = 'send';
+    C.code = code;
+    C.peer = peer;
+    C.conn = null;
+    C.busy = false;
+    C.status = '正在建立加密通道…';
+    C.statusType = '';
+    C.startedAt = Date.now();
+    clearInterval(C.tick);
+    C.tick = setInterval(() => {
+      const cur = state.pairing;
+      if (cur.role !== 'send') return;
+      const left = Math.max(0, 180 - Math.floor((Date.now() - cur.startedAt) / 1000));
+      const el = $('#pairCountdown');
+      if (el) el.textContent = left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : '已过期';
+      if (left <= 0) {
+        pairFail('设备码已过期，请重新生成');
+      }
+    }, 1000);
+    renderAccountModal();
+    peer.on('open', () => {
+      const cur = state.pairing;
+      if (cur.role !== 'send' || cur.peer !== peer) return;
+      cur.status = '加密通道已就绪，等待新设备输入设备码…';
+      cur.statusType = '';
+      renderAccountModal();
+    });
+    peer.on('connection', (conn) => {
+      const cur = state.pairing;
+      if (cur.role !== 'send' || cur.peer !== peer || cur.conn) {
+        try { conn.close(); } catch { /* ignore */ }
+        return;
+      }
+      cur.conn = conn;
+      conn.on('open', async () => {
+        try {
+          const cur2 = state.pairing;
+          cur2.status = '正在加密并发送登录凭证…';
+          renderAccountModal();
+          const payload = JSON.stringify({ v: 1, platform, cookie: cred.cookie, at: Date.now() });
+          const salt = crypto.getRandomValues(new Uint8Array(16));
+          const iv = crypto.getRandomValues(new Uint8Array(12));
+          const key = await pairDeriveKey(code, salt);
+          const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(payload));
+          conn.send({ t: 'bundle', v: 1, platform, salt: b64u8(salt), iv: b64u8(iv), data: b64u8(new Uint8Array(ct)) });
+          const cur3 = state.pairing;
+          if (cur3.role === 'send') {
+            cur3.status = '凭证已加密发出，等待新设备确认…（凭证不会显示，也不会经过任何服务器存储）';
+            cur3.statusType = '';
+            renderAccountModal();
+          }
+        } catch (err) {
+          const cur3 = state.pairing;
+          cur3.status = `发送失败：${(err && err.message) || '未知错误'}`;
+          cur3.statusType = 'err';
+          renderAccountModal();
+        }
+      });
+      conn.on('data', (msg) => {
+        if (!msg || typeof msg !== 'object') return;
+        const cur2 = state.pairing;
+        if (cur2.role !== 'send') return;
+        if (msg.t === 'done') {
+          cur2.status = '新设备已成功登录！可以关闭此窗口了。';
+          cur2.statusType = 'ok';
+          clearInterval(cur2.tick);
+          renderAccountModal();
+        } else if (msg.t === 'err') {
+          cur2.status = `新设备登录失败：${String(msg.msg || '未知错误')}`;
+          cur2.statusType = 'err';
+          renderAccountModal();
+        }
+      });
+      conn.on('close', () => {
+        const cur2 = state.pairing;
+        if (cur2.conn !== conn) return;
+        cur2.conn = null;
+        if (cur2.role === 'send' && cur2.statusType !== 'ok' && cur2.statusType !== 'err') {
+          cur2.status = '连接已断开，请让对方重新输入设备码';
+          renderAccountModal();
+        }
+      });
+      conn.on('error', () => {});
+    });
+    peer.on('error', (err) => {
+      const cur = state.pairing;
+      if (cur.role !== 'send' || cur.peer !== peer) return;
+      const type = err && err.type;
+      const msg = type === 'unavailable-id'
+        ? '设备码冲突，请重新生成'
+        : type === 'network'
+          ? '信令服务器连接失败，请检查网络后重试'
+          : `加密通道出错：${type || '未知错误'}`;
+      pairFail(msg);
+    });
+  }
+  async function pairRecvStart(raw) {
+    const platform = state.acctPlatform;
+    const P = state.pairing;
+    if (P.busy || P.role) return;
+    if (typeof window.Peer !== 'function') {
+      pairFail('配对组件未加载，请检查安装包是否完整');
+      return;
+    }
+    const code = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 6) {
+      state.pairing.platform = platform;
+      state.pairing.status = '请输入旧设备上显示的 6 位设备码';
+      state.pairing.statusType = 'err';
+      renderAccountModal();
+      return;
+    }
+    P.platform = platform;
+    P.busy = true;
+    P.status = '正在连接旧设备…';
+    P.statusType = '';
+    renderAccountModal();
+    const peer = new window.Peer(undefined, iceOptions());
+    const C = state.pairing;
+    C.role = 'recv';
+    C.code = code;
+    C.peer = peer;
+    C.conn = null;
+    C.busy = false;
+    C.status = '正在连接旧设备…';
+    C.statusType = '';
+    C.startedAt = Date.now();
+    clearInterval(C.tick);
+    C.tick = setInterval(() => {
+      const cur = state.pairing;
+      if (cur.role !== 'recv') return;
+      const left = Math.max(0, 60 - Math.floor((Date.now() - cur.startedAt) / 1000));
+      const el = $('#pairCountdown');
+      if (el) el.textContent = left > 0 ? `${left} 秒` : '已超时';
+    }, 1000);
+    renderAccountModal();
+    let gotBundle = false;
+    peer.on('open', () => {
+      const cur = state.pairing;
+      if (cur.role !== 'recv' || cur.peer !== peer) return;
+      try {
+        const conn = peer.connect(`fairypair-v1-${code}`, { reliable: true });
+        cur.conn = conn;
+        conn.on('open', () => {
+          const cur2 = state.pairing;
+          if (cur2.role !== 'recv' || cur2.conn !== conn) return;
+          cur2.status = '已连接旧设备，正在等待加密凭证…';
+          renderAccountModal();
+        });
+        conn.on('data', async (msg) => {
+          if (!msg || typeof msg !== 'object' || msg.t !== 'bundle' || gotBundle) return;
+          gotBundle = true;
+          const cur2 = state.pairing;
+          if (cur2.role !== 'recv' || cur2.conn !== conn) return;
+          try {
+            cur2.status = '正在解密凭证…';
+            renderAccountModal();
+            const mPlatform = String(msg.platform || '');
+            const info = PLATFORM_ACCOUNT_INFO[platform];
+            if (mPlatform !== platform) {
+              const er = `平台不一致：旧设备发来的是 ${U.platformName(mPlatform)}，当前打开的是 ${info ? info.name : platform}`;
+              try { conn.send({ t: 'err', msg: er }); } catch { /* ignore */ }
+              pairFail(er);
+              return;
+            }
+            const salt = u8b64(msg.salt);
+            const iv = u8b64(msg.iv);
+            const data = u8b64(msg.data);
+            const key = await pairDeriveKey(code, salt);
+            const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, data);
+            const obj = JSON.parse(new TextDecoder().decode(pt));
+            if (!obj || obj.platform !== platform || !obj.cookie) throw new Error('凭证内容无效');
+            const cur3 = state.pairing;
+            cur3.status = '凭证已解密，正在本机登录…';
+            renderAccountModal();
+            const r = await api.accounts.cookieLogin(platform, obj.cookie);
+            obj.cookie = '';
+            if (!r || !r.ok) throw new Error((r && r.error && r.error.message) || '新设备登录失败');
+            try { conn.send({ t: 'done' }); } catch { /* ignore */ }
+            if (r.accounts) setAccounts(r.accounts);
+            try { await handleAccountChanged(platform); } catch { /* ignore */ }
+            pairReset(false);
+            state.pairing.platform = platform;
+            state.pairing.status = '已在新设备登录成功！凭证只保存在本机，未经过任何服务器。';
+            state.pairing.statusType = 'ok';
+            state.acctRelink = false;
+            state.acctQrKey = '';
+            toast('已在新设备登录成功', 'ok', null, 2600);
+            renderAccountModal();
+          } catch (err) {
+            const m = (err && err.message) || '凭证无效或设备码不正确';
+            try { conn.send({ t: 'err', msg: m }); } catch { /* ignore */ }
+            pairFail(`登录失败：${m}`);
+          }
+        });
+        conn.on('close', () => {
+          const cur2 = state.pairing;
+          if (cur2.role === 'recv' && cur2.conn === conn && cur2.statusType !== 'ok' && cur2.statusType !== 'err') {
+            pairFail('与旧设备的连接已断开，请重新输入设备码');
+          }
+        });
+        conn.on('error', () => {});
+      } catch (err) {
+        pairFail(`无法连接旧设备：${(err && err.message) || '未知错误'}`);
+      }
+    });
+    peer.on('error', (err) => {
+      const cur = state.pairing;
+      if (cur.role !== 'recv' || cur.peer !== peer) return;
+      const type = err && err.type;
+      const msg = type === 'peer-unavailable'
+        ? '找不到旧设备：请确认设备码正确，且旧设备上的配对窗口仍然开着'
+        : type === 'network'
+          ? '信令服务器连接失败，请检查网络后重试'
+          : `配对连接出错：${type || '未知错误'}`;
+      if (cur.statusType !== 'ok') pairFail(msg);
+    });
+  }
+
   /* ----- 账号关联弹窗 ----- */
   function stopAcctPoll() {
     clearTimeout(state.acctPollTimer);
@@ -10280,6 +11364,7 @@
   }
   function closeAccountModal() {
     stopAcctPoll();
+    pairReset(false);
     const layer = $('#accountLayer');
     if (!layer) return;
     layer.classList.remove('open');
@@ -10294,6 +11379,7 @@
     const info = PLATFORM_ACCOUNT_INFO[platform];
     if (!info) return;
     stopAcctPoll();
+    pairReset(false);
     state.acctPlatform = platform;
     state.acctQrKey = '';
     state.acctRelink = false;
@@ -10325,7 +11411,7 @@
         <div class="acct-head-title"><span class="res-dot" style="background:${info.color}"></span><span>关联${U.esc(info.name)}账号</span></div>
         <button class="acct-close" data-act="acct-close" title="关闭" data-icon="x"></button>
       </div>`;
-    if (a.loggedIn && !state.acctRelink) {
+    if (a.loggedIn && !state.acctRelink && mode !== 'share' && mode !== 'recv') {
       const avatar = a.avatar ? `<img class="acct-avatar lg" src="${U.esc(U.imgProxy(a.avatar, platform))}" alt="" data-fallback="1" draggable="false">` : `<span class="acct-avatar acct-avatar-ph lg" style="--pc:${info.color}">${U.esc((a.nickname || info.name).slice(0, 1))}</span>`;
       dlg.innerHTML = `${head}
         <div class="acct-current">
@@ -10339,12 +11425,65 @@
         ${info.methods.includes('enable')
           ? `<div class="acct-methods"><button class="btn btn-accent" data-act="acct-enable" data-platform="${platform}" data-icon="check">重新启用</button></div>`
           : canQr ? `<div class="acct-methods"><button class="btn btn-accent" data-act="acct-mode" data-mode="${info.web ? 'web' : 'qr'}" data-icon="${info.web ? 'link' : 'qr'}">${info.web ? '重新官方登录' : '重新扫码'}</button><button class="btn" data-act="acct-mode" data-mode="cookie" data-icon="link">重新粘贴 Cookie</button></div>` : `<div class="acct-methods"><button class="btn btn-accent" data-act="acct-mode" data-mode="cookie" data-icon="link">重新粘贴 Cookie</button></div>`}
+        ${platform !== 'apple' ? `<div class="acct-methods" style="margin-top:8px"><button class="btn" data-act="acct-mode" data-mode="share" data-icon="devices">多设备登录（从本机安全同步到新设备）</button></div>` : ''}
         <div class="acct-foot"><button class="link-btn danger" data-act="acct-logout" data-platform="${platform}" data-icon="logout">断开当前账号</button></div>`;
       hydrateIcons(dlg);
       return;
     }
     let body = '';
-    if (mode === 'enable') {
+    if (mode === 'share') {
+      const P = state.pairing;
+      if (P.role === 'send') {
+        const left = Math.max(0, 180 - Math.floor((Date.now() - (P.startedAt || Date.now())) / 1000));
+        const leftTxt = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+        body = `<div class="pair-box">
+            <div style="text-align:center;font-size:12px;color:var(--text-2);margin-bottom:4px">在新设备的「多设备登录」里输入这个设备码</div>
+            <div class="pair-code-lg">${U.esc(P.code)}</div>
+            <div class="pair-wait">${icon('clock')}<span>有效期剩余 <b id="pairCountdown">${leftTxt}</b></span></div>
+          </div>
+          <div class="acct-status${P.statusType === 'ok' ? ' ok' : P.statusType === 'err' ? ' err' : ''}" id="acctStatus">${U.esc(P.status || '正在建立加密通道…')}</div>
+          <div class="pair-note">${icon('shield')}<span>登录凭证会用设备码派生的 AES-256-GCM 密钥加密后，点对点直接发送给新设备，不经过服务器保存，本窗口也不会显示凭证内容。</span></div>
+          <div class="acct-methods"><button class="btn" data-act="pair-cancel" data-icon="x">取消配对</button></div>`;
+      } else {
+        body = `<ol class="pair-steps">
+            <li>在新设备的 Fairy Music 里打开 <b>${U.esc(info.name)}</b> 的关联账号窗口</li>
+            <li>点击「多设备登录」，再点「从旧设备接收登录」</li>
+            <li>输入这里生成的 6 位设备码，凭证会加密传到新设备并自动登录</li>
+          </ol>
+          <div class="pair-note">${icon('shield')}<span>仅把本机已保存的 ${U.esc(info.name)} 登录凭证加密传给自己的另一台设备；凭证不上传服务器，新设备无需再次扫码或输入密码。</span></div>
+          <div class="acct-status${P.statusType === 'err' ? ' err' : P.statusType === 'ok' ? ' ok' : ''}" id="acctStatus">${U.esc(P.status || '点击下方按钮生成一次性设备码')}</div>
+          <div class="acct-methods">
+            <button class="btn btn-accent" data-act="pair-send" data-icon="devices">生成设备码</button>
+            <button class="link-btn" data-act="acct-mode" data-mode="back">返回账号页</button>
+          </div>`;
+      }
+    } else if (mode === 'recv') {
+      const P = state.pairing;
+      if (P.role === 'recv') {
+        body = `<div class="pair-box">
+            <div class="pair-code-lg">${U.esc(P.code)}</div>
+            <div class="pair-wait">${icon('loader', 'spin')}<span>${U.esc(P.status || '正在连接旧设备…')}</span></div>
+            <div class="pair-wait"><span>剩余 <b id="pairCountdown">60 秒</b></span></div>
+          </div>
+          <div class="pair-note">${icon('shield')}<span>正在点对点接收旧设备加密发来的登录凭证，请保持两台设备上的窗口打开。</span></div>
+          <div class="acct-methods"><button class="btn" data-act="pair-cancel" data-icon="x">取消</button></div>`;
+      } else {
+        body = `<ol class="pair-steps">
+            <li>在已登录 <b>${U.esc(info.name)}</b> 的旧设备上打开 Fairy Music → 关联账号 → 多设备登录</li>
+            <li>旧设备会显示一个 6 位一次性设备码（180 秒内有效）</li>
+            <li>在下面输入设备码，凭证加密传到本机后会自动完成登录</li>
+          </ol>
+          <div class="pair-field">
+            <input class="pair-input" id="pairCodeInput" type="text" maxlength="6" spellcheck="false" autocomplete="off" placeholder="输入 6 位设备码" aria-label="设备码">
+            <button class="btn btn-accent" data-act="pair-recv" data-icon="link">连接并登录</button>
+          </div>
+          <div class="acct-status${P.statusType === 'ok' ? ' ok' : P.statusType === 'err' ? ' err' : ''}" id="acctStatus">${U.esc(P.status || '')}</div>
+          <div class="acct-methods">
+            ${P.statusType === 'ok' ? '<button class="btn btn-accent" data-act="acct-close" data-icon="check">完成</button>' : ''}
+            ${a.loggedIn && state.acctRelink ? '<button class="link-btn" data-act="acct-mode" data-mode="back">取消重新关联</button>' : '<button class="link-btn" data-act="acct-mode" data-mode="back">返回登录方式</button>'}
+          </div>`;
+      }
+    } else if (mode === 'enable') {
       body = `<div class="acct-web">
           <div class="acct-web-ic">${icon('check')}</div>
           <div class="acct-web-title">${U.esc(info.name)} 免登录启用</div>
@@ -10384,13 +11523,20 @@
           ${canQr ? '<button class="link-btn" data-act="acct-mode" data-mode="qr" data-icon="qr">改用扫码关联</button>' : ''}
         </div>`;
     }
-    const relinkTip = a.loggedIn && state.acctRelink
+    const relinkTip = a.loggedIn && state.acctRelink && mode !== 'share'
       ? `<div class="acct-relink-tip">${icon('info')}<span>正在重新关联：完成后会覆盖「${U.esc(a.nickname || '当前账号')}」的凭证</span></div>`
       : '';
-    dlg.innerHTML = `${head}${relinkTip}${body}
+    const pairEntry = (mode !== 'share' && mode !== 'recv' && platform !== 'apple')
+      ? `<div class="acct-methods" style="margin-top:8px"><button class="link-btn" data-act="acct-mode" data-mode="recv" data-icon="devices">已在本机其他设备登录？从旧设备接收登录（多设备登录）</button></div>`
+      : '';
+    dlg.innerHTML = `${head}${relinkTip}${body}${pairEntry}
       <div class="acct-privacy">${icon('shield')}<span>凭证只保存在本机用户数据目录（sona-db.json），仅用于以你的账号身份请求官方接口，不会上传到其他服务器。</span></div>`;
     hydrateIcons(dlg);
     if (mode === 'qr' && canQr) startAcctQr(platform);
+    if (mode === 'recv') {
+      const inp = $('#pairCodeInput');
+      if (inp) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pairRecvStart(inp.value); } });
+    }
   }
 
   async function startAcctQr(platform) {
@@ -11068,7 +12214,56 @@
     $('#qpClose').addEventListener('click', () => toggleQueuePanel(false));
     $('#npQpClose').addEventListener('click', () => toggleQueuePanel(false));
     for (const id of ['#pbVolBtn', '#npVolBtn']) $(id).addEventListener('click', toggleMute);
-    $('#npDownload').addEventListener('click', () => handleDownloadClick(state.current));
+    $('#npDownload').addEventListener('click', () => {
+      if (state.together.role === 'guest') {
+        toast('正在一起听，下载歌曲请由房主在本机操作', 'info', null, 2400);
+        return;
+      }
+      handleDownloadClick(state.current);
+    });
+    // v5.51：封面查看 / 下载
+    {
+      const art = $('#npArt');
+      if (art) art.addEventListener('click', (e) => { e.preventDefault(); coverViewerOpen(); });
+      $('#cvX')?.addEventListener('click', coverViewerClose);
+      $('#cvBackdrop')?.addEventListener('click', coverViewerClose);
+      $('#cvSave')?.addEventListener('click', coverViewerSave);
+    }
+    // v5.51：一起听弹窗
+    {
+      $('#npTogether')?.addEventListener('click', () => {
+        const layer = $('#togetherLayer');
+        if (layer && layer.classList.contains('open')) closeTogetherModal();
+        else openTogetherModal();
+      });
+      $('#npTogetherChip')?.addEventListener('click', () => openTogetherModal());
+      $('#sideTogether')?.addEventListener('click', () => openTogetherModal());
+      $('#tgX')?.addEventListener('click', closeTogetherModal);
+      $('#tgBackdrop')?.addEventListener('click', closeTogetherModal);
+      $('#togetherLayer')?.addEventListener('click', (e) => {
+        const t = e.target.closest('#tgCreate, #tgJoin, #tgLeave, #tgCopy');
+        if (!t) return;
+        if (t.id === 'tgCreate') { togetherHostStart(); return; }
+        if (t.id === 'tgJoin') {
+          const inp = $('#tgJoinCode');
+          togetherGuestJoin(inp ? inp.value : '');
+          return;
+        }
+        if (t.id === 'tgLeave') { togetherLeave(false); return; }
+        if (t.id === 'tgCopy') {
+          const code = state.together.room || '';
+          if (!code) return;
+          try { navigator.clipboard.writeText(code).then(() => toast(`已复制房间码 ${code}`, 'ok', null, 1800)).catch(() => toast(`房间码：${code}`, 'info', null, 3600)); } catch { toast(`房间码：${code}`, 'info', null, 3600); }
+        }
+      });
+    }
+    // v5.51：Esc 关闭最上层弹窗（封面查看 / 一起听）
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (state.coverViewer.open) { e.stopPropagation(); coverViewerClose(); return; }
+      const tl = $('#togetherLayer');
+      if (tl && tl.classList.contains('open')) { e.stopPropagation(); closeTogetherModal(); }
+    }, true);
     // v5.36：歌词页爱心旁的评论按钮 + 评论弹窗
     {
       const cb = $('#npComments');
@@ -11997,16 +13192,47 @@
         return;
       case 'acct-mode': {
         const want = actEl.dataset.mode;
-        const mode = want === 'cookie' || want === 'web' ? want : 'qr';
+        if (want === 'back') {
+          pairReset(false);
+          stopAcctPoll();
+          state.acctRelink = false;
+          state.acctQrKey = '';
+          const curB = acctOf(state.acctPlatform);
+          const infB = PLATFORM_ACCOUNT_INFO[state.acctPlatform] || {};
+          state.acctMode = curB && curB.loggedIn ? 'qr' : (infB.methods && infB.methods.includes('enable') ? 'enable' : infB.web ? 'web' : infB.methods && infB.methods.includes('qr') ? 'qr' : 'cookie');
+          renderAccountModal();
+          return;
+        }
+        pairReset(false);
         stopAcctPoll();
-        state.acctMode = mode;
         state.acctQrKey = '';
-        // 已关联状态下点「重新登录 / 重新扫码 / 重新粘贴」时，切到表单视图而不是继续停在已关联页
         const cur = acctOf(state.acctPlatform);
+        if (want === 'share' || want === 'recv') {
+          state.acctMode = want;
+          // 已登录设备点「多设备登录」仍停留在已关联摘要页上的发送入口；未登录设备保持未关联
+          state.acctRelink = false;
+          renderAccountModal();
+          return;
+        }
+        const mode = want === 'cookie' || want === 'web' ? want : 'qr';
+        state.acctMode = mode;
+        // 已关联状态下点「重新登录 / 重新扫码 / 重新粘贴」时，切到表单视图而不是继续停在已关联页
         if (cur && cur.loggedIn) state.acctRelink = true;
         renderAccountModal();
         return;
       }
+      case 'pair-send':
+        pairSendStart();
+        return;
+      case 'pair-recv': {
+        const inp = $('#pairCodeInput');
+        pairRecvStart(inp ? inp.value : '');
+        return;
+      }
+      case 'pair-cancel':
+        pairReset(false);
+        renderAccountModal();
+        return;
       case 'acct-web-login':
         webLoginAccount(actEl.dataset.platform);
         return;
@@ -12118,10 +13344,17 @@
   /* ------------------------------------------------------------------ 启动 */
   async function init() {
     hydrateIcons();
+    {
+      const artOpen = $('#npArt .np-art-open');
+      if (artOpen) artOpen.innerHTML = icon('search');
+      const tgHead = $('#tgHeadIc');
+      if (tgHead) tgHead.innerHTML = icon('cupPhone');
+    }
     if (window.Visual) window.Visual.init();
     state.lyricView = new window.Lyrics.LyricView($('#npLyrics'), $('#lyricsInner'), {
       onSeek: (t) => {
         seekTo(t);
+        if (state.together.role === 'guest') return;
         if (!state.currentStream) return;
         if (state.exclusiveActive) {
           if (!state.isPlaying && !state.wantPlay) {
