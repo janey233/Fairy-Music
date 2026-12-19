@@ -77,6 +77,8 @@ const DEFAULTS = {
     // v5.31：独占播放时保持壁纸引擎联动（系统媒体会话 + 音频镜像到虚拟输出设备）
     weMirror: true,
     mirrorDeviceId: '',
+    // v5.50：声道布局（auto 自动 / stereo 2.0 / quad 4.0 / surround51 5.1 / surround71 7.1）
+    channelLayout: 'auto',
     motion: 'full',
     lyricSize: 'md',
     lyricScale: 0.9,
@@ -180,6 +182,7 @@ function normalizeSettings(raw, base) {
   out.exclusive = !!out.exclusive;
   out.weMirror = out.weMirror !== false;
   if (typeof out.mirrorDeviceId !== 'string') out.mirrorDeviceId = '';
+  if (!['auto', 'stereo', 'quad', 'surround51', 'surround71'].includes(out.channelLayout)) out.channelLayout = 'auto';
   if (!['full', 'reduced'].includes(out.motion)) out.motion = 'full';
   if (!['md', 'lg', 'xl'].includes(out.lyricSize)) out.lyricSize = 'md';
   // v5.2：歌词字号改为滑块数值 lyricScale（0.5–1.4，默认 0.9）；旧版三档 lyricSize 自动换算

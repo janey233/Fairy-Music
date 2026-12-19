@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="v545.css">
 <link rel="stylesheet" href="v548.css">
 <link rel="stylesheet" href="v549.css">
+<link rel="stylesheet" href="v550.css">
 </head>
 <body>
   <!-- 手绘笔触滤镜：给图标加一点铅笔抖动的边缘 -->
@@ -593,6 +594,19 @@
                   </div>
                   <div class="set-row">
                     <div class="set-grow">
+                      <div class="set-title">声道布局</div>
+                      <div class="set-desc" id="setChannelDesc">自动：共享输出跟随 Windows 扬声器配置；独占输出按设备能力选择立体声或多声道直通。</div>
+                    </div>
+                    <div class="segmented out-channel-seg" id="setChannelLayout" role="radiogroup" aria-label="声道布局">
+                      <button type="button" data-ch="auto" title="自动匹配设备与系统扬声器配置">自动</button>
+                      <button type="button" data-ch="stereo" title="立体声 2.0（FL / FR）">2.0</button>
+                      <button type="button" data-ch="quad" title="四声道 4.0（FL / FR / BL / BR）">4.0</button>
+                      <button type="button" data-ch="surround51" title="5.1 环绕（C / LFE / BL / BR）">5.1</button>
+                      <button type="button" data-ch="surround71" title="7.1 环绕（C / LFE / BL / BR / SL / SR）">7.1</button>
+                    </div>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-grow">
                       <div class="set-title">独占输出 <span class="tag" id="setExclusiveTag"><span class="tag-ic" data-icon="bolt"></span>WASAPI Exclusive</span></div>
                       <div class="set-desc">直接驱动所选声卡（如 USB DAC），不经过系统混音；不可用时自动回退到共享播放。</div>
                     </div>
@@ -604,6 +618,7 @@
                     <span class="out-status-meta" id="outStatusMeta"></span>
                   </div>
                   <div class="set-note" id="outNote">—</div>
+                  <div class="set-note">多声道说明：独占输出按所选布局直接打开声卡，立体声源由音频助手矩阵上混为 4.0 / 5.1 / 7.1（FL / FR / C / LFE / 环绕 / 侧环绕）；设备不支持时自动回退共享并提示。共享输出跟随 Windows「扬声器配置」生效。</div>
                 </div>
                 <div class="set-group">
                   <div class="set-label">USB 声卡 / DAC 建议步骤</div>
@@ -868,7 +883,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">更新内容</div>
-                      <div class="set-desc">v5.49.0：首页「已同步的平台」改为默认收起的折叠控件，点击即可展开完整平台列表；「每日推荐」延长为整宽栏目，框内以横向堆叠的歌曲封面展示，点击封面可直接播放；网易云音乐页内的「每日推荐 / 心动电波」入口已移除，「心动电波」搬到首页与私人雷达并排；设置 → 关于新增 GitHub 仓库地址与仅供学习声明。</div>
+                      <div class="set-desc">v5.50.0：首页「心动电波」改为一枚扁平「心动线」ECG 入口；音频输出新增声道布局（自动 / 2.0 / 4.0 / 5.1 / 7.1），WASAPI 独占可按布局直通声卡并对立体声源矩阵上混；平台账号「我的音乐」歌单网格改为黑胶唱片式歌曲封面透视堆叠（前层歌单封面 + 后层其他歌曲封面，自动去重，至少露出下一首约 40%）。</div>
                     </div>
                   </div>
                   <div class="set-row about-repo-row">

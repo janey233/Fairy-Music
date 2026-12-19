@@ -28,6 +28,8 @@ const { suggest } = require('./suggest');
 app.setAppUserModelId('com.sona.music');
 // v5.25：允许渲染层在后台低内存模式主动触发 V8 垃圾回收（window.gc）
 try { app.commandLine.appendSwitch('js-flags', '--expose-gc'); } catch { /* ignore */ }
+// v5.50：共享输出按 Windows「扬声器配置」使用多声道布局（4.0 / 5.1 / 7.1）；立体声设备不受影响
+try { app.commandLine.appendSwitch('try-supported-channel-layouts'); } catch { /* ignore */ }
 
 let win = null;
 let lyricWin = null;
@@ -1973,6 +1975,8 @@ function registerIpc() {
   h('account:playlists', async (_e, platform) => ok({ playlists: await accounts.playlists(platform) }));
   h('account:playlistSongs', async (_e, platform, id, opts) => ok(await accounts.playlistSongs(platform, id, opts || {})));
   h('account:prefetchPlaylist', async (_e, platform, id) => ok({ cached: await accounts.prefetchPlaylistSongs(platform, id) }));
+  // v5.50：歌单卡片后层歌曲封面预览
+  h('account:playlistPreview', async (_e, platform, id, limit) => ok(await accounts.playlistPreview(platform, id, limit || 2)));
   h('account:dailyRecommend', async (_e, platform, opts) => ok(await accounts.dailyRecommend(platform, opts || {})));
   h('account:radio', async (_e, platform, opts) => ok(await accounts.radio(platform, opts || {})));
   // v5.33：首页聚合（每日推荐 / 私人雷达 / 雷达歌单 / 为你推荐）与搜索页猜你喜欢
@@ -2246,6 +2250,7 @@ function registerIpc() {
       paused: !!opts.paused,
       meta: opts.meta && typeof opts.meta === 'object' ? opts.meta : null,
       mirrorDeviceId: String(opts.mirrorDeviceId || ''),
+      channels: [2, 4, 6, 8].includes(Number(opts.channels)) ? Number(opts.channels) : 0,
     });
     return ok({ info });
   });

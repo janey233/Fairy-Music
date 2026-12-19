@@ -111,6 +111,7 @@ contextBridge.exposeInMainWorld('sona', {
     playlists: (platform) => invoke('account:playlists', platform),
     playlistSongs: (platform, id, opts) => invoke('account:playlistSongs', platform, id, opts),
     prefetchPlaylist: (platform, id) => invoke('account:prefetchPlaylist', platform, id),
+    playlistPreview: (platform, id, limit) => invoke('account:playlistPreview', platform, id, limit || 2),
     dailyRecommend: (platform, opts) => invoke('account:dailyRecommend', platform, opts),
     radio: (platform, opts) => invoke('account:radio', platform, opts),
     likeStatus: (platform, song) => invoke('account:likeStatus', platform, song),

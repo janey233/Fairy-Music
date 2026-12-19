@@ -62,6 +62,7 @@ const INCLUDE = [
   'v545.css',
   'v548.css',
   'v549.css',
+  'v550.css',
   'desktop-lyrics.css',
   'tray-panel.css',
   'tray-panel.js',

@@ -120,6 +120,9 @@
     maybeLikeSeq: 0,
     // v5.26：本次会话内已打开过的歌单快照（再次进入秒开，进入后台 / 切换账号时清空）
     plCache: new Map(),
+    // v5.50：歌单卡片后层歌曲封面预览缓存 / 请求去重
+    plPreviewCache: new Map(),
+    plPreviewPending: new Set(),
     songIndex: new Map(),
     favorites: [],
     platformLikes: { netease: new Map(), qq: new Map(), kugou: new Map(), bilibili: new Map(), qishui: new Map(), youtube: new Map(), spotify: new Map(), apple: new Map() },
@@ -151,6 +154,8 @@
       // v5.31：独占播放时保持壁纸引擎联动（系统媒体会话 + 音频镜像到虚拟输出设备）
       weMirror: true,
       mirrorDeviceId: '',
+      // v5.50：声道布局（auto 自动 / stereo 2.0 / quad 4.0 / surround51 5.1 / surround71 7.1）
+      channelLayout: 'auto',
       motion: 'full',
       lyricSize: 'md',
       lyricScale: 0.9,
@@ -1530,27 +1535,25 @@
     for (const p of PICK_RADIO_PLATFORMS) if (logged.includes(p)) return p;
     return '';
   }
+  /* v5.50：首页心动电波改为一条「心动线」——扁平的 ECG 脉冲线入口，点击接收今日电波 */
   function homeRadioHTML() {
     const p = homeRadioPlatform();
     if (!p) return '';
     const info = PLATFORM_ACCOUNT_INFO[p] || { name: U.platformName(p), color: U.platformColor(p) };
-    const desc = (PICK_DESC[p] && PICK_DESC[p].radio) || '以你的红心歌单与当前歌曲为电波源，持续接收合拍的歌';
-    return `<section class="home-sec hw-sec">
-      <div class="hw-card" style="--pc:${info.color}">
-        <div class="hw-main">
-          <div class="hw-kicker">${icon('wave')}<span>心动电波 · ${U.esc(info.name)}</span></div>
-          <h2 class="hw-title">心动电波</h2>
-          <div class="hw-sub">${U.esc(desc)}</div>
-          <div class="hw-actions">
-            <button class="btn btn-accent btn-sm" type="button" data-act="home-radio-open" data-platform="${p}">${icon('play')}<span>接收电波</span></button>
-          </div>
-        </div>
-        <div class="hw-visual" aria-hidden="true">
-          <span class="hw-ring"></span><span class="hw-ring"></span><span class="hw-ring"></span>
-          <span class="hw-eq"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
-        </div>
-      </div>
-    </section>`;
+    const ecg = 'M0 14 H62 L70 14 L76 9 L83 20 L90 4 L98 22 L106 14 H150 L158 14 L164 10 L171 18 L178 5 L186 21 L194 14 H240 L248 14 L254 9 L261 20 L268 4 L276 22 L284 14 H330 L338 14 L344 10 L351 18 L358 5 L366 21 L374 14 H420 L428 14 L434 9 L441 20 L448 4 L456 22 L464 14 H510 L518 14 L524 10 L531 18 L538 5 L546 21 L554 14 H600';
+    return `<button class="hw-line" type="button" data-act="home-radio-open" data-platform="${p}" style="--pc:${info.color}" title="心动电波 · ${U.esc(info.name)}｜点击接收今日电波" aria-label="心动电波：${U.esc(info.name)}，点击接收今日电波">
+      <span class="hw-line-head">
+        <span class="hw-line-ic">${icon('wave')}</span>
+        <span class="hw-line-tx"><b>心动电波</b><i>${U.esc(info.name)} · 点击接收</i></span>
+      </span>
+      <span class="hw-line-wave" aria-hidden="true">
+        <svg class="hw-ecg" viewBox="0 0 600 24" preserveAspectRatio="none">
+          <path class="hw-ecg-base" pathLength="600" d="${ecg}"/>
+          <path class="hw-ecg-live" pathLength="600" d="${ecg}"/>
+        </svg>
+      </span>
+      <span class="hw-line-go">${icon('chevron-right')}</span>
+    </button>`;
   }
   function homeRadarPlsHTML(feed) {
     const list = (feed && feed.radarPlaylists) || [];
@@ -1657,9 +1660,8 @@
     html += `<div id="homeContinueBox">${homeContinueHTML()}</div>`;
     const radarHtml = homeRadarSectionHTML(feed);
     const radioHtml = homeRadioHTML();
-    if (radarHtml || radioHtml) {
-      html += `<div class="home-radar-grid${radarHtml && radioHtml ? '' : ' is-single'}">${radarHtml}${radioHtml}</div>`;
-    }
+    if (radarHtml) html += `<div class="home-radar-grid is-single">${radarHtml}</div>`;
+    if (radioHtml) html += radioHtml;
     html += homeDailyHTML(feed);
     html += homeRadarPlsHTML(feed);
     html += homeForYouHTML(feed);
@@ -3742,7 +3744,7 @@
     const titleOf = () => {
       if (active && info && info.sampleRate) {
         const khz = (info.sampleRate / 1000).toFixed(1).replace(/\.0$/, '');
-        return `WASAPI 独占直通 · ${khz}kHz / ${info.bits}bit / ${info.channels} 声道 · ${info.device || ''}`;
+        return `WASAPI 独占直通 · ${khz}kHz / ${info.bits}bit / ${channelLayoutName(info.channels)}${info.upmix ? '（上混）' : ''} · ${info.device || ''}`;
       }
       if (active) return 'WASAPI 独占直通';
       if (armed) return 'WASAPI 独占直通已开启 · 播放时直接驱动声卡';
@@ -4063,6 +4065,7 @@
     if (/0x8889000A|device in use|正在使用|占用/i.test(raw)) return '设备正被其他程序占用';
     if (/0x88890004|not found|找不到/i.test(raw)) return '找不到所选设备';
     if (/0x88890008|not supported|不支持/i.test(raw)) return '设备不支持该音频格式';
+    if (/Unsupported Wave Format/i.test(raw)) return '设备不支持当前声道布局或音频格式';
     if (/0x88890003|0x88890001/i.test(raw)) return '无法初始化所选设备';
     const first = String(raw).split(/[\r\n]/)[0].trim();
     return first ? first.slice(0, 64) : '未知错误';
@@ -4087,6 +4090,7 @@
         paused: !autoplay,
         meta: exclusiveMetaFor(state.current),
         mirrorDeviceId: mirrorDeviceForExclusive(),
+        channels: channelLayoutChannels(state.settings.channelLayout),
       });
       if (seq !== state.loadSeq) {
         if (r && r.ok) api.audio.exclusiveControl('stop').catch(() => {});
@@ -7601,6 +7605,8 @@
       state.cache.clear();
       state.extCache.clear();
       if (state.plCache) state.plCache.clear();
+      if (state.plPreviewCache) state.plPreviewCache.clear();
+      if (state.plPreviewPending) state.plPreviewPending.clear();
       if (state.extMeta && state.extMeta.playlist) state.extMeta.playlist.clear();
       if (state.extMeta && state.extMeta.album) state.extMeta.album.clear();
     } catch { /* ignore */ }
@@ -8209,6 +8215,38 @@
     return selectedDevice() || defaultDevice();
   }
 
+  /* ----- v5.50：多声道输出布局（共享跟随 Windows 扬声器配置；独占由 SonaAudio 直通 4.0 / 5.1 / 7.1） ----- */
+  const CHANNEL_LAYOUTS = ['auto', 'stereo', 'quad', 'surround51', 'surround71'];
+  function channelLayoutDef(layout) {
+    switch (layout) {
+      case 'stereo':
+        return { label: '2.0 立体声', short: '2.0', channels: 2, desc: '强制立体声（FL / FR）。独占输出按 2.0 立体声格式直通；共享输出随系统立体声混音。' };
+      case 'quad':
+        return { label: '4.0 四声道', short: '4.0', channels: 4, desc: '4.0 四声道：独占输出时立体声源经矩阵上混为 FL / FR / BL / BR 后直通声卡；共享输出需在 Windows 扬声器配置中选择 4.0。' };
+      case 'surround51':
+        return { label: '5.1 环绕', short: '5.1', channels: 6, desc: '5.1 环绕：独占输出时上混为 FL / FR / C / LFE / BL / BR 并直通声卡；共享输出需在 Windows 扬声器配置中选择 5.1。' };
+      case 'surround71':
+        return { label: '7.1 环绕', short: '7.1', channels: 8, desc: '7.1 环绕：独占输出时上混为 FL / FR / C / LFE / BL / BR / SL / SR 并直通声卡；共享输出需在 Windows 扬声器配置中选择 7.1。' };
+      default:
+        return { label: '自动', short: '自动', channels: 0, desc: '自动：共享输出跟随 Windows 扬声器配置；独占输出按设备能力选择 4.0 / 5.1 / 7.1 或立体声，多声道不可用时回退立体声。' };
+    }
+  }
+  function channelLayoutChannels(layout) {
+    return channelLayoutDef(layout).channels;
+  }
+  function channelLayoutDesc(layout) {
+    return channelLayoutDef(layout).desc;
+  }
+  function channelLayoutName(channels) {
+    const ch = Number(channels) || 0;
+    if (ch === 8) return '7.1 环绕';
+    if (ch === 6) return '5.1 环绕';
+    if (ch === 4) return '4.0 四声道';
+    if (ch === 2) return '2.0 立体声';
+    if (ch === 1) return '单声道';
+    return `${ch} 声道`;
+  }
+
   /* ----- 壁纸引擎联动（v5.31：独占模式的系统媒体会话 + 音频镜像） ----- */
   function mirrorRank(d) {
     const n = String(d.name || '');
@@ -8344,6 +8382,18 @@
       else if (state.devicesError) descEl.textContent = `${state.devicesError}，当前仅支持共享输出。`;
       else descEl.textContent = '选择从哪个声卡发声；默认跟随 Windows 当前的播放设备。独占输出时，音频只送往这里选定的设备。';
     }
+    // v5.50：声道布局分段控件
+    const curLayout = CHANNEL_LAYOUTS.includes(state.settings.channelLayout) ? state.settings.channelLayout : 'auto';
+    const chSeg = $('#setChannelLayout');
+    if (chSeg) {
+      chSeg.querySelectorAll('button[data-ch]').forEach((b) => {
+        const on = b.dataset.ch === curLayout;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-checked', String(on));
+      });
+    }
+    const chDesc = $('#setChannelDesc');
+    if (chDesc) chDesc.textContent = channelLayoutDesc(curLayout);
     const exBtn = $('#setExclusive');
     if (exBtn) {
       const on = !!state.settings.exclusive;
@@ -8365,7 +8415,7 @@
       let meta = dev ? dev.name : '';
       if (state.settings.exclusive) {
         if (state.exclusiveActive && info && info.sampleRate) {
-          text = `独占直通中 · ${fmtRate(info.sampleRate)} / ${info.bits}bit · ${info.channels} 声道`;
+          text = `独占直通中 · ${fmtRate(info.sampleRate)} / ${info.bits}bit · ${channelLayoutName(info.channels)}${info.upmix ? ' · 上混' : ''}`;
           meta = info.device || meta;
         } else if (state.exclusiveActive) {
           text = '独占直通中';
@@ -8489,6 +8539,27 @@
       on ? '独占输出时会继续向壁纸引擎提供歌曲信息与音频频谱' : '已关闭独占模式下的壁纸引擎联动',
       'ok', null, 2600
     );
+  }
+
+  /** v5.50：切换声道布局（独占正在播放时立即按新布局重新打开独占流） */
+  async function setChannelLayout(layout) {
+    if (!CHANNEL_LAYOUTS.includes(layout)) layout = 'auto';
+    if ((state.settings.channelLayout || 'auto') === layout) return;
+    state.settings.channelLayout = layout;
+    renderSettingsOutput();
+    await persistSettings({ channelLayout: layout });
+    renderSettingsOutput();
+    const def = channelLayoutDef(layout);
+    if (state.settings.exclusive && state.exclusiveActive && state.current && state.currentStream) {
+      const pos = state.currentTime || 0;
+      const playing = state.wantPlay || state.isPlaying;
+      loadCurrent(playing, { resumeAt: pos });
+      toast(`声道布局已切换为 ${def.label}，正在按新布局重新打开独占输出`, 'ok', null, 2800);
+    } else if (layout !== 'auto' && layout !== 'stereo' && !state.settings.exclusive) {
+      toast(`已选择 ${def.label}：开启「独占输出」后立即按该声道布局直通；共享输出请把 Windows 扬声器配置设为相同声道`, 'info', null, 4600);
+    } else {
+      toast(`声道布局已设为 ${def.label}`, 'ok', null, 2200);
+    }
   }
 
   function openDeviceMenu() {
@@ -8822,18 +8893,220 @@
     });
   }
 
+  /* ------------------------------------------------------------------ v5.50：歌单卡片后层歌曲封面（一点透视扇形堆叠） */
+  let plPreviewObserver = null;
+  const plPreviewQueue = [];
+  let plPreviewActive = 0;
+  const PL_PREVIEW_TTL = 10 * 60 * 1000;
+  const PL_PREVIEW_CONCURRENCY = 3;
+  const PL_PREVIEW_FETCH = 5; // 多取几首，抵消同专辑重复封面，至少保留 3 张不同封面
+  const PL_PREVIEW_KEEP = 4;
+
+  function plPreviewKey(platform, id) {
+    const uid = (acctOf(platform) && acctOf(platform).uid) || '';
+    return `${platform}:${uid}:${String(id)}`;
+  }
+
+  /** 封面去重键：忽略协议 / 镜像域名 / 尺寸参数，识别同一张封面图 */
+  function plCoverKey(url) {
+    if (!url || typeof url !== 'string') return '';
+    let s = url.trim().toLowerCase();
+    try {
+      const u = new URL(s, 'https://local.invalid');
+      s = u.pathname || '';
+    } catch { /* keep raw */ }
+    s = s.split(/[?#]/)[0];
+    // QQ 音乐同一张封面有 T002R300x300M000 / T002R500x500M000 等尺寸路径
+    s = s.replace(/t002r\d+x\d+m000/g, 't002rm000').replace(/r\d+x\d+m000/g, 'rm000');
+    // B 站封面缩放后缀
+    if (s.includes('/bfs/')) s = s.replace(/@[^/]*$/, '');
+    return s;
+  }
+
+  function plPreviewCoversFromSongs(songs, n = PL_PREVIEW_KEEP) {
+    const out = [];
+    const seen = new Set();
+    for (const s of songs || []) {
+      const c = s && s.cover;
+      if (!c || typeof c !== 'string' || /placeholder/i.test(c)) continue;
+      const k = plCoverKey(c) || c;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(c);
+      if (out.length >= n) break;
+    }
+    return out;
+  }
+
+  /** 当前可立即显示的歌曲封面：优先预览缓存，其次已打开 / 预热的歌单快照 */
+  function plPreviewDisplayCovers(pl) {
+    if (!pl || !pl.platform || !pl.id) return [];
+    const hit = state.plPreviewCache.get(plPreviewKey(pl.platform, pl.id));
+    if (hit) return hit.covers || [];
+    const snap = state.plCache && state.plCache.get(plCacheKeyOf(pl.platform, pl.id, 'mymusic'));
+    if (snap && Array.isArray(snap.songs)) return plPreviewCoversFromSongs(snap.songs, PL_PREVIEW_KEEP);
+    return [];
+  }
+
+  function plPreviewImgHTML(src, platform) {
+    return `<img src="${U.esc(U.imgProxy(src, platform))}" alt="" loading="lazy" data-fallback="1" draggable="false">`;
+  }
+
+  function plPlaceholderHTML(pl, seed = '') {
+    return `<span class="pl-ph" style="background:${U.gradientFor(pl.platform + pl.id + seed)}">${icon(pl.special ? 'heart-fill' : 'note')}</span>`;
+  }
+
+  /**
+   * 决定三层堆叠分别显示哪张封面（去重，绝不出现重复的堆叠封面）：
+   * - 歌单封面就是某首歌的封面 / 歌单无封面（以歌曲封面主导）：全部按歌曲顺序逐首排，前=第1首、近=第2首、远=第3首；
+   * - 歌单有独立封面：前=歌单封面，后两层=第1、2首不重复且不同于歌单封面的歌曲封面。
+   */
+  function plStackLayers(pl, songCovers) {
+    const songs = [];
+    const seen = new Set();
+    for (const c of songCovers || []) {
+      if (!c || typeof c !== 'string') continue;
+      const k = plCoverKey(c) || c;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      songs.push(c);
+    }
+    const plCover = (pl && pl.cover) || '';
+    const pkey = plCoverKey(plCover);
+    const hitIdx = pkey ? songs.findIndex((c) => plCoverKey(c) === pkey) : -1;
+    if (hitIdx >= 0 || !plCover) {
+      const front = hitIdx === 0 ? plCover : (songs[0] || plCover || '');
+      return { songDriven: true, front, near: songs[1] || '', far: songs[2] || '' };
+    }
+    const behind = songs.filter((c) => plCoverKey(c) !== pkey);
+    return { songDriven: false, front: plCover, near: behind[0] || '', far: behind[1] || '' };
+  }
+
+  function applyPlPreview(card, covers, platform) {
+    if (!card) return;
+    const pl = {
+      platform,
+      id: card.dataset.id || '',
+      special: card.dataset.special === '1',
+      cover: card.dataset.plCover || '',
+    };
+    const layers = plStackLayers(pl, Array.isArray(covers) ? covers : []);
+    const swap = (el, html) => {
+      el.classList.remove('is-empty');
+      el.innerHTML = html;
+      el.classList.remove('is-swapping');
+      void el.offsetWidth;
+      el.classList.add('is-swapping');
+    };
+    const front = card.querySelector('.pl-card-front');
+    if (front && layers.front) {
+      if (front.dataset.cover !== layers.front || !(front.firstElementChild && front.firstElementChild.tagName === 'IMG')) {
+        front.dataset.cover = layers.front;
+        swap(front, plPreviewImgHTML(layers.front, platform));
+      }
+    }
+    const setSheet = (el, src) => {
+      if (!el) return;
+      if (!src) {
+        el.classList.add('is-empty');
+        el.innerHTML = '';
+        el.dataset.cover = '';
+        return;
+      }
+      if (el.dataset.cover === src && !el.classList.contains('is-empty') && el.firstElementChild && el.firstElementChild.tagName === 'IMG') return;
+      el.dataset.cover = src;
+      swap(el, plPreviewImgHTML(src, platform));
+    };
+    setSheet(card.querySelector('.pl-card-sheet.sheet-a'), layers.near);
+    setSheet(card.querySelector('.pl-card-sheet.sheet-b'), layers.far);
+    card.classList.toggle('has-song-covers', !!(layers.songDriven || layers.near || layers.far));
+  }
+
+  function pumpPlPreview() {
+    while (plPreviewActive < PL_PREVIEW_CONCURRENCY && plPreviewQueue.length) {
+      const item = plPreviewQueue.shift();
+      plPreviewActive++;
+      (async () => {
+        let covers = [];
+        try {
+          if (api && api.accounts && typeof api.accounts.playlistPreview === 'function') {
+            const r = await api.accounts.playlistPreview(item.platform, item.id, PL_PREVIEW_FETCH);
+            if (r && r.ok && Array.isArray(r.covers)) {
+              const raw = r.covers.filter((c) => typeof c === 'string' && c).map((cover) => ({ cover }));
+              covers = plPreviewCoversFromSongs(raw, PL_PREVIEW_KEEP);
+            }
+          }
+        } catch { covers = []; }
+        state.plPreviewPending.delete(item.key);
+        if (acctOf(item.platform).loggedIn) {
+          state.plPreviewCache.set(item.key, { ts: Date.now(), covers });
+          while (state.plPreviewCache.size > 200) state.plPreviewCache.delete(state.plPreviewCache.keys().next().value);
+          const sel = `.pl-card[data-act="pl-open"][data-platform="${CSS.escape(item.platform)}"][data-id="${CSS.escape(String(item.id))}"]`;
+          document.querySelectorAll(`#myPlaylists ${sel}`).forEach((card) => applyPlPreview(card, covers, item.platform));
+        }
+        plPreviewActive--;
+        pumpPlPreview();
+      })();
+    }
+  }
+
+  /** 只为进入视口附近的歌单卡片请求后层歌曲封面（懒加载 + 并发 3），按卡片就地替换封面，不重绘整个网格 */
+  function hydratePlaylistPreviews(container) {
+    if (plPreviewObserver) {
+      try { plPreviewObserver.disconnect(); } catch { /* ignore */ }
+      plPreviewObserver = null;
+    }
+    if (!container) return;
+    const cards = Array.from(container.querySelectorAll('.pl-card[data-act="pl-open"]'));
+    if (!cards.length) return;
+    const seen = new Set();
+    const schedule = (card) => {
+      const platform = card.dataset.platform || '';
+      const id = card.dataset.id || '';
+      if (!platform || !id) return;
+      const key = plPreviewKey(platform, id);
+      if (seen.has(key)) return;
+      seen.add(key);
+      if (state.plPreviewCache.has(key)) return;
+      if (state.plPreviewPending.has(key)) return;
+      state.plPreviewPending.add(key);
+      plPreviewQueue.push({ key, platform, id });
+      pumpPlPreview();
+    };
+    if (typeof IntersectionObserver !== 'function') {
+      cards.forEach(schedule);
+      return;
+    }
+    plPreviewObserver = new IntersectionObserver((entries) => {
+      for (const ent of entries) {
+        if (!ent.isIntersecting) continue;
+        if (plPreviewObserver) {
+          try { plPreviewObserver.unobserve(ent.target); } catch { /* ignore */ }
+        }
+        schedule(ent.target);
+      }
+    }, { root: null, rootMargin: '280px 0px' });
+    cards.forEach((c) => plPreviewObserver.observe(c));
+  }
+
   function plCardHTML(pl) {
-    const hasCover = !!pl.cover;
-    const coverSrc = hasCover ? U.imgProxy(pl.cover, pl.platform) : '';
-    const cover = hasCover
-      ? `<img src="${U.esc(coverSrc)}" alt="" loading="lazy" data-fallback="1" draggable="false">`
-      : `<span class="pl-ph" style="background:${U.gradientFor(pl.platform + pl.id)}">${icon(pl.special ? 'heart-fill' : 'note')}</span>`;
     const tags = [];
     if (pl.special) tags.push('我喜欢的音乐');
     else if (pl.mine) tags.push('我创建');
     if (pl.count) tags.push(`${pl.count} 首`);
-    return `<button class="pl-card" data-act="pl-open" data-platform="${pl.platform}" data-id="${U.esc(pl.id)}" title="${U.esc(pl.name)}">
-      <div class="pl-card-cover">${cover}<span class="pl-card-play">${icon('play')}</span></div>
+    // v5.50：去重后的歌曲封面按顺序逐层堆叠（一点透视、近大远小）；未加载前只显示前层歌单封面，避免重复占位
+    const songCovers = plPreviewDisplayCovers(pl);
+    const layers = plStackLayers(pl, songCovers);
+    const frontHTML = layers.front ? plPreviewImgHTML(layers.front, pl.platform) : plPlaceholderHTML(pl);
+    const sheetAHtml = layers.near ? plPreviewImgHTML(layers.near, pl.platform) : '';
+    const sheetBHtml = layers.far ? plPreviewImgHTML(layers.far, pl.platform) : '';
+    return `<button class="pl-card${layers.songDriven || layers.near || layers.far ? ' has-song-covers' : ''}" data-act="pl-open" data-platform="${pl.platform}" data-id="${U.esc(pl.id)}" data-pl-cover="${U.esc(pl.cover || '')}" data-special="${pl.special ? '1' : '0'}" title="${U.esc(pl.name)}">
+      <div class="pl-card-cover">
+        <span class="pl-card-sheet sheet-b${layers.far ? '' : ' is-empty'}" data-cover="${U.esc(layers.far || '')}" aria-hidden="true">${sheetBHtml}</span>
+        <span class="pl-card-sheet sheet-a${layers.near ? '' : ' is-empty'}" data-cover="${U.esc(layers.near || '')}" aria-hidden="true">${sheetAHtml}</span>
+        <span class="pl-card-front" data-cover="${U.esc(layers.front || '')}" aria-hidden="true">${frontHTML}</span>
+        <span class="pl-card-play">${icon('play')}</span>
+      </div>
       <div class="pl-card-name">${U.esc(pl.name)}</div>
       <div class="pl-card-meta">${U.esc(tags.join(' · ') || '歌单')}</div>
     </button>`;
@@ -8976,6 +9249,10 @@
     const box = $('#myPlaylists');
     const countEl = $('#myPlaylistCount');
     if (!box) return;
+    if (plPreviewObserver) {
+      try { plPreviewObserver.disconnect(); } catch { /* ignore */ }
+      plPreviewObserver = null;
+    }
     const sub = $('#mySub');
     if (sub) sub.textContent = mySubtitle();
     updateMyToolbar();
@@ -8994,7 +9271,7 @@
       if (state.myTab === 'playlists' && state.myView === 'list') {
         box.innerHTML = `<div class="pl-list">${'<div class="pl-row is-skel"><span class="pl-row-cover skel"></span><span class="pl-row-main"><span class="skel-line"></span><span class="skel-line short"></span></span></div>'.repeat(8)}</div>`;
       } else {
-        box.innerHTML = `<div class="pl-grid">${skelCard.repeat(8)}</div>`;
+        box.innerHTML = `<div class="pl-grid pl-stack-grid">${skelCard.repeat(8)}</div>`;
       }
       return;
     }
@@ -9012,8 +9289,9 @@
         box.innerHTML = `<div class="my-empty"><div class="my-empty-ic">${icon('list')}</div><div class="my-empty-title">还没有读到${U.esc(info.name)}歌单</div><div class="my-empty-desc">${U.esc(infoFull.emptyNote || '这个账号下暂时没有公开歌单，或者平台的歌单接口暂时不可用。重新进入这个页面时会自动再试一次。')}</div></div>`;
         return;
       }
-      box.innerHTML = state.myView === 'list' ? `<div class="pl-list">${list.map(plRowHTML).join('')}</div>` : `<div class="pl-grid">${list.map(plCardHTML).join('')}</div>`;
+      box.innerHTML = state.myView === 'list' ? `<div class="pl-list">${list.map(plRowHTML).join('')}</div>` : `<div class="pl-grid pl-stack-grid">${list.map(plCardHTML).join('')}</div>`;
       hydrateIcons(box);
+      if (state.myView !== 'list') hydratePlaylistPreviews(box);
       return;
     }
     // 歌手 / 专辑分类：由该平台歌单里的歌曲聚合
@@ -10272,6 +10550,8 @@
       state.myPlaylists = null;
       state.platformSongs = {};
       state.plCache.clear();
+      state.plPreviewCache.clear();
+      state.plPreviewPending.clear();
       state.plPrefetchSig = {};
       state.myError = '';
       state.myLoading = false;
@@ -10303,6 +10583,8 @@
     }
     state.platformSongs = {};
     state.plCache.clear();
+    state.plPreviewCache.clear();
+    state.plPreviewPending.clear();
     state.plPrefetchSig = {};
     state.myPlaylists = null;
     state.myError = '';
@@ -11256,6 +11538,13 @@
 
     // 音频输出
     $('#setDeviceBtn').addEventListener('click', openDeviceMenu);
+    const setChLayoutEl = $('#setChannelLayout');
+    if (setChLayoutEl) {
+      setChLayoutEl.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-ch]');
+        if (b) setChannelLayout(b.dataset.ch);
+      });
+    }
     $('#setExclusive').addEventListener('click', () => toggleExclusive(!state.settings.exclusive));
     // v5.31：壁纸引擎联动
     const setWeMirrorEl = $('#setWeMirror');
@@ -11884,6 +12173,7 @@
       const db = await api.db.get();
       if (db && db.ok) {
         state.settings = { ...state.settings, ...(db.settings || {}) };
+        if (!['auto', 'stereo', 'quad', 'surround51', 'surround71'].includes(state.settings.channelLayout)) state.settings.channelLayout = 'auto';
         state.favorites = db.favorites || [];
         state.recent = db.recent || [];
         state.history = Array.isArray(db.history) ? db.history : [];
@@ -11961,6 +12251,8 @@
         if (before !== after) {
           state.platformSongs = {};
           state.plCache.clear();
+          state.plPreviewCache.clear();
+          state.plPreviewPending.clear();
           state.plPrefetchSig = {};
           state.myPlaylists = null;
           state.myError = '';

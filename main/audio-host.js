@@ -99,7 +99,7 @@ class AudioHost extends EventEmitter {
 
   /**
    * 启动独占播放
-   * @param {{deviceId?: string, url: string, volume?: number, start?: number, paused?: boolean}} opts
+   * @param {{deviceId?: string, url: string, volume?: number, start?: number, paused?: boolean, channels?: number, meta?: object, mirrorDeviceId?: string}} opts
    * @returns {Promise<object>} ready 事件对象
    */
   start(opts = {}) {
@@ -127,6 +127,9 @@ class AudioHost extends EventEmitter {
       }
       const mirrorDeviceId = opts.mirrorDeviceId ? String(opts.mirrorDeviceId) : '';
       if (mirrorDeviceId) args.push('--mirror', mirrorDeviceId);
+      // v5.50：声道布局（0/缺省=自动，2=立体声，4=4.0，6=5.1，8=7.1）；重采样/上混模式下 seek 会带同一份 params 重启进程
+      const channels = [2, 4, 6, 8].includes(Number(opts.channels)) ? Number(opts.channels) : 0;
+      if (channels) args.push('--channels', String(channels));
       this.params = {
         deviceId: opts.deviceId || '',
         url: String(opts.url || ''),
@@ -134,6 +137,7 @@ class AudioHost extends EventEmitter {
         start: Math.max(0, Number(opts.start) || 0),
         meta,
         mirrorDeviceId,
+        channels,
       };
       this.paused = !!opts.paused;
       this.buf = '';

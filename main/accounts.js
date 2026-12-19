@@ -149,6 +149,9 @@ class Accounts {
     // v5.26：歌单歌曲内存缓存（按平台 + 账号 + 歌单 + 分页），加速再次进入歌单
     this._plCache = new Map();
     this._plInflight = new Map();
+    // v5.50：歌单卡片后层歌曲封面预览（只缓存封面 URL，轻量）
+    this._plPreviewCache = new Map();
+    this._plPreviewInflight = new Map();
     this._refreshNeteaseProfileSoon();
   }
 
@@ -665,6 +668,82 @@ class Accounts {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  /* v5.50：歌单卡片预览——只取歌单最前面几首歌的封面（不含完整歌曲列表，尽量轻量） */
+  _previewCoversFromSongs(songs, limit) {
+    const out = [];
+    const seen = new Set();
+    for (const s of songs || []) {
+      const c = s && s.cover;
+      if (!c || typeof c !== 'string' || seen.has(c) || /placeholder/i.test(c)) continue;
+      seen.add(c);
+      out.push(c);
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  async _nePlaylistPreviewSongs(id, limit) {
+    const a = this._all().netease;
+    if (!a || !a.loggedIn) throw new Error('请先关联网易云音乐账号');
+    const n = Math.max(1, limit);
+    const j = await weapi('/v6/playlist/detail', { id: String(id), n, s: 8 }, a.cookie);
+    if (j && j.code && j.code !== 200) throw new Error('读取歌单内容失败');
+    const pl = (j && j.playlist) || {};
+    const tracks = Array.isArray(pl.tracks) ? pl.tracks.filter(Boolean) : [];
+    if (tracks.length) return tracks.map(mapNetease);
+    const ids = (pl.trackIds || []).slice(0, n).map((t) => t && t.id).filter(Boolean);
+    if (!ids.length) return [];
+    const extra = await weapi('/v3/song/detail', { c: JSON.stringify(ids.map((x) => ({ id: x }))) }, a.cookie);
+    return (extra.songs || []).map(mapNetease);
+  }
+
+  async playlistPreview(platform, id, limit = 2) {
+    const n = Math.min(6, Math.max(1, parseInt(limit, 10) || 2));
+    const uid = this._uid(platform);
+    const key = `pv:${platform}:${uid}:${String(id)}:${n}`;
+    const hit = this._plPreviewCache.get(key);
+    if (hit && Date.now() - hit.ts < 10 * 60 * 1000) return { covers: hit.covers };
+    const inflight = this._plPreviewInflight.get(key);
+    if (inflight) return inflight;
+
+    const run = (async () => {
+      let covers = [];
+      // 已有完整歌单缓存（刚打开过 / 后台预热过）直接复用，不再发网络请求
+      const pfx = `${platform}:${uid}:${String(id)}:`;
+      for (const [k, v] of this._plCache) {
+        if (!k.startsWith(pfx)) continue;
+        if (Date.now() - v.ts > 10 * 60 * 1000) continue;
+        covers = this._previewCoversFromSongs((v.data && v.data.songs) || [], n);
+        if (covers.length) break;
+      }
+      if (!covers.length) {
+        try {
+          let songs = [];
+          if (platform === 'netease') songs = await this._nePlaylistPreviewSongs(id, n);
+          else if (platform === 'bilibili') songs = ((await this._biliPlaylistSongs(id, { page: 1 })) || {}).songs || [];
+          else if (platform === 'qq') songs = ((await this._qqPlaylistSongs(id, { limit: n })) || {}).songs || [];
+          else if (platform === 'kugou') songs = ((await this._kugouPlaylistSongs(id, { page: 1, pageSize: n })) || {}).songs || [];
+          else if (platform === 'qishui') songs = ((await this._qishuiPlaylistSongs(id, { page: 1, pageSize: n })) || {}).songs || [];
+          else if (platform === 'youtube') songs = ((await this._youtubePlaylistSongs(id, { page: 1, pageSize: n })) || {}).songs || [];
+          else if (platform === 'spotify') songs = ((await this._spotifyPlaylistSongs(id, { page: 1, pageSize: n })) || {}).songs || [];
+          else if (platform === 'apple') songs = ((await this._applePlaylistSongs(id)) || {}).songs || [];
+          covers = this._previewCoversFromSongs(songs, n);
+        } catch {
+          covers = [];
+        }
+      }
+      this._plPreviewCache.set(key, { ts: Date.now(), covers });
+      while (this._plPreviewCache.size > 120) this._plPreviewCache.delete(this._plPreviewCache.keys().next().value);
+      return { covers };
+    })();
+    this._plPreviewInflight.set(key, run);
+    try {
+      return await run;
+    } finally {
+      if (this._plPreviewInflight.get(key) === run) this._plPreviewInflight.delete(key);
     }
   }
 

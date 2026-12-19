@@ -2,8 +2,11 @@
 // 用法：
 //   SonaAudio.exe list
 //       输出可用输出设备（JSON 数组）：id / name / isDefault / usb / channels / sampleRate / bits
-//   SonaAudio.exe play --device <id> --url <url> --volume <0..1> [--start <sec>] [--meta <base64-json>] [--mirror <deviceId>]
+//   SonaAudio.exe play --device <id> --url <url> --volume <0..1> [--start <sec>] [--meta <base64-json>] [--mirror <deviceId>] [--channels <0|2|4|6|8>]
 //       WASAPI 独占（Exclusive）模式播放，通过 stdin 接收控制命令，stdout 输出 JSON 事件
+//       v5.50：--channels 0/不传=自动（设备混音为 4/6/8 声道时先尝试对应多声道，再回退立体声）；2=立体声；4=4.0；6=5.1；8=7.1
+//              多声道使用 WaveFormatExtensible + 标准 ChannelMask，立体声源经 ChannelUpmixProvider 矩阵上混
+//       v5.50：SonaAudio.exe selftest — 校验多声道上混器（通道数 / 帧数 / 声道取值）并输出 JSON
 //       命令：play | pause | seek <sec> | volume <0..1> | stop | quit
 //       事件：ready / state / pos / ended / stopped / error / warn
 //       v5.31：--meta 携带曲目信息（title/artist/album/cover）时，通过系统媒体会话（GSMTC）发布，
@@ -172,6 +175,178 @@ namespace SonaAudioHost
             int got = buffer.Read(dst, offset, count);
             if (got < count) Array.Clear(dst, offset + got, count - got);
             return count;
+        }
+    }
+
+    /// <summary>
+    /// v5.50：把中间立体声 PCM（16/24bit）按目标声道布局矩阵上混到 4.0 / 5.1 / 7.1。
+    /// 纯软件、零额外依赖：FL/FR 直达；C 取中置；LFE 经一阶低通（约 110Hz）；BL/BR 与 SL/SR 由左右声道带相位差的系数派生。
+    /// 输出格式为 WaveFormatExtensible（带标准 ChannelMask：4.0=0x33 / 5.1=0x3F / 7.1=0x63F），交给 WASAPI 独占直通声卡。
+    /// </summary>
+    sealed class ChannelUpmixProvider : IWaveProvider
+    {
+        private readonly IWaveProvider source;
+        private readonly WaveFormatExtensible outFmt;
+        private readonly int inChannels, outChannels, inBits, outBits, inFrame, outFrame;
+        private readonly bool inFloat, outFloat;
+        private readonly byte[] inBuf = new byte[8192];
+        private int inLen;
+        private readonly double lfeCoef;
+        private double lfeL, lfeR;
+
+        public ChannelUpmixProvider(IWaveProvider source, WaveFormatExtensible outFormat)
+        {
+            this.source = source;
+            this.outFmt = outFormat;
+            WaveFormat inf = source.WaveFormat;
+            inChannels = Math.Max(1, inf.Channels);
+            outChannels = outFormat.Channels;
+            inBits = inf.BitsPerSample;
+            outBits = outFormat.BitsPerSample;
+            inFloat = inf.Encoding == WaveFormatEncoding.IeeeFloat && inBits == 32;
+            outFloat = outFormat.Encoding == WaveFormatEncoding.IeeeFloat && outBits == 32;
+            inFrame = Math.Max(1, (inBits / 8) * inChannels);
+            outFrame = Math.Max(1, (outBits / 8) * outChannels);
+            double cutoff = 110.0;
+            lfeCoef = 1.0 - Math.Exp(-2.0 * Math.PI * cutoff / Math.Max(8000, outFormat.SampleRate));
+        }
+
+        public WaveFormat WaveFormat { get { return outFmt; } }
+
+        public int Read(byte[] dst, int offset, int count)
+        {
+            int wantFrames = count / outFrame;
+            if (wantFrames <= 0) return 0;
+            int doneFrames = 0;
+            int writePos = offset;
+            while (doneFrames < wantFrames)
+            {
+                if (inLen < inFrame)
+                {
+                    int need = (wantFrames - doneFrames) * inFrame;
+                    int room = inBuf.Length - inLen;
+                    if (need > room) need = room;
+                    if (need < inFrame) need = inFrame - inLen;
+                    int got = source.Read(inBuf, inLen, need);
+                    if (got <= 0) break;
+                    inLen += got;
+                    if (inLen < inFrame) continue;
+                }
+                int avail = inLen / inFrame;
+                if (avail <= 0) continue;
+                int use = Math.Min(avail, wantFrames - doneFrames);
+                int pos = 0;
+                for (int f = 0; f < use; f++)
+                {
+                    float l, r;
+                    if (inChannels >= 2)
+                    {
+                        l = ReadSample(inBuf, pos);
+                        r = ReadSample(inBuf, pos + (inBits / 8));
+                    }
+                    else
+                    {
+                        l = ReadSample(inBuf, pos);
+                        r = l;
+                    }
+                    pos += inFrame;
+                    WriteFrame(dst, writePos, l, r);
+                    writePos += outFrame;
+                }
+                doneFrames += use;
+                int consumed = use * inFrame;
+                int rest = inLen - consumed;
+                if (rest > 0) System.Buffer.BlockCopy(inBuf, consumed, inBuf, 0, rest);
+                inLen = rest;
+            }
+            return doneFrames * outFrame;
+        }
+
+        private float ReadSample(byte[] b, int pos)
+        {
+            if (inFloat) return BitConverter.ToSingle(b, pos);
+            if (inBits == 16) return (short)(b[pos] | (b[pos + 1] << 8)) / 32768f;
+            if (inBits == 24)
+            {
+                int v = b[pos] | (b[pos + 1] << 8) | (b[pos + 2] << 16);
+                if ((v & 0x800000) != 0) v |= unchecked((int)0xff000000);
+                return v / 8388608f;
+            }
+            if (inBits == 32) return BitConverter.ToInt32(b, pos) / 2147483648f;
+            return 0f;
+        }
+
+        private static float Clamp(float v)
+        {
+            if (v > 0.9999f) return 0.9999f;
+            if (v < -0.9999f) return -0.9999f;
+            return v;
+        }
+
+        private void WriteSample(byte[] dst, int pos, float s)
+        {
+            s = Clamp(s);
+            if (outFloat)
+            {
+                byte[] fb = BitConverter.GetBytes(s);
+                dst[pos] = fb[0]; dst[pos + 1] = fb[1]; dst[pos + 2] = fb[2]; dst[pos + 3] = fb[3];
+            }
+            else if (outBits == 16)
+            {
+                int v = (int)Math.Round(s * 32767.0);
+                dst[pos] = (byte)(v & 0xff); dst[pos + 1] = (byte)((v >> 8) & 0xff);
+            }
+            else if (outBits == 24)
+            {
+                int v = (int)Math.Round(s * 8388607.0);
+                dst[pos] = (byte)(v & 0xff); dst[pos + 1] = (byte)((v >> 8) & 0xff); dst[pos + 2] = (byte)((v >> 16) & 0xff);
+            }
+            else
+            {
+                int v = (int)Math.Round(s * 2147483647.0);
+                byte[] ib = BitConverter.GetBytes(v);
+                dst[pos] = ib[0]; dst[pos + 1] = ib[1]; dst[pos + 2] = ib[2]; dst[pos + 3] = ib[3];
+            }
+        }
+
+        private void WriteFrame(byte[] dst, int pos, float l, float r)
+        {
+            float sl = Clamp(l), sr = Clamp(r);
+            if (outChannels <= 2)
+            {
+                WriteSample(dst, pos, sl);
+                WriteSample(dst, pos + (outBits / 8), sr);
+                return;
+            }
+            float rearL = Clamp(sl * 0.56f + sr * 0.12f);
+            float rearR = Clamp(sr * 0.56f + sl * 0.12f);
+            if (outChannels == 4)
+            {
+                int b = outBits / 8;
+                WriteSample(dst, pos, sl);
+                WriteSample(dst, pos + b, sr);
+                WriteSample(dst, pos + b * 2, rearL);
+                WriteSample(dst, pos + b * 3, rearR);
+                return;
+            }
+            lfeL += lfeCoef * (sl - lfeL);
+            lfeR += lfeCoef * (sr - lfeR);
+            float half = (float)(((lfeL + lfeR) * 0.5) * 0.55);
+            float c = Clamp((sl + sr) * 0.36f);
+            int bs = outBits / 8;
+            WriteSample(dst, pos, sl);          // FL
+            WriteSample(dst, pos + bs, sr);     // FR
+            WriteSample(dst, pos + bs * 2, c);  // FC
+            WriteSample(dst, pos + bs * 3, half); // LFE
+            WriteSample(dst, pos + bs * 4, rearL); // BL
+            WriteSample(dst, pos + bs * 5, rearR); // BR
+            if (outChannels >= 8)
+            {
+                float sideL = Clamp(sl * 0.42f - sr * 0.08f);
+                float sideR = Clamp(sr * 0.42f - sl * 0.08f);
+                WriteSample(dst, pos + bs * 6, sideL); // SL
+                WriteSample(dst, pos + bs * 7, sideR); // SR
+            }
         }
     }
 
@@ -543,6 +718,7 @@ namespace SonaAudioHost
             {
                 if (cmd == "list") return ListDevices();
                 if (cmd == "play") return Play(args);
+                if (cmd == "selftest") return SelfTest();
                 Emit("{\"event\":\"error\",\"message\":\"unknown command\"}");
                 return 2;
             }
@@ -586,6 +762,79 @@ namespace SonaAudioHost
             return 0;
         }
 
+        /// <summary>v5.50：selftest 用的固定立体声 PCM16 测试信号（L=0.5 / R=0.25）</summary>
+        sealed class ToneProvider : IWaveProvider
+        {
+            private readonly WaveFormat fmt;
+            private int remain;
+            public ToneProvider(int rate, int frames) { fmt = new WaveFormat(rate, 16, 2); remain = frames; }
+            public WaveFormat WaveFormat { get { return fmt; } }
+            public int Read(byte[] buffer, int offset, int count)
+            {
+                int frames = Math.Min(remain, count / 4);
+                if (frames <= 0) return 0;
+                short l = (short)(0.5 * 32767), r = (short)(0.25 * 32767);
+                for (int f = 0; f < frames; f++)
+                {
+                    int p = offset + f * 4;
+                    buffer[p] = (byte)(l & 0xff); buffer[p + 1] = (byte)((l >> 8) & 0xff);
+                    buffer[p + 2] = (byte)(r & 0xff); buffer[p + 3] = (byte)((r >> 8) & 0xff);
+                }
+                remain -= frames;
+                return frames * 4;
+            }
+        }
+
+        static int SelfTest()
+        {
+            bool allOk = true;
+            var sb = new StringBuilder("[");
+            int[][] cases = new int[][] { new int[] { 4, 0x33 }, new int[] { 6, 0x3F }, new int[] { 8, 0x63F } };
+            double[][] expects = new double[][] {
+                new double[] { 0.5, 0.25, 0.31, 0.20 },
+                new double[] { 0.5, 0.25, 0.27, 0.20625, 0.31, 0.20 },
+                new double[] { 0.5, 0.25, 0.27, 0.20625, 0.31, 0.20, 0.19, 0.065 }
+            };
+            for (int ci = 0; ci < cases.Length; ci++)
+            {
+                int outCh = cases[ci][0], mask = cases[ci][1];
+                int frames = 4800, frameBytes = 3 * outCh;
+                var src = new ToneProvider(48000, frames);
+                var ext = new WaveFormatExtensible(48000, 24, outCh);
+                SetExtMask(ext, mask);
+                var up = new ChannelUpmixProvider(src, ext);
+                byte[] buf = new byte[frames * frameBytes + 16384];
+                int filled = 0;
+                while (filled < buf.Length)
+                {
+                    int n = up.Read(buf, filled, Math.Min(4096, buf.Length - filled));
+                    if (n <= 0) break;
+                    filled += n;
+                }
+                int gotFrames = filled / frameBytes;
+                bool ok = gotFrames == frames && GetExtMask(ext) == mask && up.WaveFormat.Channels == outCh;
+                var vals = new StringBuilder("[");
+                for (int ch = 0; ch < outCh; ch++)
+                {
+                    int p = (gotFrames - 1) * frameBytes + ch * 3;
+                    int v = buf[p] | (buf[p + 1] << 8) | (buf[p + 2] << 16);
+                    if ((v & 0x800000) != 0) v |= unchecked((int)0xff000000);
+                    double val = v / 8388607.0;
+                    if (Math.Abs(val - expects[ci][ch]) > 0.002) ok = false;
+                    if (ch > 0) vals.Append(",");
+                    vals.Append(F(Math.Round(val, 4)));
+                }
+                vals.Append("]");
+                if (!ok) allOk = false;
+                if (ci > 0) sb.Append(",");
+                sb.Append("{\"channels\":").Append(outCh).Append(",\"mask\":").Append(GetExtMask(ext))
+                  .Append(",\"frames\":").Append(gotFrames).Append(",\"values\":").Append(vals.ToString()).Append(",\"ok\":").Append(ok ? "true" : "false").Append("}");
+            }
+            sb.Append("]");
+            Emit("{\"event\":\"selftest\",\"ok\":" + (allOk ? "true" : "false") + ",\"tests\":" + sb.ToString() + "}");
+            return allOk ? 0 : 1;
+        }
+
         static string SafeDeviceName(MMDevice d)
         {
             try { return d.DeviceFriendlyName ?? ""; } catch { return ""; }
@@ -599,11 +848,34 @@ namespace SonaAudioHost
             return a.SampleRate == b.SampleRate && a.BitsPerSample == b.BitsPerSample && a.Channels == b.Channels;
         }
 
+        /* v5.50：NAudio 的 WaveFormatExtensible 没有公开 ChannelMask 属性（构造函数默认等于 (1<<channels)-1，4.0 时是 0xF 而非标准 Quad 0x33），
+           这里直接写其私有 dwChannelMask 字段，确保 WASAPI 收到标准声道掩码 */
+        static void SetExtMask(WaveFormatExtensible wf, int mask)
+        {
+            var f = typeof(WaveFormatExtensible).GetField("dwChannelMask", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            if (f != null) f.SetValue(wf, mask);
+        }
+
+        static int GetExtMask(WaveFormatExtensible wf)
+        {
+            var f = typeof(WaveFormatExtensible).GetField("dwChannelMask", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            return f != null ? (int)f.GetValue(wf) : 0;
+        }
+
+        static int MaskForChannels(int ch)
+        {
+            if (ch == 4) return 0x33;    // FL FR BL BR (Quad)
+            if (ch == 6) return 0x3F;    // FL FR FC LFE BL BR (5.1)
+            if (ch == 8) return 0x63F;   // FL FR FC LFE BL BR SL SR (7.1)
+            return 0x3;                  // FL FR
+        }
+
         static int Play(string[] args)
         {
             string deviceId = "", url = "", metaB64 = "", mirrorId = "";
             float volume = 1f;
             double startSec = 0;
+            int reqChannels = 0;
             for (int i = 1; i < args.Length; i++)
             {
                 string k = args[i];
@@ -614,9 +886,11 @@ namespace SonaAudioHost
                 else if (k == "--start") { double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out startSec); i++; }
                 else if (k == "--meta") { metaB64 = v; i++; }
                 else if (k == "--mirror") { mirrorId = v; i++; }
+                else if (k == "--channels") { int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out reqChannels); i++; }
             }
             if (url.Length == 0) { Emit("{\"event\":\"error\",\"code\":\"ARGS\",\"message\":\"missing --url\"}"); return 2; }
             if (volume < 0f) volume = 0f; if (volume > 1f) volume = 1f;
+            if (reqChannels != 2 && reqChannels != 4 && reqChannels != 6 && reqChannels != 8) reqChannels = 0;
 
             MediaFoundationApi.Startup();
             var enumerator = new MMDeviceEnumerator();
@@ -628,47 +902,140 @@ namespace SonaAudioHost
             }
             else device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
 
-            // 依次尝试的独占格式：音源原生格式 → 44.1kHz/16bit → 48kHz/16bit → 48kHz/24bit → 44.1kHz/24bit
-            int[][] candidates = new int[][] {
-                null,
-                new int[] { 44100, 16, 2 },
-                new int[] { 48000, 16, 2 },
-                new int[] { 48000, 24, 2 },
-                new int[] { 44100, 24, 2 }
-            };
+            // v5.50：读取设备混音格式，决定声道布局尝试顺序
+            int mixRate = 48000, mixBits = 24, mixCh = 2;
+            try
+            {
+                var mf = device.AudioClient.MixFormat;
+                if (mf != null) { mixRate = mf.SampleRate; mixBits = mf.BitsPerSample; mixCh = mf.Channels; }
+            }
+            catch { }
+            var layoutAttempts = new List<int>();
+            if (reqChannels == 0)
+            {
+                if (mixCh == 4 || mixCh == 6 || mixCh == 8) layoutAttempts.Add(mixCh);
+                layoutAttempts.Add(2);
+            }
+            else layoutAttempts.Add(reqChannels);
+
+            // 依次尝试的独占格式：[rate, bits, channels, mask, native]
+            // 立体声：音源原生格式 → 44.1/16 → 48/16 → 48/24 → 44.1/24
+            // 多声道（4/6/8）：设备混音采样率优先（24bit → 16bit），再尝试 48k / 44.1k 的 24/16bit
+            var candidates = new List<int[]>();
+            var seenCand = new HashSet<string>();
+            for (int li = 0; li < layoutAttempts.Count; li++)
+            {
+                int ch = layoutAttempts[li];
+                int mask = MaskForChannels(ch);
+                if (ch == 2)
+                {
+                    if (seenCand.Add("n")) candidates.Add(new int[] { 0, 0, 2, 3, 1 });
+                    int[][] st = new int[][] {
+                        new int[] { 44100, 16 }, new int[] { 48000, 16 }, new int[] { 48000, 24 }, new int[] { 44100, 24 }
+                    };
+                    for (int i = 0; i < st.Length; i++)
+                    {
+                        string key = st[i][0] + ":" + st[i][1] + ":2";
+                        if (seenCand.Add(key)) candidates.Add(new int[] { st[i][0], st[i][1], 2, 3, 0 });
+                    }
+                }
+                else
+                {
+                    int br = (mixRate >= 8000 && mixRate <= 384000) ? mixRate : 48000;
+                    int bb = (mixBits == 16 || mixBits == 24) ? mixBits : 24;
+                    int[][] rateBits = new int[][] {
+                        new int[] { br, bb }, new int[] { br, bb == 16 ? 24 : 16 },
+                        new int[] { 48000, 24 }, new int[] { 48000, 16 },
+                        new int[] { 44100, 24 }, new int[] { 44100, 16 }
+                    };
+                    for (int i = 0; i < rateBits.Length; i++)
+                    {
+                        string key = rateBits[i][0] + ":" + rateBits[i][1] + ":" + ch;
+                        if (seenCand.Add(key)) candidates.Add(new int[] { rateBits[i][0], rateBits[i][1], ch, mask, 0 });
+                    }
+                    // 多声道全部失败时，仅「自动」布局回退到立体声
+                    if (reqChannels == 0 && li == layoutAttempts.Count - 1 && ch != 2)
+                    {
+                        if (seenCand.Add("n")) candidates.Add(new int[] { 0, 0, 2, 3, 1 });
+                    }
+                }
+            }
 
             WasapiOut wasapi = null;
             WaveStream reader = null;
             MediaFoundationResampler resampler = null;
+            ChannelUpmixProvider upmix = null;
             VolumeWaveProvider volProv = null;
             string lastError = "";
             int usedRate = 0, usedBits = 0, usedCh = 0;
+            bool usedUpmix = false;
 
             foreach (int[] cand in candidates)
             {
                 MediaFoundationReader r = null;
                 MediaFoundationResampler rs = null;
+                ChannelUpmixProvider up = null;
                 IWaveProvider top = null;
                 try
                 {
                     // RepositionInRead：在读取线程内部完成定位，避免播放线程读数据时跨线程改位置导致 COMException
                     r = new MediaFoundationReader(url, new MediaFoundationReader.MediaFoundationReaderSettings { RepositionInRead = true });
-                    top = r;
+                    WaveFormat srcFmt = r.WaveFormat;
+                    int cRate = cand[0], cBits = cand[1], cCh = cand[2], cMask = cand[3];
+                    bool native = cand[4] == 1;
                     WaveFormat target;
-                    if (cand == null) target = r.WaveFormat;
-                    else target = new WaveFormat(cand[0], cand[1], cand[2]);
-                    if (!SameFormat(r.WaveFormat, target))
+                    if (native)
                     {
-                        rs = new MediaFoundationResampler(r, target);
-                        rs.ResamplerQuality = 60;
-                        top = rs;
+                        top = r;
+                        target = srcFmt;
+                    }
+                    else if (cCh == 2)
+                    {
+                        target = new WaveFormat(cRate, cBits, 2);
+                        top = r;
+                        if (!SameFormat(srcFmt, target))
+                        {
+                            rs = new MediaFoundationResampler(r, target);
+                            rs.ResamplerQuality = 60;
+                            top = rs;
+                        }
+                    }
+                    else
+                    {
+                        // 中间态始终是立体声 PCM（16/24bit），再经 ChannelUpmixProvider 上混到目标布局
+                        var inter = new WaveFormat(cRate, cBits, 2);
+                        IWaveProvider st = r;
+                        if (!SameFormat(srcFmt, inter))
+                        {
+                            rs = new MediaFoundationResampler(r, inter);
+                            rs.ResamplerQuality = 60;
+                            st = rs;
+                        }
+                        var ext = new WaveFormatExtensible(cRate, cBits, cCh);
+                        SetExtMask(ext, cMask);
+                        up = new ChannelUpmixProvider(st, ext);
+                        top = up;
+                        target = ext;
+                    }
+                    // v5.50：先向 WASAPI 查询独占格式是否受支持，不支持的声道布局直接换下一个候选
+                    bool fmtOk = true;
+                    try
+                    {
+                        WaveFormatExtensible closest = null;
+                        fmtOk = device.AudioClient.IsFormatSupported(AudioClientShareMode.Exclusive, target, out closest);
+                    }
+                    catch { fmtOk = true; }
+                    if (!fmtOk)
+                    {
+                        throw new InvalidOperationException("Unsupported Wave Format (" + target.SampleRate + "Hz/" + target.BitsPerSample + "bit/" + target.Channels + "ch)");
                     }
                     var vp = new VolumeWaveProvider(top);
                     vp.Volume = volume;
                     var w = new WasapiOut(device, AudioClientShareMode.Exclusive, true, 100);
                     w.Init(vp);
-                    wasapi = w; reader = r; resampler = rs; volProv = vp;
+                    wasapi = w; reader = r; resampler = rs; upmix = up; volProv = vp;
                     usedRate = target.SampleRate; usedBits = target.BitsPerSample; usedCh = target.Channels;
+                    usedUpmix = up != null;
                     break;
                 }
                 catch (Exception ex)
@@ -688,7 +1055,8 @@ namespace SonaAudioHost
             double duration = 0;
             try { duration = reader.TotalTime.TotalSeconds; } catch { }
             double initialPos = 0;
-            if (startSec > 0 && startSec < duration && resampler == null)
+            // v5.50：重采样 / 多声道上混时也支持起始定位（RepositionInRead 在首次读取时完成 seek，resampler 尚未缓存数据）
+            if (startSec > 0 && startSec < duration)
             {
                 try { reader.CurrentTime = TimeSpan.FromSeconds(startSec); initialPos = startSec; } catch { }
             }
@@ -821,7 +1189,7 @@ namespace SonaAudioHost
 
             string devName = "";
             try { devName = device.FriendlyName; } catch { }
-            Emit("{\"event\":\"ready\",\"mode\":\"exclusive\",\"device\":\"" + Esc(devName) + "\",\"deviceId\":\"" + Esc(device.ID) + "\",\"sampleRate\":" + usedRate + ",\"bits\":" + usedBits + ",\"channels\":" + usedCh + ",\"duration\":" + F(duration) + ",\"mirror\":" + (mirrorWasapi != null ? "true" : "false") + ",\"mirrorDevice\":\"" + Esc(mirrorName) + "\",\"smtc\":" + (smtc != null ? "true" : "false") + "}");
+            Emit("{\"event\":\"ready\",\"mode\":\"exclusive\",\"device\":\"" + Esc(devName) + "\",\"deviceId\":\"" + Esc(device.ID) + "\",\"sampleRate\":" + usedRate + ",\"bits\":" + usedBits + ",\"channels\":" + usedCh + ",\"upmix\":" + (usedUpmix ? "true" : "false") + ",\"canSeek\":" + ((resampler == null && upmix == null) ? "true" : "false") + ",\"duration\":" + F(duration) + ",\"mirror\":" + (mirrorWasapi != null ? "true" : "false") + ",\"mirrorDevice\":\"" + Esc(mirrorName) + "\",\"smtc\":" + (smtc != null ? "true" : "false") + "}");
 
             // 定时上报进度
             var timer = new System.Threading.Timer(delegate(object st)
@@ -891,9 +1259,9 @@ namespace SonaAudioHost
                                 double sec;
                                 if (double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out sec) && sec >= 0)
                                 {
-                                    if (resampler != null)
+                                    if (resampler != null || upmix != null)
                                     {
-                                        Emit("{\"event\":\"warn\",\"code\":\"SEEK_UNSUPPORTED\",\"message\":\"resampled exclusive mode does not support seek\"}");
+                                        Emit("{\"event\":\"warn\",\"code\":\"SEEK_UNSUPPORTED\",\"message\":\"resampled/upmixed exclusive mode does not support live seek; renderer restarts at target position\"}");
                                     }
                                     else
                                     {
