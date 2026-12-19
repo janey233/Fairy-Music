@@ -1,0 +1,191 @@
+'use strict';
+
+const { contextBridge, ipcRenderer, webFrame } = require('electron');
+
+const invoke = (channel, ...args) => ipcRenderer.invoke(channel, ...args);
+const on = (channel, cb) => {
+  const listener = (_event, data) => cb(data);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+};
+
+contextBridge.exposeInMainWorld('sona', {
+  bootstrap: () => invoke('app:bootstrap'),
+
+  search: (platform, keyword, page = 1, limit) => invoke('search', { platform, keyword, page, limit }),
+  aggregateSearch: (keyword, limit = 6) => invoke('search:aggregate', { keyword, limit }),
+  // v5.21：歌单 / 专辑搜索与公开详情
+  searchExt: (platform, type, keyword, page = 1, limit) => invoke('search:ext', { platform, type, keyword, page, limit }),
+  aggregateSearchExt: (keyword, type, limit) => invoke('search:aggregateExt', { keyword, type, limit }),
+  albumSongs: (platform, id, meta) => invoke('album:songs', { platform, id, meta }),
+  // v5.32：歌手歌曲；v5.36：第三参数 opts.sort = 'hot' | 'new'
+  artistSongs: (platform, id, meta, sort) => invoke('artist:songs', { platform, id, meta, sort }),
+  playlistPublic: (platform, id, meta) => invoke('playlist:public', { platform, id, meta }),
+  // v5.36：平台歌曲评论
+  getComments: (platform, song, opts) => invoke('song:comments', { platform, song, ...(opts || {}) }),
+  resolveStream: (song) => invoke('stream:resolve', song),
+  getLyric: (song) => invoke('lyric', song),
+  annotateLyric: (lines, mode) => invoke('lyric:annotate', { lines, mode }),
+
+  downloads: {
+    list: () => invoke('downloads:list'),
+    // v5.32：opts = { quality, format } —— 下载前在弹窗里选定的音质档位与格式
+    add: (song, opts) => invoke('downloads:add', song, opts),
+    pause: (id) => invoke('downloads:pause', id),
+    resume: (id) => invoke('downloads:resume', id),
+    cancel: (id) => invoke('downloads:cancel', id),
+    retry: (id) => invoke('downloads:retry', id),
+    remove: (id) => invoke('downloads:remove', id),
+    clearFinished: () => invoke('downloads:clearFinished'),
+    openFolder: (filePath) => invoke('downloads:openFolder', filePath),
+  },
+  onDownloads: (cb) => on('downloads:update', cb),
+
+  library: {
+    list: () => invoke('library:list'),
+    remove: (uid, deleteFile) => invoke('library:remove', uid, deleteFile),
+    openFolder: (filePath) => invoke('library:openFolder', filePath),
+  },
+
+  db: {
+    get: () => invoke('db:get'),
+    favToggle: (song) => invoke('db:favToggle', song),
+    recentAdd: (song) => invoke('db:recentAdd', song),
+    recentClear: () => invoke('db:recentClear'),
+    recentSearchAdd: (keyword) => invoke('db:recentSearchAdd', keyword),
+    recentSearchClear: () => invoke('db:recentSearchClear'),
+    // v5.36：历史听歌（带来源歌单）
+    historyAdd: (entry) => invoke('db:historyAdd', entry),
+    historyRemove: (uid) => invoke('db:historyRemove', uid),
+    historyClear: () => invoke('db:historyClear'),
+  },
+
+  // v5.36：热补丁 / 在线更新
+  update: {
+    info: () => invoke('update:info'),
+    setFeed: (feed) => invoke('update:setFeed', feed),
+    check: (feed) => invoke('update:check', feed),
+    apply: () => invoke('update:apply'),
+    rollback: () => invoke('update:rollback'),
+    restart: () => invoke('update:restart'),
+    openInstaller: () => invoke('update:openInstaller'),
+  },
+
+  settings: {
+    set: (patch) => invoke('settings:set', patch),
+    pickDir: () => invoke('settings:pickDir'),
+  },
+
+  accounts: {
+    status: () => invoke('account:status'),
+    qrStart: (platform) => invoke('account:qrStart', platform),
+    qrPoll: (platform, key) => invoke('account:qrPoll', platform, key),
+    cookieLogin: (platform, cookie) => invoke('account:cookieLogin', platform, cookie),
+    webLogin: (platform) => invoke('account:webLogin', platform),
+    logout: (platform) => invoke('account:logout', platform),
+    playlists: (platform) => invoke('account:playlists', platform),
+    playlistSongs: (platform, id, opts) => invoke('account:playlistSongs', platform, id, opts),
+    prefetchPlaylist: (platform, id) => invoke('account:prefetchPlaylist', platform, id),
+    dailyRecommend: (platform, opts) => invoke('account:dailyRecommend', platform, opts),
+    radio: (platform, opts) => invoke('account:radio', platform, opts),
+    likeStatus: (platform, song) => invoke('account:likeStatus', platform, song),
+    likeToggle: (platform, song, like) => invoke('account:likeToggle', platform, song, like),
+    onUpdate: (cb) => on('accounts:update', cb),
+    onWebLogin: (cb) => on('account:web-login', cb),
+  },
+
+  // v5.33：首页聚合 / 搜索页猜你喜欢
+  homeFeed: (opts) => invoke('home:feed', opts || {}),
+  homeMaybe: (opts) => invoke('home:maybe', opts || {}),
+
+  // v5.32：插件模块
+  plugins: {
+    list: () => invoke('plugins:list'),
+    get: (id) => invoke('plugins:get', id),
+    setEnabled: (id, on) => invoke('plugins:setEnabled', id, !!on),
+    remove: (id) => invoke('plugins:remove', id),
+    installZip: () => invoke('plugins:installZip'),
+    installFolder: () => invoke('plugins:installFolder'),
+    dataGet: (id) => invoke('plugins:dataGet', id),
+    dataSet: (id, data) => invoke('plugins:dataSet', id, data),
+    openDir: () => invoke('plugins:openDir'),
+    exportTemplate: () => invoke('plugins:exportTemplate'),
+  },
+
+  openExternal: (url) => invoke('open:external', url),
+
+  audio: {
+    devices: () => invoke('audio:devices'),
+    exclusiveStart: (opts) => invoke('audio:exclusiveStart', opts),
+    exclusiveControl: (action, value) => invoke('audio:exclusiveControl', { action, value }),
+    onHostEvent: (cb) => on('audio:host-event', cb),
+  },
+
+  win: {
+    min: () => invoke('win:min'),
+    maxToggle: () => invoke('win:maxToggle'),
+    close: () => invoke('win:close'),
+    isMax: () => invoke('win:isMax'),
+    onMaximized: (cb) => on('win:maximized', cb),
+  },
+
+  // v5.25：系统托盘 ↔ 主界面
+  tray: {
+    setState: (payload) => ipcRenderer.send('tray:state', payload),
+    onAction: (cb) => on('tray:action', cb),
+    onPlatformBg: (cb) => on('tray:platform-bg', cb),
+  },
+
+  // v5.25：后台低内存模式
+  background: {
+    onMode: (cb) => on('bg:change', cb),
+    // 清理渲染进程图片/资源内存缓存，并让 V8 有机会回收（返回是否成功执行）
+    trim: () => {
+      let cleared = false;
+      try {
+        if (webFrame && typeof webFrame.clearCache === 'function') {
+          webFrame.clearCache();
+          cleared = true;
+        }
+      } catch { /* ignore */ }
+      return cleared;
+    },
+    gc: () => {
+      try {
+        if (typeof window.gc === 'function') {
+          window.gc();
+          return true;
+        }
+      } catch { /* ignore */ }
+      return false;
+    },
+  },
+
+  desktopLyric: {
+    setVisible: (on) => invoke('dl:setVisible', !!on),
+    setLock: (on) => invoke('dl:setLock', !!on),
+    setSize: (size) => invoke('dl:setSize', size),
+    setScale: (scale) => invoke('dl:setScale', scale),
+    setOpacity: (opacity) => invoke('dl:setOpacity', opacity),
+    setFont: (font) => invoke('dl:setFont', font),
+    // v5.36：桌面歌词文字颜色（mode: 'cover' | 'custom'，color: '#rrggbb'）
+    setColor: (mode, color) => invoke('dl:setColor', mode, color),
+    update: (payload) => ipcRenderer.send('dl:update', payload),
+    // v5.37：逐字进度轻量通道（只传 0–1 的数字）
+    progress: (p) => ipcRenderer.send('dl:progress', p),
+    action: (name, data) => ipcRenderer.send('dl:action', name, data),
+    ready: () => ipcRenderer.send('dl:ready'),
+    // v5.4：贴合歌词尺寸 / 命中区域 / 拖动
+    hot: (on) => ipcRenderer.send('dl:hot', !!on),
+    // v5.15：锁定状态下歌词旁解锁小按钮的命中状态
+    unlockHot: (on) => ipcRenderer.send('dl:unlockHot', !!on),
+    fit: (w, h) => invoke('dl:fit', { w, h }),
+    move: (x, y) => ipcRenderer.send('dl:move', { x, y }),
+    moveEnd: () => ipcRenderer.send('dl:moveEnd'),
+    onUpdate: (cb) => on('desktop:update', cb),
+    onProgress: (cb) => on('desktop:progress', cb),
+    onAction: (cb) => on('desktop:action', cb),
+    onAux: (cb) => on('desktop:aux', cb),
+    onClosed: (cb) => on('desktop:closed', cb),
+  },
+});

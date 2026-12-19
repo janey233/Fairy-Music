@@ -1,0 +1,12 @@
+{
+  "id": "fairy-clock",
+  "name": "侧栏时钟",
+  "version": "1.0.0",
+  "author": "Fairy Music",
+  "description": "在侧栏底部显示实时时间、星期和日期，24 小时制，每秒刷新一次。",
+  "category": "tool",
+  "entry": "index.js",
+  "style": "style.css",
+  "icon": "clock",
+  "defaultEnabled": true
+}

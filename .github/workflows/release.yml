@@ -1,0 +1,113 @@
+name: Build & Release Fairy Music
+
+# 推送到 main：语法检查；如果 package.json 的版本号还没有对应的 tag（vX.Y.Z），自动打包并创建 GitHub Release
+# 推送 tag（vX.Y.Z）：重新打包并更新对应的 Release
+# 也可以到 Actions 页面手动运行（强制重新发布当前版本）
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Syntax check
+        shell: pwsh
+        run: |
+          $files = @('main', 'renderer/js', 'tools') | ForEach-Object { Get-ChildItem $_ -Recurse -File -Include *.js, *.mjs, *.cjs }
+          $failed = 0
+          foreach ($f in $files) {
+            node --check $f.FullName
+            if ($LASTEXITCODE -ne 0) { $failed++; Write-Host "::error file=$($f.FullName)::syntax error" }
+          }
+          if ($failed -gt 0) { exit 1 }
+
+      - name: Read version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "tag=v$v" >> $env:GITHUB_OUTPUT
+
+      - name: Decide whether to release
+        id: gate
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          VER_TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          if ($env:EVENT_NAME -eq 'workflow_dispatch' -or $env:REF_TYPE -eq 'tag') { "release=true" >> $env:GITHUB_OUTPUT; exit 0 }
+          git fetch --tags --quiet
+          if (git tag -l $env:VER_TAG) {
+            "已存在 tag $env:VER_TAG，本次只做语法检查，不重复发布"
+            "release=false" >> $env:GITHUB_OUTPUT
+          } else {
+            "release=true" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Install Inno Setup 6
+        if: steps.gate.outputs.release == 'true'
+        run: choco install innosetup --no-progress -y
+
+      - name: Build installer (asar + Inno Setup)
+        if: steps.gate.outputs.release == 'true'
+        run: npm run installer
+
+      - name: Ensure release notes
+        if: steps.gate.outputs.release == 'true'
+        shell: pwsh
+        env:
+          VER: ${{ steps.ver.outputs.version }}
+        run: |
+          $p = "release/notes/$env:VER.md"
+          if (-not (Test-Path $p)) { "Fairy Music v$env:VER" | Set-Content $p -Encoding UTF8 }
+
+      - name: Build hotpatch + manifest
+        if: steps.gate.outputs.release == 'true'
+        shell: pwsh
+        env:
+          VER: ${{ steps.ver.outputs.version }}
+          VER_TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          $base = "${{ github.server_url }}/${{ github.repository }}/releases/download/$env:VER_TAG"
+          # 热补丁只覆盖渲染层：min-version 取当前版本，低于该版本的旧安装会被引导去下载完整安装包
+          node tools/make-hotpatch.mjs --base-url "$base" --min-version "$env:VER"
+
+      - name: Publish GitHub Release
+        if: steps.gate.outputs.release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Fairy Music v${{ steps.ver.outputs.version }}
+          body_path: release/notes/${{ steps.ver.outputs.version }}.md
+          fail_on_unmatched_files: true
+          files: |
+            dist/installer/Fairy-Music-Setup-${{ steps.ver.outputs.version }}-x64.exe
+            release/Fairy-Music-hotpatch-${{ steps.ver.outputs.version }}.zip
+            release/manifest.json

@@ -1,0 +1,373 @@
+/* Sona Music v5.26 托盘迷你播放器面板：独立无边框窗口，沿用主界面的无色玻璃质感与手绘线条图标 */
+:root {
+  /* v5.35：深色面板去掉发灰的浅灰底与白色柔光，改成干净的乌墨底 + 细亮边 */
+  --card-a: rgba(25, 25, 29, 0.975);
+  --card-b: rgba(12, 12, 15, 0.985);
+  --card-line: rgba(255, 255, 255, 0.1);
+  --card-hi: rgba(255, 255, 255, 0.13);
+  --text: #ffffff;
+  --text-2: rgba(255, 255, 255, 0.6);
+  --hover: rgba(255, 255, 255, 0.1);
+  --divider: rgba(255, 255, 255, 0.09);
+  --cover-bg: rgba(255, 255, 255, 0.07);
+  --accent: #fa2d48;
+  --accent-hi: #ff6a7d;
+  --accent-deep: #be2237;
+  --accent-rgb: 250, 45, 72;
+  --fav: #ff5c7a;
+  --shadow-a: rgba(0, 0, 0, 0.55);
+  --shadow-b: rgba(0, 0, 0, 0.3);
+  --quit: #ff6b7e;
+}
+html[data-theme="light"] {
+  /* 面板浮在桌面之上且无法模糊到窗口外，底色接近不透明，避免背后的文字 / 窗口透出显脏 */
+  --card-a: rgba(255, 255, 255, 0.985);
+  --card-b: rgba(242, 242, 248, 0.99);
+  --card-line: rgba(40, 40, 70, 0.1);
+  --card-hi: rgba(255, 255, 255, 0.95);
+  --text: #17171d;
+  --text-2: rgba(28, 28, 40, 0.56);
+  --hover: rgba(20, 20, 40, 0.065);
+  --divider: rgba(30, 30, 50, 0.08);
+  --cover-bg: rgba(20, 20, 40, 0.07);
+  --shadow-a: rgba(30, 30, 60, 0.26);
+  --shadow-b: rgba(30, 30, 60, 0.14);
+  --quit: #e8253f;
+}
+* { box-sizing: border-box; }
+html, body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: -apple-system, "SF Pro Display", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  color: var(--text);
+}
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+button:disabled { cursor: default; }
+
+.stage {
+  width: 100%;
+  height: 100%;
+  padding: 9px;
+}
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  border-radius: 24px;
+  overflow: hidden;
+  background: linear-gradient(158deg, var(--card-a) 0%, var(--card-b) 100%);
+  /* 透明窗口只留 9px 外边距，阴影收敛在这个范围内，避免贴边被窗口裁切 */
+  box-shadow:
+    0 3px 7px var(--shadow-a),
+    0 1px 2px var(--shadow-b),
+    inset 0 1px 0 var(--card-hi),
+    inset 0 0 0 1px var(--card-line);
+  isolation: isolate;
+}
+/* 顶部一层无色的斜向柔光，制造玻璃受光面，不改变底色 */
+.card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 70% at 12% -12%, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0) 58%),
+    linear-gradient(112deg, rgba(255, 255, 255, 0.022) 0%, rgba(255, 255, 255, 0) 34%);
+}
+html[data-theme="light"] .card::before {
+  background:
+    radial-gradient(120% 70% at 12% -12%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 62%),
+    linear-gradient(112deg, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0) 40%);
+}
+
+.player {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+  padding: 13px 16px 8px 15px;
+}
+
+/* ---------- 封面 ---------- */
+.cover {
+  position: relative;
+  flex: none;
+  width: 82px;
+  height: 82px;
+  border-radius: 15px;
+  overflow: hidden;
+  background: var(--cover-bg);
+  box-shadow:
+    0 8px 18px rgba(0, 0, 0, 0.28),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+html[data-theme="light"] .cover {
+  box-shadow:
+    0 8px 18px rgba(30, 30, 60, 0.18),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.7);
+}
+.cover img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  opacity: 0;
+  transform: scale(1.04);
+  transition: opacity 0.28s ease, transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+  pointer-events: none;
+}
+.cover img.is-loaded {
+  opacity: 1;
+  transform: scale(1);
+}
+.cover-ph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  transition: opacity 0.2s ease;
+}
+.cover-ph svg {
+  width: 34px;
+  height: 34px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.72;
+}
+.cover.has-cover .cover-ph { opacity: 0; }
+/* 封面边缘内亮线 */
+.cover-sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(0, 0, 0, 0.18);
+}
+
+/* ---------- 右侧信息与按钮 ---------- */
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 1px 0 0;
+}
+.head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.text {
+  flex: 1;
+  min-width: 0;
+  padding-top: 1px;
+}
+.title {
+  font-size: 15.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  line-height: 21px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.artist {
+  margin-top: 4px;
+  font-size: 12.5px;
+  font-weight: 450;
+  line-height: 17px;
+  color: var(--text-2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 喜爱：扁平纯图形，无圆框 / 无玻璃底珠，激活染成玫红并带弹跳 */
+.fav {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: -2px -3px 0 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  transition: color 0.16s ease, transform 0.16s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+.fav svg {
+  width: 21px;
+  height: 21px;
+  display: block;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: fill 0.16s ease, stroke 0.16s ease;
+}
+.fav:hover:not(:disabled) { color: var(--fav); }
+.fav.is-on { color: var(--fav); }
+.fav.is-on svg { fill: currentColor; }
+.fav:active:not(:disabled) { transform: scale(0.86); }
+.fav.is-bump svg { animation: favPop 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.25); }
+@keyframes favPop {
+  0% { transform: scale(1); }
+  30% { transform: scale(1.34) rotate(-8deg); }
+  62% { transform: scale(0.9) rotate(4deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+.fav:disabled, .ctl:disabled, .foot-btn:disabled { opacity: 0.38; }
+
+/* 播放控制 */
+.controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  height: 42px;
+  margin-top: 2px;
+}
+.ctl {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--text);
+  opacity: 0.9;
+  transition: background 0.16s ease, color 0.16s ease, opacity 0.16s ease, transform 0.14s cubic-bezier(0.2, 0.9, 0.3, 1.25);
+}
+.ctl svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+}
+.ctl:hover:not(:disabled) { background: var(--hover); opacity: 1; }
+.ctl:active:not(:disabled) { transform: scale(0.88); }
+
+/* 主播放键：与主界面播放条一致的主题色圆钮 + 顶部柔光（v5.34：跟随主题色） */
+.ctl.play {
+  width: 40px;
+  height: 40px;
+  opacity: 1;
+  color: #fff;
+  background: linear-gradient(180deg, var(--accent-hi) 0%, var(--accent) 58%, var(--accent-deep) 100%);
+  box-shadow:
+    0 6px 14px rgba(var(--accent-rgb), 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.26);
+  transition: transform 0.16s cubic-bezier(0.2, 0.9, 0.3, 1.3), box-shadow 0.18s ease, filter 0.18s ease;
+}
+.ctl.play:hover:not(:disabled) {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent-hi) 76%, #ffffff 24%) 0%,
+    color-mix(in srgb, var(--accent) 84%, #ffffff 16%) 58%,
+    var(--accent-deep) 100%
+  );
+  transform: translateY(-1px);
+  box-shadow:
+    0 8px 18px rgba(var(--accent-rgb), 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.48),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.26);
+}
+.ctl.play:active:not(:disabled) {
+  transform: scale(0.92);
+  box-shadow: 0 3px 8px rgba(var(--accent-rgb), 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+.play-ico {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+}
+.play-ico svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+}
+.ctl.play .play-ico svg.spin { animation: playSpin 0.95s linear infinite; }
+@keyframes playSpin { to { transform: rotate(360deg); } }
+
+/* 底部细条：仅保留回到主界面与退出 */
+.foot {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  height: 35px;
+  padding: 0 10px 3px 11px;
+  border-top: 1px solid var(--divider);
+  margin: 0 11px;
+}
+.foot-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+.foot-btn svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.foot-btn:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.foot-btn.quit:hover { color: var(--quit); }
+
+/* 没有歌曲时的空状态 */
+body.is-empty .title { color: var(--text); }
+body.is-empty .fav { visibility: hidden; }
+body.is-empty .controls { opacity: 0.75; }
+
+html[data-motion="reduced"] .fav.is-bump svg,
+html[data-motion="reduced"] .play-ico svg.spin { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .fav.is-bump svg, .play-ico svg.spin { animation: none; }
+}

@@ -1,0 +1,24 @@
+html.fp-aura-on {
+  --fp-aura: 128, 144, 176;
+}
+html.fp-aura-on body {
+  isolation: isolate;
+}
+html.fp-aura-on body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(44% 40% at 10% 98%, rgba(var(--fp-aura), 0.24), transparent 70%),
+    radial-gradient(38% 36% at 92% 4%, rgba(var(--fp-aura), 0.18), transparent 72%);
+  transition: background 1s ease;
+}
+html.fp-aura-on[data-theme="light"] body::before {
+  opacity: 0.55;
+  mix-blend-mode: multiply;
+}
+html[data-glass="off"].fp-aura-on body::before {
+  opacity: 0.7;
+}

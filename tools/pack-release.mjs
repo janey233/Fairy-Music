@@ -1,0 +1,219 @@
+#!/usr/bin/env node
+/**
+ * Fairy Music 发布打包脚本
+ * 用法：
+ *   node tools/pack-release.mjs              # 只打瘦身后的免安装目录 dist/Fairy Music-win32-x64
+ *   node tools/pack-release.mjs --installer  # 同时调用 Inno Setup 编译安装包到 dist/installer
+ *   node tools/pack-release.mjs --clean      # 先清空 dist 再打
+ *
+ * 瘦身点：
+ *   - 不把测试夹具、预览图、tools（它们以 extra-resource 的 bin 形式单独进入 resources/bin）打进 app.asar
+ *   - 剔除 kuromoji/test（22MB 测试词典）、kuromoji/build（未被 package.json main 引用）、doublearray/test
+ *   - 剔除 Electron 自带 55 个语言包中除中/英（简繁 + 英美）以外的 51 个（省 ~46MB）
+ *   - 清掉运行期可能残留的 debug.log
+ */
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const ROOT = path.resolve(path.dirname(__filename), '..');
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+const VERSION = pkg.version;
+const APP_NAME = pkg.productName || 'Fairy Music';
+const OUT_DIR = path.join(ROOT, 'dist');
+const OUT_NAME = `${APP_NAME}-win32-x64`;
+const OUT_APP = path.join(OUT_DIR, OUT_NAME);
+
+const argv = process.argv.slice(2);
+const wantInstaller = argv.includes('--installer');
+const wantClean = argv.includes('--clean');
+
+const KEEP_LOCALES = new Set(['zh-CN.pak', 'zh-TW.pak', 'en-US.pak', 'en-GB.pak']);
+
+function log(...a) {
+  console.log('[pack]', ...a);
+}
+
+function dirSize(dir) {
+  let total = 0;
+  const walk = (d) => {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else {
+        try {
+          total += fs.statSync(p).size;
+        } catch { /* ignore */ }
+      }
+    }
+  };
+  walk(dir);
+  return total;
+}
+
+function fmt(n) {
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** 在本机 electron 缓存里找已下载的 electron zip 目录，找不到就返回空（让 packager 自行下载） */
+function findElectronZipDir() {
+  if (process.env.ELECTRON_ZIP_DIR && fs.existsSync(process.env.ELECTRON_ZIP_DIR)) return process.env.ELECTRON_ZIP_DIR;
+  const base = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'electron', 'Cache') : '';
+  if (!base || !fs.existsSync(base)) return '';
+  for (const name of fs.readdirSync(base)) {
+    const d = path.join(base, name);
+    try {
+      if (!fs.statSync(d).isDirectory()) continue;
+      const zip = fs.readdirSync(d).find((f) => /^electron-v.*-win32-x64\.zip$/.test(f));
+      if (zip) return d;
+    } catch { /* ignore */ }
+  }
+  return '';
+}
+
+function run(cmd, args, opts = {}) {
+  log('run:', cmd, args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' '));
+  const r = spawnSync(cmd, args, { stdio: 'inherit', cwd: ROOT, ...opts });
+  if (r.status !== 0) {
+    console.error(`[pack] 命令失败（exit ${r.status}）`);
+    process.exit(r.status || 1);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 0. 准备：停掉可能正在占用 dist 的进程、清理旧目录                      */
+/* ------------------------------------------------------------------ */
+if (process.platform === 'win32') {
+  for (const name of ['Fairy Music', 'SonaAudio']) {
+    spawnSync('taskkill', ['/IM', `${name}.exe`, '/F', '/T'], { stdio: 'ignore' });
+  }
+}
+if (wantClean && fs.existsSync(OUT_DIR)) fs.rmSync(OUT_DIR, { recursive: true, force: true });
+if (fs.existsSync(OUT_APP)) fs.rmSync(OUT_APP, { recursive: true, force: true });
+
+/* ------------------------------------------------------------------ */
+/* 1. electron-packager 打包                                           */
+/* ------------------------------------------------------------------ */
+const packagerBin = path.join(ROOT, 'node_modules', '@electron', 'packager', 'bin', 'electron-packager.mjs');
+if (!fs.existsSync(packagerBin)) {
+  console.error('[pack] 找不到 @electron/packager，请先 npm install');
+  process.exit(1);
+}
+
+// 需要从 app.asar 里排除的内容（正则相对项目根）
+const IGNORE = [
+  '^/(dist|release|test|tests|tools|预览图|build|installer)($|/)',
+  '^/\\.git($|/)',
+  '^/node_modules/kuromoji/test($|/)',
+  '^/node_modules/kuromoji/build($|/)',
+  '^/node_modules/doublearray/test($|/)',
+  // zlibjs 只被 kuromoji 的浏览器端 loader 引用；Node 端走内置 zlib，开发版/测试文件全部不需要
+  '^/node_modules/zlibjs/bin/.*\\.dev(\\.min)?\\.js$',
+  '^/node_modules/zlibjs/(test|src|Gruntfile\\.js|package-lock\\.json)($|/)',
+  '^/node_modules/kuromoji/.*\\.map$',
+  '^/node_modules/.*/\\.github($|/)',
+  '\\.(md|markdown|ts|map)$',
+];
+
+const tmpDir = path.join(os.tmpdir(), 'fairy-pack-tmp');
+fs.mkdirSync(tmpDir, { recursive: true });
+
+const args = [
+  packagerBin,
+  '.',
+  APP_NAME,
+  '--platform=win32',
+  '--arch=x64',
+  `--out=${OUT_DIR}`,
+  '--overwrite',
+  '--icon=assets/icon.ico',
+  '--asar',
+  '--prune=true',
+  '--extra-resource=tools/audio-host/bin',
+  '--win32metadata.CompanyName=Fairy Music',
+  '--win32metadata.FileDescription=Fairy Music',
+  '--win32metadata.ProductName=Fairy Music',
+  `--win32metadata.InternalName=FairyMusic`,
+  `--app-copyright=Copyright (c) ${new Date().getFullYear()} Fairy Music`,
+  `--app-version=${VERSION}`,
+  `--build-version=${VERSION}`,
+];
+const zipDir = findElectronZipDir();
+if (zipDir) args.push(`--electron-zip-dir=${zipDir}`);
+for (const ig of IGNORE) args.push(`--ignore=${ig}`);
+
+// 用独立临时目录，避免依赖用户环境变量
+const env = { ...process.env, TEMP: tmpDir, TMP: tmpDir };
+run(process.execPath, args, { env });
+
+/* ------------------------------------------------------------------ */
+/* 2. 裁剪：语言包、调试日志                                            */
+/* ------------------------------------------------------------------ */
+log('裁剪前目录大小:', fmt(dirSize(OUT_APP)));
+
+const localesDir = path.join(OUT_APP, 'locales');
+let removedLocales = 0;
+let keptLocales = 0;
+if (fs.existsSync(localesDir)) {
+  for (const f of fs.readdirSync(localesDir)) {
+    if (KEEP_LOCALES.has(f)) {
+      keptLocales++;
+      continue;
+    }
+    fs.rmSync(path.join(localesDir, f), { force: true, recursive: true });
+    removedLocales++;
+  }
+  log(`语言包：保留 ${keptLocales} 个，移除 ${removedLocales} 个`);
+}
+
+for (const junk of ['debug.log', 'chrome_debug.log', 'en-US-1.pak']) {
+  const p = path.join(OUT_APP, junk);
+  if (fs.existsSync(p)) {
+    fs.rmSync(p, { force: true, recursive: true });
+    log('清理残留:', junk);
+  }
+}
+
+const total = dirSize(OUT_APP);
+log(`裁剪后目录大小: ${fmt(total)}  →  ${OUT_APP}`);
+const exe = path.join(OUT_APP, `${APP_NAME}.exe`);
+if (!fs.existsSync(exe)) {
+  console.error('[pack] 未找到主程序 exe:', exe);
+  process.exit(1);
+}
+
+/* ------------------------------------------------------------------ */
+/* 3. 安装包（可选）                                                    */
+/* ------------------------------------------------------------------ */
+if (wantInstaller) {
+  const candidates = [
+    process.env.ISCC,
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Inno Setup 6', 'ISCC.exe'),
+    path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Inno Setup 6', 'ISCC.exe'),
+    path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Inno Setup 6', 'ISCC.exe'),
+  ].filter(Boolean);
+  const iscc = candidates.find((p) => fs.existsSync(p));
+  if (!iscc) {
+    console.error('[pack] 未找到 Inno Setup 编译器 ISCC.exe，请安装 Inno Setup 6 或设置环境变量 ISCC');
+    process.exit(2);
+  }
+  const iss = path.join(ROOT, 'installer', 'FairyMusic.iss');
+  run(iscc, [`/DAppVersion=${VERSION}`, `/DProjectRoot=${ROOT}`, iss]);
+  const setup = path.join(OUT_DIR, 'installer', `Fairy-Music-Setup-${VERSION}-x64.exe`);
+  if (fs.existsSync(setup)) {
+    log('安装包:', setup, fmt(fs.statSync(setup).size));
+  } else {
+    console.error('[pack] 安装包未生成，请检查 ISCC 输出');
+    process.exit(3);
+  }
+}
+log('完成');

@@ -1,0 +1,1991 @@
+'use strict';
+
+const { app, BrowserWindow, ipcMain, shell, dialog, Menu, session, screen, globalShortcut, Tray, nativeImage, nativeTheme } = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const os = require('node:os');
+const { spawn } = require('node:child_process');
+
+const { StreamServer } = require('./stream-server');
+const { Store, normalizeSettings, DEFAULTS } = require('./store');
+const { DownloadManager } = require('./downloader');
+const { providers } = require('./providers');
+const { AudioHost } = require('./audio-host');
+const { Accounts } = require('./accounts');
+const { PLATFORMS } = require('./quality');
+const { PLATFORM_TRAY, PLATFORM_BY_ID } = require('./tray-menu');
+const annotator = require('./annotate');
+const formatPatch = require('./format-patch');
+const { PluginManager } = require('./plugins');
+const { Updater } = require('./updater');
+
+app.setAppUserModelId('com.sona.music');
+// v5.25：允许渲染层在后台低内存模式主动触发 V8 垃圾回收（window.gc）
+try { app.commandLine.appendSwitch('js-flags', '--expose-gc'); } catch { /* ignore */ }
+
+let win = null;
+let lyricWin = null;
+let lyricDisposeTimer = 0;
+let tray = null;
+let trayPanel = null;
+let trayPanelDisposeTimer = 0;
+let trayPanelShowAt = 0;
+let trayPanelLastHideAt = 0;
+let trayPanelBlurHideAt = 0;
+let trayPanelPin = false;
+let trayPanelPending = false;
+let appQuitting = false;
+let inBackground = false;
+let bgReason = '';
+let bgTrimTimer = 0;
+let bgTrimTimer2 = 0;
+let trayMenuTimer = 0;
+const TRAY_PANEL_W = 388;
+const TRAY_PANEL_H = 164;
+let trayPlayback = {
+  hasSong: false,
+  title: '',
+  artist: '',
+  platform: '',
+  isPlaying: false,
+  loading: false,
+  favorited: false,
+  desktopLyric: false,
+  cover: '',
+};
+let lyricLocked = false;
+let lyricUnlockHot = false; // v5.15：锁定状态下指针是否正悬停在歌词旁的解锁小按钮上
+let lastDlPayload = null;
+let dlSaveTimer = null;
+let store = null;
+let streamServer = null;
+let downloader = null;
+let audioHost = null;
+let accounts = null;
+let plugins = null;
+let updater = null;
+let coversDir = '';
+let glassEnabled = false;
+
+// 可用 SONA_USER_DATA 环境变量指定独立数据目录（便于同时运行测试实例或便携使用）
+if (process.env.SONA_USER_DATA) {
+  try {
+    app.setPath('userData', path.resolve(process.env.SONA_USER_DATA));
+  } catch { /* ignore */ }
+}
+
+/* v5.32：更名为 Fairy Music 后 userData 目录从 %APPDATA%\Sona Music 变为 %APPDATA%\Fairy Music，
+   首次启动时把旧的数据库与封面缓存迁移到新目录（不移动 / 不删除旧数据） */
+(function migrateLegacyUserData() {
+  if (process.env.SONA_USER_DATA) return;
+  try {
+    const appData = app.getPath('appData');
+    const newDir = app.getPath('userData');
+    const oldDir = path.join(appData, 'Sona Music');
+    if (path.resolve(newDir) === path.resolve(oldDir)) return;
+    if (!fs.existsSync(oldDir) || !fs.existsSync(path.join(oldDir, 'sona-db.json'))) return;
+    if (fs.existsSync(path.join(newDir, 'sona-db.json'))) return;
+    fs.mkdirSync(newDir, { recursive: true });
+    fs.copyFileSync(path.join(oldDir, 'sona-db.json'), path.join(newDir, 'sona-db.json'));
+    const oldCovers = path.join(oldDir, 'covers');
+    if (fs.existsSync(oldCovers)) fs.cpSync(oldCovers, path.join(newDir, 'covers'), { recursive: true });
+    console.log('[Fairy Music] migrated user data from', oldDir);
+  } catch (err) {
+    console.error('migrate user data failed:', err);
+  }
+})();
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const go = () => {
+      if (!win || win.isDestroyed()) return;
+      showMainWindow();
+    };
+    if (app.isReady()) go();
+    else app.whenReady().then(go);
+  });
+  app.whenReady().then(bootstrap);
+}
+
+/** 统一包装 IPC 返回值，避免 Electron 给错误信息加上难看的远程调用前缀 */
+function ok(data = {}) {
+  return { ok: true, ...data };
+}
+function fail(err) {
+  return { ok: false, error: { code: err?.code || 'FAIL', message: err?.message || '操作失败，请稍后重试' } };
+}
+
+function sendToWin(channel, payload) {
+  if (win && !win.isDestroyed()) {
+    try { win.webContents.send(channel, payload); } catch { /* ignore */ }
+  }
+}
+
+/* ================================================================== v5.25 后台低内存与系统托盘 */
+function isWinShown() {
+  return !!(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized());
+}
+
+/** 各平台后台保持开关：缺省全部开启 */
+function trayKeepSettings() {
+  const s = (store && store.get('settings')) || {};
+  const src = s.platformBackground && typeof s.platformBackground === 'object' ? s.platformBackground : {};
+  const out = {};
+  for (const p of PLATFORM_TRAY) out[p.id] = src[p.id] !== false;
+  return out;
+}
+
+function sendTrayControl(type) {
+  sendToWin('tray:action', { type: String(type || '') });
+}
+
+function sendTrayNav(payload) {
+  sendToWin('tray:action', payload || {});
+}
+
+/** 托盘里切换某平台的「后台保持」：主进程落盘并通知渲染层同步状态 */
+function setPlatformBackground(pid, enabled) {
+  const info = PLATFORM_BY_ID[pid];
+  if (!info || !store) return;
+  const s = store.get('settings');
+  const map = { ...(s.platformBackground || {}) };
+  map[pid] = !!enabled;
+  s.platformBackground = map;
+  store.set('settings', s);
+  sendToWin('tray:platform-bg', { platform: pid, enabled: !!enabled, platformBackground: map });
+  refreshTrayMenu();
+}
+
+/* ================================================================== v5.26 托盘迷你播放器面板 */
+/** 面板主题：跟随主界面设置里的明暗模式（自动时取系统当前明暗） */
+function trayPanelTheme() {
+  const s = (store && store.get('settings')) || {};
+  if (s.theme === 'light' || s.theme === 'dark') return s.theme;
+  return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+}
+
+function buildTrayPanelState() {
+  const pb = trayPlayback;
+  const info = pb.platform ? PLATFORM_BY_ID[pb.platform] : null;
+  const st = (store && store.get('settings')) || {};
+  const hexRe = /^#[0-9a-fA-F]{6}$/;
+  return {
+    playback: {
+      hasSong: !!pb.hasSong,
+      title: pb.title || '',
+      artist: pb.artist || '',
+      platform: pb.platform || '',
+      platformName: info ? info.name : '',
+      isPlaying: !!pb.isPlaying,
+      loading: !!pb.loading,
+      favorited: !!pb.favorited,
+      cover: pb.cover || '',
+    },
+    theme: trayPanelTheme(),
+    // v5.33：主题色（主色 / 副色）同步到托盘迷你播放器
+    accent: {
+      primary: hexRe.test(String(st.accentPrimary || '')) ? st.accentPrimary : '#fa2d48',
+      secondary: hexRe.test(String(st.accentSecondary || '')) ? st.accentSecondary : '#ff5f73',
+    },
+  };
+}
+
+function pushTrayPanelState() {
+  if (!trayPanel || trayPanel.isDestroyed()) return;
+  try { trayPanel.webContents.send('trayPanel:state', buildTrayPanelState()); } catch { /* ignore */ }
+}
+
+function applyTrayMenu() {
+  trayMenuTimer = 0;
+  if (!tray || appQuitting) return;
+  const pb = trayPlayback;
+  let tip = 'Fairy Music';
+  if (pb.hasSong) {
+    tip = `Fairy Music · ${pb.isPlaying ? '正在播放' : pb.loading ? '正在加载' : '已暂停'}：${pb.title || '未知歌曲'}${pb.artist ? ` — ${pb.artist}` : ''}`;
+  }
+  if (tip.length > 120) tip = tip.slice(0, 119) + '…';
+  try { tray.setToolTip(tip); } catch { /* ignore */ }
+  pushTrayPanelState();
+}
+
+function refreshTrayMenu() {
+  if (!tray || appQuitting) return;
+  clearTimeout(trayMenuTimer);
+  trayMenuTimer = setTimeout(applyTrayMenu, 70);
+}
+
+function ensureTrayPanel() {
+  if (trayPanel && !trayPanel.isDestroyed()) return trayPanel;
+  clearTimeout(trayPanelDisposeTimer);
+  trayPanelDisposeTimer = 0;
+  trayPanelPending = false;
+  trayPanel = new BrowserWindow({
+    width: TRAY_PANEL_W,
+    height: TRAY_PANEL_H,
+    show: false,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: false,
+    backgroundColor: '#00000000',
+    title: 'Fairy Music',
+    webPreferences: {
+      preload: path.join(__dirname, 'tray-panel-preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      backgroundThrottling: false,
+      spellcheck: false,
+    },
+  });
+  try { trayPanel.setAlwaysOnTop(true, 'pop-up-menu'); } catch { /* ignore */ }
+  trayPanel.on('blur', () => {
+    if (trayPanelPin || appQuitting) return;
+    // v5.27：右键托盘打开面板时 Windows 可能先短暂失焦再激活，也可能用户点托盘把它关掉。
+    // 刚显示 260ms 内的失焦延后复查一次：已重新获得焦点就保持显示，确实失焦才收起并打上「失焦关闭」标记。
+    const sinceShow = Date.now() - trayPanelShowAt;
+    const check = (delay) => setTimeout(() => {
+      if (!trayPanel || trayPanel.isDestroyed() || trayPanelPin || appQuitting) return;
+      if (!trayPanel.isVisible()) return;
+      const elapsed = Date.now() - trayPanelShowAt;
+      if (elapsed < 260) {
+        if (!trayPanel.isFocused()) check(260 - elapsed + 50);
+        return;
+      }
+      if (!trayPanel.isFocused()) {
+        trayPanelBlurHideAt = Date.now();
+        hideTrayPanel();
+      }
+    }, delay);
+    check(sinceShow < 260 ? Math.max(40, 300 - sinceShow) : 70);
+  });
+  trayPanel.on('closed', () => {
+    trayPanel = null;
+    trayPanelPending = false;
+    trayPanelPin = false;
+  });
+  try {
+    trayPanel.webContents.on('before-input-event', (e, input) => {
+      if (input && input.type === 'keyDown' && input.key === 'Escape') {
+        hideTrayPanel();
+        e.preventDefault();
+      }
+    });
+  } catch { /* ignore */ }
+  trayPanel.loadFile(path.join(__dirname, '..', 'renderer', 'tray-panel.html'));
+  return trayPanel;
+}
+
+function positionTrayPanel(panel) {
+  const pw = TRAY_PANEL_W;
+  const ph = TRAY_PANEL_H;
+  let anchor = null;
+  try { if (tray) anchor = tray.getBounds(); } catch { /* ignore */ }
+  let wa = null;
+  let x = 0;
+  let y = 0;
+  let validAnchor = false;
+  if (anchor && anchor.width > 0 && anchor.height > 0) {
+    const cx = anchor.x + anchor.width / 2;
+    const cy = anchor.y + anchor.height / 2;
+    const disp = screen.getDisplayNearestPoint({ x: Math.round(cx), y: Math.round(cy) });
+    const full = disp.bounds;
+    // Windows 高 DPI 或任务栏自动隐藏时 tray.getBounds 偶尔返回缩放前的物理坐标（落在显示器外），视为无效
+    const pad = 90;
+    const inside = cx >= full.x - pad && cx <= full.x + full.width + pad && cy >= full.y - pad && cy <= full.y + full.height + pad;
+    if (inside) {
+      validAnchor = true;
+      wa = disp.workArea;
+      x = Math.round(cx - pw / 2);
+      const midY = cy;
+      if (midY >= wa.y + wa.height / 2) y = Math.round(anchor.y - ph - 4);
+      else y = Math.round(anchor.y + anchor.height + 4);
+    }
+  }
+  if (!validAnchor) {
+    const disp = screen.getPrimaryDisplay();
+    wa = disp.workArea;
+    // 兜底：贴近任务栏通知区域（屏幕右下角）
+    x = wa.x + wa.width - pw - 12;
+    y = wa.y + wa.height - ph - 8;
+  }
+  x = Math.max(wa.x + 6, Math.min(x, wa.x + wa.width - pw - 6));
+  y = Math.max(wa.y + 6, Math.min(y, wa.y + wa.height - ph - 6));
+  try { panel.setPosition(x, y, false); } catch { /* ignore */ }
+}
+
+function revealTrayPanel(panel) {
+  if (!panel || panel.isDestroyed() || appQuitting) return;
+  positionTrayPanel(panel);
+  pushTrayPanelState();
+  try {
+    panel.show();
+    panel.focus();
+    panel.moveTop();
+  } catch { /* ignore */ }
+  trayPanelShowAt = Date.now();
+  trayPanelBlurHideAt = 0;
+}
+
+/** 打开托盘迷你面板；pin 仅开发调试用（固定不因失焦隐藏） */
+function showTrayPanel(pin) {
+  const panel = ensureTrayPanel();
+  trayPanelPin = !!pin && !app.isPackaged;
+  if (panel.webContents && panel.webContents.isLoading()) {
+    if (!trayPanelPending) {
+      trayPanelPending = true;
+      let settled = false;
+      const reveal = () => {
+        if (settled) return;
+        settled = true;
+        trayPanelPending = false;
+        if (!trayPanel || trayPanel.isDestroyed()) return;
+        revealTrayPanel(trayPanel);
+      };
+      // 首次加载：did-finish-load 比 ready-to-show 更可靠（透明窗口在部分显卡驱动上不触发后者）
+      try { panel.webContents.once('did-finish-load', reveal); } catch { /* ignore */ }
+      setTimeout(reveal, 650);
+    }
+  } else {
+    revealTrayPanel(panel);
+  }
+}
+
+function hideTrayPanel() {
+  trayPanelPin = false;
+  if (!trayPanel || trayPanel.isDestroyed()) return;
+  if (trayPanel.isVisible()) {
+    try { trayPanel.hide(); } catch { /* ignore */ }
+    trayPanelLastHideAt = Date.now();
+  }
+  // v5.37：托盘面板是独立渲染进程（约 50MB），收起 25 秒后销毁，下次打开时按需重建，不再一直常驻
+  clearTimeout(trayPanelDisposeTimer);
+  trayPanelDisposeTimer = setTimeout(() => {
+    trayPanelDisposeTimer = 0;
+    if (appQuitting || !trayPanel || trayPanel.isDestroyed()) return;
+    if (trayPanelPin || trayPanel.isVisible()) return;
+    try { trayPanel.destroy(); } catch { /* ignore */ }
+  }, 25000);
+  if (trayPanelDisposeTimer && typeof trayPanelDisposeTimer.unref === 'function') trayPanelDisposeTimer.unref();
+}
+
+/** 右键托盘图标：打开 / 关闭迷你播放器；由这次右键引起的失焦关闭不会再把面板重新弹开 */
+function handleTrayRightClick() {
+  if (appQuitting) return;
+  const visible = !!(trayPanel && !trayPanel.isDestroyed() && trayPanel.isVisible());
+  if (visible) {
+    trayPanelBlurHideAt = 0;
+    hideTrayPanel();
+    return;
+  }
+  // 失焦事件通常先于 tray 的 right-click 到达：检测到刚刚是失焦收起的，本次右键视为「关闭」动作
+  if (trayPanelBlurHideAt && Date.now() - trayPanelBlurHideAt < 600) {
+    trayPanelBlurHideAt = 0;
+    return;
+  }
+  if (Date.now() - trayPanelLastHideAt < 180) return;
+  showTrayPanel(false);
+}
+
+function createTray() {
+  if (tray) return;
+  let img = null;
+  try {
+    const ico = path.join(__dirname, '..', 'assets', 'icon.ico');
+    const png = path.join(__dirname, '..', 'assets', 'icon.png');
+    if (process.platform === 'win32' && fs.existsSync(ico)) {
+      img = nativeImage.createFromPath(ico);
+      if (img && !img.isEmpty()) {
+        const sz = img.getSize();
+        // 托盘图标保持小尺寸，避免 Windows 通知区域缩放发糊
+        if (sz.width > 32 || sz.height > 32) {
+          const best = img.resize({ width: 32, height: 32, quality: 'best' });
+          if (best && !best.isEmpty()) img = best;
+        }
+      }
+    }
+    if (!img || img.isEmpty()) {
+      img = nativeImage.createFromPath(fs.existsSync(png) ? png : ico);
+      if (img && !img.isEmpty()) {
+        const sz = img.getSize();
+        if (sz.width > 16 || sz.height > 16) img = img.resize({ width: 16, height: 16, quality: 'best' });
+      }
+    }
+  } catch { /* ignore */ }
+  if (!img || img.isEmpty()) img = nativeImage.createEmpty();
+  tray = new Tray(img);
+  try { tray.setToolTip('Fairy Music'); } catch { /* ignore */ }
+  tray.on('click', () => { hideTrayPanel(); showMainWindow(); });
+  tray.on('double-click', () => { hideTrayPanel(); showMainWindow(); });
+  tray.on('right-click', () => handleTrayRightClick());
+  applyTrayMenu();
+}
+
+function maybeShowTrayHint() {
+  if (!tray || !store || appQuitting) return;
+  try {
+    const s = store.get('settings');
+    if (s.trayHintShown) return;
+    s.trayHintShown = true;
+    store.set('settings', s);
+    if (typeof tray.displayBalloon === 'function') {
+      tray.displayBalloon({
+        iconType: 'info',
+        title: 'Fairy Music 仍在后台运行',
+        content: '音乐与下载会继续。右键托盘图标打开迷你播放器，可直接切歌、暂停与退出软件。',
+      });
+    }
+  } catch { /* 部分 Windows 版本禁用气泡提示，忽略即可 */ }
+}
+
+/** 显示并唤醒主窗口（托盘左键 / 托盘「显示主界面」/ 托盘平台入口 / 第二实例） */
+function showMainWindow() {
+  if (!win || win.isDestroyed()) return;
+  trayPanelBlurHideAt = 0;
+  hideTrayPanel();
+  try { if (win.isMinimized()) win.restore(); } catch { /* ignore */ }
+  try {
+    if (!win.isVisible()) win.show();
+    win.show();
+    win.focus();
+  } catch { /* ignore */ }
+  exitBackground('show');
+  refreshTrayMenu();
+}
+
+/** 隐藏主窗口到系统托盘：桌面歌词、音乐播放与下载都继续运行 */
+function hideMainToTray() {
+  if (!win || win.isDestroyed() || appQuitting) return;
+  if (!inBackground) enterBackground('tray');
+  try { win.hide(); } catch { /* ignore */ }
+  maybeShowTrayHint();
+  refreshTrayMenu();
+}
+
+/** 本应用所有进程 PID（主进程 / 渲染进程 / GPU / 音频助手等），用于后台回收工作集 */
+function appPids() {
+  const set = new Set([process.pid]);
+  try {
+    for (const m of app.getAppMetrics()) {
+      if (m && Number.isInteger(m.pid)) set.add(m.pid);
+    }
+  } catch { /* ignore */ }
+  try { if (win && !win.isDestroyed()) set.add(win.webContents.getOSProcessId()); } catch { /* ignore */ }
+  try { if (lyricWin && !lyricWin.isDestroyed()) set.add(lyricWin.webContents.getOSProcessId()); } catch { /* ignore */ }
+  try { if (trayPanel && !trayPanel.isDestroyed()) set.add(trayPanel.webContents.getOSProcessId()); } catch { /* ignore */ }
+  try {
+    if (audioHost && audioHost.proc && Number.isInteger(audioHost.proc.pid)) set.add(audioHost.proc.pid);
+  } catch { /* ignore */ }
+  return Array.from(set).filter((n) => Number.isInteger(n) && n > 0);
+}
+
+/**
+ * v5.25：Windows 下调用 psapi!EmptyWorkingSet 回收本应用各进程的工作集。
+ * 渲染层已先清空长列表 DOM、搜索缓存并触发 GC；这里再把暂时不用的物理页交还系统，
+ * 任务管理器里的内存占用会立即下降，恢复窗口时按需换回，不影响正在播放的音频。
+ */
+let trimScriptPath = '';
+
+/**
+ * 把回收脚本落成一个临时 .ps1，用 -File 方式执行。
+ * v5.37 修复：原先用 -Command 内联传一长串带引号的脚本，Windows PowerShell 5.1 解析引号出错后
+ * 直接静默退出（Add-Type 不生效），导致后台/注音后的工作集回收实际从未生效；-File 不受引号转义影响。
+ */
+function ensureTrimScript() {
+  if (trimScriptPath) return trimScriptPath;
+  const fs = require('node:fs');
+  const dir = process.env.TEMP || process.env.TMP || require('node:os').tmpdir();
+  const p = path.join(dir, 'fairy-music-trim.ps1');
+  const lines = [
+    "$ErrorActionPreference = 'SilentlyContinue'",
+    "$sig='[System.Runtime.InteropServices.DllImport(\"kernel32.dll\")] public static extern IntPtr OpenProcess(uint access, bool inherit, int pid); [System.Runtime.InteropServices.DllImport(\"psapi.dll\")] public static extern bool EmptyWorkingSet(IntPtr hProcess); [System.Runtime.InteropServices.DllImport(\"kernel32.dll\")] public static extern bool CloseHandle(IntPtr h);'",
+    'try { Add-Type -MemberDefinition $sig -Name SonaMem -Namespace Sona -ErrorAction Stop } catch { exit 1 }',
+    "$ids = @($args[0] -split ',' | Where-Object { $_ -match '^\\d+$' })",
+    'foreach ($procId in $ids) { $h = [Sona.SonaMem]::OpenProcess(0x500, $false, [int]$procId); if ($h -ne [IntPtr]::Zero) { [Sona.SonaMem]::EmptyWorkingSet($h) | Out-Null; [Sona.SonaMem]::CloseHandle($h) | Out-Null } }',
+  ];
+  fs.writeFileSync(p, lines.join('\r\n'), 'ascii');
+  trimScriptPath = p;
+  return p;
+}
+
+function trimWorkingSets(onlyPids) {
+  if (process.platform !== 'win32') return;
+  const pids = Array.isArray(onlyPids) && onlyPids.length
+    ? onlyPids.filter((n) => Number.isInteger(n) && n > 0)
+    : appPids();
+  if (!pids.length) return;
+  try {
+    const script = ensureTrimScript();
+    const psExe = path.join(process.env.SystemRoot || process.env.windir || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    // 两个坑：不能 detached（Windows 上 detached 会让隐藏的 PowerShell 空跑后立刻退出），
+    // 也不能用 -Command 内联脚本（5.1 解析引号出错会静默失败）——必须用 -File 指定脚本文件
+    const child = spawn(psExe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script, pids.join(',')], {
+      windowsHide: true,
+      stdio: 'ignore',
+    });
+    child.on('error', () => {});
+    child.unref();
+  } catch { /* ignore */ }
+}
+
+/** 进入后台（收进托盘 / 最小化）：开启后台节流并通知渲染层进入低内存模式 */
+function enterBackground(reason) {
+  if (inBackground) return;
+  inBackground = true;
+  const why = reason || 'background';
+  bgReason = why;
+  const s = (store && store.get('settings')) || {};
+  const lowMemory = s.backgroundLowMemory !== false;
+  // 只有收进托盘（窗口完全隐藏）才整页 display:none；最小化到任务栏时保留窗口缩略图，仅暂停动画 / 玻璃并清理缓存
+  const hidden = why === 'tray';
+  try {
+    if (win && !win.isDestroyed() && win.webContents) win.webContents.setBackgroundThrottling(true);
+  } catch { /* ignore */ }
+  sendToWin('bg:change', {
+    active: true,
+    reason: why,
+    lowMemory,
+    hidden,
+    keepPlatforms: trayKeepSettings(),
+    hasDesktopLyric: !!(lyricWin && !lyricWin.isDestroyed() && lyricWin.isVisible()),
+  });
+  clearTimeout(bgTrimTimer);
+  clearTimeout(bgTrimTimer2);
+  if (lowMemory) {
+    // v5.26：按平台「后台保持」策略释放主进程歌单缓存，再等渲染层清完缓存触发 GC 后回收工作集
+    try { if (accounts && typeof accounts.trimPlaylistCache === 'function') accounts.trimPlaylistCache(trayKeepSettings()); } catch { /* ignore */ }
+    bgTrimTimer = setTimeout(() => { if (inBackground) trimWorkingSets(); }, 1400);
+    bgTrimTimer2 = setTimeout(() => { if (inBackground) trimWorkingSets(); }, 4200);
+  }
+  refreshTrayMenu();
+}
+
+/** 退出后台：恢复渲染节流并通知渲染层重建界面与液态玻璃 */
+function exitBackground(reason) {
+  if (!inBackground) return;
+  inBackground = false;
+  bgReason = '';
+  clearTimeout(bgTrimTimer);
+  clearTimeout(bgTrimTimer2);
+  bgTrimTimer = 0;
+  bgTrimTimer2 = 0;
+  try {
+    if (win && !win.isDestroyed() && win.webContents) win.webContents.setBackgroundThrottling(false);
+  } catch { /* ignore */ }
+  sendToWin('bg:change', { active: false, reason: reason || 'show' });
+  refreshTrayMenu();
+}
+
+function quitApp() {
+  appQuitting = true;
+  clearTimeout(trayMenuTimer);
+  clearTimeout(bgTrimTimer);
+  clearTimeout(bgTrimTimer2);
+  trayMenuTimer = 0;
+  bgTrimTimer = 0;
+  bgTrimTimer2 = 0;
+  clearTimeout(trayPanelDisposeTimer);
+  trayPanelDisposeTimer = 0;
+  clearTimeout(lyricDisposeTimer);
+  lyricDisposeTimer = 0;
+  hideTrayPanel();
+  clearTimeout(trayPanelDisposeTimer);
+  trayPanelDisposeTimer = 0;
+  try { if (trayPanel && !trayPanel.isDestroyed()) trayPanel.destroy(); } catch { /* ignore */ }
+  trayPanel = null;
+  try { if (win && !win.isDestroyed()) win.close(); } catch { /* ignore */ }
+  app.quit();
+}
+
+/** 该平台当前选择的播放音质档位：'auto' 或具体档位 id */
+function qualityFor(platform) {
+  const s = store && store.get('settings');
+  const map = (s && s.quality) || {};
+  return map[platform] || 'auto';
+}
+
+/** 该平台当前账号的会员等级，供平台适配器判断可用音质上限（网易云：VIP 最高高清臻音，SVIP 可到超清母带 / 沉浸声） */
+function accountTier(platform) {
+  const st = (accounts && accounts.status()) || {};
+  const a = st[platform] || {};
+  return { vip: !!a.vip, svip: !!a.svip };
+}
+
+/** 下载音质：'same' 跟随播放档位，否则为固定档位 id */
+function downloadQualityFor(platform) {
+  const s = store && store.get('settings');
+  const dq = ((s && s.downloadQuality) || {})[platform];
+  return dq && dq !== 'same' ? dq : qualityFor(platform);
+}
+
+/** 独占播放助手路径：开发态在 tools/audio-host/bin，打包后在 resources/bin */
+function resolveHelperPath() {
+  const packaged = path.join(process.resourcesPath || '', 'bin', 'SonaAudio.exe');
+  const dev = path.join(__dirname, '..', 'tools', 'audio-host', 'bin', 'SonaAudio.exe');
+  if (app.isPackaged && fs.existsSync(packaged)) return packaged;
+  return dev;
+}
+
+/** Windows 11 22H2（build 22621）起支持 DWM 亚克力背景材质 */
+function detectWindowGlass() {
+  if (process.platform !== 'win32') return false;
+  const build = Number(String(os.release()).split('.')[2] || 0);
+  return build >= 22621;
+}
+
+function setupPermissions() {
+  const ses = session.defaultSession;
+  const allowed = new Set(['media', 'speaker-selection', 'audioCapture', 'clipboard-sanitized-write', 'local-fonts']);
+  ses.setPermissionRequestHandler((_wc, permission, callback) => {
+    callback(allowed.has(permission));
+  });
+  ses.setPermissionCheckHandler((_wc, permission) => allowed.has(permission));
+}
+
+async function bootstrap() {
+  Menu.setApplicationMenu(null);
+  coversDir = path.join(app.getPath('userData'), 'covers');
+  store = new Store(path.join(app.getPath('userData'), 'sona-db.json'));
+
+  const settings = store.get('settings');
+  if (!settings.downloadDir) {
+    settings.downloadDir = path.join(app.getPath('music'), 'FairyMusic');
+    store.set('settings', settings);
+  }
+
+  streamServer = new StreamServer();
+  // v5.36：先创建更新器，渲染层由本地 /app/ 路由提供（热补丁覆盖层优先）
+  updater = new Updater({
+    store,
+    userData: app.getPath('userData'),
+    appVersion: app.getVersion(),
+    onWillRestart: () => quitApp(),
+  });
+  streamServer.setRenderer({
+    overlayDir: updater.overlayDir(),
+    bundledDir: path.join(__dirname, '..', 'renderer'),
+  });
+  streamServer.setDirs({ coverDir: coversDir, audioDir: settings.downloadDir });
+  await streamServer.start();
+
+  audioHost = new AudioHost(resolveHelperPath());
+  audioHost.on('event', (ev) => {
+    if (win && !win.isDestroyed()) win.webContents.send('audio:host-event', ev);
+  });
+
+  accounts = new Accounts(store, (statuses) => {
+    sendToWin('accounts:update', statuses);
+    refreshTrayMenu();
+  });
+  try { nativeTheme.on('updated', () => { refreshTrayMenu(); }); } catch { /* ignore */ }
+
+  downloader = new DownloadManager({
+    store,
+    coversDir,
+    resolveStream: async (song, opts = {}) => {
+      const p = providers[song.platform];
+      if (!p) throw new Error('不支持的平台');
+      const wantTier = opts && typeof opts.quality === 'string' && opts.quality && opts.quality !== 'same' ? opts.quality : '';
+      const quality = wantTier && wantTier !== 'auto' ? wantTier : downloadQualityFor(song.platform) || 'auto';
+      const format = String((opts && opts.format) || '').trim().toLowerCase();
+      // v5.32：下载格式补丁 —— 音质与格式不匹配（不在该档位允许的封装列表里）直接拒绝
+      if (format && quality !== 'auto' && quality !== 'same' && !formatPatch.isCompatible(song.platform, quality, format)) {
+        throw new Error(`所选格式 ${formatPatch.formatLabel(format)} 与音质档位不匹配，已取消下载`);
+      }
+      const r = await p.resolveUrl(song, {
+        quality,
+        format: format || undefined,
+        cookie: accounts.getCookie(song.platform),
+        ...accountTier(song.platform),
+      });
+      return {
+        url: r.url,
+        ext: r.ext,
+        headers: r.headers,
+        quality: r.quality,
+        qualityTier: r.qualityTier,
+        qualityDetail: r.qualityDetail || r.quality,
+        requestedTier: r.requestedTier,
+        fallback: !!r.fallback,
+      };
+    },
+    onChange: (tasks) => {
+      if (win && !win.isDestroyed()) win.webContents.send('downloads:update', tasks);
+    },
+  });
+
+  // v5.32：插件模块（内置插件同步到用户插件目录）
+  plugins = new PluginManager({
+    store,
+    userData: app.getPath('userData'),
+    builtinDir: path.join(__dirname, '..', 'plugins'),
+  });
+  plugins.syncBuiltin();
+
+  setupPermissions();
+  registerIpc();
+  createWindow();
+  createTray();
+  downloader.kick();
+  registerDesktopShortcut();
+  setupDevHooks();
+}
+
+/** 仅开发环境：供自动化测试通过主进程调试端口检查 / 模拟托盘操作，打包版不会暴露 */
+function setupDevHooks() {
+  if (app.isPackaged) return;
+  const describePanel = () => ({
+    exists: !!(trayPanel && !trayPanel.isDestroyed()),
+    visible: !!(trayPanel && !trayPanel.isDestroyed() && trayPanel.isVisible()),
+    focused: !!(trayPanel && !trayPanel.isDestroyed() && trayPanel.isFocused()),
+    bounds: trayPanel && !trayPanel.isDestroyed() ? trayPanel.getBounds() : null,
+    trayBounds: (() => { try { return tray ? tray.getBounds() : null; } catch { return null; } })(),
+    pinned: trayPanelPin,
+    state: buildTrayPanelState(),
+  });
+  global.__sonaDev = {
+    hideToTray: () => hideMainToTray(),
+    showMainWindow: () => showMainWindow(),
+    minimizeWindow: () => { try { win?.minimize(); } catch { /* ignore */ } },
+    closeWindow: () => { try { win?.close(); } catch { /* ignore */ } },
+    windows: () => BrowserWindow.getAllWindows().map((w) => ({ id: w.id, visible: w.isVisible(), minimized: w.isMinimized(), title: w.getTitle(), bounds: w.getBounds(), url: (() => { try { return w.webContents.getURL(); } catch { return ''; } })() })),
+    trayPanel: describePanel,
+    showTrayPanel: (pin) => { showTrayPanel(pin !== false); return describePanel(); },
+    hideTrayPanel: () => { hideTrayPanel(); return describePanel(); },
+    trayRightClick: () => { handleTrayRightClick(); return describePanel(); },
+    panelKey: (key) => { try { if (trayPanel && !trayPanel.isDestroyed()) trayPanel.webContents.sendInputEvent({ type: 'keyDown', keyCode: String(key) }); return true; } catch { return false; } },
+    focusMainRaw: () => { try { if (win && !win.isDestroyed()) { win.show(); win.focus(); return true; } } catch { /* ignore */ } return false; },
+    raise: () => { try { win.setAlwaysOnTop(true); win.show(); win.focus(); return true; } catch (err) { return String(err && err.message); } },
+    unraise: () => { try { win.setAlwaysOnTop(false); return true; } catch (err) { return String(err && err.message); } },
+    state: () => ({
+      inBackground,
+      bgReason,
+      shown: isWinShown(),
+      visible: !!(win && !win.isDestroyed() && win.isVisible()),
+      minimized: !!(win && !win.isDestroyed() && win.isMinimized()),
+      throttling: (() => {
+        try { return win.webContents.getBackgroundThrottling ? win.webContents.getBackgroundThrottling() : null; } catch { return null; }
+      })(),
+      tray: !!tray,
+      trayTooltip: (() => { try { return tray ? tray.getToolTip() : ''; } catch { return ''; } })(),
+      pids: appPids(),
+      playback: { ...trayPlayback },
+      trayPanel: describePanel(),
+      settings: {
+        closeToTray: store.get('settings').closeToTray,
+        minimizeToTray: store.get('settings').minimizeToTray,
+        backgroundLowMemory: store.get('settings').backgroundLowMemory,
+        platformBackground: trayKeepSettings(),
+        desktopLyric: !!store.get('settings').desktopLyric,
+      },
+      metrics: (() => {
+        try {
+          return app.getAppMetrics().map((m) => ({
+            pid: m.pid,
+            type: m.type,
+            name: m.name || '',
+            workingSet: m.memory ? m.memory.workingSetSize : 0,
+            privateBytes: m.memory ? m.memory.privateBytes : 0,
+          }));
+        } catch { return []; }
+      })(),
+      iconReps: (() => {
+        try {
+          const ico = path.join(__dirname, '..', 'assets', 'icon.ico');
+          const img = nativeImage.createFromPath(ico);
+          return { icoEmpty: img.isEmpty(), icoSize: img.getSize(), icoScaleFactors: img.getScaleFactors() };
+        } catch (err) { return { error: String(err && err.message) }; }
+      })(),
+    }),
+  };
+}
+
+/* ------------------------------------------------------------------ 桌面歌词窗口 */
+const DL_SIZES = ['sm', 'md', 'lg'];
+/** 桌面歌词解锁快捷键候选：优先 Ctrl+Alt+L；被其他软件占用时自动降级，并把实际生效的组合显示到界面上 */
+const DL_ACCELS = ['CommandOrControl+Alt+L', 'CommandOrControl+Alt+Shift+L', 'Alt+Shift+L'];
+let lyricUnlockAccel = DL_ACCELS[0];
+let lyricHot = false; // 指针是否正悬停在歌词文字或控制条上（仅未锁定时可能为 true）
+let lyricDragging = false;
+const DL_SCALE_MIN = 0.5;
+const DL_SCALE_MAX = 1.4;
+const DL_OPACITY_MIN = 0.2;
+
+function registerDesktopShortcut() {
+  lyricUnlockAccel = '';
+  for (const acc of DL_ACCELS) {
+    try {
+      const okReg = globalShortcut.register(acc, () => {
+        if (lyricWin && !lyricWin.isDestroyed() && lyricWin.isVisible()) toggleLyricLock();
+      });
+      if (okReg) { lyricUnlockAccel = acc; break; }
+    } catch { /* 该组合注册失败，试下一个 */ }
+  }
+  if (!lyricUnlockAccel) lyricUnlockAccel = DL_ACCELS[0];
+}
+
+/** 桌面歌词字号比例（v5.15：50%–140%，基准 44px；旧版三档 size 作兜底换算） */
+function clampDlScale(v) {
+  const n = Math.round(Number(v) * 100) / 100;
+  if (!Number.isFinite(n)) return 1;
+  return Math.max(DL_SCALE_MIN, Math.min(DL_SCALE_MAX, n));
+}
+function dlScale(s) {
+  const raw = s && s.desktopLyricScale;
+  if (raw !== undefined && raw !== null && raw !== '' && Number.isFinite(Number(raw))) return clampDlScale(raw);
+  const legacy = { sm: 0.78, md: 1, lg: 1.27 };
+  return (s && legacy[s.desktopLyricSize]) || 1;
+}
+function clampDlOpacity(v) {
+  const n = Math.round(Number(v) * 100) / 100;
+  if (!Number.isFinite(n)) return 1;
+  return Math.max(DL_OPACITY_MIN, Math.min(1, n));
+}
+
+/** 渲染层辅助状态：锁定 / 字号 / 透明度 / 字体 / 文字颜色 / 当前可用的解锁快捷键 */
+function dlAux() {
+  const s = store.get('settings');
+  return {
+    locked: lyricLocked,
+    scale: dlScale(s),
+    opacity: clampDlOpacity(s.desktopLyricOpacity),
+    font: s.desktopLyricFont || '',
+    colorMode: s.desktopLyricColorMode === 'custom' ? 'custom' : 'cover',
+    color: /^#[0-9a-fA-F]{6}$/.test(String(s.desktopLyricColor || '')) ? s.desktopLyricColor : '#ffffff',
+    lines: s.desktopLyricLines === 'one' ? 'one' : 'three',
+    accel: lyricUnlockAccel,
+  };
+}
+
+/** 所有显示器工作区拼成的外接矩形（多屏拖动时用） */
+function unionWorkArea() {
+  const ds = screen.getAllDisplays().map((d) => d.workArea);
+  const x1 = Math.min(...ds.map((d) => d.x));
+  const y1 = Math.min(...ds.map((d) => d.y));
+  const x2 = Math.max(...ds.map((d) => d.x + d.width));
+  const y2 = Math.max(...ds.map((d) => d.y + d.height));
+  return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
+}
+
+/** 桌面歌词窗口是 resizable:false 的透明窗，Windows 上要先临时放开再 setBounds 才能可靠改尺寸 */
+function setLyricBounds(b) {
+  if (!lyricWin || lyricWin.isDestroyed()) return;
+  let changed = false;
+  try {
+    lyricWin.setResizable(true);
+    changed = true;
+  } catch { /* ignore */ }
+  try { lyricWin.setBounds(b); } catch { /* ignore */ }
+  if (changed) {
+    try { lyricWin.setResizable(false); } catch { /* ignore */ }
+  }
+}
+
+function saveDesktopPos() {
+  if (!lyricWin || lyricWin.isDestroyed() || !store) return;
+  clearTimeout(dlSaveTimer);
+  dlSaveTimer = setTimeout(() => {
+    try {
+      if (!lyricWin || lyricWin.isDestroyed()) return;
+      const [x, y] = lyricWin.getPosition();
+      const s = store.get('settings');
+      s.desktopLyricPos = { x, y };
+      store.set('settings', s);
+    } catch { /* ignore */ }
+  }, 400);
+}
+
+function pushLyricAux() {
+  if (lyricWin && !lyricWin.isDestroyed()) {
+    try { lyricWin.webContents.send('desktop:aux', dlAux()); } catch { /* ignore */ }
+  }
+  if (win && !win.isDestroyed()) {
+    try { win.webContents.send('desktop:aux', dlAux()); } catch { /* ignore */ }
+  }
+}
+
+/**
+ * 指针是否悬停在歌词文字 / 控制条上。
+ * 桌面歌词窗口默认整窗鼠标穿透（forward:true 仍能把鼠标移动转发给渲染层做命中判断）；
+ * 只有指针落在歌词文字（或悬停后出现的控制条）上时才临时放开，窗口其余像素与普通透明窗口无异，点不到也挡不住桌面。
+ */
+function refreshLyricIgnore() {
+  if (!lyricWin || lyricWin.isDestroyed()) return;
+  // 锁定时整窗穿透，只有指针落在歌词旁的解锁小按钮上才临时放行点击
+  const pass = lyricLocked ? !lyricUnlockHot : !lyricHot;
+  try { lyricWin.setIgnoreMouseEvents(pass, { forward: true }); } catch { /* ignore */ }
+}
+
+function setLyricHot(hot) {
+  if (!lyricWin || lyricWin.isDestroyed()) return;
+  hot = !!hot && !lyricLocked;
+  if (hot === lyricHot) return;
+  lyricHot = hot;
+  refreshLyricIgnore();
+}
+
+/** v5.15：锁定后歌词旁的小解锁按钮命中状态（仅此区域临时接收鼠标，其余仍穿透） */
+function setLyricUnlockHot(hot) {
+  if (!lyricWin || lyricWin.isDestroyed()) return;
+  hot = !!hot && lyricLocked;
+  if (hot === lyricUnlockHot) return;
+  lyricUnlockHot = hot;
+  refreshLyricIgnore();
+}
+
+function applyLyricLock() {
+  if (!lyricWin || lyricWin.isDestroyed()) return;
+  if (lyricLocked) lyricHot = false;
+  else lyricUnlockHot = false;
+  refreshLyricIgnore();
+  pushLyricAux();
+}
+
+function toggleLyricLock(force) {
+  lyricLocked = typeof force === 'boolean' ? force : !lyricLocked;
+  const s = store.get('settings');
+  s.desktopLyricLock = lyricLocked;
+  store.set('settings', s);
+  applyLyricLock();
+  return lyricLocked;
+}
+
+/** v5.15：桌面歌词字号连续调节（每次 ±4%，与歌词界面步进一致） */
+function stepLyricScale(dir) {
+  const s = store.get('settings');
+  const cur = dlScale(s);
+  const next = clampDlScale(cur + (dir > 0 ? 0.04 : -0.04));
+  s.desktopLyricScale = next;
+  store.set('settings', s);
+  pushLyricAux();
+  return next;
+}
+
+function createLyricWindow(show = true) {
+  if (lyricWin && !lyricWin.isDestroyed()) {
+    clearTimeout(lyricDisposeTimer);
+    lyricDisposeTimer = 0;
+    if (show) lyricWin.showInactive();
+    return lyricWin;
+  }
+  clearTimeout(lyricDisposeTimer);
+  lyricDisposeTimer = 0;
+  const s = store.get('settings');
+  const area = screen.getPrimaryDisplay().workArea;
+  // 初始只给一个小窗，加载完成后渲染层会按歌词文字的实际尺寸发 dl:fit 精确贴合
+  const w = 320;
+  const h = 110;
+  const pos = s.desktopLyricPos;
+  const x = pos ? Math.min(Math.max(pos.x, area.x - w + 120), area.x + area.width - 120) : Math.round(area.x + (area.width - w) / 2);
+  const y = pos ? Math.min(Math.max(pos.y, area.y - 40), area.y + area.height - 60) : area.y + area.height - h - 72;
+  lyricWin = new BrowserWindow({
+    width: w,
+    height: h,
+    x,
+    y,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    resizable: false,
+    thickFrame: false,
+    movable: true,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    hasShadow: false,
+    focusable: true,
+    show: false,
+    roundedCorners: false,
+    title: 'Fairy Music 桌面歌词',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      spellcheck: false,
+      backgroundThrottling: false,
+    },
+  });
+  try { lyricWin.setAlwaysOnTop(true, 'screen-saver'); } catch { /* ignore */ }
+  try { lyricWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch { /* ignore */ }
+  lyricLocked = !!s.desktopLyricLock;
+  lyricHot = false;
+  lyricUnlockHot = false;
+  lyricDragging = false;
+  // v5.36：页面经本地 /app/ 路由加载（热补丁覆盖层优先），桌面歌词同样走该路由
+  lyricWin.loadURL(`${streamServer.base}/app/desktop-lyrics.html`);
+  const showWin = () => {
+    if (!lyricWin || lyricWin.isDestroyed()) return;
+    if (show) lyricWin.showInactive();
+    applyLyricLock();
+    if (lastDlPayload) lyricWin.webContents.send('desktop:update', lastDlPayload);
+  };
+  if (lyricWin.webContents.isLoading()) lyricWin.once('ready-to-show', showWin);
+  else showWin();
+  lyricWin.on('moved', saveDesktopPos);
+  lyricWin.on('closed', () => {
+    lyricWin = null;
+    lyricHot = false;
+    lyricUnlockHot = false;
+    lyricDragging = false;
+    if (win && !win.isDestroyed()) win.webContents.send('desktop:closed');
+  });
+  lyricWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  lyricWin.webContents.on('will-navigate', (e) => e.preventDefault());
+  return lyricWin;
+}
+
+function setDesktopLyricVisible(on) {
+  const s = store.get('settings');
+  s.desktopLyric = !!on;
+  if (!on) s.desktopLyricLock = false;
+  store.set('settings', s);
+  if (on) {
+    lyricLocked = false;
+    lyricHot = false;
+    lyricUnlockHot = false;
+    s.desktopLyricLock = false;
+    store.set('settings', s);
+    createLyricWindow(true);
+    if (lastDlPayload && lyricWin && !lyricWin.isDestroyed()) {
+      lyricWin.webContents.send('desktop:update', lastDlPayload);
+    }
+  } else {
+    lyricHot = false;
+    lyricUnlockHot = false;
+    if (lyricWin && !lyricWin.isDestroyed()) lyricWin.hide();
+    // v5.37：关闭桌面歌词 15 秒后销毁悬浮窗（独立渲染进程约 50MB），再次开启时按需重建
+    clearTimeout(lyricDisposeTimer);
+    lyricDisposeTimer = setTimeout(() => {
+      lyricDisposeTimer = 0;
+      if (appQuitting || !lyricWin || lyricWin.isDestroyed() || lyricWin.isVisible()) return;
+      if ((store.get('settings') || {}).desktopLyric) return;
+      try { lyricWin.destroy(); } catch { /* ignore */ }
+    }, 15000);
+    if (lyricDisposeTimer && typeof lyricDisposeTimer.unref === 'function') lyricDisposeTimer.unref();
+  }
+  pushLyricAux();
+  refreshTrayMenu();
+  return !!on;
+}
+
+function createWindow() {
+  glassEnabled = detectWindowGlass();
+  const opts = {
+    width: 1360,
+    height: 870,
+    minWidth: 1100,
+    minHeight: 700,
+    frame: false,
+    // v5.37：窗口用不透明底色。页面本身铺满不透明 / 半透明背景，DWM 亚克力（acrylic）被完全盖住，
+    // 之前却让 GPU 进程常驻 300MB+ 合成纹理并为每帧多付一层系统模糊，这里直接去掉
+    backgroundColor: '#0b0b0e',
+    title: 'Fairy Music',
+    icon: path.join(__dirname, '..', 'assets', 'icon.png'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      spellcheck: false,
+      backgroundThrottling: false,
+    },
+  };
+  win = new BrowserWindow(opts);
+  win.loadURL(`${streamServer.base}/app/index.html`);
+  // 页面加载完后把桌面歌词的辅助状态（解锁快捷键 / 锁定 / 字号）同步给主界面
+  win.webContents.on('did-finish-load', () => {
+    if (!win || win.isDestroyed()) return;
+    try { win.webContents.send('desktop:aux', dlAux()); } catch { /* ignore */ }
+  });
+  win.once('ready-to-show', () => {
+    if (!win) return;
+    if (!win.isVisible()) win.show();
+    win.focus();
+  });
+  win.on('maximize', () => win.webContents.send('win:maximized', true));
+  win.on('unmaximize', () => win.webContents.send('win:maximized', false));
+
+  /* v5.25：关闭 → 隐藏到托盘；最小化 → 进入后台低内存（可选直接收进托盘） */
+  win.on('close', (e) => {
+    if (appQuitting) return;
+    const s = (store && store.get('settings')) || {};
+    if (s.closeToTray !== false) {
+      e.preventDefault();
+      hideMainToTray();
+    }
+  });
+  win.on('minimize', (e) => {
+    if (appQuitting) return;
+    const s = (store && store.get('settings')) || {};
+    if (s.minimizeToTray === true) {
+      e.preventDefault();
+      // Windows 下 minimize 事件不可真正取消，先恢复最小化标记再隐藏，避免残留「已最小化」状态
+      try { if (win.isMinimized()) win.restore(); } catch { /* ignore */ }
+      hideMainToTray();
+      return;
+    }
+    enterBackground('minimize');
+  });
+  win.on('restore', () => {
+    // 仅为收进托盘而 restore 时不退出后台：只有窗口真正回到前台才恢复
+    if (isWinShown()) exitBackground('restore');
+    refreshTrayMenu();
+  });
+  win.on('show', () => {
+    if (isWinShown()) exitBackground('show');
+    refreshTrayMenu();
+  });
+  win.on('hide', () => {
+    if (!appQuitting) enterBackground('tray');
+    refreshTrayMenu();
+  });
+  win.on('focus', () => {
+    if (isWinShown()) exitBackground('focus');
+  });
+  win.on('session-end', () => { appQuitting = true; });
+  win.on('closed', () => {
+    win = null;
+    if (lyricWin && !lyricWin.isDestroyed()) lyricWin.destroy();
+  });
+
+  // 页面内的链接一律用系统浏览器打开
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, url) => {
+    const appBase = streamServer ? streamServer.base + '/app/' : '';
+    if (appBase && String(url || '').startsWith(appBase)) return;
+    e.preventDefault();
+    if (/^https?:\/\//.test(url)) shell.openExternal(url);
+  });
+}
+
+/* ------------------------------------------------------------------ 网易云官方网页登录
+ * 网易云对第三方客户端直接调用扫码接口做了风控（确认登录后返回 8821，不下发凭证）。
+ * 这里改为打开一个内嵌的官方网页窗口（music.163.com，正常浏览器 UA），用户在官方页面里
+ * 用手机扫码或手机号登录——这是网易云自己的登录流程，不会被 8821 拦截；登录成功后从该窗口
+ * 的临时会话里读取 MUSIC_U 等 Cookie 完成关联，随后关闭窗口并清空临时会话。
+ */
+let webLoginWin = null;
+
+function openNeteaseWebLogin(platform) {
+  if (platform && platform !== 'netease') throw new Error('该平台暂不需要网页登录');
+  if (webLoginWin && !webLoginWin.isDestroyed()) {
+    try { webLoginWin.show(); webLoginWin.focus(); } catch { /* ignore */ }
+    return { started: true, reused: true };
+  }
+  const loginUA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  const part = session.fromPartition('netease-web-login'); // 内存会话，关闭后不落盘
+  const notify = (payload) => {
+    if (win && !win.isDestroyed()) {
+      try { win.webContents.send('account:web-login', payload); } catch { /* ignore */ }
+    }
+  };
+
+  const w = new BrowserWindow({
+    width: 1180,
+    height: 800,
+    minWidth: 900,
+    minHeight: 620,
+    parent: win && !win.isDestroyed() ? win : undefined,
+    show: false,
+    autoHideMenuBar: true,
+    backgroundColor: '#ffffff',
+    title: '网易云音乐 · 官方网页登录',
+    icon: path.join(__dirname, '..', 'assets', 'icon.png'),
+    webPreferences: {
+      session: part,
+      preload: path.join(__dirname, 'netease-web-preload.js'), // 打开窗口后自动点开官网右上角的「登录」弹层
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+    },
+  });
+  webLoginWin = w;
+  w.setMenuBarVisibility(false);
+  w.webContents.setUserAgent(loginUA);
+  w.webContents.setWindowOpenHandler(({ url }) => {
+    // 官方页面里点到的站外链接交给系统浏览器，站内登录相关链接留在窗口内
+    if (/^https?:\/\/([a-z0-9-]+\.)*(163\.com|163yun\.com|126\.net|netease\.com)(\/|$)/i.test(url)) return { action: 'allow' };
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+
+  let finished = false;
+  let pollTimer = null;
+
+  const finish = async (result) => {
+    if (finished) return;
+    finished = true;
+    clearInterval(pollTimer);
+    pollTimer = null;
+    notify(result);
+    try { if (!w.isDestroyed()) w.close(); } catch { /* ignore */ }
+    try { await part.clearStorageData(); } catch { /* ignore */ }
+  };
+
+  const checkLogin = async () => {
+    if (finished || !w || w.isDestroyed()) return;
+    try {
+      const cookies = await part.cookies.get({ url: 'https://music.163.com/' });
+      const musicU = cookies.find((c) => c.name === 'MUSIC_U' && c.value);
+      if (!musicU) return;
+      const keep = ['MUSIC_U', 'MUSIC_A', 'MUSIC_R_U', '__csrf', '__remember_me', 'NMTID', 'WEVNSM', 'os', 'mode', 'info', 'JSESSIONID-WYYY'];
+      const picked = {};
+      for (const c of cookies) if (c.value && keep.includes(c.name)) picked[c.name] = c.value;
+      const cookie = Object.entries(picked).map(([k, v]) => `${k}=${v}`).join('; ');
+      let account = null;
+      let message = '';
+      try {
+        account = await accounts.cookieLogin('netease', cookie);
+      } catch (err) {
+        message = (err && err.message) || '读取账号信息失败';
+      }
+      if (account) await finish({ ok: true, platform: 'netease', account, accounts: accounts.status() });
+      else await finish({ ok: false, platform: 'netease', message: message || '登录成功但读取账号信息失败，请重试' });
+    } catch { /* 继续等待 */ }
+  };
+
+  w.once('ready-to-show', () => { try { w.show(); } catch { /* ignore */ } });
+  w.on('closed', () => {
+    clearInterval(pollTimer);
+    pollTimer = null;
+    if (webLoginWin === w) webLoginWin = null;
+    if (!finished) {
+      finished = true;
+      part.clearStorageData().catch(() => {});
+      notify({ ok: false, platform: 'netease', cancelled: true, message: '已关闭官方登录窗口' });
+    }
+  });
+  pollTimer = setInterval(checkLogin, 1000);
+  w.loadURL('https://music.163.com/').catch(() => {});
+  return { started: true };
+}
+
+function registerIpc() {
+  const h = (channel, fn) => {
+    ipcMain.handle(channel, async (event, ...args) => {
+      try {
+        return await fn(event, ...args);
+      } catch (err) {
+        return fail(err);
+      }
+    });
+  };
+
+  // ---------- 基础信息 ----------
+  h('app:bootstrap', () => ok({
+    port: streamServer.port,
+    base: streamServer.base,
+    version: app.getVersion(),
+    downloadDir: store.get('settings').downloadDir,
+    glass: glassEnabled,
+    accounts: accounts ? accounts.status() : {},
+    qualityTiers: PLATFORMS,
+    // v5.32：下载格式补丁（音质 × 格式 兼容矩阵）
+    formatPatch: formatPatch.PATCH,
+    formatLabels: formatPatch.FORMAT_LABEL,
+    formatAll: formatPatch.ALL_FORMATS,
+    // v5.36：热补丁 / 在线更新状态
+    update: updater ? updater.info() : null,
+  }));
+
+  // ---------- v5.36：热补丁 / 在线更新 ----------
+  h('update:info', () => ok({ update: updater.info() }));
+  h('update:setFeed', (_e, feed) => {
+    const raw = String(feed == null ? '' : feed).trim().slice(0, 400);
+    const cur = store.get('settings');
+    cur.updateFeed = raw;
+    store.set('settings', normalizeSettings(cur, DEFAULTS.settings));
+    return ok({ update: updater.info() });
+  });
+  h('update:check', async (_e, feed) => {
+    if (feed !== undefined) {
+      const raw = String(feed == null ? '' : feed).trim().slice(0, 400);
+      const cur = store.get('settings');
+      cur.updateFeed = raw;
+      store.set('settings', normalizeSettings(cur, DEFAULTS.settings));
+    }
+    const info = await updater.check();
+    return ok({ update: info });
+  });
+  h('update:apply', async () => {
+    const info = await updater.applyHotpatch();
+    try { streamServer.setRenderer({ overlayDir: updater.overlayDir(), bundledDir: path.join(__dirname, '..', 'renderer') }); } catch { /* ignore */ }
+    return ok({ update: info });
+  });
+  h('update:rollback', async () => {
+    const info = await updater.rollback();
+    try { streamServer.setRenderer({ overlayDir: updater.overlayDir(), bundledDir: path.join(__dirname, '..', 'renderer') }); } catch { /* ignore */ }
+    return ok({ update: info });
+  });
+  h('update:restart', () => {
+    setTimeout(() => quitApp(), 120);
+    return ok();
+  });
+  h('update:openInstaller', async () => {
+    const url = updater.remote && updater.remote.installerUrl;
+    if (!url || !/^https?:\/\//i.test(url)) throw new Error('更新清单里没有完整安装包地址');
+    await shell.openExternal(url);
+    return ok();
+  });
+
+  // ---------- v5.36：平台歌曲评论 ----------
+  h('song:comments', async (_e, { platform, song, page = 1, limit = 20 } = {}) => {
+    const p = providers[platform];
+    if (!p || typeof p.comments !== 'function') {
+      return ok({ supported: false, reason: '该平台暂未开放评论', hot: [], list: [], total: 0, more: false });
+    }
+    try {
+      const r = await p.comments(song || {}, { page, limit, cookie: accounts ? accounts.getCookie(platform) : '' });
+      return ok({
+        supported: !r.unsupported,
+        hot: Array.isArray(r.hot) ? r.hot : [],
+        list: Array.isArray(r.list) ? r.list : [],
+        total: Number(r.total) || 0,
+        more: !!r.more,
+        source: r.source || '',
+      });
+    } catch (err) {
+      return ok({ supported: false, reason: (err && err.message) || '该平台评论暂时无法读取', hot: [], list: [], total: 0, more: false });
+    }
+  });
+
+  // ---------- 搜索 ----------
+  h('search', async (_e, { platform, keyword, page = 1, limit } = {}) => {
+    const p = providers[platform];
+    if (!p) throw Object.assign(new Error('未知平台'), { code: 'FAIL' });
+    const kw = String(keyword || '').trim();
+    if (!kw) return ok({ list: [] });
+    const list = await p.search(kw, { page, limit });
+    return ok({ list });
+  });
+
+  h('search:aggregate', async (_e, { keyword, limit = 6 } = {}) => {
+    const kw = String(keyword || '').trim();
+    const ids = Object.keys(providers);
+    const settled = await Promise.allSettled(ids.map((id) => providers[id].search(kw, { limit })));
+    const results = {};
+    ids.forEach((id, i) => {
+      const r = settled[i];
+      if (r.status === 'fulfilled') results[id] = { ok: true, list: r.value };
+      else results[id] = { ok: false, list: [], error: r.reason?.message || '该平台暂时无法连接' };
+    });
+    return ok({ results });
+  });
+
+  // ---------- v5.21：歌单 / 专辑搜索与公开详情 ----------
+  h('search:ext', async (_e, { platform, type, keyword, limit = 10, page = 1 } = {}) => {
+    const p = providers[platform];
+    if (!p) throw Object.assign(new Error('未知平台'), { code: 'FAIL' });
+    const kw = String(keyword || '').trim();
+    if (!kw) return ok({ list: [], unsupported: false });
+    const kind = type === 'album' ? 'album' : type === 'artist' ? 'artist' : 'playlist';
+    if (typeof p.searchExt !== 'function') return ok({ list: [], unsupported: true });
+    const r = await p.searchExt(kw, kind, { limit, page });
+    return ok({ list: r?.list || [], unsupported: !!r?.unsupported });
+  });
+
+  h('search:aggregateExt', async (_e, { keyword, type, limit } = {}) => {
+    const kw = String(keyword || '').trim();
+    const kind = type === 'album' ? 'album' : type === 'artist' ? 'artist' : 'playlist';
+    const ids = Object.keys(providers);
+    if (!kw) return ok({ results: {} });
+    const per = Number(limit) || (kind === 'album' ? 10 : kind === 'artist' ? 8 : 12);
+    const settled = await Promise.allSettled(
+      ids.map((id) => {
+        const p = providers[id];
+        if (typeof p.searchExt !== 'function') return Promise.resolve({ list: [], unsupported: true });
+        return p.searchExt(kw, kind, { limit: per, page: 1 });
+      })
+    );
+    const results = {};
+    ids.forEach((id, i) => {
+      const r = settled[i];
+      if (r.status === 'fulfilled') {
+        const v = r.value || {};
+        results[id] = { ok: true, list: v.list || [], unsupported: !!v.unsupported };
+      } else {
+        results[id] = { ok: false, list: [], error: r.reason?.message || '该平台暂时无法连接' };
+      }
+    });
+    return ok({ results });
+  });
+
+  h('album:songs', async (_e, { platform, id, meta } = {}) => {
+    const p = providers[platform];
+    if (!p || typeof p.albumSongs !== 'function') throw Object.assign(new Error('该平台暂不支持专辑'), { code: 'FAIL' });
+    const r = await p.albumSongs(id, meta || {});
+    return ok({ info: r.info || {}, songs: r.songs || [] });
+  });
+
+  // ---------- v5.32：歌手搜索 / 歌手热门歌曲 ----------
+  h('artist:songs', async (_e, { platform, id, meta, sort } = {}) => {
+    const p = providers[platform];
+    if (!p || typeof p.artistSongs !== 'function') throw Object.assign(new Error('该平台暂不支持歌手'), { code: 'FAIL' });
+    const r = await p.artistSongs(id, meta || {}, { sort: sort === 'new' ? 'new' : 'hot' });
+    return ok({ info: r.info || {}, songs: r.songs || [] });
+  });
+
+  // ---------- v5.32：插件模块 ----------
+  h('plugins:list', () => ok({ plugins: plugins.listPublic(), dir: plugins.baseDir, version: app.getVersion() }));
+  h('plugins:get', (_e, id) => ok(plugins.read(id)));
+  h('plugins:setEnabled', (_e, id, on) => ok({ plugins: plugins.setEnabled(id, !!on) }));
+  h('plugins:remove', (_e, id) => ok({ plugins: plugins.remove(id) }));
+  h('plugins:installZip', async () => {
+    const res = await dialog.showOpenDialog(win, {
+      title: '选择插件压缩包（.zip）',
+      filters: [{ name: 'Fairy Music 插件压缩包', extensions: ['zip'] }],
+      properties: ['openFile'],
+    });
+    if (res.canceled || !res.filePaths?.[0]) return ok({ canceled: true, plugins: plugins.listPublic() });
+    const plugin = await plugins.installZipFile(res.filePaths[0]);
+    return ok({ plugin, plugins: plugins.listPublic() });
+  });
+  h('plugins:installFolder', async () => {
+    const res = await dialog.showOpenDialog(win, {
+      title: '选择插件文件夹（里面要有 plugin.json）',
+      properties: ['openDirectory'],
+    });
+    if (res.canceled || !res.filePaths?.[0]) return ok({ canceled: true, plugins: plugins.listPublic() });
+    const plugin = await plugins.installFolder(res.filePaths[0]);
+    return ok({ plugin, plugins: plugins.listPublic() });
+  });
+  h('plugins:dataGet', (_e, id) => ok({ data: plugins.getData(id) }));
+  h('plugins:dataSet', (_e, id, data) => ok({ data: plugins.setData(id, data) }));
+  h('plugins:openDir', async () => { await shell.openPath(plugins.baseDir); return ok(); });
+  h('plugins:exportTemplate', async () => {
+    const dir = await plugins.exportTemplate(store.get('settings').downloadDir);
+    try { shell.showItemInFolder(dir); } catch { /* ignore */ }
+    return ok({ dir });
+  });
+
+  h('playlist:public', async (_e, { platform, id, meta } = {}) => {
+    const p = providers[platform];
+    if (!p || typeof p.playlistDetail !== 'function') throw Object.assign(new Error('该平台暂不支持公开歌单'), { code: 'FAIL' });
+    const r = await p.playlistDetail(id, meta || {});
+    return ok({ info: r.info || {}, songs: r.songs || [], total: r.total || 0 });
+  });
+
+  // ---------- 播放地址 ----------
+  h('stream:resolve', async (_e, song) => {
+    if (!song || !song.platform) throw new Error('无效的歌曲信息');
+    if (song.local) {
+      if (!song.filePath || !fs.existsSync(song.filePath)) {
+        throw Object.assign(new Error('本地文件不存在，可能已被移动或删除'), { code: 'MISSING' });
+      }
+      const url = streamServer.registerFile(song.filePath);
+      return ok({ stream: { url, ext: path.extname(song.filePath).slice(1).toLowerCase(), quality: '本地文件', qualityTier: 'local', requestedTier: 'local', fallback: false, qualityDetail: '已下载到本地' } });
+    }
+    const p = providers[song.platform];
+    if (!p) throw new Error('不支持的平台');
+    const quality = qualityFor(song.platform);
+    const r = await p.resolveUrl(song, { quality, cookie: accounts.getCookie(song.platform), ...accountTier(song.platform) });
+    const url = streamServer.registerStream({ url: r.url, headers: r.headers });
+    return ok({
+      stream: {
+        url,
+        ext: r.ext,
+        quality: r.quality || '',
+        qualityTier: r.qualityTier || '',
+        qualityDetail: r.qualityDetail || r.quality || '',
+        requestedTier: r.requestedTier || quality,
+        fallback: !!r.fallback,
+        trial: !!r.trial,
+        auto: quality === 'auto',
+        topTier: r.topTier || '',
+        available: Array.isArray(r.available) ? r.available : null,
+      },
+    });
+  });
+
+  // ---------- 读音注释 ----------
+  let annotTrimTimer = 0;
+  h('lyric:annotate', async (_e, { lines, mode } = {}) => {
+    const result = await annotator.annotateLines(lines || [], mode || 'off');
+    // v5.37：日文注音用到的 kuromoji 词典约 2.5s 后释放并强制 GC；
+    // 这里等释放完成后回收一次工作集，把分词器占过的物理内存立刻还给系统
+    if (annotator.hadTokenizer && annotator.hadTokenizer()) {
+      clearTimeout(annotTrimTimer);
+      annotTrimTimer = setTimeout(() => {
+        annotTrimTimer = 0;
+        // 只回收主进程自己（分词器内存在这里），不打扰正在滚动的渲染层与播放画面
+        trimWorkingSets([process.pid]);
+      }, 3300);
+      if (annotTrimTimer && typeof annotTrimTimer.unref === 'function') annotTrimTimer.unref();
+    }
+    return ok({ lines: result });
+  });
+
+  // ---------- 桌面歌词 ----------
+  h('dl:setVisible', (_e, on) => ok({ visible: setDesktopLyricVisible(!!on) }));
+  h('dl:setLock', (_e, on) => ok({ locked: toggleLyricLock(!!on) }));
+  h('dl:setSize', (_e, size) => {
+    // 旧版三档接口保留兼容：换算为 50%–140% 比例
+    if (!DL_SIZES.includes(size)) return ok();
+    const s = store.get('settings');
+    s.desktopLyricSize = size;
+    s.desktopLyricScale = dlScale({ desktopLyricScale: null, desktopLyricSize: size });
+    store.set('settings', s);
+    pushLyricAux();
+    return ok({ scale: s.desktopLyricScale });
+  });
+  h('dl:setScale', (_e, scale) => {
+    const s = store.get('settings');
+    s.desktopLyricScale = clampDlScale(scale);
+    store.set('settings', s);
+    pushLyricAux();
+    return ok({ scale: s.desktopLyricScale });
+  });
+  h('dl:setOpacity', (_e, opacity) => {
+    const s = store.get('settings');
+    s.desktopLyricOpacity = clampDlOpacity(opacity);
+    store.set('settings', s);
+    pushLyricAux();
+    return ok({ opacity: s.desktopLyricOpacity });
+  });
+  h('dl:setFont', (_e, font) => {
+    const s = store.get('settings');
+    s.desktopLyricFont = String(font == null ? '' : font).trim().slice(0, 80);
+    store.set('settings', s);
+    pushLyricAux();
+    return ok({ font: s.desktopLyricFont });
+  });
+  // v5.36：桌面歌词文字颜色（跟随封面 / 自定义 #rrggbb）
+  h('dl:setColor', (_e, mode, color) => {
+    const s = store.get('settings');
+    s.desktopLyricColorMode = mode === 'custom' ? 'custom' : 'cover';
+    const c = String(color || '').trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(c)) s.desktopLyricColor = c.toLowerCase();
+    store.set('settings', s);
+    pushLyricAux();
+    if (lastDlPayload) {
+      lastDlPayload.colorMode = s.desktopLyricColorMode;
+      lastDlPayload.color = s.desktopLyricColor;
+      if (lyricWin && !lyricWin.isDestroyed()) {
+        try { lyricWin.webContents.send('desktop:update', lastDlPayload); } catch { /* ignore */ }
+      }
+    }
+    return ok({ colorMode: s.desktopLyricColorMode, color: s.desktopLyricColor });
+  });
+  ipcMain.on('dl:update', (_e, payload) => {
+    lastDlPayload = payload;
+    // v5.15：同步渲染层传来的字号 / 不透明度 / 字体（拖动滑块时的即时预览也能在下次 aux 中保持一致）
+    if (payload && typeof payload === 'object') {
+      const s = store.get('settings');
+      let dirty = false;
+      if (payload.scale !== undefined) {
+        const v = clampDlScale(payload.scale);
+        if (Math.abs(dlScale(s) - v) > 1e-6) { s.desktopLyricScale = v; dirty = true; }
+      }
+      if (payload.opacity !== undefined) {
+        const v = clampDlOpacity(payload.opacity);
+        if (Math.abs(clampDlOpacity(s.desktopLyricOpacity) - v) > 1e-6) { s.desktopLyricOpacity = v; dirty = true; }
+      }
+      if (typeof payload.font === 'string') {
+        const v = payload.font.trim().slice(0, 80);
+        if ((s.desktopLyricFont || '') !== v) { s.desktopLyricFont = v; dirty = true; }
+      }
+      if (payload.colorMode === 'custom' || payload.colorMode === 'cover') {
+        if (s.desktopLyricColorMode !== payload.colorMode) { s.desktopLyricColorMode = payload.colorMode; dirty = true; }
+      }
+      if (typeof payload.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(payload.color.trim())) {
+        const cv = payload.color.trim().toLowerCase();
+        if (s.desktopLyricColor !== cv) { s.desktopLyricColor = cv; dirty = true; }
+      }
+      if (dirty) store.set('settings', s);
+    }
+    if (lyricWin && !lyricWin.isDestroyed()) {
+      try { lyricWin.webContents.send('desktop:update', payload); } catch { /* ignore */ }
+    }
+  });
+  // v5.37：逐字进度单独走轻量通道（播放中约 20 次/秒只发一个 0–1 的数字），
+  // 不再整份歌词 + 注音分段反复序列化后经 IPC 传递
+  ipcMain.on('dl:progress', (_e, p) => {
+    const v = Math.max(0, Math.min(1, Number(p) || 0));
+    if (lastDlPayload) lastDlPayload.progress = v;
+    if (lyricWin && !lyricWin.isDestroyed() && lyricWin.isVisible()) {
+      try { lyricWin.webContents.send('desktop:progress', v); } catch { /* ignore */ }
+    }
+  });
+  ipcMain.on('dl:ready', () => {
+    if (lyricWin && !lyricWin.isDestroyed() && lastDlPayload) {
+      try { lyricWin.webContents.send('desktop:update', lastDlPayload); } catch { /* ignore */ }
+    }
+    pushLyricAux();
+  });
+  // 指针是否落在歌词文字 / 控制条上（决定窗口此刻是否接收鼠标；其余像素一律穿透）
+  ipcMain.on('dl:hot', (_e, hot) => setLyricHot(!!hot));
+  // v5.15：锁定状态下指针是否落在歌词旁的解锁小按钮上
+  ipcMain.on('dl:unlockHot', (_e, hot) => setLyricUnlockHot(!!hot));
+  // 渲染层量出的贴合尺寸：主进程按文字实际大小收紧窗口，并以水平中心为锚点伸缩
+  h('dl:fit', (_e, box = {}) => {
+    if (!lyricWin || lyricWin.isDestroyed()) return ok();
+    const b = lyricWin.getBounds();
+    const u = unionWorkArea();
+    const maxW = Math.min(1280, Math.max(300, u.width - 60));
+    const w = Math.max(160, Math.min(Math.round(Number(box.w) || 0), maxW));
+    const hh = Math.max(36, Math.min(Math.round(Number(box.h) || 0), 420));
+    if (Math.abs(b.width - w) < 2 && Math.abs(b.height - hh) < 2) return ok({ w: b.width, h: b.height, x: b.x, y: b.y });
+    const cx = b.x + b.width / 2;
+    let nx = Math.round(cx - w / 2);
+    nx = Math.min(Math.max(nx, u.x + 4), u.x + u.width - w - 4);
+    let ny = Math.round(b.y);
+    ny = Math.min(Math.max(ny, u.y), u.y + u.height - hh);
+    setLyricBounds({ x: nx, y: ny, width: w, height: hh });
+    return ok({ w, h: hh, x: nx, y: ny });
+  });
+  // 拖动歌词：按住歌词文字拖动时，渲染层按屏幕坐标把目标位置发过来
+  ipcMain.on('dl:move', (_e, pos = {}) => {
+    if (!lyricWin || lyricWin.isDestroyed() || lyricLocked || !lyricHot) return;
+    const b = lyricWin.getBounds();
+    const u = unionWorkArea();
+    const nx = Math.round(Math.min(Math.max(Number(pos.x) || 0, u.x - b.width + 70), u.x + u.width - 70));
+    const ny = Math.round(Math.min(Math.max(Number(pos.y) || 0, u.y - 10), u.y + u.height - 36));
+    lyricDragging = true;
+    try { lyricWin.setPosition(nx, ny, false); } catch { /* ignore */ }
+  });
+  ipcMain.on('dl:moveEnd', () => {
+    if (!lyricDragging) return;
+    lyricDragging = false;
+    saveDesktopPos();
+  });
+  ipcMain.on('dl:action', (_e, action, data) => {
+    if (!lyricWin || lyricWin.isDestroyed()) return;
+    switch (action) {
+      case 'prev':
+      case 'next':
+      case 'toggle':
+        if (win && !win.isDestroyed()) win.webContents.send('desktop:action', action);
+        break;
+      case 'unlock':
+        toggleLyricLock(false);
+        break;
+      case 'close':
+        setDesktopLyricVisible(false);
+        if (win && !win.isDestroyed()) win.webContents.send('desktop:closed');
+        break;
+      case 'lock':
+        toggleLyricLock(typeof data === 'boolean' ? data : undefined);
+        break;
+      case 'font':
+        stepLyricScale(Number(data) || 1);
+        break;
+      default:
+        break;
+    }
+  });
+
+  // ---------- 平台账号 ----------
+  h('account:status', () => ok({ accounts: accounts.status() }));
+  h('account:qrStart', async (_e, platform) => ok({ qr: await accounts.qrStart(platform) }));
+  h('account:qrPoll', async (_e, platform, key) => ok({ ...(await accounts.qrPoll(platform, key)), accounts: accounts.status() }));
+  h('account:cookieLogin', async (_e, platform, cookie) => ok({ account: await accounts.cookieLogin(platform, cookie), accounts: accounts.status() }));
+  h('account:webLogin', async (_e, platform) => ok(await openNeteaseWebLogin(platform)));
+  h('account:logout', (_e, platform) => ok(accounts.logout(platform)));
+  h('account:playlists', async (_e, platform) => ok({ playlists: await accounts.playlists(platform) }));
+  h('account:playlistSongs', async (_e, platform, id, opts) => ok(await accounts.playlistSongs(platform, id, opts || {})));
+  h('account:prefetchPlaylist', async (_e, platform, id) => ok({ cached: await accounts.prefetchPlaylistSongs(platform, id) }));
+  h('account:dailyRecommend', async (_e, platform, opts) => ok(await accounts.dailyRecommend(platform, opts || {})));
+  h('account:radio', async (_e, platform, opts) => ok(await accounts.radio(platform, opts || {})));
+  // v5.33：首页聚合（每日推荐 / 私人雷达 / 雷达歌单 / 为你推荐）与搜索页猜你喜欢
+  h('home:feed', async (_e, opts) => ok(await accounts.homeFeed(opts || {})));
+  h('home:maybe', async (_e, opts) => ok(await accounts.maybeLike(opts || {})));
+  h('account:likeStatus', async (_e, platform, song) => ok(await accounts.likeStatus(platform, song)));
+  h('account:likeToggle', async (_e, platform, song, like) => ok(await accounts.toggleLike(platform, song, like)));
+
+  // ---------- 歌词 ----------
+  h('lyric', async (_e, song) => {
+    if (!song) return ok({ lyric: { lrc: '', tlyric: '' } });
+    if (song.local) {
+      // 已下载歌曲：优先读取同目录的 .lrc 文件，没有则回退到原平台的在线歌词
+      try {
+        const lrcPath = song.filePath.replace(/\.[^.\\/]+$/, '.lrc');
+        const lrc = await fsp.readFile(lrcPath, 'utf8');
+        if (lrc && lrc.trim()) return ok({ lyric: { lrc, tlyric: '' } });
+      } catch { /* 没有同名歌词文件 */ }
+    }
+    const p = providers[song.platform];
+    if (!p || !p.lyric) return ok({ lyric: { lrc: '', tlyric: '' } });
+    try {
+      const l = await p.lyric(song);
+      return ok({ lyric: { lrc: l.lrc || '', tlyric: l.tlyric || '' } });
+    } catch {
+      return ok({ lyric: { lrc: '', tlyric: '' } });
+    }
+  });
+
+  // ---------- 下载 ----------
+  h('downloads:list', () => ok({ tasks: downloader.list() }));
+  // v5.32：下载前可选择音质档位与格式（opts: { quality, format }）
+  h('downloads:add', (_e, song, opts) => ok(downloader.add(song, opts && typeof opts === 'object' ? opts : {})));
+  h('downloads:pause', (_e, id) => { downloader.pause(id); return ok(); });
+  h('downloads:resume', (_e, id) => { downloader.resume(id); return ok(); });
+  h('downloads:cancel', (_e, id) => { downloader.cancel(id); return ok(); });
+  h('downloads:retry', (_e, id) => { downloader.retry(id); return ok(); });
+  h('downloads:remove', (_e, id) => { downloader.remove(id); return ok(); });
+  h('downloads:clearFinished', () => { downloader.clearFinished(); return ok(); });
+  h('downloads:openFolder', async (_e, filePath) => {
+    if (filePath && fs.existsSync(filePath)) {
+      shell.showItemInFolder(filePath);
+    } else {
+      await fsp.mkdir(store.get('settings').downloadDir, { recursive: true });
+      await shell.openPath(store.get('settings').downloadDir);
+    }
+    return ok();
+  });
+
+  // ---------- 已下载曲库 ----------
+  const readLibrary = () => {
+    const lib = store.get('library') || [];
+    const alive = lib.filter((x) => x && x.filePath && fs.existsSync(x.filePath));
+    if (alive.length !== lib.length) store.set('library', alive);
+    return alive;
+  };
+  h('library:list', () => ok({ library: readLibrary() }));
+  h('library:remove', async (_e, uid, deleteFile) => {
+    const lib = readLibrary();
+    const target = lib.find((x) => x.uid === uid);
+    if (target && deleteFile) {
+      try { await fsp.rm(target.filePath, { force: true }); } catch { /* ignore */ }
+      try { if (target.song?.coverFile) await fsp.rm(path.join(coversDir, target.song.coverFile), { force: true }); } catch { /* ignore */ }
+    }
+    store.set('library', lib.filter((x) => x.uid !== uid));
+    return ok({ library: readLibrary() });
+  });
+  h('library:openFolder', async (_e, filePath) => {
+    if (filePath && fs.existsSync(filePath)) shell.showItemInFolder(filePath);
+    else await shell.openPath(store.get('settings').downloadDir);
+    return ok();
+  });
+
+  // ---------- 收藏 / 最近 / 设置 ----------
+  h('db:get', () => ok({
+    settings: store.get('settings'),
+    favorites: store.get('favorites') || [],
+    recent: store.get('recent') || [],
+    history: store.get('history') || [],
+  }));
+
+  /* v5.36：历史听歌（带来源：来自哪个歌单 / 每日推荐 / 搜索等），最新在前，最多保留 settings.historyMax 条 */
+  h('db:historyAdd', (_e, entry) => {
+    if (!entry || !entry.song || !entry.song.uid) return ok({ history: store.get('history') || [] });
+    const max = Math.max(100, Math.min(3000, Number(store.get('settings').historyMax) || 1000));
+    let history = Array.isArray(store.get('history')) ? store.get('history') : [];
+    const uid = String(entry.song.uid);
+    // 同一首歌连续播放只更新时间与来源，不刷屏；不同来源重复出现则保留最新一条
+    history = history.filter((x) => x && x.uid !== uid);
+    history.unshift({
+      uid,
+      song: entry.song,
+      at: Number(entry.at) || Date.now(),
+      src: entry.src && typeof entry.src === 'object' ? {
+        type: String(entry.src.type || 'single').slice(0, 24),
+        id: String(entry.src.id || '').slice(0, 120),
+        name: String(entry.src.name || '').slice(0, 120),
+        platform: String(entry.src.platform || entry.song.platform || '').slice(0, 24),
+      } : { type: 'single', id: '', name: '单曲播放', platform: String(entry.song.platform || '') },
+    });
+    if (history.length > max) history = history.slice(0, max);
+    store.set('history', history);
+    return ok({ history });
+  });
+  h('db:historyRemove', (_e, uid) => {
+    const list = Array.isArray(uid) ? uid.map((x) => String(x)) : [String(uid)];
+    const drop = new Set(list);
+    const history = (store.get('history') || []).filter((x) => x && !drop.has(String(x.uid)));
+    store.set('history', history);
+    return ok({ history });
+  });
+  h('db:historyClear', () => { store.set('history', []); return ok({ history: [] }); });
+
+  h('db:favToggle', (_e, song) => {
+    let favs = store.get('favorites') || [];
+    const exists = favs.some((x) => x.uid === song.uid);
+    if (exists) favs = favs.filter((x) => x.uid !== song.uid);
+    else favs = [song, ...favs];
+    store.set('favorites', favs);
+    return ok({ favorites: favs, favorited: !exists });
+  });
+
+  h('db:recentAdd', (_e, song) => {
+    let recent = store.get('recent') || [];
+    recent = recent.filter((x) => x.uid !== song.uid);
+    recent.unshift(song);
+    if (recent.length > 100) recent = recent.slice(0, 100);
+    store.set('recent', recent);
+    return ok({ recent });
+  });
+  h('db:recentClear', () => { store.set('recent', []); return ok(); });
+
+  h('db:recentSearchAdd', (_e, keyword) => {
+    const kw = String(keyword || '').trim();
+    if (!kw) return ok({ recentSearches: store.get('settings').recentSearches });
+    const settings = store.get('settings');
+    let list = (settings.recentSearches || []).filter((x) => x !== kw);
+    list.unshift(kw);
+    list = list.slice(0, 12);
+    settings.recentSearches = list;
+    store.set('settings', settings);
+    return ok({ recentSearches: list });
+  });
+  h('db:recentSearchClear', () => {
+    const settings = store.get('settings');
+    settings.recentSearches = [];
+    store.set('settings', settings);
+    return ok({ recentSearches: [] });
+  });
+
+  h('settings:set', async (_e, patch) => {
+    const cur = store.get('settings');
+    const merged = { ...cur, ...(patch || {}) };
+    const settings = normalizeSettings(merged, DEFAULTS.settings);
+    if (patch && typeof patch.downloadDir === 'string' && patch.downloadDir) {
+      await fsp.mkdir(patch.downloadDir, { recursive: true });
+    }
+    store.set('settings', settings);
+    refreshTrayMenu();
+    return ok({ settings });
+  });
+
+  h('settings:pickDir', async () => {
+    const res = await dialog.showOpenDialog(win, {
+      title: '选择下载目录',
+      defaultPath: store.get('settings').downloadDir,
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (res.canceled || !res.filePaths?.[0]) return ok({ canceled: true, settings: store.get('settings') });
+    const settings = { ...store.get('settings'), downloadDir: res.filePaths[0] };
+    store.set('settings', settings);
+    return ok({ settings });
+  });
+
+  // ---------- 音频输出（WASAPI 独占助手） ----------
+  h('audio:devices', async () => {
+    if (!audioHost.available) return ok({ devices: [], available: false });
+    const devices = await audioHost.listDevices();
+    return ok({ devices, available: true });
+  });
+
+  h('audio:exclusiveStart', async (_e, opts = {}) => {
+    const info = await audioHost.start({
+      deviceId: String(opts.deviceId || ''),
+      url: String(opts.url || ''),
+      volume: Number(opts.volume),
+      start: Number(opts.start) || 0,
+      paused: !!opts.paused,
+      meta: opts.meta && typeof opts.meta === 'object' ? opts.meta : null,
+      mirrorDeviceId: String(opts.mirrorDeviceId || ''),
+    });
+    return ok({ info });
+  });
+
+  h('audio:exclusiveControl', async (_e, { action, value } = {}) => {
+    switch (action) {
+      case 'pause':
+        audioHost.pause();
+        return ok();
+      case 'resume':
+        audioHost.resume();
+        return ok();
+      case 'volume':
+        audioHost.setVolume(value);
+        return ok();
+      case 'seek': {
+        const okSeek = await audioHost.seek(value);
+        return ok({ seeked: okSeek });
+      }
+      case 'stop':
+        audioHost.stop('STOPPED');
+        return ok();
+      default:
+        throw new Error('未知的音频控制命令');
+    }
+  });
+
+  h('open:external', async (_e, url) => {
+    if (!/^https?:\/\//i.test(url || '')) throw new Error('无效的链接');
+    await shell.openExternal(url);
+    return ok();
+  });
+
+  // ---------- 窗口控制 ----------
+  h('win:min', () => { win?.minimize(); return ok(); });
+  h('win:maxToggle', () => {
+    if (!win) return ok();
+    if (win.isMaximized()) win.unmaximize();
+    else win.maximize();
+    return ok();
+  });
+  h('win:close', () => { win?.close(); return ok(); });
+  h('win:isMax', () => ok({ maximized: !!win?.isMaximized() }));
+
+  /* v5.26：托盘迷你播放器面板 IPC（仅接受面板窗口发来的控制） */
+  h('trayPanel:getState', (e) => {
+    if (!trayPanel || trayPanel.isDestroyed() || e.sender !== trayPanel.webContents) return ok({});
+    return ok(buildTrayPanelState());
+  });
+  h('trayPanel:control', (e, action) => {
+    if (!trayPanel || trayPanel.isDestroyed() || e.sender !== trayPanel.webContents) return ok({ ignored: true });
+    const act = String(action || '');
+    if (act === 'open-main') { hideTrayPanel(); showMainWindow(); }
+    else if (act === 'quit') { hideTrayPanel(); quitApp(); }
+    else if (act === 'prev' || act === 'next' || act === 'play-pause' || act === 'fav-current') {
+      if (win && !win.isDestroyed() && win.webContents) win.webContents.send('tray:action', { type: act });
+    }
+    return ok();
+  });
+
+  /* v5.26：渲染层同步当前播放状态（驱动托盘提示文字与迷你播放器面板） */
+  ipcMain.on('tray:state', (e, payload) => {
+    if (!win || win.isDestroyed() || e.sender !== win.webContents) return;
+    if (!payload || typeof payload !== 'object') return;
+    trayPlayback = {
+      hasSong: !!payload.hasSong,
+      title: String(payload.title || '').slice(0, 120),
+      artist: String(payload.artist || '').slice(0, 120),
+      platform: PLATFORM_BY_ID[payload.platform] ? String(payload.platform) : '',
+      isPlaying: !!payload.isPlaying,
+      loading: !!payload.loading,
+      favorited: !!payload.favorited,
+      desktopLyric: !!payload.desktopLyric,
+      cover: String(payload.cover || '').slice(0, 800),
+    };
+    refreshTrayMenu();
+  });
+}
+
+app.on('before-quit', () => {
+  appQuitting = true;
+  clearTimeout(trayMenuTimer);
+  clearTimeout(bgTrimTimer);
+  clearTimeout(bgTrimTimer2);
+  trayMenuTimer = 0;
+  bgTrimTimer = 0;
+  bgTrimTimer2 = 0;
+  try { if (tray) { tray.destroy(); tray = null; } } catch { /* ignore */ }
+  try { if (trayPanel && !trayPanel.isDestroyed()) trayPanel.destroy(); } catch { /* ignore */ }
+  trayPanel = null;
+  try { globalShortcut.unregisterAll(); } catch { /* ignore */ }
+  try { if (lyricWin && !lyricWin.isDestroyed()) lyricWin.destroy(); } catch { /* ignore */ }
+  try { audioHost?.dispose(); } catch { /* ignore */ }
+  try { store?.saveNow(); } catch { /* ignore */ }
+});
+
+app.on('window-all-closed', () => {
+  app.quit();
+});

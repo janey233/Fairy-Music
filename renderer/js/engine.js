@@ -1,0 +1,324 @@
+/* ==========================================================================
+   Fairy Music — 音效引擎（v5.36，参考 Poweramp 的分层音效链）
+   信号路径：
+     MediaElementSource
+       → 前级增益（Preamp）
+       → 十段均衡器（31Hz–16kHz）
+       → 低音增强（Low Shelf 90Hz）
+       → 高音 / 清晰度（High Shelf 7.5kHz）
+       → 立体声扩展（Mid/Side 矩阵，0 = 原声，越大声场越宽）
+       → 左右平衡（StereoPanner）
+       → 干声 → 输出限幅（Limiter，防削波）→ 主音量
+       → 空间混响（卷积混响支路，湿声并入主音量）
+       → 频谱分析 → 输出（可指定声卡）
+   独占直通（SonaAudio.exe）不经过本引擎，音效在独占模式下由声卡原声输出。
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  const BANDS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+
+  const PRESETS = {
+    flat: { name: '平直', bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    pop: { name: '流行', bands: [-1, 2, 4, 4, 1, -1, -1, 1, 2, 2] },
+    rock: { name: '摇滚', bands: [5, 3, -1, -2, -1, 2, 4, 5, 5, 4] },
+    jazz: { name: '爵士', bands: [3, 2, 1, 2, -1, -1, 0, 1, 3, 4] },
+    classical: { name: '古典', bands: [4, 3, 2, 0, -1, -1, 0, 2, 3, 4] },
+    vocal: { name: '人声', bands: [-3, -2, 0, 3, 5, 5, 3, 2, 0, -1] },
+    bass: { name: '低音增强', bands: [8, 6, 4, 1, 0, 0, 0, 0, 0, 0] },
+    treble: { name: '高音增强', bands: [0, 0, 0, 0, 0, 1, 3, 5, 6, 7] },
+  };
+
+  function dbToLin(db) {
+    return Math.pow(10, (Number(db) || 0) / 20);
+  }
+
+  function clamp(v, lo, hi) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return lo;
+    return Math.max(lo, Math.min(hi, n));
+  }
+
+  /** 生成一小段指数衰减的立体声脉冲响应，用作空间混响 */
+  function makeImpulse(ctx, seconds = 1.7, decay = 2.6) {
+    const rate = ctx.sampleRate || 44100;
+    const len = Math.max(1, Math.floor(rate * seconds));
+    const buf = ctx.createBuffer(2, len, rate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = buf.getChannelData(ch);
+      let smooth = 0;
+      for (let i = 0; i < len; i++) {
+        const t = i / len;
+        const white = Math.random() * 2 - 1;
+        // 一阶低通让尾音更暗、更自然
+        smooth = smooth * 0.72 + white * 0.28;
+        const env = Math.pow(1 - t, decay) * (1 - Math.exp(-i / (rate * 0.012)));
+        data[i] = smooth * env * (ch === 0 ? 0.92 : 0.88);
+      }
+    }
+    return buf;
+  }
+
+  const Engine = {
+    ctx: null,
+    src: null,
+    preGain: null,
+    filters: [],
+    bassShelf: null,
+    trebleShelf: null,
+    stereoIn: null,
+    stereoMid: null,
+    stereoSide: null,
+    stereoSideNeg: null,
+    balance: null,
+    dryGain: null,
+    limiter: null,
+    convolver: null,
+    wetGain: null,
+    master: null,
+    analyser: null,
+    freq: null,
+    failed: false,
+    gain: 0.85,
+    muted: false,
+    eq: null,
+    sinkId: '',
+    BANDS,
+    PRESETS,
+
+    /** 首次播放前调用：建立音频图（同一 <audio> 只能绑定一次 MediaElementSource） */
+    ensure(el) {
+      if (Engine.ctx) return true;
+      if (Engine.failed) return false;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) {
+        Engine.failed = true;
+        return false;
+      }
+      try {
+        const ctx = new AC({ latencyHint: 'playback' });
+        const src = ctx.createMediaElementSource(el);
+        const pre = ctx.createGain();
+
+        const filters = BANDS.map((freq, i) => {
+          const b = ctx.createBiquadFilter();
+          b.type = i === 0 ? 'lowshelf' : i === BANDS.length - 1 ? 'highshelf' : 'peaking';
+          b.frequency.value = freq;
+          if (b.type === 'peaking') b.Q.value = 1.1;
+          b.gain.value = 0;
+          return b;
+        });
+
+        // 低音增强 / 高音清晰度
+        const bassShelf = ctx.createBiquadFilter();
+        bassShelf.type = 'lowshelf';
+        bassShelf.frequency.value = 90;
+        bassShelf.gain.value = 0;
+        const trebleShelf = ctx.createBiquadFilter();
+        trebleShelf.type = 'highshelf';
+        trebleShelf.frequency.value = 7500;
+        trebleShelf.gain.value = 0;
+
+        // 立体声扩展：Mid/Side 矩阵
+        const split = ctx.createChannelSplitter(2);
+        const mL = ctx.createGain(); mL.gain.value = 0.5;
+        const mR = ctx.createGain(); mR.gain.value = 0.5;
+        const sL = ctx.createGain(); sL.gain.value = 0.5;
+        const sR = ctx.createGain(); sR.gain.value = -0.5;
+        const mid = ctx.createGain(); mid.gain.value = 1;
+        const side = ctx.createGain(); side.gain.value = 1;
+        const sideNeg = ctx.createGain(); sideNeg.gain.value = -1;
+        const merge = ctx.createChannelMerger(2);
+        split.connect(mL, 0); split.connect(mR, 1);
+        split.connect(sL, 0); split.connect(sR, 1);
+        mL.connect(mid); mR.connect(mid);
+        sL.connect(side); sR.connect(side);
+        side.connect(sideNeg);
+        mid.connect(merge, 0, 0); mid.connect(merge, 0, 1);
+        side.connect(merge, 0, 0);
+        sideNeg.connect(merge, 0, 1);
+
+        const balance = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
+        const dryGain = ctx.createGain(); dryGain.gain.value = 1;
+
+        // 限幅器（DynamicsCompressor 近阈值高压缩比）
+        const limiter = ctx.createDynamicsCompressor();
+        limiter.threshold.value = -1.5;
+        limiter.knee.value = 0;
+        limiter.ratio.value = 20;
+        limiter.attack.value = 0.002;
+        limiter.release.value = 0.16;
+
+        const convolver = ctx.createConvolver();
+        try { convolver.buffer = makeImpulse(ctx); } catch { /* 混响不可用时仅关闭混响支路 */ }
+        const wetGain = ctx.createGain(); wetGain.gain.value = 0;
+
+        const master = ctx.createGain(); master.gain.value = 0;
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 2048;
+        analyser.smoothingTimeConstant = 0.82;
+
+        // 串联主链路
+        src.connect(pre);
+        let node = pre;
+        for (const f of filters) { node.connect(f); node = f; }
+        node.connect(bassShelf);
+        bassShelf.connect(trebleShelf);
+        trebleShelf.connect(split);
+        merge.connect(balance);
+        balance.connect(dryGain);
+        dryGain.connect(limiter);
+        limiter.connect(master);
+        // 混响支路（并联）
+        balance.connect(convolver);
+        convolver.connect(wetGain);
+        wetGain.connect(master);
+        // 输出
+        master.connect(analyser);
+        analyser.connect(ctx.destination);
+
+        Engine.ctx = ctx;
+        Engine.src = src;
+        Engine.preGain = pre;
+        Engine.filters = filters;
+        Engine.bassShelf = bassShelf;
+        Engine.trebleShelf = trebleShelf;
+        Engine.stereoIn = split;
+        Engine.stereoMid = mid;
+        Engine.stereoSide = side;
+        Engine.stereoMidIn = [mL, mR];
+        Engine.stereoSideIn = [sL, sR];
+        Engine.stereoSideNeg = sideNeg;
+        Engine.balance = balance;
+        Engine.dryGain = dryGain;
+        Engine.limiter = limiter;
+        Engine.convolver = convolver;
+        Engine.wetGain = wetGain;
+        Engine.master = master;
+        Engine.analyser = analyser;
+        Engine.freq = new Uint8Array(analyser.frequencyBinCount);
+        Engine.applyEq();
+        Engine.applyGain();
+        if (Engine.sinkId) Engine.applySink();
+        return true;
+      } catch (err) {
+        console.warn('[engine] init failed', err);
+        Engine.failed = true;
+        return false;
+      }
+    },
+
+    resume() {
+      if (Engine.ctx && Engine.ctx.state === 'suspended') {
+        Engine.ctx.resume().catch(() => {});
+      }
+    },
+
+    /** 读取实时频谱（无音频图 / 独占输出时返回 null，由可视化层改用律动模拟） */
+    spectrum() {
+      if (!Engine.analyser || !Engine.freq) return null;
+      if (Engine.ctx && Engine.ctx.state !== 'running') return null;
+      try {
+        Engine.analyser.getByteFrequencyData(Engine.freq);
+        return Engine.freq;
+      } catch {
+        return null;
+      }
+    },
+
+    applyGain() {
+      if (!Engine.ctx) return;
+      const v = Engine.muted ? 0 : Engine.gain;
+      const t = Engine.ctx.currentTime;
+      try { Engine.master.gain.setTargetAtTime(v, t, 0.015); } catch { Engine.master.gain.value = v; }
+    },
+
+    setVolume(v) {
+      Engine.gain = Math.max(0, Math.min(1, Number(v) || 0));
+      Engine.applyGain();
+    },
+
+    setMuted(m) {
+      Engine.muted = !!m;
+      Engine.applyGain();
+    },
+
+    /** 应用整套音效配置（enabled 关闭时全部归零，相当于直通） */
+    applyEq() {
+      if (!Engine.ctx) return;
+      const cfg = Engine.eq || { enabled: false, bands: [] };
+      const on = !!cfg.enabled;
+      const t = Engine.ctx.currentTime;
+      const set = (param, value, tau = 0.025) => {
+        if (!param) return;
+        try { param.setTargetAtTime(value, t, tau); } catch { try { param.value = value; } catch { /* ignore */ } }
+      };
+
+      // 十段均衡器（-12 ~ +12 dB）
+      for (let i = 0; i < Engine.filters.length; i++) {
+        const raw = Number(cfg.bands && cfg.bands[i]) || 0;
+        set(Engine.filters[i].gain, on ? clamp(raw, -12, 12) : 0);
+      }
+      // 前级增益（-12 ~ +12 dB）
+      set(Engine.preGain.gain, dbToLin(on ? clamp(cfg.preamp, -12, 12) : 0));
+
+      // 低音增强：0–100 → 0 ~ +10 dB（90Hz 低架）
+      const bass = on ? clamp(cfg.bass, 0, 100) : 0;
+      set(Engine.bassShelf.gain, (bass / 100) * 10);
+      // 高音 / 清晰度：0–100 → 0 ~ +8.5 dB（7.5kHz 高架）
+      const treble = on ? clamp(cfg.treble, 0, 100) : 0;
+      set(Engine.trebleShelf.gain, (treble / 100) * 8.5);
+
+      // 立体声扩展：0 → 原声（k=1），100 → 声场宽度 2.2 倍
+      const stereo = on ? clamp(cfg.stereo, 0, 100) : 0;
+      const k = 1 + (stereo / 100) * 1.2;
+      set(Engine.stereoSide.gain, k, 0.03);
+      set(Engine.stereoSideNeg.gain, -1, 0.03);
+      // Mid 保持 1 不变，保证人声居中不漂移
+
+      // 左右平衡：-100（全左）~ 100（全右）
+      const bal = on && Engine.balance && 'pan' in Engine.balance ? clamp(cfg.balance, -100, 100) / 100 : 0;
+      if (Engine.balance && 'pan' in Engine.balance) set(Engine.balance.pan, bal, 0.03);
+
+      // 空间混响：0–100 → 湿声 0 ~ 0.55
+      const rev = on ? clamp(cfg.reverb, 0, 100) : 0;
+      set(Engine.wetGain.gain, (rev / 100) * 0.55, 0.05);
+
+      // 输出限幅：关闭时限幅器置为透明（threshold 0 / ratio 1）
+      if (Engine.limiter) {
+        const lim = on && cfg.limiter !== false;
+        set(Engine.limiter.threshold, lim ? -1.5 : 0, 0.01);
+        set(Engine.limiter.ratio, lim ? 20 : 1, 0.01);
+        set(Engine.limiter.knee, lim ? 0 : 30, 0.01);
+      }
+    },
+
+    setEq(cfg) {
+      Engine.eq = cfg;
+      Engine.applyEq();
+    },
+
+    /** 设置共享输出设备（Chromium 的设备 Id，空字符串代表系统默认） */
+    async setSink(sinkId) {
+      Engine.sinkId = sinkId || '';
+      if (!Engine.ctx) return { ok: true, pending: true };
+      return Engine.applySink();
+    },
+
+    async applySink() {
+      if (!Engine.ctx) return { ok: false };
+      if (typeof Engine.ctx.setSinkId !== 'function') {
+        return { ok: false, unsupported: true, message: '当前内核不支持切换音频输出设备' };
+      }
+      try {
+        await Engine.ctx.setSinkId(Engine.sinkId || '');
+        if (Engine.ctx.state === 'suspended') Engine.ctx.resume().catch(() => {});
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, message: (err && err.message) || '切换输出设备失败' };
+      }
+    },
+  };
+
+  window.SonaEngine = Engine;
+})();

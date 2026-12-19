@@ -1,0 +1,15 @@
+/* 只作用于当前行正文，不碰行位置与逐字颜色，避免和卡拉 OK 进度打架 */
+#nowplaying .np-lyrics .lyric-line.active .lrc-text {
+  animation: fpLyricBreath 4.4s ease-in-out infinite;
+  animation-play-state: paused;
+}
+body.fp-lyric-playing #nowplaying .np-lyrics .lyric-line.active .lrc-text {
+  animation-play-state: running;
+}
+html[data-motion="reduced"] #nowplaying .np-lyrics .lyric-line.active .lrc-text {
+  animation: none !important;
+}
+@keyframes fpLyricBreath {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.86; }
+}

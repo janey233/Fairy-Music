@@ -1,0 +1,527 @@
+/* Sona Music — 桌面歌词悬浮窗脚本
+   v5.4：
+   - 窗口尺寸按歌词文字实际大小拟合（量出自然宽度 → 通知主进程收紧窗口），不再是一块 1000×210 的透明大框
+   - 命中判断按歌词文字（以及悬停后浮现的控制条）的矩形来算：只有指针在文字上时窗口才接收鼠标，其余像素一律穿透到桌面
+   - 拖动由歌词文字本身承担：按住歌词拖动（pointer capture 持续跟踪屏幕坐标），锁定后完全不可交互
+*/
+(function () {
+  'use strict';
+
+  const $ = (s) => document.querySelector(s);
+  const api = window.sona && window.sona.desktopLyric;
+  const dl = $('#dl');
+  const lines = $('#dlLines');
+  const bar = $('#dlBar');
+  const elPrev = $('#dlPrev');
+  const elCur = $('#dlCur');
+  const elTrans = $('#dlTrans');
+  const elNext = $('#dlNext');
+  const elPlay = $('#dlPlayBtn');
+  const elLock = $('#dlLockBtn');
+  const elUnlock = $('#dlUnlockMini');
+
+  /* 与 desktop-lyrics.css / 主进程 dl:fit 保持一致的尺寸常量（CSS px = DIP） */
+  const PADX = 18;
+  const PAD_TOP = 6;
+  const PAD_BOTTOM = 4;
+  const BAR_H = 38;
+  const BAR_GAP = 6;
+  const MIN_W = 150;
+  const MIN_W_HOT = 296; // 未锁定时窗口至少放得下控制条（约 280px + 内边距）
+  const MAX_TEXT_W = 1180;
+  /* v5.15：桌面歌词字号改为 50%–140% 比例（基准 44px，与旧「中」一致）；锁定时右侧给解锁小按钮留 30px */
+  const BASE_FS = 44;
+  const SCALE_MIN = 0.5;
+  const SCALE_MAX = 1.4;
+  const UNLOCK_W = 30;
+  const FONT_FALLBACK = '"SF Pro Display", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Segoe UI", sans-serif';
+
+  const S = {
+    curKey: '',
+    progress: 0,
+    chars: [],
+    playing: false,
+    locked: false,
+    scale: 1,
+    opacity: 1,
+    font: '',
+    theme: '',
+    accel: '',
+    hot: false,
+    unlockHot: false,
+    dragging: false,
+    fitW: 0,
+    fitH: 0,
+    fitRaf: 0,
+    // v5.32：桌面歌词行数（one 一段 / three 三段）
+    lineMode: '',
+    karaoke: true,
+    colorMode: 'cover',
+    color: '#ffffff',
+    kVals: [],
+  };
+
+  function esc(v) {
+    return String(v == null ? '' : v)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function charsHTML(text) {
+    return Array.from(String(text || ''))
+      .map((c) => `<span class="ch" data-c="${esc(c)}">${esc(c)}</span>`)
+      .join('');
+  }
+
+  /** 按注音分段生成逐字 HTML（含 ruby） */
+  function segsHTML(segs) {
+    return segs
+      .map((seg) => {
+        if (seg.r) return `<ruby>${charsHTML(seg.s)}<rt>${esc(seg.r)}</rt></ruby>`;
+        return charsHTML(seg.s);
+      })
+      .join('');
+  }
+
+  /* v5.36：逐字连续过渡 —— 每个字按当前行进度得到 0–1 的填充量（--k），由 CSS ::after 覆盖层做平滑染色，
+     不再靠「整字跳到下一个」的离散 class，跟随播放进度连续推进，不卡字、不跳字 */
+  function collectChars() {
+    S.chars = Array.from(elCur.querySelectorAll('.ch'));
+    S.kVals = new Array(S.chars.length).fill(-1);
+    for (const c of S.chars) c.style.setProperty('--k', '0');
+  }
+
+  function applyProgress(p) {
+    S.progress = Math.max(0, Math.min(1, Number(p) || 0));
+    const n = S.chars.length;
+    if (!n) return;
+    const pos = S.progress * n;
+    for (let i = 0; i < n; i++) {
+      const local = pos - i;
+      // 最后一个字在行尾补齐：进度接近 1 时整行完全点亮
+      const v = S.progress >= 0.999 ? 1 : Math.max(0, Math.min(1, local));
+      const q = Math.round(v * 100) / 100;
+      if (q !== S.kVals[i]) {
+        S.kVals[i] = q;
+        S.chars[i].style.setProperty('--k', q.toFixed(2));
+      }
+    }
+  }
+
+  /* v5.36：桌面歌词文字颜色（cover 跟随封面主题色 / custom 使用用户自定义颜色） */
+  function hexToRgb(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+    if (!m) return null;
+    const v = parseInt(m[1], 16);
+    return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+  }
+
+  function applyColor(mode, color) {
+    const custom = mode === 'custom';
+    const rgb = custom ? hexToRgb(color) : null;
+    S.colorMode = custom && rgb ? 'custom' : 'cover';
+    if (custom && rgb) S.color = '#' + String(color).replace('#', '').toLowerCase();
+    dl.classList.toggle('is-custom-color', S.colorMode === 'custom');
+    if (S.colorMode === 'custom') {
+      const [r, g, b] = rgb;
+      const c = `${r}, ${g}, ${b}`;
+      dl.style.setProperty('--dl-text', S.color);
+      dl.style.setProperty('--dl-dim', `rgba(${c}, 0.36)`);
+      dl.style.setProperty('--dl-aux', `rgba(${c}, 0.58)`);
+      dl.style.setProperty('--dl-trans', `rgba(${c}, 0.8)`);
+      dl.style.setProperty('--dl-acc', S.color);
+    } else {
+      dl.style.removeProperty('--dl-text');
+      dl.style.removeProperty('--dl-dim');
+      dl.style.removeProperty('--dl-aux');
+      dl.style.removeProperty('--dl-trans');
+    }
+  }
+
+  /* ------------------------------------------------------------------ 贴合尺寸 */
+  function accentLabel(acc) {
+    return String(acc || '')
+      .replace(/CommandOrControl/gi, 'Ctrl')
+      .replace(/Control/gi, 'Ctrl')
+      .replace(/\+/g, '+');
+  }
+
+  function updateLockTitle() {
+    const key = S.accel ? accentLabel(S.accel) : 'Ctrl+Alt+L';
+    if (elLock) elLock.title = S.locked ? `解除锁定（${key}）` : `锁定（鼠标穿透，${key} 解锁）`;
+    if (elUnlock) {
+      const tip = `解除锁定（也可按 ${key}）`;
+      elUnlock.title = tip;
+      elUnlock.setAttribute('aria-label', tip);
+    }
+  }
+
+  /* ------------------------------------------------------------------ v5.15：字号 / 不透明度 / 字体 */
+  function applyScale(scale) {
+    const n = Number(scale);
+    const sc = Number.isFinite(n) ? Math.max(SCALE_MIN, Math.min(SCALE_MAX, n)) : 1;
+    if (Math.abs(sc - S.scale) < 1e-6 && dl.style.getPropertyValue('--dl-fs')) return false;
+    const first = !dl.style.getPropertyValue('--dl-fs');
+    S.scale = sc;
+    dl.style.setProperty('--dl-fs', `${(BASE_FS * sc).toFixed(2)}px`);
+    return !first || Math.abs(sc - 1) > 1e-6;
+  }
+
+  function applyOpacity(opacity) {
+    const n = Number(opacity);
+    const o = Number.isFinite(n) ? Math.max(0.2, Math.min(1, n)) : 1;
+    if (Math.abs(o - S.opacity) < 1e-6) return;
+    S.opacity = o;
+    dl.style.setProperty('--dl-opacity', String(o));
+  }
+
+  function applyFont(font) {
+    const f = String(font == null ? '' : font).trim().slice(0, 80);
+    if (f === S.font) return;
+    S.font = f;
+    if (!f) {
+      dl.style.fontFamily = '';
+      return;
+    }
+    const safe = f.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    dl.style.fontFamily = `"${safe}", ${FONT_FALLBACK}`;
+  }
+
+  function scheduleFit() {
+    if (S.fitRaf) return;
+    S.fitRaf = requestAnimationFrame(() => {
+      S.fitRaf = 0;
+      fitNow();
+    });
+  }
+
+  function fitNow() {
+    if (S.dragging) return;
+    // 1) 量出「不换行、不限宽」时文字块的自然宽度（先清掉上一次写上的内联 max-width）
+    lines.style.maxWidth = 'none';
+    dl.classList.add('measure');
+    const natural = Math.ceil(lines.getBoundingClientRect().width);
+    dl.classList.remove('measure');
+
+    const avail = (window.screen && window.screen.availWidth) || 1280;
+    const maxText = Math.max(200, Math.min(MAX_TEXT_W, Math.round(avail * 0.84)));
+    const textW = Math.max(40, Math.min(natural, maxText));
+    // 固定文字块的最大宽度（px），高度按这个宽度下的真实排版来量（超长句会在这里折成两行）
+    lines.style.maxWidth = textW + 'px';
+    const linesH = Math.ceil(lines.getBoundingClientRect().height);
+
+    const barBlock = S.locked ? 0 : BAR_H + BAR_GAP + 2;
+    const unlockW = S.locked ? UNLOCK_W : 0;
+    const wantW = Math.max(PADX * 2 + textW + unlockW, S.locked ? MIN_W : MIN_W_HOT);
+    const wantH = PAD_TOP + linesH + barBlock + PAD_BOTTOM;
+    const W = Math.round(wantW);
+    const H = Math.max(36, Math.round(wantH));
+    if (W === S.fitW && H === S.fitH) return;
+    S.fitW = W;
+    S.fitH = H;
+    try {
+      Promise.resolve(api && api.fit ? api.fit(W, H) : null).catch(() => {});
+    } catch { /* ignore */ }
+  }
+
+  /* ------------------------------------------------------------------ 命中判断 / 悬停 */
+  function inRect(r, x, y, pad) {
+    return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
+  }
+
+  /** 指针是否落在歌词文字（或已浮现的控制条）上 */
+  function hitTest(x, y) {
+    if (S.locked) return false;
+    const lr = lines.getBoundingClientRect();
+    // 文字块上下各放宽一点，方便按住歌词；左右只放宽 10px
+    if (x >= lr.left - 10 && x <= lr.right + 10 && y >= lr.top - 6 && y <= lr.bottom + 6) return true;
+    if (S.hot) {
+      const br = bar.getBoundingClientRect();
+      if (inRect(br, x, y, 4)) return true;
+      // 歌词与控制条之间的缝隙也算在命中区里，指针从文字移向控制条时不会闪断
+      const left = Math.min(lr.left, br.left);
+      const right = Math.max(lr.right, br.right);
+      if (x >= left && x <= right && y >= lr.bottom && y <= br.top) return true;
+    }
+    return false;
+  }
+
+  /** 锁定状态下：指针是否落在歌词右侧的小解锁按钮上 */
+  function unlockHitTest(x, y) {
+    if (!S.locked || !elUnlock) return false;
+    const r = elUnlock.getBoundingClientRect();
+    return x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4;
+  }
+
+  function setUnlockHot(hot) {
+    hot = !!hot && S.locked;
+    if (hot === S.unlockHot) return;
+    S.unlockHot = hot;
+    dl.classList.toggle('is-unlock-hot', hot);
+    try { api && api.unlockHot && api.unlockHot(hot); } catch { /* ignore */ }
+  }
+
+  function setHot(hot, force) {
+    hot = !!hot && !S.locked;
+    if (S.dragging) hot = true;
+    if (hot === S.hot && !force) return;
+    S.hot = hot;
+    dl.classList.toggle('is-hot', hot);
+    try { api && api.hot && api.hot(hot); } catch { /* ignore */ }
+  }
+
+  let hotTimer = 0;
+  function scheduleHot(hit) {
+    clearTimeout(hotTimer);
+    if (hit) {
+      hotTimer = setTimeout(() => setHot(true), 0);
+    } else {
+      hotTimer = setTimeout(() => {
+        if (!S.dragging) setHot(false);
+      }, 70);
+    }
+  }
+
+  window.addEventListener('mousemove', (e) => {
+    // 锁定时窗口整体穿透，但系统仍会把鼠标移动转发进来：只对解锁小按钮放行点击
+    if (S.locked) {
+      setUnlockHot(unlockHitTest(e.clientX, e.clientY));
+      return;
+    }
+    if (S.unlockHot) setUnlockHot(false);
+    if (S.dragging) return;
+    scheduleHot(hitTest(e.clientX, e.clientY));
+  });
+  document.documentElement.addEventListener('mouseleave', () => {
+    if (S.locked) {
+      setUnlockHot(false);
+      return;
+    }
+    if (S.dragging) return;
+    clearTimeout(hotTimer);
+    setHot(false);
+  });
+  window.addEventListener('blur', () => {
+    if (S.dragging || S.hot) return;
+  });
+
+  /* ------------------------------------------------------------------ 按住歌词文字拖动窗口 */
+  let drag = null;
+  lines.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || S.locked || !S.hot) return;
+    drag = { id: e.pointerId, sx: e.screenX, sy: e.screenY, wx: window.screenX, wy: window.screenY };
+    S.dragging = true;
+    dl.classList.add('is-dragging');
+    try { lines.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    e.preventDefault();
+  });
+  lines.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const nx = drag.wx + (e.screenX - drag.sx);
+    const ny = drag.wy + (e.screenY - drag.sy);
+    try { api && api.move && api.move(Math.round(nx), Math.round(ny)); } catch { /* ignore */ }
+  });
+  function endDrag(e) {
+    if (!drag) return;
+    const id = drag.id;
+    drag = null;
+    S.dragging = false;
+    dl.classList.remove('is-dragging');
+    try { lines.releasePointerCapture(id); } catch { /* ignore */ }
+    try { api && api.moveEnd && api.moveEnd(); } catch { /* ignore */ }
+    if (e && typeof e.clientX === 'number') scheduleHot(hitTest(e.clientX, e.clientY));
+  }
+  lines.addEventListener('pointerup', endDrag);
+  lines.addEventListener('pointercancel', endDrag);
+  lines.addEventListener('lostpointercapture', endDrag);
+
+  /* ------------------------------------------------------------------ 主进程状态 / 歌词渲染 */
+  function applyAux(aux) {
+    if (!aux) return;
+    let needFit = false;
+    if (typeof aux.locked === 'boolean' && aux.locked !== S.locked) {
+      S.locked = aux.locked;
+      dl.classList.toggle('is-locked', S.locked);
+      setUnlockHot(false);
+      if (S.locked) {
+        clearTimeout(hotTimer);
+        setHot(false, true);
+      }
+      updateLockTitle();
+      needFit = true;
+    }
+    if (aux.scale !== undefined) {
+      if (applyScale(aux.scale)) needFit = true;
+    } else if (aux.size && aux.size !== 'md') {
+      // 兼容旧版辅助状态：小 0.78 / 大 1.27
+      const legacy = { sm: 0.78, lg: 1.27 }[aux.size] || 1;
+      if (applyScale(legacy)) needFit = true;
+    }
+    if (aux.opacity !== undefined) applyOpacity(aux.opacity);
+    if (typeof aux.font === 'string') applyFont(aux.font);
+    if (aux.colorMode !== undefined || aux.color !== undefined) {
+      applyColor(aux.colorMode !== undefined ? aux.colorMode : S.colorMode, aux.color !== undefined ? aux.color : S.color);
+    }
+    if (typeof aux.accel === 'string' && aux.accel) {
+      S.accel = aux.accel;
+      updateLockTitle();
+    }
+    if (needFit) scheduleFit();
+  }
+
+  function setPlayIcon(playing) {
+    S.playing = !!playing;
+    elPlay.innerHTML = window.icon(playing ? 'pause' : 'play');
+    elPlay.title = playing ? '暂停' : '播放';
+  }
+
+  /** 按当前主题的图标风格（手绘 / 几何线条）重绘控制条图标 */
+  function refreshBarIcons() {
+    document.querySelectorAll('#dlBar [data-icon]').forEach((el) => {
+      el.innerHTML = window.icon(el.dataset.icon);
+    });
+    setPlayIcon(S.playing);
+  }
+
+  function render(p) {
+    if (!p || typeof p !== 'object') return;
+    let needFit = false;
+    if (p.theme) {
+      const themeChanged = p.theme !== S.theme;
+      S.theme = p.theme;
+      dl.dataset.theme = p.theme;
+      if (themeChanged) {
+        refreshBarIcons();
+        needFit = true;
+      }
+    }
+    if (p.scale !== undefined) {
+      if (applyScale(p.scale)) needFit = true;
+    } else if (p.size && p.scale === undefined && p.locked === undefined) {
+      // 旧版快照只带 size：换算为比例（md = 1.0）
+      const legacy = { sm: 0.78, md: 1, lg: 1.27 }[p.size] || 1;
+      if (applyScale(legacy)) needFit = true;
+    }
+    if (p.opacity !== undefined) applyOpacity(p.opacity);
+    if (typeof p.font === 'string') applyFont(p.font);
+    if (p.colorMode !== undefined || p.color !== undefined) {
+      applyColor(p.colorMode !== undefined ? p.colorMode : S.colorMode, p.color !== undefined ? p.color : S.color);
+    }
+    if (p.accent && S.colorMode !== 'custom') dl.style.setProperty('--dl-acc', p.accent);
+    if (p.accentDeep && S.colorMode !== 'custom') dl.style.setProperty('--dl-acc-deep', p.accentDeep);
+    if (typeof p.playing === 'boolean' && p.playing !== S.playing) setPlayIcon(p.playing);
+    if (typeof p.locked === 'boolean') applyAux({ locked: p.locked });
+
+    // v5.32：行数（一段时隐藏上一行 / 下一行）
+    const lineMode = p.lines === 'one' ? 'one' : 'three';
+    if (lineMode !== S.lineMode) {
+      S.lineMode = lineMode;
+      dl.classList.toggle('is-one-line', lineMode === 'one');
+      dl.dataset.lines = lineMode;
+      needFit = true;
+    }
+
+    const karaoke = p.karaoke !== false;
+    if (karaoke !== S.karaoke) {
+      S.karaoke = karaoke;
+      dl.classList.toggle('is-flat-karaoke', karaoke);
+    }
+    const showTrans = p.trans !== false;
+    const line = p.hasSong ? p.line : null;
+    const prevTxt = lineMode === 'three' && p.hasSong && p.prev ? p.prev : '';
+    const nextTxt = lineMode === 'three' && p.hasSong && p.next ? p.next : '';
+    if (elPrev.textContent !== prevTxt) {
+      elPrev.textContent = prevTxt;
+      needFit = true;
+    }
+    if (elNext.textContent !== nextTxt) {
+      elNext.textContent = nextTxt;
+      needFit = true;
+    }
+    const idle = !line;
+    if (dl.classList.contains('is-idle') !== idle) {
+      dl.classList.toggle('is-idle', idle);
+      needFit = true;
+    }
+
+    const key = line
+      ? [line.text || '', line.trans || '', JSON.stringify(line.segs || null), karaoke ? 'k' : 'n', showTrans ? 't' : 'x'].join('\u0001')
+      : '';
+    if (key !== S.curKey) {
+      S.curKey = key;
+      elCur.classList.toggle('no-karaoke', !karaoke);
+      if (line) {
+        elCur.innerHTML = line.segs && line.segs.length ? segsHTML(line.segs) : charsHTML(line.text);
+        elTrans.textContent = showTrans ? line.trans || '' : '';
+      } else {
+        elCur.innerHTML = '';
+        elTrans.textContent = '';
+      }
+      collectChars();
+      needFit = true;
+    }
+    applyProgress(line ? p.progress : 0);
+    if (needFit) scheduleFit();
+  }
+
+  function bind() {
+    if (elUnlock) {
+      elUnlock.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        try { api && api.action && api.action('unlock'); } catch { /* ignore */ }
+      });
+    }
+    document.querySelectorAll('#dlBar [data-act]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.dataset.act;
+        switch (act) {
+          case 'prev':
+            api?.action('prev');
+            break;
+          case 'next':
+            api?.action('next');
+            break;
+          case 'toggle':
+            api?.action('toggle');
+            break;
+          case 'font-':
+            api?.action('font', -1);
+            break;
+          case 'font+':
+            api?.action('font', 1);
+            break;
+          case 'lock':
+            api?.action('lock', !S.locked);
+            break;
+          case 'close':
+            api?.action('close');
+            break;
+          default:
+            break;
+        }
+      });
+    });
+  }
+
+  // 图标（主题切换时由 refreshBarIcons 按当前图标风格重绘）
+  if (elUnlock) elUnlock.innerHTML = window.icon('unlock');
+  refreshBarIcons();
+  updateLockTitle();
+  bind();
+  scheduleFit();
+  // 字体加载完成后文字宽度可能略变，再量一次
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => scheduleFit()).catch(() => {});
+  }
+
+  if (api) {
+    api.onUpdate(render);
+    if (api.onProgress) api.onProgress((p) => applyProgress(p));
+    api.onAux(applyAux);
+    api.ready();
+    setTimeout(() => api.ready(), 160);
+  }
+})();

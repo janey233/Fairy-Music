@@ -1,0 +1,330 @@
+/* Sona Music — 桌面歌词悬浮窗（透明无边框窗口，内部 HTML 绘制）
+   v5.4：窗口尺寸由脚本按歌词文字实际大小拟合（.dl-lines 宽高 + 控制条薄条），
+         命中判断也按歌词文字本身的矩形来做，文字以外全部鼠标穿透 */
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  font-family: "SF Pro Display", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+}
+.dl {
+  /* v5.15：字号由脚本按 50%–140% 比例写入（基准 44px），三个槽位由右侧预留的解锁按钮宽度自动适配 */
+  --dl-fs: 44px;
+  --dl-opacity: 1;
+  --dl-pad-x: 18px;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 6px var(--dl-pad-x) 4px;
+}
+.dl[data-size="sm"] {
+  --dl-fs: 34px;
+}
+.dl[data-size="md"] {
+  --dl-fs: 44px;
+}
+.dl[data-size="lg"] {
+  --dl-fs: 56px;
+}
+
+/* ---------- 主题 ---------- */
+/* v5.36：桌面歌词改为扁平风格 —— 去掉所有泛光 / 外发光 / 过曝发白，纯平色块与清晰文字 */
+.dl[data-theme="dark"] {
+  --dl-text: #ffffff;
+  --dl-dim: rgba(255, 255, 255, 0.36);
+  --dl-aux: rgba(255, 255, 255, 0.56);
+  --dl-trans: rgba(255, 255, 255, 0.74);
+  --dl-shadow: none;
+  --dl-ctrl-bg: #1c1c1e;
+  --dl-ctrl-bd: transparent;
+  --dl-ctrl-fg: #f5f5f7;
+  --dl-ctrl-hover: rgba(255, 255, 255, 0.14);
+}
+.dl[data-theme="light"] {
+  --dl-text: #111114;
+  --dl-dim: rgba(17, 17, 20, 0.36);
+  --dl-aux: rgba(17, 17, 20, 0.56);
+  --dl-trans: rgba(17, 17, 20, 0.74);
+  --dl-shadow: none;
+  --dl-ctrl-bg: #ffffff;
+  --dl-ctrl-bd: transparent;
+  --dl-ctrl-fg: #1b1b20;
+  --dl-ctrl-hover: rgba(0, 0, 0, 0.08);
+}
+
+/* ---------- 歌词文字块：唯一的拖动把柄与命中区域 ---------- */
+.dl-lines {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: max-content;
+  max-width: 100%;
+  text-align: center;
+  cursor: grab;
+  opacity: var(--dl-opacity, 1);
+  transition: opacity 0.2s ease;
+}
+.dl.is-locked .dl-lines {
+  cursor: default;
+}
+.dl.is-dragging .dl-lines {
+  cursor: grabbing;
+}
+.dl-line {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  /* 扁平：无投影、无描边、无发光 */
+  text-shadow: none;
+  transition: opacity 0.35s ease, font-size 0.28s cubic-bezier(0.22, 0.75, 0.25, 1), transform 0.35s cubic-bezier(0.22, 0.75, 0.25, 1);
+}
+.dl-prev,
+.dl-next {
+  font-size: clamp(13px, calc(var(--dl-fs) * 0.386), 23px);
+  font-weight: 600;
+  color: var(--dl-aux);
+  line-height: 1.3;
+  max-width: 100%;
+  opacity: 0.9;
+}
+.dl-prev:empty,
+.dl-next:empty {
+  display: none;
+}
+.dl-cur {
+  font-size: var(--dl-fs);
+  line-height: 1.32;
+  color: var(--dl-text);
+  max-width: 100%;
+  min-height: 10px;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.dl-cur:empty {
+  display: none;
+}
+/* v5.36：逐字平滑染色 —— 底层是未唱到的文字（--dl-dim），::after 覆盖层按 --k（0~1）逐渐显色，
+   进度由脚本连续写入（每帧/每次进度推送都更新），不再出现「整字跳变」或卡住不动 */
+.dl-cur .ch {
+  position: relative;
+  display: inline-block;
+  color: var(--dl-dim);
+}
+.dl-cur .ch::after {
+  content: attr(data-c);
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: var(--dl-acc, var(--dl-text));
+  opacity: var(--k, 0);
+  pointer-events: none;
+  will-change: opacity;
+}
+.dl-cur.no-karaoke .ch {
+  color: var(--dl-text);
+}
+.dl-cur.no-karaoke .ch::after {
+  display: none;
+}
+.dl-cur .ch.done::after {
+  opacity: 1;
+}
+.dl-cur ruby {
+  ruby-position: over;
+  ruby-align: center;
+  display: inline-ruby;
+}
+.dl-cur rt {
+  font-size: 0.4em;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--dl-aux);
+  line-height: 1.1;
+}
+.dl-trans {
+  font-size: clamp(12px, calc(var(--dl-fs) * 0.364), 22px);
+  font-weight: 600;
+  color: var(--dl-trans);
+  line-height: 1.35;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: none;
+  margin: 1px 0 2px;
+}
+.dl-trans:empty {
+  display: none;
+}
+.dl-idle {
+  font-size: clamp(15px, calc(var(--dl-fs) * 0.5), 30px);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--dl-aux);
+  text-shadow: none;
+  display: none;
+  white-space: nowrap;
+}
+.dl.is-idle .dl-idle {
+  display: block;
+}
+
+/* ---------- 量尺寸状态：临时解除换行与宽度上限，量出单行自然宽度 ---------- */
+.dl.measure .dl-lines {
+  width: max-content;
+  max-width: none;
+}
+/* 量尺寸时禁用字号过渡，确保读到的就是目标字号下的真实宽度 */
+.dl.measure .dl-line,
+.dl.measure .dl-trans,
+.dl.measure .dl-idle {
+  transition: none !important;
+}
+.dl.measure .dl-line,
+.dl.measure .dl-trans,
+.dl.measure .dl-idle {
+  white-space: nowrap;
+  max-width: none;
+  overflow: visible;
+}
+.dl.measure .dl-cur {
+  display: block;
+  -webkit-line-clamp: unset;
+  white-space: nowrap;
+  max-width: none;
+  overflow: visible;
+}
+
+/* ---------- v5.15：锁定后在歌词右侧显示的小解锁按钮 ----------
+   只在 .is-locked 时出现；窗口仍对除它以外的区域完全穿透，命中它时主进程才临时放行点击 */
+.dl-unlock-mini {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  z-index: 5;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--dl-ctrl-fg);
+  background: var(--dl-ctrl-bg);
+  border: none;
+  box-shadow: none;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%) scale(0.78);
+  transition: opacity 0.24s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease;
+  -webkit-app-region: no-drag;
+}
+.dl-unlock-mini .ic {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+.dl.is-locked .dl-unlock-mini {
+  opacity: 0.62;
+  pointer-events: auto;
+  transform: translateY(-50%) scale(1);
+  transition-delay: 0.12s;
+}
+.dl.is-locked .dl-unlock-mini:hover,
+.dl.is-locked.is-unlock-hot .dl-unlock-mini {
+  opacity: 1;
+  transform: translateY(-50%) scale(1.12);
+}
+.dl.is-locked .dl-unlock-mini:active {
+  transform: translateY(-50%) scale(0.94);
+}
+
+/* ---------- 控制条：歌词下方的一条薄胶囊，仅在鼠标悬停歌词时浮现 ---------- */
+.dl-bar {
+  flex: none;
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 38px;
+  padding: 0 8px;
+  border-radius: 14px;
+  background: var(--dl-ctrl-bg);
+  border: none;
+  color: var(--dl-ctrl-fg);
+  opacity: 0;
+  transform: translateY(6px) scale(0.96);
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.22, 0.75, 0.25, 1);
+  box-shadow: none;
+}
+.dl.is-hot:not(.is-locked) .dl-bar {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+/* 锁定：控制条彻底隐藏（连悬停也不会再冒出来），窗口高度随之收紧到只剩歌词文字 */
+.dl.is-locked .dl-bar {
+  display: none;
+}
+.dl-bar button {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.18s ease, transform 0.16s ease;
+}
+.dl-bar button:hover {
+  background: var(--dl-ctrl-hover);
+}
+.dl-bar button:active {
+  transform: scale(0.92);
+}
+.dl-bar button .ic {
+  width: 17px;
+  height: 17px;
+  filter: none;
+}
+.dl-bar button.dl-tx {
+  width: 34px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.dl-bar .dl-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--dl-ctrl-bd);
+  margin: 0 3px;
+  opacity: 0.8;
+}

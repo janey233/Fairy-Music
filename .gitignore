@@ -1,0 +1,8 @@
+node_modules/
+dist/
+release/.stage-hotpatch/
+release/*.zip
+*.log
+预览图/
+.DS_Store
+Thumbs.db

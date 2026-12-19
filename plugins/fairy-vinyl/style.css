@@ -1,0 +1,68 @@
+.fp-vinyl {
+  position: fixed;
+  right: 26px;
+  bottom: 118px;
+  z-index: 42;
+  pointer-events: none;
+  transition: opacity 0.35s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.fp-vinyl.is-empty {
+  opacity: 0;
+  transform: translateY(14px) scale(0.86);
+}
+.fp-vinyl-disc {
+  position: relative;
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  background:
+    repeating-radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 5px),
+    radial-gradient(circle at 32% 26%, #3a3d46 0%, #16181d 46%, #0b0c10 100%);
+  box-shadow:
+    0 18px 38px rgba(0, 0, 0, 0.46),
+    0 0 0 1px rgba(255, 255, 255, 0.12),
+    inset 0 0 22px rgba(0, 0, 0, 0.6);
+  display: grid;
+  place-items: center;
+  animation: fpVinylSpin 18s linear infinite;
+  animation-play-state: paused;
+}
+.fp-vinyl-disc.is-spinning {
+  animation-play-state: running;
+}
+.fp-vinyl-disc::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 20deg, rgba(255, 255, 255, 0.16), transparent 18%, transparent 46%, rgba(255, 255, 255, 0.1) 60%, transparent 74%);
+  pointer-events: none;
+}
+.fp-vinyl-cover {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 0 0 4px #101216, 0 0 0 5px rgba(255, 255, 255, 0.16);
+  background: #22252c;
+}
+.fp-vinyl-hole {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #0a0b0e;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.22);
+}
+@keyframes fpVinylSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+html[data-motion="reduced"] .fp-vinyl-disc {
+  animation: none !important;
+}
+@media (max-width: 1100px) {
+  .fp-vinyl {
+    display: none;
+  }
+}

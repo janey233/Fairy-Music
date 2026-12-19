@@ -1,0 +1,317 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { PLATFORM_IDS, isTier } = require('./quality');
+
+const EQ_BANDS = 10;
+
+/* v5.36：参考 Poweramp 的音效系统 —— 在十段均衡器之外增加低音增强 / 高音清晰度 / 立体声扩展 / 空间混响 / 左右平衡 / 输出限幅 */
+function defaultEq() {
+  return {
+    enabled: true,
+    preset: 'flat',
+    preamp: 0,
+    bands: Array.from({ length: EQ_BANDS }, () => 0),
+    bass: 0, // 低音增强 0–100
+    treble: 0, // 高音 / 清晰度 0–100
+    stereo: 0, // 立体声扩展 0–100
+    reverb: 0, // 空间混响 0–100
+    balance: 0, // 左右声道平衡 -100（左）~ 100（右）
+    limiter: true, // 输出限幅，防止增益叠加削波
+  };
+}
+
+function defaultQualityMap(value) {
+  const out = {};
+  for (const p of PLATFORM_IDS) out[p] = value;
+  return out;
+}
+
+/* v5.21：侧边栏可自定义排序 / 移除的导航项（设置项固定在最底部，不在此列）
+ * 「全局搜索」+ 四个平台入口（仅在关联该平台账号后显示）+ 下载管理 / 已下载 / 我喜欢 */
+const NAV_ITEM_KEYS = [
+  'home',
+  'search-all',
+  'plat-netease',
+  'plat-qq',
+  'plat-kugou',
+  'plat-bilibili',
+  'downloads',
+  'library',
+  'favorites',
+  'history',
+];
+
+function normalizeNavOrder(raw) {
+  const src = Array.isArray(raw) ? raw : [];
+  const seen = new Set();
+  const out = [];
+  for (const k of src) {
+    if (NAV_ITEM_KEYS.includes(k) && !seen.has(k)) {
+      seen.add(k);
+      out.push(k);
+    }
+  }
+  for (const k of NAV_ITEM_KEYS) if (!seen.has(k)) out.push(k);
+  return out;
+}
+
+function normalizeNavHidden(raw) {
+  const src = Array.isArray(raw) ? raw : [];
+  const set = new Set(src);
+  return NAV_ITEM_KEYS.filter((k) => set.has(k));
+}
+
+const DEFAULTS = {
+  settings: {
+    theme: 'dark',
+    downloadDir: '',
+    volume: 0.85,
+    recentSearches: [],
+    quality: defaultQualityMap('auto'),
+    downloadQuality: defaultQualityMap('same'),
+    eq: defaultEq(),
+    outputDeviceId: '',
+    exclusive: false,
+    // v5.31：独占播放时保持壁纸引擎联动（系统媒体会话 + 音频镜像到虚拟输出设备）
+    weMirror: true,
+    mirrorDeviceId: '',
+    motion: 'full',
+    lyricSize: 'md',
+    lyricScale: 0.9,
+    lyricTrans: true,
+    lyricKaraoke: true,
+    lyricRuby: 'off',
+    desktopLyric: false,
+    desktopLyricLock: false,
+    desktopLyricSize: 'md',
+    desktopLyricScale: 1,
+    desktopLyricOpacity: 1,
+    desktopLyricFont: '',
+    desktopLyricPos: null,
+    // v5.36：桌面歌词文字颜色（cover 跟随封面 / custom 自定义 desktopLyricColor）
+    desktopLyricColorMode: 'cover',
+    desktopLyricColor: '#ffffff',
+    // v5.20：侧边栏排序与已移除项目
+    navOrder: NAV_ITEM_KEYS.slice(),
+    navHidden: [],
+    // v5.21：平台「我的音乐」歌单显示方式（grid 网格 / list 列表）
+    myView: 'grid',
+    // v5.25：后台与托盘
+    closeToTray: true, // 关闭窗口时隐藏到托盘继续播放
+    minimizeToTray: false, // 最小化时也收进托盘
+    backgroundLowMemory: true, // 置于后台时进入低内存模式
+    platformBackground: defaultQualityMap(true), // 各平台后台保持（保留该平台缓存）
+    trayHintShown: false, // 第一次收进托盘后的气泡提示只弹一次
+    // v5.32：歌词行数（歌词界面默认单行，桌面歌词默认三段）
+    lyricViewLines: 'one',
+    desktopLyricLines: 'three',
+    // v5.32：毛玻璃效果档位（full / balanced / lite / off）
+    glassLevel: 'full',
+    // v5.32：启动后打开的页面（last 表示沿用上次离开时的页面 lastRoute）
+    startRoute: 'last',
+    lastRoute: 'search',
+    // v5.32：插件启用状态 { [id]: boolean }
+    pluginsEnabled: {},
+    // v5.33：主题色（主色 / 副色，六位十六进制）
+    accentPrimary: '#fa2d48',
+    accentSecondary: '#ff5f73',
+    // v5.36：热补丁在线更新清单地址（留空表示未配置更新源）
+    updateFeed: '',
+    // v5.36：历史听歌保留的来源筛选（不记也无妨）
+    historyMax: 1000,
+  },
+  favorites: [],
+  recent: [],
+  // v5.36：历史听歌 [{ uid, song, at, src:{ type, id, name, platform } }]，最新在前
+  history: [],
+  library: [],
+  downloads: [],
+  accounts: {},
+};
+
+/** 把分平台音质设置归一成 { netease, qq, kugou, bilibili }；非法值回落到 fallback（auto / same） */
+function normalizeQualityMap(raw, fallback) {
+  const out = {};
+  for (const p of PLATFORM_IDS) {
+    const v = raw && typeof raw === 'object' ? raw[p] : '';
+    if (fallback === 'same') {
+      out[p] = v === 'same' || isTier(p, v) ? v : 'same';
+    } else {
+      out[p] = v === 'auto' || isTier(p, v) ? v : 'auto';
+    }
+  }
+  return out;
+}
+
+function normalizeSettings(raw, base) {
+  const out = { ...base, ...(raw || {}) };
+  const eq = { ...defaultEq(), ...((raw && raw.eq) || {}) };
+  eq.bands = Array.from({ length: EQ_BANDS }, (_, i) => {
+    const v = Number(eq.bands[i]);
+    return Number.isFinite(v) ? Math.max(-12, Math.min(12, v)) : 0;
+  });
+  eq.preamp = Math.max(-12, Math.min(12, Number(eq.preamp) || 0));
+  if (!['flat', 'pop', 'rock', 'jazz', 'classical', 'vocal', 'bass', 'treble', 'custom'].includes(eq.preset)) eq.preset = 'flat';
+  // v5.36：Poweramp 风格扩展音效字段
+  const clampInt = (v, lo, hi, fb) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.round(Math.max(lo, Math.min(hi, n))) : fb;
+  };
+  eq.bass = clampInt(eq.bass, 0, 100, 0);
+  eq.treble = clampInt(eq.treble, 0, 100, 0);
+  eq.stereo = clampInt(eq.stereo, 0, 100, 0);
+  eq.reverb = clampInt(eq.reverb, 0, 100, 0);
+  eq.balance = clampInt(eq.balance, -100, 100, 0);
+  eq.limiter = eq.limiter !== false;
+  out.eq = eq;
+  out.quality = normalizeQualityMap(raw && raw.quality, 'auto');
+  out.downloadQuality = normalizeQualityMap(raw && raw.downloadQuality, 'same');
+  if (typeof out.outputDeviceId !== 'string') out.outputDeviceId = '';
+  out.exclusive = !!out.exclusive;
+  out.weMirror = out.weMirror !== false;
+  if (typeof out.mirrorDeviceId !== 'string') out.mirrorDeviceId = '';
+  if (!['full', 'reduced'].includes(out.motion)) out.motion = 'full';
+  if (!['md', 'lg', 'xl'].includes(out.lyricSize)) out.lyricSize = 'md';
+  // v5.2：歌词字号改为滑块数值 lyricScale（0.5–1.4，默认 0.9）；旧版三档 lyricSize 自动换算
+  {
+    const LEGACY = { md: 0.9, lg: 1.08, xl: 1.26 };
+    const rawV = raw ? raw.lyricScale : undefined;
+    let sc = Number(rawV);
+    if (rawV === undefined || rawV === null || rawV === '' || !Number.isFinite(sc)) {
+      sc = raw && LEGACY[raw.lyricSize] !== undefined ? LEGACY[raw.lyricSize] : DEFAULTS.settings.lyricScale;
+    }
+    out.lyricScale = Math.round(Math.max(0.5, Math.min(1.4, sc)) * 100) / 100;
+  }
+  out.lyricTrans = out.lyricTrans !== false;
+  out.lyricKaraoke = out.lyricKaraoke !== false;
+  if (!['off', 'ja', 'zh', 'both'].includes(out.lyricRuby)) out.lyricRuby = 'off';
+  out.desktopLyric = out.desktopLyric === true;
+  out.desktopLyricLock = out.desktopLyricLock === true;
+  if (!['sm', 'md', 'lg'].includes(out.desktopLyricSize)) out.desktopLyricSize = 'md';
+  // v5.15：桌面歌词字号改为 50%–140% 连续比例（基准 44px），旧版三档 size 自动换算
+  {
+    const LEGACY = { sm: 0.78, md: 1, lg: 1.27 };
+    const rawV = raw ? raw.desktopLyricScale : undefined;
+    let sc = Number(rawV);
+    if (rawV === undefined || rawV === null || rawV === '' || !Number.isFinite(sc)) {
+      sc = raw && LEGACY[raw.desktopLyricSize] !== undefined ? LEGACY[raw.desktopLyricSize] : 1;
+    }
+    out.desktopLyricScale = Math.round(Math.max(0.5, Math.min(1.4, sc)) * 100) / 100;
+  }
+  // v5.15：桌面歌词不透明度（0.2–1，只作用于歌词文字本身）
+  {
+    let op = Number(raw ? raw.desktopLyricOpacity : undefined);
+    if (raw && (raw.desktopLyricOpacity === undefined || raw.desktopLyricOpacity === null || raw.desktopLyricOpacity === '') ) op = 1;
+    if (!Number.isFinite(op)) op = 1;
+    out.desktopLyricOpacity = Math.round(Math.max(0.2, Math.min(1, op)) * 100) / 100;
+  }
+  out.desktopLyricFont = String((raw && raw.desktopLyricFont) || '').trim().slice(0, 80);
+  // v5.36：桌面歌词文字颜色（跟随封面 / 自定义颜色）
+  out.desktopLyricColorMode = raw && raw.desktopLyricColorMode === 'custom' ? 'custom' : 'cover';
+  {
+    const c = String((raw && raw.desktopLyricColor) || '').trim();
+    out.desktopLyricColor = /^#[0-9a-fA-F]{6}$/.test(c) ? c.toLowerCase() : '#ffffff';
+  }
+  const pos = out.desktopLyricPos;
+  if (!(pos && Number.isFinite(pos.x) && Number.isFinite(pos.y))) out.desktopLyricPos = null;
+  // v5.20：侧边栏排序 / 移除列表（补齐缺失项、过滤未知项与重复项）
+  out.navOrder = normalizeNavOrder(raw && raw.navOrder);
+  out.navHidden = normalizeNavHidden(raw && raw.navHidden);
+  // v5.21：我的音乐歌单视图
+  out.myView = raw && raw.myView === 'list' ? 'list' : 'grid';
+  // v5.25：后台与托盘设置（旧存档缺省时：关闭到托盘开、最小化到托盘关、后台低内存开、各平台后台保持开）
+  out.closeToTray = out.closeToTray !== false;
+  out.minimizeToTray = out.minimizeToTray === true;
+  out.backgroundLowMemory = out.backgroundLowMemory !== false;
+  {
+    const src = raw && raw.platformBackground && typeof raw.platformBackground === 'object' ? raw.platformBackground : {};
+    const pb = {};
+    for (const p of PLATFORM_IDS) pb[p] = src[p] !== false;
+    out.platformBackground = pb;
+  }
+  out.trayHintShown = out.trayHintShown === true;
+  // v5.32：歌词行数 / 毛玻璃档位 / 启动页 / 插件开关
+  // v5.36：歌词界面行数新增「多段」（整屏滚动歌词，回到旧版多行列表）
+  out.lyricViewLines = ['one', 'three', 'multi'].includes(out.lyricViewLines) ? out.lyricViewLines : 'one';
+  out.desktopLyricLines = out.desktopLyricLines === 'one' ? 'one' : 'three';
+  if (!['full', 'balanced', 'lite', 'off'].includes(out.glassLevel)) out.glassLevel = 'full';
+  if (!['last', 'home', 'search', 'mymusic', 'downloads', 'library', 'favorites'].includes(out.startRoute)) out.startRoute = 'last';
+  if (!['home', 'search', 'mymusic', 'downloads', 'library', 'favorites'].includes(out.lastRoute)) out.lastRoute = 'home';
+  out.pluginsEnabled = out.pluginsEnabled && typeof out.pluginsEnabled === 'object' && !Array.isArray(out.pluginsEnabled) ? out.pluginsEnabled : {};
+  // v5.33：主题色（非法值回落到官方默认「绯红」）
+  {
+    const hex = (v, fb) => {
+      const s = String(v == null ? '' : v).trim();
+      return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toLowerCase() : fb;
+    };
+    out.accentPrimary = hex(out.accentPrimary, '#fa2d48');
+    out.accentSecondary = hex(out.accentSecondary, '#ff5f73');
+  }
+  // v5.36：热补丁更新清单地址（http/https 清单 URL，或 GitHub 仓库简写 owner/repo）
+  {
+    const v = String(out.updateFeed || '').trim().slice(0, 400);
+    out.updateFeed = /^https?:\/\//i.test(v) || /^[\w.-]+\/[\w.-]+$/.test(v) ? v : '';
+  }
+  out.historyMax = 1000;
+  // v5.33：新增「首页」后，老用户第一次升级时把默认落点从搜索页迁到首页（之后仍尊重用户自己的选择）
+  if (!(raw && raw.homeDefaultApplied === true)) {
+    if (out.lastRoute === 'search') out.lastRoute = 'home';
+    out.homeDefaultApplied = true;
+  }
+  // v5.11：移除扁平主题（uiStyle 字段随之作废）——旧存档里 theme: 'flat' 视为浅色，uiStyle: 'flat' 直接丢弃，回落到毛玻璃主题
+  if (raw && raw.theme === 'flat') out.theme = 'light';
+  delete out.uiStyle;
+  if (!['dark', 'light', 'auto'].includes(out.theme)) out.theme = 'dark';
+  return out;
+}
+
+/** 极简 JSON 文件存储（收藏 / 最近播放 / 设置 / 下载记录 / 已下载曲库 / 账号凭证） */
+class Store {
+  constructor(file) {
+    this.file = file;
+    this.data = this.load();
+    this.timer = null;
+  }
+
+  load() {
+    try {
+      const raw = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      return {
+        ...DEFAULTS,
+        ...raw,
+        settings: normalizeSettings(raw.settings, DEFAULTS.settings),
+        accounts: raw.accounts && typeof raw.accounts === 'object' ? raw.accounts : {},
+      };
+    } catch {
+      return JSON.parse(JSON.stringify(DEFAULTS));
+    }
+  }
+
+  saveNow() {
+    clearTimeout(this.timer);
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      fs.writeFileSync(this.file, JSON.stringify(this.data, null, 2), 'utf8');
+    } catch (e) {
+      console.error('[store] save failed:', e.message);
+    }
+  }
+
+  save() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.saveNow(), 250);
+  }
+
+  get(key) {
+    return this.data[key];
+  }
+
+  set(key, value) {
+    this.data[key] = value;
+    this.save();
+  }
+}
+
+module.exports = { Store, normalizeSettings, DEFAULTS, normalizeQualityMap, NAV_ITEM_KEYS };

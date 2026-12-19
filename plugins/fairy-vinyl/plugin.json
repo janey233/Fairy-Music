@@ -1,0 +1,12 @@
+{
+  "id": "fairy-vinyl",
+  "name": "黑胶唱盘",
+  "version": "1.0.0",
+  "author": "Fairy Music",
+  "description": "右下角悬浮一张黑胶唱片，中间是当前歌曲封面，播放时缓慢旋转，暂停时停下。",
+  "category": "appearance",
+  "entry": "index.js",
+  "style": "style.css",
+  "icon": "disc",
+  "defaultEnabled": true
+}

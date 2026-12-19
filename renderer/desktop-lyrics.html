@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'">
+  <title>Fairy Music 桌面歌词</title>
+  <link rel="stylesheet" href="desktop-lyrics.css">
+</head>
+<body>
+  <!-- v5.4：窗口只包住歌词文字本身（.dl-lines），控制条是歌词下方的一块薄条；没有整窗的透明方框或拖动遮罩 -->
+  <div class="dl" id="dl" data-theme="dark" data-size="md">
+    <div class="dl-lines" id="dlLines">
+      <div class="dl-line dl-prev" id="dlPrev"></div>
+      <div class="dl-line dl-cur" id="dlCur"></div>
+      <div class="dl-trans" id="dlTrans"></div>
+      <div class="dl-line dl-next" id="dlNext"></div>
+      <div class="dl-idle" id="dlIdle">Fairy Music · 桌面歌词</div>
+    </div>
+    <!-- v5.15：锁定后出现在歌词右侧的小解锁按钮；只有它能点到，其余区域保持鼠标穿透 -->
+    <button class="dl-unlock-mini" id="dlUnlockMini" type="button" title="解除锁定" aria-label="解除锁定"></button>
+    <div class="dl-bar" id="dlBar">
+      <button data-act="prev" title="上一首" data-icon="prev"></button>
+      <button data-act="toggle" id="dlPlayBtn" title="播放 / 暂停" data-icon="play"></button>
+      <button data-act="next" title="下一首" data-icon="next"></button>
+      <span class="dl-sep"></span>
+      <button class="dl-tx" data-act="font-" title="字号减小">A−</button>
+      <button class="dl-tx" data-act="font+" title="字号增大">A+</button>
+      <span class="dl-sep"></span>
+      <button data-act="lock" id="dlLockBtn" title="锁定（鼠标穿透，Ctrl+Alt+L 解锁）" data-icon="lock"></button>
+      <button data-act="close" title="关闭桌面歌词" data-icon="close"></button>
+    </div>
+  </div>
+  <script src="js/icons.js"></script>
+  <script src="js/desktop-lyrics.js"></script>
+</body>
+</html>

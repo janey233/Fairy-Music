@@ -1,0 +1,350 @@
+'use strict';
+
+/**
+ * v5.32：Fairy Music 插件模块（主进程侧）
+ *
+ * 目录结构：
+ *   <userData>/plugins/<id>/plugin.json    插件清单（id / name / version / author / description / category / entry / style / defaultEnabled）
+ *   <userData>/plugins/<id>/<entry>        渲染层脚本（通过 define({ onEnable(api), onDisable(api) }) 注册）
+ *   <userData>/plugins/<id>/<style>        可选样式文件（启用时注入 <style>，停用时移除）
+ *
+ * 内置插件放在应用目录 plugins/ 下，首次启动时复制到用户插件目录，和用户自己安装的插件一样可开关。
+ * 安装方式：zip 压缩包（内置极简解压，支持 store / deflate）、本地文件夹、或从「示例插件模板」改一份再安装。
+ */
+
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+const zlib = require('node:zlib');
+
+const CATEGORIES = {
+  appearance: '外观',
+  lyrics: '歌词',
+  player: '播放',
+  tool: '工具',
+  other: '其他',
+};
+
+function safeId(s) {
+  return String(s || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+}
+
+function safeRel(rel) {
+  const r = String(rel || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!r || r.includes('..')) return '';
+  return r;
+}
+
+function safeJoin(root, rel) {
+  const base = path.resolve(root);
+  const p = path.resolve(base, rel);
+  if (p !== base && !p.startsWith(base + path.sep)) throw new Error('非法的插件路径');
+  return p;
+}
+
+function readJson(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+}
+
+function normalizeManifest(m, folderName) {
+  if (!m || typeof m !== 'object') return null;
+  const id = safeId(m.id || folderName);
+  if (!id) return null;
+  const cat = String(m.category || 'other');
+  return {
+    id,
+    name: String(m.name || id).slice(0, 48),
+    version: String(m.version || '1.0.0').slice(0, 24),
+    author: String(m.author || '匿名作者').slice(0, 48),
+    description: String(m.description || '').slice(0, 300),
+    category: CATEGORIES[cat] ? cat : 'other',
+    entry: safeRel(m.entry || 'index.js') || 'index.js',
+    style: safeRel(m.style || ''),
+    icon: String(m.icon || 'sparkle').slice(0, 24),
+    defaultEnabled: m.defaultEnabled !== false,
+    homepage: String(m.homepage || '').slice(0, 200),
+  };
+}
+
+/** 极简 zip 解压：只支持 store(0) / deflate(8) 且不带加密、非 zip64 的标准压缩包 */
+function extractZip(buf, outDir) {
+  if (!Buffer.isBuffer(buf) || buf.length < 22) throw new Error('不是有效的 zip 文件');
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('不是有效的 zip 文件');
+  const total = buf.readUInt16LE(eocd + 10);
+  let off = buf.readUInt32LE(eocd + 16);
+  let files = 0;
+  for (let n = 0; n < total; n++) {
+    if (off + 46 > buf.length || buf.readUInt32LE(off) !== 0x02014b50) break;
+    const flags = buf.readUInt16LE(off + 8);
+    const method = buf.readUInt16LE(off + 10);
+    const csize = buf.readUInt32LE(off + 20);
+    const nameLen = buf.readUInt16LE(off + 28);
+    const extraLen = buf.readUInt16LE(off + 30);
+    const commentLen = buf.readUInt16LE(off + 32);
+    const lho = buf.readUInt32LE(off + 42);
+    const name = buf.slice(off + 46, off + 46 + nameLen).toString('utf8').replace(/\\/g, '/');
+    off += 46 + nameLen + extraLen + commentLen;
+    if (!name || name.startsWith('__MACOSX/') || name.endsWith('/')) continue;
+    if (name.includes('..') || name.startsWith('/')) continue;
+    if (flags & 0x1) throw new Error('暂不支持带密码的 zip 压缩包');
+    if (lho + 30 > buf.length) continue;
+    const lNameLen = buf.readUInt16LE(lho + 26);
+    const lExtraLen = buf.readUInt16LE(lho + 28);
+    const dataStart = lho + 30 + lNameLen + lExtraLen;
+    const comp = buf.slice(dataStart, dataStart + csize);
+    let data;
+    try {
+      if (method === 0) data = comp;
+      else if (method === 8) data = zlib.inflateRawSync(comp);
+      else continue;
+    } catch { continue; }
+    const dest = safeJoin(outDir, name);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, data);
+    files++;
+  }
+  if (!files) throw new Error('压缩包里没有可安装的文件');
+  return files;
+}
+
+/** 在解压目录里找插件根（plugin.json 可能在根目录，也可能在唯一一层子目录里） */
+function findPluginRoot(dir) {
+  if (fs.existsSync(path.join(dir, 'plugin.json'))) return dir;
+  let subs = [];
+  try {
+    subs = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== '__MACOSX').map((d) => path.join(dir, d.name));
+  } catch { /* ignore */ }
+  for (const d of subs) if (fs.existsSync(path.join(d, 'plugin.json'))) return d;
+  return null;
+}
+
+const TEMPLATE_MANIFEST = {
+  id: 'my-first-plugin',
+  name: '我的第一个插件',
+  version: '1.0.0',
+  author: '你的名字',
+  description: '在设置 → 插件里启用后，会在右下角弹出一条欢迎提示，并把主界面的圆角改成更大的弧度。',
+  category: 'appearance',
+  entry: 'index.js',
+  style: 'style.css',
+  icon: 'sparkle',
+  defaultEnabled: true,
+};
+
+const TEMPLATE_JS = `/* Fairy Music 插件示例
+ * define({ onEnable(api), onDisable(api) }) 注册插件生命周期。
+ * api 可用能力：
+ *   api.toast(text, type)                         轻提示（type: 'info' | 'ok' | 'err'）
+ *   api.on(event, cb) -> off                      监听事件：'track'（切歌）/'state'（播放暂停）/'lyric'（歌词行切换）/'route'（切换页面）
+ *   api.player.get()                              { song, playing, time, duration, route }
+ *   api.css(text)                                 注入 / 替换本插件专属样式（停用时自动移除）
+ *   api.storage.get(key, def) / set(key, value)   插件独立持久化存储
+ *   api.version                                   应用版本号
+ */
+define({
+  onEnable(api) {
+    api.css('/* 由 index.js 与 style.css 共同控制 */');
+    api.toast('「' + '我的第一个插件' + '」已启用', 'ok');
+    var off = api.on('track', function (info) {
+      if (info && info.song) document.title = (document.title || 'Fairy Music');
+    });
+    this._off = off;
+  },
+  onDisable(api) {
+    if (this._off) this._off();
+    api.toast('插件已停用', 'info');
+  },
+});
+`;
+
+const TEMPLATE_CSS = `/* Fairy Music 插件示例样式：启用时自动注入，停用时自动移除 */
+.pl-card, .browse-tile, .song-row { transition: border-radius .35s ease; }
+body.fairy-plugin-demo .pl-card { border-radius: 26px; }
+`;
+
+const TEMPLATE_README = `Fairy Music 插件模板
+==================
+
+1. 修改 plugin.json 里的 id / name / author / description（id 只能用小写字母、数字、- 和 _）。
+2. 在 index.js 里写 define({ onEnable(api) {...}, onDisable(api) {...} })。
+3. 在 style.css 里写需要追加的样式（可留空，删除 plugin.json 里的 style 字段即可）。
+4. 把整个文件夹压缩成 zip（也可不压缩），在「设置 → 插件 → 安装 zip 插件 / 从文件夹安装」里选择它。
+`;
+
+class PluginManager {
+  constructor({ store, userData, builtinDir }) {
+    this.store = store;
+    this.baseDir = path.join(userData, 'plugins');
+    this.builtinDir = builtinDir;
+    this.builtinIds = new Set();
+    try { fs.mkdirSync(this.baseDir, { recursive: true }); } catch { /* ignore */ }
+  }
+
+  enabledMap() {
+    const s = this.store.get('settings') || {};
+    return s.pluginsEnabled && typeof s.pluginsEnabled === 'object' && !Array.isArray(s.pluginsEnabled) ? s.pluginsEnabled : {};
+  }
+
+  isEnabled(id, manifest) {
+    const m = this.enabledMap();
+    if (Object.prototype.hasOwnProperty.call(m, id)) return !!m[id];
+    // v5.36：插件默认关闭（首次安装后保持关闭，需在 设置 → 插件 手动开启）
+    return false;
+  }
+
+  /** 首次启动 / 升级时把应用自带的示例 / 内置插件复制到用户插件目录 */
+  syncBuiltin() {
+    if (!this.builtinDir || !fs.existsSync(this.builtinDir)) return;
+    let dirs = [];
+    try { dirs = fs.readdirSync(this.builtinDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { return; }
+    for (const name of dirs) {
+      const src = path.join(this.builtinDir, name);
+      const m = normalizeManifest(readJson(path.join(src, 'plugin.json')), name);
+      if (!m) continue;
+      this.builtinIds.add(m.id);
+      const dst = path.join(this.baseDir, m.id);
+      const curRaw = readJson(path.join(dst, 'plugin.json'));
+      // 已安装且版本相同则跳过；旧版本内置插件升级时覆盖为内置版本
+      if (curRaw && String(curRaw.version || '') === m.version && fs.existsSync(path.join(dst, m.entry))) continue;
+      try {
+        fs.rmSync(dst, { recursive: true, force: true });
+        fs.cpSync(src, dst, { recursive: true });
+      } catch (err) {
+        console.error('[plugins] sync builtin failed:', err.message);
+      }
+    }
+  }
+
+  scan() {
+    const out = [];
+    let dirs = [];
+    try {
+      dirs = fs.readdirSync(this.baseDir, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name);
+    } catch { return out; }
+    for (const name of dirs) {
+      const dir = path.join(this.baseDir, name);
+      const raw = readJson(path.join(dir, 'plugin.json'));
+      const m = normalizeManifest(raw, name);
+      if (!m) continue;
+      // 目录名与清单 id 不一致时以清单 id 为准，避免重复条目
+      if (m.id !== name) continue;
+      out.push({ ...m, builtin: this.builtinIds.has(m.id), size: (() => { try { const st = fs.statSync(path.join(dir, m.entry)); return st.size; } catch { return 0; } })() });
+    }
+    out.sort((a, b) => (Number(b.builtin) - Number(a.builtin)) || a.name.localeCompare(b.name, 'zh'));
+    return out;
+  }
+
+  listPublic() {
+    return this.scan().map((p) => ({ ...p, enabled: this.isEnabled(p.id, p) }));
+  }
+
+  /** 读取插件元信息 + 脚本 + 样式代码，供渲染层加载 */
+  read(id) {
+    const pid = safeId(id);
+    if (!pid) throw new Error('无效的插件 ID');
+    const dir = safeJoin(this.baseDir, pid);
+    const raw = readJson(path.join(dir, 'plugin.json'));
+    const m = normalizeManifest(raw, pid);
+    if (!m || m.id !== pid) throw new Error('插件不存在或清单已损坏');
+    let code = '';
+    let style = '';
+    try { code = fs.readFileSync(safeJoin(dir, m.entry), 'utf8'); } catch { throw new Error('找不到插件入口脚本 ' + m.entry); }
+    if (m.style) { try { style = fs.readFileSync(safeJoin(dir, m.style), 'utf8'); } catch { style = ''; } }
+    return { plugin: { ...m, builtin: this.builtinIds.has(m.id), enabled: this.isEnabled(m.id, m) }, code: String(code).slice(0, 200000), style: String(style).slice(0, 200000) };
+  }
+
+  setEnabled(id, on) {
+    const pid = safeId(id);
+    const s = this.store.get('settings');
+    const map = { ...(s.pluginsEnabled || {}) };
+    map[pid] = !!on;
+    s.pluginsEnabled = map;
+    this.store.set('settings', s);
+    return this.listPublic();
+  }
+
+  _installInto(rootDir) {
+    const raw = readJson(path.join(rootDir, 'plugin.json'));
+    const m = normalizeManifest(raw, path.basename(rootDir));
+    if (!m) throw new Error('插件清单 plugin.json 缺失或格式不正确');
+    if (!fs.existsSync(safeJoin(rootDir, m.entry))) throw new Error(`插件入口脚本 ${m.entry} 不存在`);
+    const dst = path.join(this.baseDir, m.id);
+    fs.rmSync(dst, { recursive: true, force: true });
+    fs.cpSync(rootDir, dst, { recursive: true });
+    this.builtinIds.delete(m.id);
+    return m;
+  }
+
+  async installZipFile(filePath) {
+    const buf = await fsp.readFile(filePath);
+    const tmpRoot = path.join(this.baseDir, '.tmp-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+    fs.mkdirSync(tmpRoot, { recursive: true });
+    try {
+      extractZip(buf, tmpRoot);
+      const root = findPluginRoot(tmpRoot);
+      if (!root) throw new Error('压缩包里没有找到 plugin.json');
+      const m = this._installInto(root);
+      return { ...m, builtin: false, enabled: this.isEnabled(m.id, m) };
+    } finally {
+      try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch { /* ignore */ }
+    }
+  }
+
+  async installFolder(folderPath) {
+    const src = path.resolve(String(folderPath || ''));
+    if (!fs.existsSync(src) || !fs.statSync(src).isDirectory()) throw new Error('选择的不是有效文件夹');
+    const root = findPluginRoot(src) || src;
+    const m = this._installInto(root);
+    return { ...m, builtin: false, enabled: this.isEnabled(m.id, m) };
+  }
+
+  remove(id) {
+    const pid = safeId(id);
+    if (!pid) throw new Error('无效的插件 ID');
+    fs.rmSync(safeJoin(this.baseDir, pid), { recursive: true, force: true });
+    const s = this.store.get('settings');
+    const map = { ...(s.pluginsEnabled || {}) };
+    delete map[pid];
+    s.pluginsEnabled = map;
+    this.store.set('settings', s);
+    return this.listPublic();
+  }
+
+  getData(id) {
+    const all = this.store.get('pluginData') || {};
+    const d = all[safeId(id)];
+    return d && typeof d === 'object' ? d : {};
+  }
+
+  setData(id, data) {
+    const pid = safeId(id);
+    if (!pid) return {};
+    const all = { ...(this.store.get('pluginData') || {}) };
+    all[pid] = data && typeof data === 'object' ? data : {};
+    this.store.set('pluginData', all);
+    return all[pid];
+  }
+
+  /** 导出示例插件模板到下载目录，方便用户改完后自己安装 */
+  async exportTemplate(downloadDir) {
+    const base = path.join(downloadDir || this.baseDir, 'FairyMusic-插件模板');
+    const dir = path.join(base, 'my-first-plugin');
+    await fsp.mkdir(dir, { recursive: true });
+    await fsp.writeFile(path.join(dir, 'plugin.json'), JSON.stringify(TEMPLATE_MANIFEST, null, 2), 'utf8');
+    await fsp.writeFile(path.join(dir, 'index.js'), TEMPLATE_JS, 'utf8');
+    await fsp.writeFile(path.join(dir, 'style.css'), TEMPLATE_CSS, 'utf8');
+    await fsp.writeFile(path.join(base, 'README.txt'), TEMPLATE_README, 'utf8');
+    return dir;
+  }
+}
+
+module.exports = { PluginManager, CATEGORIES, extractZip };
