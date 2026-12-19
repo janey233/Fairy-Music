@@ -192,6 +192,10 @@
       accentSecondary: '#ff5f73',
       // v5.38：主题风格（glass 默认液态玻璃，其余由主题插件注册）
       themeStyle: 'glass',
+      // v5.52：本机身份（一起听昵称与在线发现 id）与历史一起听好友
+      profileId: '',
+      profileName: '',
+      togetherFriends: [],
     },
     // v5.38：本地音乐（主进程 LocalLibrary 的镜像）
     local: { loaded: false, folders: [], songs: [], scanning: false, matching: false, progress: null, filter: '', folder: 'all', byUid: new Map() },
@@ -262,7 +266,12 @@
     queueOpen: false,
     npToolsPanelOpen: false,
     /* v5.51：一起听（host 房主 / guest 听众） */
-    together: { role: '', room: '', peer: null, conn: null, call: null, audio: null, silentCtx: null, state: null, recvAt: 0, status: '', connected: false, tick: 0, broadcast: 0, busy: false },
+    together: { role: '', room: '', peer: null, conn: null, call: null, audio: null, silentCtx: null, state: null, recvAt: 0, status: '', connected: false, tick: 0, broadcast: 0, busy: false, peerName: '' },
+    /* v5.52：本机昵称身份 / 在线状态 / 历史一起听好友 / 收到的邀请 */
+    profile: { id: '', name: '' },
+    togetherFriends: [],
+    presence: { peer: null, started: false, ready: false, online: {}, checking: false, checkedAt: 0, inviting: '', retry: 0, retryTimer: 0, pollTimer: 0, conns: new Set(), waiters: new Set(), dialer: null, dialerPromise: null },
+    togetherInvite: null,
     /* v5.51：封面查看器 */
     coverViewer: { open: false },
     /* v5.51：多设备登录配对 */
@@ -10328,6 +10337,590 @@
     renderSongRowsChunked(box, viewSongs, { showPill: false, local: false, dlBadge: true }, 'playlist', moreHtml + footHtml);
   }
 
+  /* ================================================================== v5.52：本机昵称 / 在线状态 / 历史一起听好友 */
+  const PRESENCE_PREFIX = 'fairy-presence-v1-';
+  function profileIdGen() {
+    let s = '';
+    try {
+      const buf = new Uint8Array(8);
+      crypto.getRandomValues(buf);
+      for (let i = 0; i < buf.length; i++) s += buf[i].toString(16).padStart(2, '0');
+    } catch {
+      for (let i = 0; i < 16; i++) s += Math.floor(Math.random() * 16).toString(16);
+    }
+    return s;
+  }
+  function profileRandomName() {
+    const A = ['晚风', '星尘', '雾海', '流萤', '月见', '白桃', '极光', '云杉', '苏打', '山茶', '青柠', '雪松', '海盐', '松果', '薄雾', '初晴'];
+    const B = ['旅人', '听众', '唱片', '电台', '猫', '鲸鱼', '小鹿', '邮差', '漫游者', '拾音师', '放映员', '观测员', '收藏家', '夜航员'];
+    let i = Math.floor(Math.random() * A.length);
+    let j = Math.floor(Math.random() * B.length);
+    try {
+      const buf = new Uint32Array(2);
+      crypto.getRandomValues(buf);
+      i = buf[0] % A.length;
+      j = buf[1] % B.length;
+    } catch { /* ignore */ }
+    return A[i] + B[j];
+  }
+  function sanitizeProfileName(raw) {
+    return String(raw == null ? '' : raw).replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 16);
+  }
+  function profileInitial(name) {
+    const s = String(name || '').trim();
+    return s ? Array.from(s)[0].toUpperCase() : '♪';
+  }
+  function publicProfile() {
+    return { id: state.profile.id || '', name: sanitizeProfileName(state.profile.name) || '听众' };
+  }
+  function ensureProfile() {
+    let changed = false;
+    if (!state.profile.id) {
+      state.profile.id = profileIdGen();
+      changed = true;
+    }
+    if (!state.profile.name && state.settings.profileName) {
+      state.profile.name = sanitizeProfileName(state.settings.profileName);
+    }
+    if (state.profile.id !== state.settings.profileId) { state.settings.profileId = state.profile.id; changed = true; }
+    if (state.profile.name !== state.settings.profileName) { state.settings.profileName = state.profile.name; changed = true; }
+    if (changed) persistSettings({ profileId: state.profile.id, profileName: state.profile.name }).catch(() => {});
+  }
+  function setProfileName(next) {
+    const name = sanitizeProfileName(next) || profileRandomName();
+    state.profile.name = name;
+    state.settings.profileName = name;
+    persistSettings({ profileId: state.profile.id, profileName: name }).catch(() => {});
+    const dlg = $('#tgDialog');
+    if (dlg) dlg.dataset.sig = '';
+    if (isTogetherModalOpen()) renderTogetherModal();
+    return name;
+  }
+  function closeProfileDialog() {
+    const layer = $('#profileLayer');
+    if (layer) layer.remove();
+  }
+  function openProfileDialog(opts = {}) {
+    const first = !!opts.first;
+    closeProfileDialog();
+    ensureProfile();
+    const layer = document.createElement('div');
+    layer.id = 'profileLayer';
+    layer.className = 'pf-layer';
+    const initial = first ? profileRandomName() : (state.profile.name || profileRandomName());
+    layer.innerHTML = `<div class="pf-backdrop"></div>
+      <div class="pf-dialog" role="dialog" aria-modal="true" aria-label="${first ? '设置一起听昵称' : '修改昵称'}">
+        <div class="pf-head">
+          <span class="pf-ic">${icon('sparkle')}</span>
+          <div class="pf-head-tx">
+            <div class="pf-title">${first ? '怎么称呼你？' : '修改昵称'}</div>
+            <div class="pf-sub">这个名字会显示在一起听房间里，方便好友认出你</div>
+          </div>
+        </div>
+        <div class="pf-preview">
+          <span class="pf-avatar" id="pfAvatar"></span>
+          <div class="pf-preview-tx"><b id="pfPreviewName"></b><small>一起听中好友看到的名字</small></div>
+        </div>
+        <div class="pf-input-row">
+          <input class="pf-input" id="pfInput" name="fairy-nickname" type="text" maxlength="16" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="输入 1–16 个字符">
+          <button class="pf-random" id="pfRandom" type="button" title="随机生成一个名字">${icon('retry')}<span>随机</span></button>
+        </div>
+        <div class="pf-meta"><span>${first ? '可以用默认的随机名，也可以改成你喜欢的称呼' : '修改后，新邀请与在线状态里会显示新名字'}</span><span class="pf-count" id="pfCount">0/16</span></div>
+        <div class="pf-foot">
+          ${first ? '' : '<button class="tg-btn tg-btn-ghost" id="pfCancel" type="button">取消</button>'}
+          <button class="tg-btn tg-btn-primary" id="pfSave" type="button">${first ? '开始使用' : '保存'}</button>
+        </div>
+      </div>`;
+    document.body.appendChild(layer);
+    const inp = $('#pfInput');
+    const avatar = $('#pfAvatar');
+    const pv = $('#pfPreviewName');
+    const cnt = $('#pfCount');
+    const sync = () => {
+      const v = sanitizeProfileName(inp.value);
+      const show = v || '你的昵称';
+      avatar.textContent = profileInitial(show);
+      pv.textContent = show;
+      cnt.textContent = `${Array.from(v).length}/16`;
+      pv.classList.toggle('is-empty', !v);
+    };
+    inp.value = initial;
+    sync();
+    // 防止 Chromium 自动填充/凭据管理器把账号名悄悄塞进昵称框：在用户真正操作（按键/点选/粘贴/输入法）之前，忽略任何输入变化并恢复预填值
+    let lastGood = initial;
+    let activated = false;
+    const markActivated = () => { activated = true; };
+    inp.addEventListener('pointerdown', markActivated);
+    inp.addEventListener('keydown', markActivated);
+    inp.addEventListener('compositionstart', markActivated);
+    inp.addEventListener('paste', markActivated);
+    inp.addEventListener('drop', markActivated);
+    inp.addEventListener('cut', markActivated);
+    const finish = () => {
+      if (!activated && inp.value !== lastGood) inp.value = lastGood;
+      const name = setProfileName(inp.value);
+      closeProfileDialog();
+      if (!first) toast(`昵称已改为「${name}」`, 'ok', null, 2000);
+      if (typeof opts.after === 'function') opts.after(name);
+    };
+    $('#pfRandom').addEventListener('click', () => {
+      const next = profileRandomName();
+      inp.value = next;
+      lastGood = next;
+      sync();
+      inp.focus();
+      inp.select();
+    });
+    inp.addEventListener('input', () => {
+      if (!activated) { if (inp.value !== lastGood) inp.value = lastGood; sync(); return; }
+      lastGood = inp.value;
+      sync();
+    });
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(); } });
+    $('#pfSave').addEventListener('click', finish);
+    const cancel = $('#pfCancel');
+    if (cancel) cancel.addEventListener('click', closeProfileDialog);
+    if (!first) layer.querySelector('.pf-backdrop').addEventListener('click', closeProfileDialog);
+    layer.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !first) { e.stopPropagation(); closeProfileDialog(); } }, true);
+    setTimeout(() => { try { inp.focus(); inp.select(); } catch { /* ignore */ } }, 60);
+  }
+
+  function presencePeerId(id) { return PRESENCE_PREFIX + String(id || ''); }
+  function isTogetherModalOpen() {
+    const layer = $('#togetherLayer');
+    return !!(layer && layer.classList.contains('open'));
+  }
+  function resolvePresenceWaiters(ok) {
+    const P = state.presence;
+    if (!P.waiters) return;
+    P.waiters.forEach((w) => { try { w(ok); } catch { /* ignore */ } });
+    P.waiters.clear();
+  }
+  function waitPresenceReady(ms = 6500) {
+    const P = state.presence;
+    return new Promise((resolve) => {
+      if (P.ready && P.peer && P.peer.open && !P.peer.destroyed) { resolve(true); return; }
+      if (!P.started) { resolve(false); return; }
+      let done = false;
+      let timer = 0;
+      const w = (ok) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        P.waiters.delete(w);
+        resolve(!!ok);
+      };
+      P.waiters.add(w);
+      timer = setTimeout(() => w(!!(P.ready && P.peer && P.peer.open && !P.peer.destroyed)), ms);
+    });
+  }
+  function schedulePresenceRetry(delay) {
+    const P = state.presence;
+    clearTimeout(P.retryTimer);
+    P.retryTimer = setTimeout(() => { if (P.started) spawnPresencePeer(); }, delay || 8000);
+  }
+  function stopPresence() {
+    const P = state.presence;
+    clearTimeout(P.retryTimer);
+    clearInterval(P.pollTimer);
+    P.pollTimer = 0;
+    P.started = false;
+    P.ready = false;
+    resolvePresenceWaiters(false);
+    P.conns.forEach((c) => { try { c.close(); } catch { /* ignore */ } });
+    P.conns.clear();
+    try { if (P.peer) P.peer.destroy(); } catch { /* ignore */ }
+    P.peer = null;
+    try { if (P.dialer) P.dialer.destroy(); } catch { /* ignore */ }
+    P.dialer = null;
+    P.dialerPromise = null;
+  }
+  function spawnPresencePeer() {
+    const P = state.presence;
+    clearTimeout(P.retryTimer);
+    if (typeof window.Peer !== 'function' || !state.profile.id) return;
+    P.conns.forEach((c) => { try { c.close(); } catch { /* ignore */ } });
+    P.conns.clear();
+    try { if (P.peer) P.peer.destroy(); } catch { /* ignore */ }
+    P.peer = null;
+    P.ready = false;
+    let peer;
+    try {
+      peer = new window.Peer(presencePeerId(state.profile.id), iceOptions());
+    } catch {
+      schedulePresenceRetry(10000);
+      return;
+    }
+    P.peer = peer;
+    peer.on('open', () => {
+      if (P.peer !== peer) return;
+      P.ready = true;
+      P.retry = 0;
+      resolvePresenceWaiters(true);
+      if (isTogetherModalOpen()) {
+        if (state.togetherFriends.length) refreshPresence(true);
+        else { const dlg = $('#tgDialog'); if (dlg) dlg.dataset.sig = ''; renderTogetherModal(); }
+      }
+    });
+    peer.on('connection', (conn) => {
+      if (P.peer !== peer) { try { conn.close(); } catch { /* ignore */ } return; }
+      P.conns.add(conn);
+      conn.on('data', (msg) => { if (P.peer === peer) handlePresenceData(msg, conn); });
+      conn.on('close', () => P.conns.delete(conn));
+      conn.on('error', () => P.conns.delete(conn));
+    });
+    peer.on('error', (err) => {
+      if (P.peer !== peer) return;
+      P.ready = false;
+      resolvePresenceWaiters(false);
+      P.retry += 1;
+      // 在线身份 ID 是好友识别你的依据，绝不能因为一次连接冲突就换掉；
+      // unavailable-id 通常只是旧连接还没从信令服务器释放（重载/短暂断网），等待后按原 ID 重试即可。
+      const conflict = !!(err && err.type === 'unavailable-id');
+      if (conflict) schedulePresenceRetry(Math.min(3000 + P.retry * 1200, 12000));
+      else schedulePresenceRetry(P.retry < 4 ? 9000 : 30000);
+    });
+    peer.on('disconnected', () => {
+      if (P.peer !== peer) return;
+      P.ready = false;
+      try { peer.reconnect(); } catch { /* ignore */ }
+    });
+  }
+  function startPresence() {
+    const P = state.presence;
+    if (P.started || typeof window.Peer !== 'function' || !state.profile.id) return;
+    P.started = true;
+    P.retry = 0;
+    // 稍等启动流程完成后注册在线身份，避免和首屏加载抢资源
+    clearTimeout(P.retryTimer);
+    P.retryTimer = setTimeout(() => { if (P.started) spawnPresencePeer(); }, 900);
+  }
+  function handlePresenceData(msg, conn) {
+    if (!msg || typeof msg !== 'object') return;
+    const me = publicProfile();
+    if (msg.t === 'ping') {
+      try { conn.send({ t: 'pong', profile: me }); } catch { /* ignore */ }
+      return;
+    }
+    if (msg.t === 'invite') {
+      const from = cleanFriend(msg.from) || { id: '', name: sanitizeProfileName(msg.from && msg.from.name) || '好友' };
+      if (from.id && from.id === me.id) return;
+      try { conn.send({ t: 'invite-ack', from: me }); } catch { /* ignore */ }
+      const room = String(msg.room || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (room.length !== 6) return;
+      state.togetherInvite = { from, room, at: Date.now() };
+      const T = state.together;
+      const suffix = T.role ? '（退出当前房间后可加入）' : '';
+      toast(`${from.name} 邀请你一起听${suffix}`, 'info', { text: '查看', fn: () => openTogetherModal() }, 7000);
+      if (isTogetherModalOpen()) {
+        const dlg = $('#tgDialog');
+        if (dlg) dlg.dataset.sig = '';
+        renderTogetherModal();
+      }
+    }
+  }
+  // 复用一个临时拨号 Peer：检测在线 / 发送邀请时不必每次都重新向信令服务器注册，首次之后基本都是秒连
+  function getProbePeer(timeoutMs = 6000) {
+    const P = state.presence;
+    if (P.dialer && P.dialer.open && !P.dialer.destroyed) return Promise.resolve(P.dialer);
+    if (P.dialerPromise) return P.dialerPromise;
+    if (typeof window.Peer !== 'function') return Promise.resolve(null);
+    P.dialerPromise = new Promise((resolve) => {
+      let done = false;
+      let timer = 0;
+      const finish = (peer) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (!peer) P.dialerPromise = null;
+        resolve(peer);
+      };
+      timer = setTimeout(() => finish(null), timeoutMs);
+      let peer;
+      try { peer = new window.Peer(undefined, iceOptions()); } catch { finish(null); return; }
+      P.dialer = peer;
+      peer.on('open', () => {
+        if (P.dialer !== peer) { finish(null); return; }
+        P.dialerPromise = null;
+        finish(peer);
+      });
+      peer.on('error', () => {
+        if (P.dialer === peer) { P.dialer = null; P.dialerPromise = null; }
+        try { peer.destroy(); } catch { /* ignore */ }
+        finish(null);
+      });
+      peer.on('disconnected', () => {
+        if (P.dialer !== peer) return;
+        try { peer.reconnect(); } catch { /* ignore */ }
+      });
+      peer.on('close', () => {
+        if (P.dialer === peer) { P.dialer = null; P.dialerPromise = null; }
+      });
+    });
+    return P.dialerPromise;
+  }
+  function presenceProbe(friend, msg, timeoutMs = 6000) {
+    return new Promise((resolve) => {
+      if (typeof window.Peer !== 'function' || !friend || !friend.id) { resolve({ online: false }); return; }
+      if (friend.id === state.profile.id) { resolve({ online: false }); return; }
+      const payload = msg || { t: 'ping', from: publicProfile() };
+      let done = false;
+      let conn = null;
+      let timer = 0;
+      const finish = (res) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        try { if (conn) conn.close(); } catch { /* ignore */ }
+        resolve(res || { online: false });
+      };
+      timer = setTimeout(() => finish({ online: false, timeout: true }), timeoutMs);
+      getProbePeer(Math.min(timeoutMs, 6000)).then((peer) => {
+        if (done) return;
+        if (!peer) { finish({ online: false, error: 'dialer' }); return; }
+        try {
+          conn = peer.connect(presencePeerId(friend.id), { reliable: true });
+          conn.on('open', () => { try { conn.send(payload); } catch { /* ignore */ } });
+          conn.on('data', (m) => {
+            if (!m || typeof m !== 'object') return;
+            if (payload.t === 'ping' && m.t === 'pong') finish({ online: true, profile: m.profile || null });
+            else if (payload.t === 'invite' && (m.t === 'invite-ack' || m.t === 'pong')) finish({ online: true, profile: m.from || m.profile || null, delivered: true });
+          });
+          conn.on('error', () => finish({ online: false }));
+          conn.on('close', () => { /* wait for timeout or earlier result */ });
+        } catch { finish({ online: false }); }
+      });
+    });
+  }
+  async function refreshPresence(force) {
+    const P = state.presence;
+    const list = state.togetherFriends.slice(0, 16);
+    if (P.checking) return;
+    if (!list.length) { P.checkedAt = Date.now(); return; }
+    if (!force && Date.now() - (P.checkedAt || 0) < 15000) return;
+    P.checking = true;
+    if (isTogetherModalOpen()) {
+      const dlg = $('#tgDialog');
+      if (dlg) dlg.dataset.sig = '';
+      renderTogetherModal();
+    }
+    try {
+      // 自己的在线身份还没注册好时先等一会儿（PeerJS 公共信令在刚启动/重载后可能需要几秒），避免把好友误判成离线
+      if (P.started && !(P.ready && P.peer && P.peer.open && !P.peer.destroyed)) {
+        await waitPresenceReady(6500);
+      }
+      const results = [];
+      let cursor = 0;
+      const lane = async () => {
+        while (cursor < list.length) {
+          const f = list[cursor++];
+          if (f.id === state.profile.id) { results.push({ id: f.id, res: { online: false } }); continue; }
+          const res = await presenceProbe(f, { t: 'ping', from: publicProfile() }, 6000);
+          results.push({ id: f.id, res });
+        }
+      };
+      await Promise.all([lane(), lane(), lane()]);
+      const next = {};
+      const now = Date.now();
+      for (const item of results) {
+        next[item.id] = {
+          online: !!(item.res && item.res.online),
+          at: now,
+          name: (item.res && item.res.profile && sanitizeProfileName(item.res.profile.name)) || '',
+        };
+      }
+      P.online = next;
+      P.checkedAt = now;
+    } finally {
+      P.checking = false;
+      if (isTogetherModalOpen()) {
+        const dlg = $('#tgDialog');
+        if (dlg) dlg.dataset.sig = '';
+        renderTogetherModal();
+      }
+    }
+  }
+  function cleanFriend(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const id = String(raw.id || '').trim().slice(0, 48);
+    if (!/^[A-Za-z0-9_-]{6,48}$/.test(id)) return null;
+    if (id === state.profile.id) return null;
+    const name = sanitizeProfileName(raw.name) || '好友';
+    return { id, name };
+  }
+  let tgFriendsSaveTimer = 0;
+  function persistTogetherFriends() {
+    clearTimeout(tgFriendsSaveTimer);
+    tgFriendsSaveTimer = setTimeout(() => {
+      state.settings.togetherFriends = state.togetherFriends.slice(0, 20);
+      persistSettings({ togetherFriends: state.settings.togetherFriends }).catch(() => {});
+    }, 140);
+  }
+  function rememberTogetherFriend(raw, touch) {
+    const f = cleanFriend(raw);
+    if (!f) return;
+    const list = state.togetherFriends.slice();
+    const i = list.findIndex((x) => x.id === f.id);
+    if (i >= 0) {
+      const changed = list[i].name !== f.name;
+      if (!changed && !touch) return;
+      list[i] = { ...list[i], name: f.name, lastAt: touch ? Date.now() : (list[i].lastAt || Date.now()) };
+    } else {
+      list.unshift({ ...f, lastAt: Date.now() });
+    }
+    list.sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
+    state.togetherFriends = list.slice(0, 20);
+    if (f.name && state.presence.online[f.id]) state.presence.online[f.id].name = f.name;
+    persistTogetherFriends();
+    if (isTogetherModalOpen()) {
+      const dlg = $('#tgDialog');
+      if (dlg) dlg.dataset.sig = '';
+      renderTogetherModal();
+    }
+  }
+  function tgRelTime(ts) {
+    const d = Math.max(0, Date.now() - (Number(ts) || 0));
+    if (d < 60000) return '刚刚';
+    if (d < 3600000) return `${Math.floor(d / 60000)} 分钟前`;
+    if (d < 86400000) return `${Math.floor(d / 3600000)} 小时前`;
+    if (d < 86400000 * 30) return `${Math.floor(d / 86400000)} 天前`;
+    return '很久以前';
+  }
+  function tgMeStrip() {
+    const me = publicProfile();
+    const name = sanitizeProfileName(me.name) || '未命名听众';
+    return `<div class="tg-me">
+      <span class="tg-avatar" aria-hidden="true">${U.esc(profileInitial(name))}</span>
+      <div class="tg-me-main"><b>${U.esc(name)}</b><small>你的昵称 · 好友会在邀请里看到</small></div>
+      <button class="tg-me-edit" id="tgRename" type="button" title="修改昵称">${icon('sparkle')}<span>改名</span></button>
+    </div>`;
+  }
+  function tgFriendsSig() {
+    const P = state.presence;
+    const T = state.together;
+    return [
+      state.profile.name || '',
+      P.checking ? 1 : 0,
+      P.inviting || '',
+      T.role || '',
+      T.connected ? 1 : 0,
+      state.togetherFriends.map((f) => `${f.id}:${P.online[f.id] ? (P.online[f.id].online ? 1 : 0) : '?'}:${P.online[f.id] && P.online[f.id].name ? P.online[f.id].name : ''}`).join(','),
+    ].join('|');
+  }
+  function tgFriendsBlock() {
+    const list = state.togetherFriends || [];
+    const P = state.presence;
+    const T = state.together;
+    let rows = '';
+    if (!list.length) {
+      rows = `<div class="tg-recent-empty">${icon('cupPhone')}<span>还没有一起听记录。和好友完成一次一起听后，会出现在这里，下次可以一键邀请。</span></div>`;
+    } else {
+      rows = list.map((f) => {
+        const st = P.online[f.id];
+        const known = !!st;
+        const online = !!(st && st.online);
+        const showName = sanitizeProfileName((st && st.name) || f.name) || '好友';
+        const checking = !!P.checking;
+        const inviting = P.inviting === f.id;
+        let disabled = false;
+        let label = '邀请';
+        let tip = '发送一起听邀请';
+        if (inviting) { disabled = true; label = '邀请中'; }
+        else if (T.role === 'guest') { disabled = true; tip = '先退出当前房间，再邀请好友一起听'; }
+        else if (T.role === 'host' && T.connected) { disabled = true; tip = '房间已有好友，先关闭当前房间再邀请'; }
+        else if (checking) { disabled = true; label = '检测中'; tip = '正在检测对方是否在线'; }
+        else if (!online) { disabled = true; label = '离线'; tip = '对方当前不在线，无法发送邀请'; }
+        else if (P.inviting) { disabled = true; tip = '正在发送另一个邀请'; }
+        const sub = inviting
+          ? '正在发送邀请…'
+          : checking
+            ? '正在检测在线状态…'
+            : known
+              ? (online ? `在线 · 上次一起听 ${tgRelTime(f.lastAt)}` : `离线 · 上次一起听 ${tgRelTime(f.lastAt)}`)
+              : `上次一起听 ${tgRelTime(f.lastAt)}`;
+        return `<div class="tg-friend${online ? ' is-online' : ''}${disabled && !online ? ' is-off' : ''}" data-fid="${U.esc(f.id)}">
+          <span class="tg-avatar" aria-hidden="true">${U.esc(profileInitial(showName))}<i class="tg-presence-dot" aria-hidden="true"></i></span>
+          <div class="tg-friend-main"><b>${U.esc(showName)}</b><small>${U.esc(sub)}</small></div>
+          <button class="tg-friend-btn" type="button" data-invite-fid="${U.esc(f.id)}" ${disabled ? 'disabled' : ''} title="${U.esc(tip)}">
+            ${inviting ? `${icon('loader', 'spin')}<span>${label}</span>` : `<span>${label}</span>`}
+          </button>
+        </div>`;
+      }).join('');
+    }
+    return `<div class="tg-block tg-recent">
+      <div class="tg-block-title tg-recent-head">
+        <span class="tg-recent-title">${icon('history')}<span>以前一起听过</span></span>
+        <button class="tg-recent-refresh${P.checking ? ' is-busy' : ''}" id="tgRefreshPresence" type="button" title="重新检测好友在线状态" ${P.checking ? 'disabled' : ''}>${icon('retry')}<span>刷新</span></button>
+      </div>
+      <div class="tg-recent-list">${rows}</div>
+      <div class="tg-recent-tip">只有对方也在线（打开着 Fairy Music）时才能发送邀请；点击在线好友的「邀请」即可一键邀请进入你的一起听房间。</div>
+    </div>`;
+  }
+  function waitPeerOpen(peer, ms = 6000) {
+    return new Promise((resolve) => {
+      if (!peer) { resolve(false); return; }
+      if (peer.open && !peer.destroyed) { resolve(true); return; }
+      let done = false;
+      const finish = (ok) => {
+        if (done) return;
+        done = true;
+        clearInterval(tick);
+        clearTimeout(to);
+        resolve(ok);
+      };
+      const tick = setInterval(() => {
+        if (peer.open && !peer.destroyed) finish(true);
+        else if (peer.destroyed) finish(false);
+      }, 80);
+      const to = setTimeout(() => finish(!!(peer.open && !peer.destroyed)), ms);
+      try { peer.on('open', () => finish(true)); } catch { /* ignore */ }
+    });
+  }
+  async function togetherInviteFriend(friendId) {
+    const P = state.presence;
+    const T = state.together;
+    if (P.inviting) return;
+    const friend = state.togetherFriends.find((f) => f.id === friendId);
+    if (!friend) return;
+    if (T.role === 'guest') { toast('你正在和房主一起听，先退出当前房间再邀请好友', 'info', null, 2600); return; }
+    if (T.role === 'host' && T.connected) { toast('房间已有好友，先关闭当前房间再邀请', 'info', null, 2600); return; }
+    if (!sanitizeProfileName(state.profile.name)) { openProfileDialog({}); return; }
+    if (state.togetherInvite) state.togetherInvite = null;
+    P.inviting = friend.id;
+    const dlg = $('#tgDialog');
+    if (dlg) dlg.dataset.sig = '';
+    renderTogetherModal();
+    try {
+      if (T.role !== 'host' || !T.room || !T.peer) {
+        await togetherHostStart();
+        if (state.together.role !== 'host' || !state.together.room || !state.together.peer) {
+          const msg = state.together.status || '创建一起听房间失败，请稍后重试';
+          toast(msg, 'err', null, 3000);
+          return;
+        }
+      }
+      const ok = await waitPeerOpen(state.together.peer, 6500);
+      if (!ok) { toast('房间正在连接信令服务器，请稍后再点一次邀请', 'info', null, 3000); return; }
+      const room = state.together.room;
+      const res = await presenceProbe(friend, { t: 'invite', from: publicProfile(), room }, 9000);
+      const online = !!(res && res.online);
+      const showName = sanitizeProfileName((res.profile && res.profile.name) || friend.name) || '好友';
+      P.online[friend.id] = { online, at: Date.now(), name: online ? showName : '' };
+      if (online && res.delivered) {
+        toast(`已邀请「${showName}」加入一起听房间 ${room}`, 'ok', null, 3400);
+      } else if (online) {
+        toast(`已通知「${showName}」，但对方没有确认收到邀请`, 'info', null, 3000);
+      } else {
+        toast(`「${friend.name || '好友'}」当前不在线，无法发送邀请`, 'info', null, 2800);
+      }
+    } finally {
+      P.inviting = '';
+      const d2 = $('#tgDialog');
+      if (d2) d2.dataset.sig = '';
+      if (isTogetherModalOpen()) renderTogetherModal();
+    }
+  }
+
   /* ================================================================== v5.51：一起听（纸杯电话） */
   const TG_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   function tgRandomCode(n = 6) {
@@ -10373,6 +10966,7 @@
       position: currentPos(),
       duration: state.duration || 0,
       ts: Date.now(),
+      host: publicProfile(),
     };
   }
   function togetherSend(msg) {
@@ -10495,6 +11089,24 @@
       <span class="tg-now-live"><i></i>${state.together.role === 'host' ? '房主' : '房主直播'}</span>
     </div>`;
   }
+  function tgInviteBanner() {
+    const inv = state.togetherInvite;
+    if (!inv || !inv.room) return '';
+    if (Date.now() - (inv.at || 0) > 10 * 60 * 1000) { state.togetherInvite = null; return ''; }
+    const name = sanitizeProfileName(inv.from && inv.from.name) || '好友';
+    return `<div class="tg-invite" role="status">
+      <span class="tg-invite-ic">${icon('cupPhone')}</span>
+      <div class="tg-invite-tx"><b>${U.esc(name)} 邀请你一起听</b><small>房间码 ${U.esc(inv.room)}</small></div>
+      <div class="tg-invite-act">
+        <button class="tg-btn tg-btn-primary" id="tgInviteJoin" type="button">加入</button>
+        <button class="tg-invite-x" id="tgInviteDismiss" type="button">忽略</button>
+      </div>
+    </div>`;
+  }
+  function bindTgJoinInput() {
+    const inp = $('#tgJoinCode');
+    if (inp) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); togetherGuestJoin(inp.value); } });
+  }
   function renderTogetherModal() {
     const T = state.together;
     const body = $('#tgBody');
@@ -10502,10 +11114,18 @@
     if (!body || !dlg) return;
     let html = '';
     let sig = '';
+    const friendsSig = tgFriendsSig();
+    const meSig = sanitizeProfileName(state.profile.name) || '';
     if (!T.role) {
-      sig = `idle|${state.together.status || ''}|${state.together.statusType || ''}|${state.together.busy ? 1 : 0}`;
+      const inv = state.togetherInvite;
+      const invSig = inv ? `${inv.from && inv.from.id}:${inv.from && inv.from.name}:${inv.room}:${Math.floor((inv.at || 0) / 30000)}` : '';
+      sig = `idle|${state.together.status || ''}|${state.together.statusType || ''}|${state.together.busy ? 1 : 0}|${meSig}|${friendsSig}|${invSig}`;
       if (dlg.dataset.sig !== sig) {
-        html = `<p class="tg-lead">把纸杯电话递给好友：一方创建房间，另一方输入 6 位房间码，就能听到同一首歌。歌曲由房主的电脑实时传给你，房主有会员时，没有会员的好友也能一起听 VIP 歌曲。</p>
+        const oldInp = $('#tgJoinCode');
+        const keepVal = oldInp ? oldInp.value : '';
+        const keepFocus = !!(oldInp && document.activeElement === oldInp);
+        html = `${tgInviteBanner()}${tgMeStrip()}
+          <p class="tg-lead">把纸杯电话递给好友：一方创建房间，另一方输入 6 位房间码，就能听到同一首歌。歌曲由房主的电脑实时传给你，房主有会员时，没有会员的好友也能一起听 VIP 歌曲。</p>
           <div class="tg-block">
             <div class="tg-block-title">${icon('wave')}<span>我是房主 · 创建房间</span></div>
             <div class="tg-hint" style="margin-bottom:10px">你播放什么，房间里的好友就同步听到什么（支持拖动进度与切歌）。开启后会自动改用共享音频输出，独占直通会暂时关闭。</div>
@@ -10518,15 +11138,15 @@
               <button class="tg-btn tg-btn-primary" id="tgJoin" type="button">加入</button>
             </div>
           </div>
+          ${tgFriendsBlock()}
           <div class="tg-status${togetherStatusClass()}" id="tgStatus">${U.esc(state.together.status || '')}</div>`;
-        const firstOpen = !dlg.dataset.sig;
         dlg.dataset.sig = sig;
         body.innerHTML = html;
         hydrateIcons(body);
-        if (firstOpen) {
-          const inp = $('#tgJoinCode');
-          if (inp) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); togetherGuestJoin(inp.value); } });
-        }
+        bindTgJoinInput();
+        const newInp = $('#tgJoinCode');
+        if (newInp && keepVal) newInp.value = keepVal;
+        if (newInp && keepFocus) { try { newInp.focus(); newInp.setSelectionRange(newInp.value.length, newInp.value.length); } catch { /* ignore */ } }
       } else {
         const st = $('#tgStatus');
         if (st) { st.textContent = state.together.status || ''; st.className = `tg-status${togetherStatusClass()}`; }
@@ -10536,10 +11156,11 @@
       return;
     }
     if (T.role === 'host') {
-      sig = `host|${T.room}|${T.connected ? 1 : 0}|${state.current ? state.current.uid : ''}|${state.together.status || ''}|${state.together.statusType || ''}|${T.busy ? 1 : 0}`;
+      sig = `host|${T.room}|${T.connected ? 1 : 0}|${sanitizeProfileName(T.peerName)}|${state.current ? state.current.uid : ''}|${state.together.status || ''}|${state.together.statusType || ''}|${T.busy ? 1 : 0}|${meSig}|${friendsSig}`;
       if (dlg.dataset.sig === sig) return;
       dlg.dataset.sig = sig;
-      html = `<p class="tg-lead">房间已开启。把下面的 6 位房间码告诉好友，让 TA 在「一起听」里输入加入。</p>
+      const peerName = sanitizeProfileName(T.peerName);
+      html = `${tgMeStrip()}<p class="tg-lead">房间已开启。把下面的 6 位房间码告诉好友，或直接在「以前一起听过」里一键邀请在线好友。</p>
         <div class="tg-block">
           <div class="tg-block-title">${icon('cupPhone')}<span>房间码</span></div>
           <div class="tg-code-row">
@@ -10547,10 +11168,11 @@
             <button class="tg-copy" id="tgCopy" type="button" title="复制房间码">${icon('copy')}</button>
           </div>
           ${T.connected
-            ? `<div class="tg-status ok" id="tgStatus">好友已加入，正在实时同步播放</div>`
-            : `<div class="tg-waiting"><span class="tg-pulse-dot"><i></i><i></i><i></i></span><span>等待好友输入房间码…</span></div>`}
+            ? `<div class="tg-status ok" id="tgStatus">${peerName ? `好友「${U.esc(peerName)}」已加入，正在实时同步播放` : '好友已加入，正在实时同步播放'}</div>`
+            : `<div class="tg-waiting"><span class="tg-pulse-dot"><i></i><i></i><i></i></span><span>等待好友输入房间码或接收邀请…</span></div>`}
         </div>
         <div style="margin-top:10px">${tgNowCard(state.current)}</div>
+        ${tgFriendsBlock()}
         <div class="tg-foot">
           <span class="tg-hint">播放、暂停、切歌、拖动进度都会实时同步给好友；好友也可以控制播放。退出即关闭房间。</span>
           <button class="tg-btn tg-btn-danger" id="tgLeave" type="button">关闭房间</button>
@@ -10560,15 +11182,17 @@
       return;
     }
     // guest
-    sig = `guest|${T.room}|${T.connected ? 1 : 0}|${state.current ? state.current.uid : ''}|${T.state ? T.state.playing ? 1 : 0 : -1}|${state.together.status || ''}|${state.together.statusType || ''}`;
+    sig = `guest|${T.room}|${T.connected ? 1 : 0}|${sanitizeProfileName(T.peerName)}|${state.current ? state.current.uid : ''}|${T.state ? T.state.playing ? 1 : 0 : -1}|${state.together.status || ''}|${state.together.statusType || ''}|${meSig}|${friendsSig}`;
     if (dlg.dataset.sig === sig) return;
     dlg.dataset.sig = sig;
-    html = `<p class="tg-lead">你正在通过纸杯电话听房主播放的歌。播放、暂停、切歌和进度条都可以由你控制，音乐会实时从房主那边传过来。</p>
+    const hostName = sanitizeProfileName(T.peerName);
+    html = `${tgMeStrip()}<p class="tg-lead">你正在通过纸杯电话听${hostName ? `「${U.esc(hostName)}」` : '房主'}播放的歌。播放、暂停、切歌和进度条都可以由你控制，音乐会实时从房主那边传过来。</p>
       <div class="tg-block">
         <div class="tg-block-title">${icon('cupPhone')}<span>房间 ${U.esc(T.room)}</span></div>
         <div class="tg-status${T.connected ? ' ok' : ''}" id="tgStatus">${T.connected ? (state.together.status || '已连接房主，正在同步播放') : (state.together.status || '正在连接房主…')}</div>
       </div>
       <div style="margin-top:10px">${tgNowCard(state.current)}</div>
+      ${tgFriendsBlock()}
       <div class="tg-foot">
         <span class="tg-hint">听到的声音来自房主实时传过来的音频流，音量跟随本机音量滑杆。</span>
         <button class="tg-btn tg-btn-danger" id="tgLeave" type="button">退出一起听</button>
@@ -10585,12 +11209,23 @@
     layer.classList.add('open');
     layer.setAttribute('aria-hidden', 'false');
     updateTogetherChrome();
+    const P = state.presence;
+    if (state.togetherFriends.length) {
+      if (!P.checkedAt || Date.now() - P.checkedAt > 15000) refreshPresence(false);
+      clearInterval(P.pollTimer);
+      P.pollTimer = setInterval(() => {
+        if (!isTogetherModalOpen()) { clearInterval(P.pollTimer); P.pollTimer = 0; return; }
+        if (state.togetherFriends.length && !P.checking && !P.inviting) refreshPresence(true);
+      }, 25000);
+    }
   }
   function closeTogetherModal() {
     const layer = $('#togetherLayer');
     if (!layer) return;
     layer.classList.remove('open');
     layer.setAttribute('aria-hidden', 'true');
+    clearInterval(state.presence.pollTimer);
+    state.presence.pollTimer = 0;
   }
   function tgResetState(keepModalStatus) {
     const T = state.together;
@@ -10605,7 +11240,7 @@
     if (T.audio) {
       try { T.audio.pause(); T.audio.srcObject = null; } catch { /* ignore */ }
     }
-    state.together = { role: '', room: '', peer: null, conn: null, call: null, audio: T.audio || null, silentCtx: null, state: null, recvAt: 0, status: st.status, statusType: st.statusType, connected: false, tick: 0, broadcast: 0, busy: false };
+    state.together = { role: '', room: '', peer: null, conn: null, call: null, audio: T.audio || null, silentCtx: null, state: null, recvAt: 0, status: st.status, statusType: st.statusType, connected: false, tick: 0, broadcast: 0, busy: false, peerName: '' };
     try { Engine.captureStream(false); } catch { /* ignore */ }
     updateTogetherChrome();
   }
@@ -10660,9 +11295,12 @@
     conn.on('open', () => {
       if (state.together.role !== 'host' || state.together.conn !== conn) return;
       T.connected = true;
+      T.peerName = '';
       T.status = '';
       T.statusType = '';
       updateTogetherChrome();
+      const payload = { t: 'welcome', host: publicProfile(), state: tgSnapshot() };
+      try { conn.send(payload); } catch { /* ignore */ }
       try { conn.send({ t: 'state', state: tgSnapshot() }); } catch { /* ignore */ }
       renderTogetherModal();
       toast('好友已加入一起听房间', 'ok', null, 2400);
@@ -10670,11 +11308,21 @@
     conn.on('data', (msg) => {
       if (!msg || typeof msg !== 'object') return;
       if (msg.t === 'cmd') tgHostCommand(msg);
+      else if (msg.t === 'hello') {
+        const f = cleanFriend(msg.from);
+        if (f) {
+          T.peerName = f.name;
+          rememberTogetherFriend(f, true);
+          updateTogetherChrome();
+          renderTogetherModal();
+        }
+      }
     });
     conn.on('close', () => {
       if (state.together.conn !== conn) return;
       T.conn = null;
       T.connected = false;
+      T.peerName = '';
       T.status = '好友已离开房间，等待重新加入…';
       T.statusType = '';
       updateTogetherChrome();
@@ -10782,6 +11430,13 @@
     const changed = song ? String(song.uid) !== String(prevUid) : !!state.current;
     T.state = ts;
     T.recvAt = Date.now();
+    if (ts.host) {
+      const hf = cleanFriend(ts.host);
+      if (hf) {
+        if (T.peerName !== hf.name) T.peerName = hf.name;
+        rememberTogetherFriend(hf, false);
+      }
+    }
     if (!T.connected) {
       T.connected = true;
       T.status = '';
@@ -10842,6 +11497,16 @@
   }
   function tgGuestOnData(msg, conn) {
     if (!msg || typeof msg !== 'object') return;
+    if (msg.t === 'welcome') {
+      const hf = cleanFriend(msg.host);
+      if (hf) {
+        state.together.peerName = hf.name;
+        rememberTogetherFriend(hf, true);
+        updateTogetherChrome();
+      }
+      if (msg.state) applyTogetherState(msg.state);
+      return;
+    }
     if (msg.t === 'state') {
       applyTogetherState(msg.state);
       return;
@@ -10916,7 +11581,9 @@
       T.state = null;
       T.recvAt = 0;
       T.connected = false;
+      T.peerName = '';
       T.busy = false;
+      state.togetherInvite = null;
       T.status = '';
       T.statusType = '';
       const hostId = `fairylisten-v1-${code}`;
@@ -10929,6 +11596,7 @@
             if (state.together.role !== 'guest' || state.together.conn !== conn) return;
             state.together.connected = true;
             state.together.status = '';
+            try { conn.send({ t: 'hello', from: publicProfile() }); } catch { /* ignore */ }
             updateTogetherChrome();
             renderTogetherModal();
             toast('已连接房主，正在接收音乐', 'ok', null, 2200);
@@ -12241,7 +12909,12 @@
       $('#tgX')?.addEventListener('click', closeTogetherModal);
       $('#tgBackdrop')?.addEventListener('click', closeTogetherModal);
       $('#togetherLayer')?.addEventListener('click', (e) => {
-        const t = e.target.closest('#tgCreate, #tgJoin, #tgLeave, #tgCopy');
+        const fr = e.target.closest('[data-invite-fid]');
+        if (fr) {
+          if (!fr.disabled) togetherInviteFriend(fr.dataset.inviteFid);
+          return;
+        }
+        const t = e.target.closest('#tgCreate, #tgJoin, #tgLeave, #tgCopy, #tgRename, #tgRefreshPresence, #tgInviteJoin, #tgInviteDismiss');
         if (!t) return;
         if (t.id === 'tgCreate') { togetherHostStart(); return; }
         if (t.id === 'tgJoin') {
@@ -12250,6 +12923,26 @@
           return;
         }
         if (t.id === 'tgLeave') { togetherLeave(false); return; }
+        if (t.id === 'tgRename') { openProfileDialog({}); return; }
+        if (t.id === 'tgRefreshPresence') { refreshPresence(true); return; }
+        if (t.id === 'tgInviteDismiss') {
+          state.togetherInvite = null;
+          const dlg = $('#tgDialog');
+          if (dlg) dlg.dataset.sig = '';
+          renderTogetherModal();
+          return;
+        }
+        if (t.id === 'tgInviteJoin') {
+          const inv = state.togetherInvite;
+          if (!inv || !inv.room) return;
+          if (state.together.role) {
+            toast('你正在一起听房间里，先关闭当前房间再加入新邀请', 'info', null, 2800);
+            return;
+          }
+          state.togetherInvite = null;
+          togetherGuestJoin(inv.room);
+          return;
+        }
         if (t.id === 'tgCopy') {
           const code = state.together.room || '';
           if (!code) return;
@@ -12260,6 +12953,12 @@
     // v5.51：Esc 关闭最上层弹窗（封面查看 / 一起听）
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
+      const pf = $('#profileLayer');
+      if (pf) {
+        const canCancel = !!pf.querySelector('#pfCancel');
+        if (canCancel) { e.stopPropagation(); e.preventDefault(); closeProfileDialog(); }
+        return;
+      }
       if (state.coverViewer.open) { e.stopPropagation(); coverViewerClose(); return; }
       const tl = $('#togetherLayer');
       if (tl && tl.classList.contains('open')) { e.stopPropagation(); closeTogetherModal(); }
@@ -13415,6 +14114,19 @@
       console.error('db load failed', err);
     }
 
+    // v5.52：本机一起听昵称身份与历史一起听好友
+    state.profile.id = String(state.settings.profileId || '');
+    state.profile.name = sanitizeProfileName(state.settings.profileName || '');
+    state.settings.togetherFriends = Array.isArray(state.settings.togetherFriends) ? state.settings.togetherFriends : [];
+    state.togetherFriends = state.settings.togetherFriends
+      .slice(0, 20)
+      .map((f) => {
+        const c = cleanFriend(f);
+        return c ? { ...c, lastAt: Number(f.lastAt) || Date.now() } : null;
+      })
+      .filter(Boolean);
+    ensureProfile();
+
     // v5.21：平台「我的音乐」歌单视图（网格 / 列表）持久化
     state.myView = state.settings && state.settings.myView === 'list' ? 'list' : 'grid';
 
@@ -13579,8 +14291,17 @@
       });
     }
     if (window.FairyPlugins && typeof window.FairyPlugins.boot === 'function') window.FairyPlugins.boot();
-    // v5.39：首次安装 / 首次启动时的功能指引（可跳过）
-    if (!state.settings.onboardingDone) setTimeout(openOnboarding, 640);
+    // v5.52：注册一起听在线身份（用于好友在线检测与一键邀请）
+    startPresence();
+    // v5.52：每个账号第一次打开软件时先给自己起名（可随机），再进入功能指引
+    if (!sanitizeProfileName(state.profile.name)) {
+      setTimeout(() => {
+        openProfileDialog({
+          first: true,
+          after: () => { if (!state.settings.onboardingDone) setTimeout(openOnboarding, 260); },
+        });
+      }, 560);
+    } else if (!state.settings.onboardingDone) setTimeout(openOnboarding, 640);
   }
 
   /* ------------------------------------------------------------------ v5.39：首次启动功能指引 */
@@ -13593,6 +14314,7 @@
       { ico: 'lyrics', title: '沉浸歌词页', desc: '点开封面进入沉浸播放：背景随封面配色渲染并保持朦胧，当前歌词放大，其余歌词缩小，支持逐字歌词、罗马音注音与翻译。', tips: ['展开右侧工具栏可调节字号、翻译、注音与单行 / 多行', '桌面歌词支持锁定、颜色、字体与透明度调节'] },
       { ico: 'folder', title: '本地音乐与母带格式', desc: '扫描本地音乐文件夹，自动匹配缺失的封面和歌词；除 MP3 / FLAC / WAV 外，还支持 DSD、APE、WV、AIFF 等母带格式播放。', tips: ['母带格式首次播放会自动解码为无损缓存，之后秒播', '支持扫描封面、匹配歌词，以及哔哩哔哩 AI 歌词回退'] },
       { ico: 'volume', title: '插件与桌面悬浮小组件', desc: '「设置 → 插件」里可以自由启用插件，例如黑胶唱盘、歌词呼吸、Poweramp 主题皮肤与桌面悬浮小组件。', tips: ['开启「桌面悬浮小组件」后，收进托盘时桌面会出现播放控制条', '可在小组件上切歌、播放/暂停、收藏、调音量与返回主界面'] },
+      { ico: 'cupPhone', title: '一起听 · 纸杯电话', desc: '在歌词页点纸杯电话就能创建或加入一起听房间，跨平台同步听歌；房主有 VIP 时，没有会员的好友也能一起听 VIP 歌曲。', tips: ['第一次打开软件时给自己起个昵称（也可以随机），好友会在邀请里认出你', '弹窗底部「以前一起听过」会记住一起听过的好友，对方在线时点「邀请」即可一键发送', '随时可以在「一起听」弹窗里点「改名」调整昵称'] },
     ];
     const layer = document.createElement('div');
     layer.className = 'ob-layer';
