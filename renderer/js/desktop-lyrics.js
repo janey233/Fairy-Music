@@ -59,6 +59,12 @@
     colorMode: 'cover',
     color: '#ffffff',
     kVals: [],
+    // v5.39.1：本地逐字动画锚点（由桌面歌词悬浮窗自己的 rAF 推进）
+    anchorP: 0,
+    anchorAt: 0,
+    lineDur: 4,
+    animRaf: 0,
+    animPaintAt: 0,
   };
 
   function esc(v) {
@@ -93,7 +99,7 @@
     for (const c of S.chars) c.style.setProperty('--k', '0');
   }
 
-  function applyProgress(p) {
+  function paintProgress(p) {
     S.progress = Math.max(0, Math.min(1, Number(p) || 0));
     const n = S.chars.length;
     if (!n) return;
@@ -102,12 +108,57 @@
       const local = pos - i;
       // 最后一个字在行尾补齐：进度接近 1 时整行完全点亮
       const v = S.progress >= 0.999 ? 1 : Math.max(0, Math.min(1, local));
-      const q = Math.round(v * 100) / 100;
+      const q = Math.round(v * 200) / 200;
       if (q !== S.kVals[i]) {
         S.kVals[i] = q;
-        S.chars[i].style.setProperty('--k', q.toFixed(2));
+        S.chars[i].style.setProperty('--k', q.toFixed(3));
       }
     }
+  }
+
+  /* v5.39.1：逐字动画改由桌面歌词悬浮窗自己驱动。
+     主窗口只在切行 / 播放暂停 / 拖动进度 / 改设置时发来一份快照（progress + lineDur + playing），
+     悬浮窗用 requestAnimationFrame 在本地按「起播进度 + 经过时间 ÷ 行时长」连续插值；
+     不再依赖主窗口的 rAF 或 50ms 一次的 IPC 进度包 —— 主窗口最小化、收进托盘或关掉歌词页时动画都不会卡住。 */
+  function stopAnim() {
+    if (S.animRaf) cancelAnimationFrame(S.animRaf);
+    S.animRaf = 0;
+  }
+
+  function scheduleAnim() {
+    if (S.animRaf || !S.playing || document.hidden || !S.chars.length || !S.karaoke) return;
+    if (S.anchorP >= 1) return;
+    S.animPaintAt = 0;
+    S.animRaf = requestAnimationFrame(animTick);
+  }
+
+  function animTick(ts) {
+    S.animRaf = 0;
+    if (!S.playing || document.hidden || !S.chars.length || !S.karaoke) return;
+    const now = typeof ts === 'number' ? ts : performance.now();
+    const elapsed = Math.max(0, now - S.anchorAt) / 1000;
+    const p = S.anchorP + elapsed / S.lineDur;
+    if (!S.animPaintAt || now - S.animPaintAt >= 30) {
+      S.animPaintAt = now;
+      paintProgress(p);
+    }
+    if (p < 1) S.animRaf = requestAnimationFrame(animTick);
+  }
+
+  function anchorProgress(p, dur) {
+    const v = Math.max(0, Math.min(1, Number(p) || 0));
+    const d = Number(dur);
+    if (Number.isFinite(d) && d > 0.05) S.lineDur = d;
+    S.anchorP = v;
+    S.anchorAt = performance.now();
+    stopAnim();
+    paintProgress(v);
+    scheduleAnim();
+  }
+
+  /* 兼容旧版主窗口仍走 dl:progress 通道的情况：只作为一次重新对齐 */
+  function applyProgress(p) {
+    anchorProgress(p);
   }
 
   /* v5.36：桌面歌词文字颜色（cover 跟随封面主题色 / custom 使用用户自定义颜色） */
@@ -372,7 +423,9 @@
   }
 
   function setPlayIcon(playing) {
-    S.playing = !!playing;
+    const next = !!playing;
+    if (!next && S.playing) stopAnim();
+    S.playing = next;
     elPlay.innerHTML = window.icon(playing ? 'pause' : 'play');
     elPlay.title = playing ? '暂停' : '播放';
   }
@@ -427,6 +480,7 @@
     if (karaoke !== S.karaoke) {
       S.karaoke = karaoke;
       dl.classList.toggle('is-flat-karaoke', karaoke);
+      if (!karaoke) stopAnim();
     }
     const showTrans = p.trans !== false;
     const line = p.hasSong ? p.line : null;
@@ -462,7 +516,9 @@
       collectChars();
       needFit = true;
     }
-    applyProgress(line ? p.progress : 0);
+    if (!line) stopAnim();
+    // p.lineDur 为主窗口当前行时长（秒），桌面歌词据此在本地连续推进；播放中重复快照也会按最新实时进度重新对齐
+    anchorProgress(line ? p.progress : 0, line ? p.lineDur : 0);
     if (needFit) scheduleFit();
   }
 
@@ -524,4 +580,8 @@
     api.ready();
     setTimeout(() => api.ready(), 160);
   }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopAnim();
+    else scheduleAnim();
+  });
 })();

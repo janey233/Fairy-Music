@@ -4112,12 +4112,11 @@
     }
   }
 
-  /* 播放页打开时用 rAF 平滑推进当前行的逐字点亮进度（按行时长均分到每个字） */
-  function lyricProgressValue() {
+  /* 当前行从开始到下一行的时长（秒），供播放页与桌面歌词的逐字进度共用 */
+  function lyricLineDur() {
     const lines = state.lyricLines;
     const i = state.lyricIndex;
     if (!lines.length || i < 0 || !lines[i]) return 0;
-    const t = currentPos();
     const start = lines[i].t;
     let dur = lines[i + 1] ? lines[i + 1].t - start : 0;
     if (!(dur > 0.05)) {
@@ -4125,6 +4124,17 @@
     } else if (state.duration > 0 && dur > 14) {
       dur = 14; // 间奏很长时，让整行缓慢点亮而不是瞬间完成
     }
+    return dur;
+  }
+
+  /* 播放页打开时用 rAF 平滑推进当前行的逐字点亮进度（按行时长均分到每个字） */
+  function lyricProgressValue() {
+    const lines = state.lyricLines;
+    const i = state.lyricIndex;
+    if (!lines.length || i < 0 || !lines[i]) return 0;
+    const start = lines[i].t;
+    const dur = lyricLineDur();
+    const t = currentPos();
     return Math.max(0, Math.min(1, (t - start) / dur));
   }
 
@@ -4133,7 +4143,6 @@
      逐字点亮按 32ms 节拍已经足够跟手，高刷屏上不必每帧回调。 */
   const LYRIC_TICK_MS = 32;
   let lyricTickAt = 0;
-  let dlProgAt = 0;
 
   function lyricTick(ts) {
     state.lyricRaf = 0;
@@ -4148,11 +4157,7 @@
     state.lyricRaf = requestAnimationFrame(lyricTick);
     const p = lyricProgressValue();
     if (state.lyricView) state.lyricView.setProgress(p);
-    // 桌面歌词只走轻量进度通道（一个 0–1 数字），不整份序列化歌词与注音再发 IPC
-    if (state.settings.desktopLyric && api.desktopLyric && api.desktopLyric.progress && now - dlProgAt >= 50) {
-      dlProgAt = now;
-      try { api.desktopLyric.progress(p); } catch { /* ignore */ }
-    }
+    // v5.39.1：桌面歌词改由自己的悬浮窗按「行时长 + 起播进度」本地插值推进，不再依赖主窗口的 rAF / 进度 IPC
   }
 
   function startLyricTick() {
@@ -7237,6 +7242,8 @@
       prev: i > 0 && lines[i - 1] ? lines[i - 1].text : '',
       next: i >= 0 && lines[i + 1] ? lines[i + 1].text : lines.length && i < 0 ? lines[0].text : '',
       progress: line ? lyricProgressValue() : 0,
+      // v5.39.1：当前行时长（秒）→ 桌面歌词自己的悬浮窗据此本地推进逐字动画，主窗口最小化 / 进托盘 / 关闭歌词页都不会卡住
+      lineDur: line ? lyricLineDur() : 0,
     };
   }
 
