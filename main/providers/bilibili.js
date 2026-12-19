@@ -191,8 +191,104 @@ async function resolveUrl(song, opts = {}) {
   };
 }
 
-async function lyric() {
-  return { lrc: '', tlyric: '' };
+/**
+ * v5.38：读取哔哩哔哩自身的字幕（优先 AI 字幕 ai-zh / ai-en）并转换为 LRC。
+ * 需要登录 Cookie（SESSDATA）B 站才会下发 AI 字幕；未登录或视频无字幕时返回空，由主进程按歌名到音乐平台回退匹配。
+ * 返回的 title / owner 供上层提取歌名。
+ */
+function subtitleToLrc(items) {
+  const arr = (Array.isArray(items) ? items : [])
+    .map((x) => ({
+      from: Math.max(0, Number(x && x.from) || 0),
+      to: Math.max(0, Number(x && x.to) || 0),
+      content: String((x && (x.content || x.text)) || '').replace(/\r?\n+/g, ' ').trim(),
+    }))
+    .filter((x) => x.content)
+    .sort((a, b) => a.from - b.from);
+  if (!arr.length) return '';
+  const fmt = (sec) => {
+    const t = Math.max(0, sec);
+    const m = Math.floor(t / 60);
+    const s = Math.floor(t % 60);
+    const cs = Math.floor((t - Math.floor(t)) * 100);
+    return `[${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}]`;
+  };
+  const seen = new Set();
+  const lines = [];
+  for (const it of arr) {
+    const key = `${Math.round(it.from * 10)}|${it.content}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    lines.push(`${fmt(it.from)}${it.content}`);
+  }
+  return lines.join('\n');
+}
+
+function pickBiliSubtitle(subs) {
+  const list = (Array.isArray(subs) ? subs : []).filter((s) => s && s.subtitle_url);
+  if (!list.length) return null;
+  const pickBy = (re) => list.find((s) => re.test(String(s.lan || '')));
+  return (
+    pickBy(/^ai-zh$/i) ||
+    pickBy(/^ai[-_]?zh/i) ||
+    pickBy(/^zh(-Hans|-CN|-TW|-HK)?$/i) ||
+    pickBy(/^ai[-_]/i) ||
+    pickBy(/^zh/i) ||
+    pickBy(/^en/i) ||
+    list[0]
+  );
+}
+
+async function lyric(song, opts = {}) {
+  const empty = { lrc: '', tlyric: '', source: '', subtitleLang: '', title: '', owner: '', subtitles: [] };
+  try {
+    const bvid = String((song && ((song.extra && (song.extra.bvid || song.id)) || song.id)) || '').trim();
+    if (!/^BV[0-9A-Za-z]+$/.test(bvid)) return empty;
+    const anon = await getCookie();
+    const userCookie = String(opts && opts.cookie ? opts.cookie : '');
+    let cookie = userCookie;
+    if (userCookie) {
+      if (!/buvid3=/.test(userCookie) && anon) cookie = `${userCookie}; ${anon}`;
+    } else {
+      cookie = anon;
+    }
+    const hdr = { ...HEADERS, ...(cookie ? { Cookie: cookie } : {}) };
+    let cid = song && song.extra && song.extra.cid;
+    let title = String((song && song.title) || '');
+    let owner = '';
+    if (!cid) {
+      const view = await json(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`, { headers: hdr });
+      const d = (view && view.data) || {};
+      cid = d.cid || (d.pages && d.pages[0] && d.pages[0].cid);
+      if (!title) title = String(d.title || '');
+      owner = String((d.owner && d.owner.name) || '');
+    }
+    if (!cid) return { ...empty, title, owner };
+    const p = await json(
+      `https://api.bilibili.com/x/player/v2?bvid=${encodeURIComponent(bvid)}&cid=${encodeURIComponent(cid)}`,
+      { headers: hdr }
+    );
+    const subs = (p && p.data && p.data.subtitle && Array.isArray(p.data.subtitle.subtitles)) ? p.data.subtitle.subtitles : [];
+    if (!subs.length) return { ...empty, title, owner, subtitles: [] };
+    const pick = pickBiliSubtitle(subs);
+    if (!pick || !pick.subtitle_url) return { ...empty, title, owner, subtitles: subs.map((s) => s.lan) };
+    let url = String(pick.subtitle_url);
+    if (url.startsWith('//')) url = 'https:' + url;
+    const doc = await json(url, { headers: hdr, timeout: 12000 });
+    const lrc = subtitleToLrc((doc && doc.body) || []);
+    if (!lrc) return { ...empty, title, owner, subtitles: subs.map((s) => s.lan) };
+    return {
+      lrc,
+      tlyric: '',
+      source: /^ai/i.test(String(pick.lan || '')) ? 'bilibili-ai' : 'bilibili-subtitle',
+      subtitleLang: String(pick.lan || ''),
+      title,
+      owner,
+      subtitles: subs.map((s) => s.lan),
+    };
+  } catch {
+    return empty;
+  }
 }
 
 /* ---------------- 每日推荐（首页推荐） / 心动电波（相关推荐连播） ---------------- */

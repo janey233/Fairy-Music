@@ -19,6 +19,9 @@ const annotator = require('./annotate');
 const formatPatch = require('./format-patch');
 const { PluginManager } = require('./plugins');
 const { Updater } = require('./updater');
+const { LocalLibrary } = require('./local-library');
+const lyricMatch = require('./lyric-match');
+const powerampSkin = require('./poweramp-skin');
 
 app.setAppUserModelId('com.sona.music');
 // v5.25：允许渲染层在后台低内存模式主动触发 V8 垃圾回收（window.gc）
@@ -65,6 +68,7 @@ let audioHost = null;
 let accounts = null;
 let plugins = null;
 let updater = null;
+let localLib = null;
 let coversDir = '';
 let glassEnabled = false;
 
@@ -731,6 +735,17 @@ async function bootstrap() {
   });
   plugins.syncBuiltin();
 
+  // v5.38：本地音乐曲库（扫描文件夹 / 读取标签 / 自动匹配封面歌词）
+  localLib = new LocalLibrary({
+    userData: app.getPath('userData'),
+    coversDir,
+    onChange: (type, payload) => {
+      if (type === 'progress') sendToWin('local:progress', payload);
+      else if (type === 'update') sendToWin('local:update', payload);
+      else if (type === 'done') sendToWin('local:done', payload);
+    },
+  });
+
   setupPermissions();
   registerIpc();
   createWindow();
@@ -1302,6 +1317,8 @@ function registerIpc() {
     formatAll: formatPatch.ALL_FORMATS,
     // v5.36：热补丁 / 在线更新状态
     update: updater ? updater.info() : null,
+    // v5.38：本地音乐
+    local: localLib ? localLib.list() : null,
   }));
 
   // ---------- v5.36：热补丁 / 在线更新 ----------
@@ -1708,9 +1725,57 @@ function registerIpc() {
   h('account:likeStatus', async (_e, platform, song) => ok(await accounts.likeStatus(platform, song)));
   h('account:likeToggle', async (_e, platform, song, like) => ok(await accounts.toggleLike(platform, song, like)));
 
+  // ---------- 本地音乐（v5.38） ----------
+  h('local:list', () => ok(localLib.list()));
+  h('local:pickFolders', async () => {
+    const res = await dialog.showOpenDialog(win, {
+      title: '选择音乐文件夹（可多选）',
+      properties: ['openDirectory', 'multiSelections'],
+    });
+    if (res.canceled || !res.filePaths || !res.filePaths.length) return ok({ canceled: true, ...localLib.list() });
+    const data = await localLib.addFolders(res.filePaths);
+    return ok({ canceled: false, added: res.filePaths, ...data });
+  });
+  h('local:addFolders', async (_e, folders) => ok(await localLib.addFolders(Array.isArray(folders) ? folders : [folders])));
+  h('local:removeFolder', async (_e, dir) => ok(await localLib.removeFolder(dir)));
+  h('local:rescan', () => ok(localLib.rescan()));
+  h('local:remove', (_e, uid) => ok(localLib.removeTrack(uid)));
+  h('local:match', async (_e, uid, force) => ok({ song: await localLib.matchOne(uid, !!force) }));
+  h('local:matchMissing', () => ok(localLib.queueMissing(false)));
+  h('local:openFolder', async (_e, uid) => {
+    const t = localLib.findTrack(uid);
+    if (t && t.filePath && fs.existsSync(t.filePath)) shell.showItemInFolder(t.filePath);
+    return ok();
+  });
+
   // ---------- 歌词 ----------
+  // B 站歌词结果短期缓存（避免拖动进度 / 重载时重复请求 player/v2 与字幕）
+  const biliLyricCache = new Map();
+  const cacheGet = (key, ttl) => {
+    const hit = biliLyricCache.get(key);
+    if (hit && Date.now() - hit.at < ttl) return hit.value;
+    if (hit) biliLyricCache.delete(key);
+    return null;
+  };
+  const cacheSet = (key, value) => {
+    if (biliLyricCache.size >= 120) {
+      const first = biliLyricCache.keys().next().value;
+      if (first !== undefined) biliLyricCache.delete(first);
+    }
+    biliLyricCache.set(key, { at: Date.now(), value });
+  };
   h('lyric', async (_e, song) => {
     if (!song) return ok({ lyric: { lrc: '', tlyric: '' } });
+    // v5.38：本地音乐——同名 .lrc / 内嵌歌词 / 已匹配歌词，缺歌词时即时触发一次跨平台匹配
+    if (song.platform === 'local') {
+      try {
+        const uid = song.uid || ('local:' + song.id);
+        const r = await localLib.lyricFor(uid);
+        return ok({ lyric: { lrc: r.lrc || '', tlyric: r.tlyric || '', source: r.source || '', local: true, track: r.track || null } });
+      } catch {
+        return ok({ lyric: { lrc: '', tlyric: '' } });
+      }
+    }
     if (song.local) {
       // 已下载歌曲：优先读取同目录的 .lrc 文件，没有则回退到原平台的在线歌词
       try {
@@ -1719,10 +1784,45 @@ function registerIpc() {
         if (lrc && lrc.trim()) return ok({ lyric: { lrc, tlyric: '' } });
       } catch { /* 没有同名歌词文件 */ }
     }
+    // v5.38：哔哩哔哩——优先取 B 站自身 AI 字幕；无字幕时按视频标题提取歌名跨平台匹配歌词
+    if (song.platform === 'bilibili') {
+      const bvid = String((song.extra && song.extra.bvid) || song.id || '');
+      const cacheKey = `bili:${bvid}:${song.title || ''}`;
+      const cached = cacheGet(cacheKey, 30 * 60 * 1000);
+      if (cached) return ok({ lyric: cached });
+      const p = providers.bilibili;
+      let l = { lrc: '', tlyric: '', source: '', title: '', owner: '' };
+      if (p && typeof p.lyric === 'function') {
+        try { l = await p.lyric(song, { cookie: accounts.getCookie('bilibili') }) || l; } catch { /* ignore */ }
+      }
+      if (l && l.lrc && l.lrc.trim()) {
+        const out = { lrc: l.lrc, tlyric: l.tlyric || '', source: l.source || 'bilibili-ai', subtitleLang: l.subtitleLang || '' };
+        cacheSet(cacheKey, out);
+        return ok({ lyric: out });
+      }
+      const m = await lyricMatch.findLyricByTitle({
+        title: (l && l.title) || song.title || '',
+        artist: (l && l.owner) || song.artist || '',
+        duration: Number(song.duration) || 0,
+      });
+      if (m && m.ok) {
+        const out = {
+          lrc: m.lrc || '',
+          tlyric: m.tlyric || '',
+          source: m.source && m.source.platform ? m.source.platform : 'match',
+          matched: m.source || null,
+        };
+        cacheSet(cacheKey, out);
+        return ok({ lyric: out });
+      }
+      const empty = { lrc: '', tlyric: '', source: '' };
+      cacheSet(cacheKey, empty);
+      return ok({ lyric: empty });
+    }
     const p = providers[song.platform];
     if (!p || !p.lyric) return ok({ lyric: { lrc: '', tlyric: '' } });
     try {
-      const l = await p.lyric(song);
+      const l = await p.lyric(song, { cookie: accounts.getCookie(song.platform) });
       return ok({ lyric: { lrc: l.lrc || '', tlyric: l.tlyric || '' } });
     } catch {
       return ok({ lyric: { lrc: '', tlyric: '' } });
@@ -1914,6 +2014,25 @@ function registerIpc() {
         return ok();
       default:
         throw new Error('未知的音频控制命令');
+    }
+  });
+
+  // ---------- 主题皮肤（v5.38：Poweramp 风格皮肤导入） ----------
+  h('themes:pickSkin', async () => {
+    const res = await dialog.showOpenDialog(win, {
+      title: '导入 Poweramp 风格主题皮肤',
+      properties: ['openFile'],
+      filters: [
+        { name: '主题皮肤 (json / zip / apk / xml)', extensions: ['json', 'zip', 'apk', 'xml'] },
+        { name: '所有文件', extensions: ['*'] },
+      ],
+    });
+    if (res.canceled || !res.filePaths || !res.filePaths[0]) return ok({ canceled: true });
+    try {
+      const skin = await powerampSkin.parseSkinFile(res.filePaths[0]);
+      return ok({ canceled: false, skin });
+    } catch (err) {
+      throw new Error((err && err.message) || '解析皮肤失败');
     }
   });
 

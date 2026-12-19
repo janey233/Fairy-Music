@@ -117,6 +117,8 @@ const DEFAULTS = {
     // v5.33：主题色（主色 / 副色，六位十六进制）
     accentPrimary: '#fa2d48',
     accentSecondary: '#ff5f73',
+    // v5.38：主题风格（默认液态玻璃；插件主题写入对应主题 id）
+    themeStyle: 'glass',
     // v5.36：热补丁在线更新清单地址（留空表示未配置更新源）
     updateFeed: '',
     // v5.36：历史听歌保留的来源筛选（不记也无妨）
@@ -237,8 +239,10 @@ function normalizeSettings(raw, base) {
   out.lyricViewLines = ['one', 'three', 'multi'].includes(out.lyricViewLines) ? out.lyricViewLines : 'one';
   out.desktopLyricLines = out.desktopLyricLines === 'one' ? 'one' : 'three';
   if (!['full', 'balanced', 'lite', 'off'].includes(out.glassLevel)) out.glassLevel = 'full';
-  if (!['last', 'home', 'search', 'mymusic', 'downloads', 'library', 'favorites'].includes(out.startRoute)) out.startRoute = 'last';
-  if (!['home', 'search', 'mymusic', 'downloads', 'library', 'favorites'].includes(out.lastRoute)) out.lastRoute = 'home';
+  if (!['last', 'home', 'search', 'mymusic', 'downloads', 'library', 'favorites', 'history', 'local'].includes(out.startRoute)) out.startRoute = 'last';
+  if (!['home', 'search', 'mymusic', 'downloads', 'library', 'favorites', 'history', 'local'].includes(out.lastRoute)) out.lastRoute = 'home';
+  // v5.38：主题风格（glass 为默认液态玻璃，其余由主题插件注册）
+  out.themeStyle = (typeof out.themeStyle === 'string' && /^[a-zA-Z0-9_-]{1,48}$/.test(out.themeStyle)) ? out.themeStyle : 'glass';
   out.pluginsEnabled = out.pluginsEnabled && typeof out.pluginsEnabled === 'object' && !Array.isArray(out.pluginsEnabled) ? out.pluginsEnabled : {};
   // v5.33：主题色（非法值回落到官方默认「绯红」）
   {

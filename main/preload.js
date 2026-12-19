@@ -47,6 +47,27 @@ contextBridge.exposeInMainWorld('sona', {
     openFolder: (filePath) => invoke('library:openFolder', filePath),
   },
 
+  // v5.38：本地音乐
+  local: {
+    list: () => invoke('local:list'),
+    pickFolders: () => invoke('local:pickFolders'),
+    addFolders: (folders) => invoke('local:addFolders', folders),
+    removeFolder: (dir) => invoke('local:removeFolder', dir),
+    rescan: () => invoke('local:rescan'),
+    remove: (uid) => invoke('local:remove', uid),
+    match: (uid, force) => invoke('local:match', uid, !!force),
+    matchMissing: () => invoke('local:matchMissing'),
+    openFolder: (uid) => invoke('local:openFolder', uid),
+    onProgress: (cb) => on('local:progress', cb),
+    onUpdate: (cb) => on('local:update', cb),
+    onDone: (cb) => on('local:done', cb),
+  },
+
+  // v5.38：主题皮肤
+  themes: {
+    pickSkin: () => invoke('themes:pickSkin'),
+  },
+
   db: {
     get: () => invoke('db:get'),
     favToggle: (song) => invoke('db:favToggle', song),

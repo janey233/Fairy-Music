@@ -24,7 +24,7 @@
   var active = new Map(); // id -> { api, mod }
   var listeners = Object.create(null); // event -> [fn]
 
-  var CAT_LABEL = { appearance: '外观', lyrics: '歌词', player: '播放', tool: '工具', other: '其他' };
+  var CAT_LABEL = { appearance: '外观', theme: '主题', lyrics: '歌词', player: '播放', tool: '工具', other: '其他' };
 
   /* ----- 小图标（线性、无外部依赖，和插件清单里的 icon 字段对应） ----- */
   var ICON_PATHS = {
@@ -91,10 +91,12 @@
   }
 
   /* ----- 插件 API ----- */
-  function makeApi(id, meta) {
+  function makeApi(id, meta, styleText) {
     var data = {};
     var saveTimer = 0;
     var offs = [];
+    var themeOffs = [];
+    var panels = [];
 
     function persist() {
       if (!bridge) return;
@@ -109,6 +111,8 @@
       version: host.version || '',
       meta: meta || {},
       toast: toast,
+      /* v5.38：本插件 style.css 原文，方便主题插件把样式注册进主题管理器 */
+      styleText: String(styleText == null ? '' : styleText),
 
       on: function (ev, fn) {
         var off = addListener(ev, fn);
@@ -155,6 +159,58 @@
         },
       },
 
+      /* v5.38：主题风格注册（自动归属本插件，插件停用时注销）与 Poweramp 风格皮肤导入 */
+      theme: {
+        register: function (def) {
+          if (!window.FairyThemes) return function () {};
+          var d = {};
+          if (def && typeof def === 'object') {
+            for (var k in def) if (Object.prototype.hasOwnProperty.call(def, k)) d[k] = def[k];
+          }
+          if (!d.author) d.author = (meta && meta.author) || '';
+          d.builtin = !!(meta && meta.builtin);
+          if (!d.author) d.author = '';
+          var unreg = window.FairyThemes.register(d);
+          if (typeof unreg === 'function') themeOffs.push(unreg);
+          return function () {
+            try { unreg(); } catch (err) { /* ignore */ }
+            var i = themeOffs.indexOf(unreg);
+            if (i >= 0) themeOffs.splice(i, 1);
+          };
+        },
+        unregister: function (themeId) {
+          if (window.FairyThemes) window.FairyThemes.unregister(themeId);
+        },
+        setActive: function (themeId) {
+          return window.FairyThemes ? window.FairyThemes.setActive(themeId) : false;
+        },
+        getActive: function () {
+          return window.FairyThemes ? window.FairyThemes.getActive() : 'glass';
+        },
+        list: function () {
+          return window.FairyThemes ? window.FairyThemes.list() : [];
+        },
+        pickSkin: function () {
+          try {
+            if (window.sona && window.sona.themes && typeof window.sona.themes.pickSkin === 'function') return window.sona.themes.pickSkin();
+          } catch (err) { /* ignore */ }
+          return Promise.resolve({ ok: false, error: { message: '当前版本不支持导入皮肤文件' } });
+        },
+      },
+
+      /* v5.38：在「设置 → 插件」对应插件卡片下方追加自定义面板 */
+      panel: function (def) {
+        if (!def || typeof def.render !== 'function') return function () {};
+        var item = { title: String(def.title || ''), render: def.render };
+        panels.push(item);
+        if (typeof renderPanel === 'function') renderPanel();
+        return function () {
+          var i = panels.indexOf(item);
+          if (i >= 0) panels.splice(i, 1);
+          if (typeof renderPanel === 'function') renderPanel();
+        };
+      },
+
       player: {
         get: function () {
           try { return typeof host.getPlayer === 'function' ? host.getPlayer() || {} : {}; } catch (err) { return {}; }
@@ -165,8 +221,11 @@
     api._loadData = function (d) {
       data = d && typeof d === 'object' ? d : {};
     };
+    api._panels = panels;
     api._clear = function () {
       clearTimeout(saveTimer);
+      themeOffs.splice(0).forEach(function (off) { try { off(); } catch (err) { /* ignore */ } });
+      panels.length = 0;
       offs.splice(0).forEach(function (off) { try { off(); } catch (err) { /* ignore */ } });
     };
     return api;
@@ -210,7 +269,7 @@
       return false;
     }
     var meta = pack.plugin || { id: id, name: id };
-    var api = makeApi(id, meta);
+    var api = makeApi(id, meta, pack.style || '');
     try {
       var d = await bridge.dataGet(id);
       api._loadData(d && d.ok ? d.data : {});
@@ -228,11 +287,13 @@
     } catch (err) {
       errors[id] = '脚本错误：' + (err && err.message ? err.message : err);
       console.error('[FairyPlugins] 插件 "' + id + '" 执行失败：', err);
+      try { api._clear(); } catch (e2) { /* ignore */ }
       teardown(id);
       return false;
     }
     if (!mod || typeof mod !== 'object') {
       errors[id] = '插件没有调用 define({ onEnable, onDisable })';
+      try { api._clear(); } catch (e2) { /* ignore */ }
       teardown(id);
       return false;
     }
@@ -246,6 +307,7 @@
     } catch (err) {
       errors[id] = '启用失败：' + (err && err.message ? err.message : err);
       console.error('[FairyPlugins] 插件 "' + id + '" 启用失败：', err);
+      try { api._clear(); } catch (e2) { /* ignore */ }
       teardown(id);
       return false;
     }
@@ -476,6 +538,35 @@
       return;
     }
     listBox.innerHTML = catalog.map(plgItemHTML).join('');
+    renderPluginExtras(listBox);
+  }
+
+  /* v5.38：已启用插件可在自己的卡片下方挂载自定义面板（如皮肤导入、预设列表） */
+  function renderPluginExtras(listBox) {
+    active.forEach(function (a, id) {
+      var panels = a && a.api && a.api._panels;
+      if (!panels || !panels.length) return;
+      var item = listBox.querySelector('.plg-item[data-plg-id="' + id + '"]');
+      if (!item) return;
+      panels.forEach(function (p) {
+        var extra = document.createElement('div');
+        extra.className = 'plg-extra';
+        extra.setAttribute('data-plg-extra', id);
+        if (p.title) {
+          var hd = document.createElement('div');
+          hd.className = 'plg-extra-title';
+          hd.textContent = p.title;
+          extra.appendChild(hd);
+        }
+        var body = document.createElement('div');
+        body.className = 'plg-extra-body';
+        extra.appendChild(body);
+        item.parentNode.insertBefore(extra, item.nextSibling);
+        try { p.render(body); } catch (err) {
+          body.textContent = '面板渲染失败：' + (err && err.message ? err.message : err);
+        }
+      });
+    });
   }
 
   window.FairyPlugins = {

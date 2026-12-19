@@ -8,6 +8,7 @@
     qq: { name: 'QQ音乐', short: 'QQ音乐', color: '#1fb56f', referer: 'https://y.qq.com/' },
     kugou: { name: '酷狗音乐', short: '酷狗', color: '#2f8fff', referer: 'https://www.kugou.com/' },
     bilibili: { name: '哔哩哔哩', short: 'B站', color: '#fb7299', referer: 'https://www.bilibili.com/' },
+    local: { name: '本地音乐', short: '本地', color: '#8e8e93', referer: '' },
   };
 
   const PLACEHOLDER =

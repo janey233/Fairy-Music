@@ -19,6 +19,7 @@ const zlib = require('node:zlib');
 
 const CATEGORIES = {
   appearance: '外观',
+  theme: '主题',
   lyrics: '歌词',
   player: '播放',
   tool: '工具',

@@ -12,7 +12,7 @@
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
   const PLATFORM_ORDER = ['netease', 'qq', 'kugou', 'bilibili'];
-  const ROUTE_TITLES = { home: '首页', mymusic: '我的音乐', playlist: '歌单', downloads: '下载管理', library: '已下载', favorites: '我喜欢', history: '历史听歌', settings: '设置' };
+  const ROUTE_TITLES = { home: '首页', mymusic: '我的音乐', playlist: '歌单', downloads: '下载管理', library: '已下载', local: '本地音乐', favorites: '我喜欢', history: '历史听歌', settings: '设置' };
   const HOT_SEARCHES = ['周杰伦', '林俊杰', '晴天', '起风了', '邓紫棋', '陈奕迅', '稻香', '薛之谦', '五月天', '孤勇者', '告白气球', '夜曲', '海阔天空', '富士山下', '后来', '演员'];
   const TASK_ACTIVE = ['queued', 'downloading', 'paused'];
   /* 各平台单页可返回的最大条数（搜索「加载更多」时逐页翻，直到平台返回空） */
@@ -40,6 +40,8 @@
     { key: 'plat-bilibili', cat: '我的音乐', label: '哔哩哔哩', route: 'mymusic', platform: 'bilibili', icon: 'bilibili', plat: true, color: '#fb7299', dynamic: 'account' },
     { key: 'downloads', cat: '资料库', label: '下载管理', route: 'downloads', icon: 'download', badge: 'dl' },
     { key: 'library', cat: '资料库', label: '已下载', route: 'library', icon: 'headset' },
+    // v5.38：本地音乐（扫描本机文件夹，软件内播放，自动跨平台匹配封面与歌词）
+    { key: 'local', cat: '资料库', label: '本地音乐', route: 'local', icon: 'folder' },
     { key: 'favorites', cat: '资料库', label: '我喜欢', route: 'favorites', icon: 'heart' },
     // v5.36：历史听歌（参考网易云「最近播放」，可按来源歌单 / 每日推荐等筛选）
     { key: 'history', cat: '资料库', label: '历史听歌', route: 'history', icon: 'history' },
@@ -171,7 +173,11 @@
       // v5.33：主题色（主色 / 副色）
       accentPrimary: '#fa2d48',
       accentSecondary: '#ff5f73',
+      // v5.38：主题风格（glass 默认液态玻璃，其余由主题插件注册）
+      themeStyle: 'glass',
     },
+    // v5.38：本地音乐（主进程 LocalLibrary 的镜像）
+    local: { loaded: false, folders: [], songs: [], scanning: false, matching: false, progress: null, filter: '', folder: 'all', byUid: new Map() },
     systemFonts: null,
     npFocus: false,
     npToolsOpen: false,
@@ -325,6 +331,12 @@
   function resolvePlayable(song) {
     if (!song) return null;
     if (song.local) return song;
+    // v5.38：收藏 / 历史里的本地歌曲会被 cleanSong 去掉 filePath 等字段，需要按 uid 找回完整曲目
+    if (song.platform === 'local') {
+      const full = state.local.byUid.get(song.uid) || state.local.songs.find((s) => s && s.uid === song.uid);
+      if (full) return full;
+      return song;
+    }
     const entry = state.libraryMap[song.uid];
     if (entry && entry.song) return entry.song;
     return song;
@@ -478,6 +490,53 @@
     // 背景光晕也跟着主题色走，控件和背景不再撞色
     root.style.setProperty('--amb-1', `rgba(${s.r}, ${s.g}, ${s.b}, ${dark ? 0.44 : 0.5})`);
     root.style.setProperty('--amb-2', `rgba(${p.r}, ${p.g}, ${p.b}, ${dark ? 0.42 : 0.46})`);
+    // v5.38：主题风格插件（液态玻璃 / 扁平 / Poweramp 皮肤）在主题色之后重新套用
+    try { if (window.FairyThemes && window.FairyThemes.reapply) window.FairyThemes.reapply(); } catch (e) {}
+  }
+
+  /* ------------------------------------------------------------------ v5.38：主题风格（由主题插件注册） */
+  function renderThemeStyles() {
+    const box = $('#setThemeStyles');
+    if (!box) return;
+    const FT = window.FairyThemes;
+    const list = FT ? FT.list() : [];
+    if (!list.length) { box.innerHTML = ''; return; }
+    box.innerHTML = list.map((t) => {
+      const sw = (Array.isArray(t.swatch) && t.swatch.length ? t.swatch : ['#1a1a1e', '#2a2a30']).slice(0, 4)
+        .map((c) => `<i style="background:${U.esc(String(c))}"></i>`).join('');
+      const tag = t.id === 'glass' ? '默认' : (t.builtin ? '内置' : '插件');
+      return `<button type="button" class="ts-card${t.active ? ' is-active' : ''}" data-theme-style="${U.esc(t.id)}" role="radio" aria-checked="${t.active ? 'true' : 'false'}">
+        <span class="ts-sw" aria-hidden="true">${sw}</span>
+        <span class="ts-tx"><b>${U.esc(t.name || t.id)}</b><i>${U.esc(t.description || '')}</i></span>
+        <em class="ts-tag">${tag}</em>
+      </button>`;
+    }).join('');
+    const active = list.find((t) => t.active) || list[0];
+    const st = $('#setThemeStyleState');
+    if (st) st.textContent = active ? active.name : '液态玻璃';
+  }
+  function changeThemeStyle(id) {
+    const FT = window.FairyThemes;
+    if (!FT || !id) return;
+    const cur = FT.getActive();
+    if (cur === id) return;
+    const ok = FT.setActive(id);
+    if (!ok) {
+      toast('该主题尚未启用，请先在「插件」中开启对应的主题插件', 'warn', null, 2800);
+      return;
+    }
+    const t = FT.list().find((x) => x.active);
+    toast(`主题风格已切换为「${t ? t.name : id}」`, 'ok', null, 2000);
+  }
+  function initThemeManager() {
+    const FT = window.FairyThemes;
+    if (!FT || FT.__configured) return;
+    FT.configure({
+      initial: state.settings.themeStyle || 'glass',
+      persist: (id) => { state.settings.themeStyle = id; persistSettings({ themeStyle: id }); },
+      onChange: (id) => { state.settings.themeStyle = id; renderThemeStyles(); },
+    });
+    FT.__configured = true;
   }
   function renderAccentSetting() {
     const c = accentColors();
@@ -1050,7 +1109,7 @@
   }
 
   /* ------------------------------------------------------------------ 路由 */
-  const TOP_ROUTES = ['home', 'search', 'mymusic', 'downloads', 'library', 'favorites'];
+  const TOP_ROUTES = ['home', 'search', 'mymusic', 'downloads', 'library', 'local', 'favorites', 'history'];
   function routeTo(route, platform) {
     rowFeedToken++;
     if (route === 'home') {
@@ -1085,6 +1144,7 @@
     }
     else if (state.route === 'downloads') renderDownloads();
     else if (state.route === 'library') renderLibrary();
+    else if (state.route === 'local') renderLocal();
     else if (state.route === 'favorites') renderFavorites();
     else if (state.route === 'history') renderHistory();
     else if (state.route === 'settings') {
@@ -1994,14 +2054,23 @@
 
   function songRowHTML(song, index, opts = {}) {
     const showPill = !!opts.showPill;
-    const cover = U.coverSrc(song);
+    // v5.38：收藏 / 历史里的本地歌曲（已被 cleanSong 去掉 coverFile）按 uid 取回本地封面
+    let coverSong = song;
+    if (song && song.platform === 'local' && !song.coverFile && state.local.byUid.size) {
+      const full = state.local.byUid.get(song.uid);
+      if (full && full.coverFile) coverSong = full;
+    }
+    const cover = U.coverSrc(coverSong);
     const vip = song.vip ? '<span class="badge-vip">VIP</span>' : '';
     const pill = showPill ? `<span class="src-pill" style="--c:${U.platformColor(song.platform)}">${U.esc(U.platformShort(song.platform))}</span>` : '';
     const album = song.album && song.album !== '哔哩哔哩视频' ? song.album : '';
     const sub = [song.artist, album].filter(Boolean).map(U.esc).join(' · ');
     // v5.31：歌单行内「已下载」标记（扁平纯文字，状态由 refreshRow 实时切换）
     const dlTag = opts.dlBadge ? '<span class="dl-tag" hidden>已下载</span>' : '';
-    return `<div class="song-row" data-uid="${U.esc(song.uid)}" data-index="${index}" data-local="${opts.local ? '1' : '0'}" role="button">
+    // v5.38：本地音乐歌曲不需要下载按钮
+    const localMusic = !!opts.localMusic || song.platform === 'local';
+    const dlBtn = localMusic ? '' : `<button data-act="dl" data-mode="idle" title="下载">${icon('download')}</button>`;
+    return `<div class="song-row" data-uid="${U.esc(song.uid)}" data-index="${index}" data-local="${opts.local ? '1' : '0'}" data-local-music="${localMusic ? '1' : '0'}" role="button">
       <button class="ms-check" data-act="ms-check" tabindex="-1" aria-label="选择"><span class="ms-box">${icon('check')}</span></button>
       <button class="row-play" data-act="row-play" title="播放">
         <span class="idx">${index + 1}</span>
@@ -2016,7 +2085,7 @@
       <div class="row-meta">${dlTag}${pill}<span class="dur">${U.fmtTime(song.duration)}</span></div>
       <div class="row-actions">
         <button data-act="fav" class="row-fav" data-on="false" title="短按收藏 · 长按切换平台喜欢">${icon('heart')}</button>
-        <button data-act="dl" data-mode="idle" title="下载">${icon('download')}</button>
+        ${dlBtn}
         <button data-act="more" title="更多">${icon('more')}</button>
       </div>
     </div>`;
@@ -2026,6 +2095,7 @@
     $$('.song-list', container).forEach((el) => {
       const src = el.dataset.src;
       if (src === 'library') el.__songs = state.library.map((e) => e.song);
+      else if (src === 'local') el.__songs = localFilteredSongs();
       else if (src === 'favorites') el.__songs = state.favorites;
       else if (src === 'history' || src === 'history-filtered') el.__songs = historyFilteredSongs();
       else if (src === 'playlist') el.__songs = playlistViewSongs(state.playlist);
@@ -2041,13 +2111,14 @@
   }
   function msListKey(src) {
     if (src === 'library') return 'library';
+    if (src === 'local') return 'local';
     if (src === 'favorites') return 'favorites';
     if (src === 'history' || src === 'history-filtered') return 'history';
     if (src === 'playlist') return 'playlist';
     return '';
   }
   function msLabelFor(key) {
-    return { library: '已下载', favorites: '我喜欢', history: '历史听歌', playlist: '歌单' }[key] || '当前列表';
+    return { library: '已下载', local: '本地音乐', favorites: '我喜欢', history: '历史听歌', playlist: '歌单' }[key] || '当前列表';
   }
   function msEnter(key, listEl) {
     if (msActive()) msExit();
@@ -2152,8 +2223,7 @@
     // 「移除」仅对可移除来源显示：我喜欢 / 已下载 / 历史听歌 / 自建歌单
     const rm = $('#msRemove');
     if (rm) {
-      const key = state.ms.src;
-      const can = key === 'favorites' || key === 'library' || key === 'history' || key === 'playlist';
+      const can = key === 'favorites' || key === 'library' || key === 'local' || key === 'history' || key === 'playlist';
       rm.hidden = !can;
     }
   }
@@ -2191,6 +2261,7 @@
     if (!songs.length) return;
     let started = 0;
     for (const s of songs) {
+      if (s.platform === 'local' || s.local) continue;
       if (state.libraryMap[s.uid] || findTaskFor(s.uid)) continue;
       try {
         if (typeof submitDownload === 'function') {
@@ -2226,6 +2297,16 @@
       }
       await refreshLibrary();
       toast(`已从「已下载」移除 ${songs.length} 首`, 'ok', null, 2200);
+      msExit();
+    } else if (key === 'local') {
+      // v5.38：只从本地曲库移除索引，不删除磁盘上的源文件
+      let last = null;
+      for (const s of songs) {
+        try { last = await api.local.remove(s.uid); } catch { /* ignore */ }
+      }
+      if (last && last.ok) applyLocalState(last);
+      if (state.route === 'local') renderLocal();
+      toast(`已从本地音乐移除 ${songs.length} 首（源文件仍保留）`, 'ok', null, 2400);
       msExit();
     } else if (key === 'history') {
       try {
@@ -3304,7 +3385,7 @@
         title: s.title,
         artist: s.artist,
         album: s.album && s.album !== '哔哩哔哩视频' ? s.album : '',
-        artwork: s.cover ? [{ src: U.coverSrc(s), sizes: '300x300', type: 'image/jpeg' }] : [],
+        artwork: (s.cover || s.coverFile) ? [{ src: U.coverSrc(s), sizes: '300x300', type: 'image/jpeg' }] : [],
       });
     } catch { /* ignore */ }
   }
@@ -3348,6 +3429,7 @@
     }
     if (route === 'favorites') return { type: 'favorites', id: 'favorites', name: '我喜欢', platform: '' };
     if (route === 'library') return { type: 'library', id: 'library', name: '已下载', platform: '' };
+    if (route === 'local') return { type: 'local', id: 'local', name: '本地音乐', platform: 'local' };
     if (route === 'history') return { type: 'history', id: 'history', name: '历史听歌', platform: '' };
     if (route === 'home') return { type: 'home', id: 'home', name: '首页推荐', platform: '' };
     if (route === 'mymusic') return { type: 'mymusic', id: 'mymusic', name: '我的音乐', platform: state.myPlatform || '' };
@@ -3845,10 +3927,10 @@
       updateLyric(true);
       applyRuby(true);
     } else if (song.platform === 'bilibili') {
-      state.lyricView.setMessage('暂无歌词', '哔哩哔哩视频不提供歌词，可在其他平台搜索同一首歌。');
+      state.lyricView.setMessage('暂无歌词', '未检测到哔哩哔哩 AI 字幕，也没有按歌名匹配到歌词。');
       pushDesktopLyric(true);
     } else if (song.local) {
-      state.lyricView.setMessage('暂无歌词', '未找到这首歌的歌词，可将同名 .lrc 文件放在歌曲文件旁。');
+      state.lyricView.setMessage('暂无歌词', '未找到歌词，可在歌曲菜单里重新匹配，或把同名 .lrc 放在歌曲文件旁。');
       pushDesktopLyric(true);
     } else {
       state.lyricView.setMessage('暂无歌词', '这首歌暂时没有可用的歌词');
@@ -5026,6 +5108,356 @@
     renderSongRowsChunked(box, songs, { showPill: true, local: true }, 'library');
   }
 
+  /* ------------------------------------------------------------------ v5.38：本地音乐 */
+  let localFilterTimer = 0;
+  function localHasApi() {
+    return !!(window.sona && window.sona.local) || !!(api && api.local);
+  }
+  function localApi() {
+    return (api && api.local) || (window.sona && window.sona.local) || null;
+  }
+  function localFolderMatch(file, folder) {
+    const f = String(folder || '').toLowerCase().replace(/[\\/]+$/, '');
+    const s = String(file || '').toLowerCase();
+    if (!f) return false;
+    return s === f || s.startsWith(f + '\\') || s.startsWith(f + '/');
+  }
+  function localFolderName(p) {
+    const parts = String(p || '').split(/[\\/]+/).filter(Boolean);
+    return parts.length ? parts[parts.length - 1] : String(p || '');
+  }
+  function localFilteredSongs() {
+    const L = state.local;
+    let arr = Array.isArray(L.songs) ? L.songs.slice() : [];
+    if (L.folder && L.folder !== 'all') arr = arr.filter((s) => localFolderMatch(s.filePath, L.folder));
+    const kw = String(L.filter || '').trim().toLowerCase();
+    if (kw) {
+      arr = arr.filter((s) => `${s.title || ''} ${s.artist || ''} ${s.album || ''} ${s.fileName || ''}`.toLowerCase().includes(kw));
+    }
+    return arr;
+  }
+  function localCountMissing() {
+    return (state.local.songs || []).filter((s) => s && (!s.coverFile || !s.hasLyric)).length;
+  }
+  function rebuildLocalMap() {
+    const m = new Map();
+    for (const s of state.local.songs || []) if (s && s.uid) m.set(s.uid, s);
+    state.local.byUid = m;
+  }
+  function applyLocalState(data) {
+    if (!data || typeof data !== 'object') return;
+    const L = state.local;
+    if (Array.isArray(data.folders)) L.folders = data.folders;
+    if (Array.isArray(data.songs)) {
+      L.songs = data.songs;
+      rebuildLocalMap();
+      rememberSongs(data.songs);
+    }
+    if (typeof data.scanning === 'boolean') L.scanning = data.scanning;
+    if (typeof data.matching === 'boolean') L.matching = data.matching;
+    if ('progress' in data) L.progress = data.progress || null;
+    L.loaded = true;
+  }
+  function localUpsertSong(song) {
+    if (!song || !song.uid) return;
+    const L = state.local;
+    const i = (L.songs || []).findIndex((s) => s && s.uid === song.uid);
+    if (i >= 0) L.songs[i] = song;
+    else {
+      L.songs = L.songs || [];
+      L.songs.push(song);
+    }
+    rebuildLocalMap();
+    state.songIndex.set(song.uid, song);
+    // 列表里的行：更新封面与歌词标识
+    try {
+      const rows = $$(`.song-row[data-uid="${CSS.escape(String(song.uid))}"]`);
+      for (const r of rows) {
+        const img = r.querySelector('.row-cover');
+        if (img && song.coverFile) setImg(img, U.coverSrc(song));
+      }
+    } catch { /* ignore */ }
+    // 正在播放的就是这首歌：合并新封面 / 歌词
+    const cur = state.current;
+    if (cur && cur.uid === song.uid) {
+      const merged = { ...cur, ...song };
+      state.current = merged;
+      if (state.queue[state.queueIndex] && state.queue[state.queueIndex].uid === song.uid) state.queue[state.queueIndex] = merged;
+      // 封面可能刚匹配出来：清掉调色板缓存，让背景色随新封面重新取色
+      if (song.coverFile) state.paletteUid = '';
+      renderCurrent();
+      if (song.hasLyric && (!state.lyricLines || !state.lyricLines.length)) loadLyric(merged, state.loadSeq);
+    }
+  }
+  function renderLocalProgress() {
+    const box = $('#localProgress');
+    if (!box) return;
+    const L = state.local;
+    const p = L.progress;
+    const on = !!p && (p.phase === 'walk' || p.phase === 'parse' || p.phase === 'match');
+    box.hidden = !on;
+    box.classList.toggle('is-on', !!on);
+    const scanning = L.scanning || (p && (p.phase === 'walk' || p.phase === 'parse'));
+    const matching = L.matching || (p && p.phase === 'match');
+    if (on) {
+      const total = Number(p.total) || 0;
+      const done = Math.min(total || 1e9, Number(p.done) || 0);
+      const pct = total > 0 ? Math.max(3, Math.min(100, Math.round((done / total) * 100))) : 12;
+      const title = p.phase === 'match' ? '正在匹配封面与歌词' : (p.phase === 'parse' ? '正在读取音频信息' : '正在查找音频文件');
+      const detail = total > 0 ? `${done} / ${total}` : '';
+      const fill = box.querySelector('.locp-fill');
+      if (fill) fill.style.width = pct + '%';
+      const t = box.querySelector('.locp-title');
+      if (t) t.textContent = title;
+      const d = box.querySelector('.locp-detail');
+      if (d) d.textContent = detail;
+      const c = box.querySelector('.locp-cur');
+      if (c) c.textContent = p.current ? String(p.current) : '';
+      box.classList.toggle('is-indet', !(total > 0));
+    }
+    const add = $('#localAddFolder');
+    if (add) add.disabled = !!scanning;
+    const rescan = $('#localRescan');
+    if (rescan) { rescan.disabled = !!scanning || !!matching; rescan.classList.toggle('is-busy', !!scanning); }
+    const match = $('#localMatchMissing');
+    if (match) { match.disabled = !!scanning || !!matching || localCountMissing() === 0; match.classList.toggle('is-busy', !!matching); }
+  }
+  function renderLocalFolders() {
+    const box = $('#localFolders');
+    if (!box) return;
+    const L = state.local;
+    const folders = Array.isArray(L.folders) ? L.folders : [];
+    if (!folders.length) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    const counts = new Map();
+    for (const f of folders) counts.set(f, 0);
+    for (const s of L.songs || []) {
+      for (const f of folders) {
+        if (localFolderMatch(s.filePath, f)) { counts.set(f, (counts.get(f) || 0) + 1); break; }
+      }
+    }
+    const total = (L.songs || []).length;
+    let html = `<button type="button" class="loc-folder${L.folder === 'all' ? ' is-active' : ''}" data-loc-folder="all">${icon('folder')}<span>全部</span><em>${total}</em></button>`;
+    for (const f of folders) {
+      const active = L.folder === f;
+      html += `<button type="button" class="loc-folder${active ? ' is-active' : ''}" data-loc-folder="${U.esc(f)}" title="${U.esc(f)}">${icon('folder')}<span>${U.esc(localFolderName(f))}</span><em>${counts.get(f) || 0}</em><i class="loc-folder-x" data-loc-rm="${U.esc(f)}" role="button" title="移除这个文件夹（不删除文件）">${icon('x')}</i></button>`;
+    }
+    box.innerHTML = html;
+    hydrateIcons(box);
+  }
+  function localHeadInfo() {
+    const L = state.local;
+    const total = (L.songs || []).length;
+    const folders = (L.folders || []).length;
+    const missing = localCountMissing();
+    const sub = $('#localSub');
+    if (sub) {
+      if (!folders) sub.textContent = '添加电脑里的音乐文件夹，Fairy Music 会在软件内直接播放，并自动补全封面和歌词';
+      else if (L.scanning) sub.textContent = `${total ? `${total} 首歌曲 · ` : ''}正在扫描本地文件夹…`;
+      else if (L.matching) sub.textContent = `${total} 首歌曲 · ${folders} 个文件夹 · 正在为 ${missing} 首歌曲匹配封面与歌词…`;
+      else sub.textContent = `${total} 首歌曲 · ${folders} 个文件夹${missing ? ` · ${missing} 首待匹配封面或歌词` : ' · 封面与歌词已齐'}`;
+    }
+    const filtered = localFilteredSongs();
+    const playAll = $('#localPlayAll');
+    if (playAll) playAll.disabled = !filtered.length;
+    const sel = $('#localSelect');
+    if (sel) sel.disabled = !filtered.length;
+    const match = $('#localMatchMissing');
+    if (match) {
+      match.disabled = !!L.scanning || !!L.matching || missing === 0;
+      match.classList.toggle('is-busy', !!L.matching);
+    }
+    const rescan = $('#localRescan');
+    if (rescan) { rescan.disabled = !!L.scanning || !!L.matching; rescan.classList.toggle('is-busy', !!L.scanning); }
+    const add = $('#localAddFolder');
+    if (add) add.disabled = !!L.scanning;
+  }
+  function renderLocal() {
+    if (bgState.active && bgState.lowMemory) return;
+    const box = $('#localList');
+    if (!box) return;
+    const L = state.local;
+    rebuildLocalMap();
+    renderLocalFolders();
+    localHeadInfo();
+    renderLocalProgress();
+    const apiReady = !!localApi();
+    if (!apiReady) {
+      box.innerHTML = `<div class="loc-empty"><div class="loc-empty-ic">${icon('folder')}</div><div class="loc-empty-title">本地音乐模块未就绪</div><div class="loc-empty-desc">请重启 Fairy Music 后再试。</div></div>`;
+      return;
+    }
+    if (!L.loaded && !(L.songs || []).length) {
+      box.innerHTML = '<div class="loc-loading"><span class="spin"></span>正在读取本地曲库…</div>';
+      return;
+    }
+    const folders = L.folders || [];
+    const total = (L.songs || []).length;
+    if (!folders.length) {
+      box.innerHTML = `<div class="loc-empty">
+        <div class="loc-empty-ic">${icon('folder')}</div>
+        <div class="loc-empty-title">还没有添加本地音乐文件夹</div>
+        <div class="loc-empty-desc">选择电脑里的音乐文件夹，软件会扫描其中的 MP3 / FLAC / WAV / M4A / AAC / OGG / OPUS 音频。<br>没有封面和歌词的歌曲会自动去网易云、QQ音乐、酷狗匹配补全。</div>
+        <div class="loc-empty-acts"><button type="button" class="btn btn-primary" data-act="local-add">${icon('plus')}选择音乐文件夹</button></div>
+      </div>`;
+      hydrateIcons(box);
+      return;
+    }
+    const songs = localFilteredSongs();
+    if (!songs.length) {
+      if (total === 0 && L.scanning) {
+        box.innerHTML = `<div class="loc-empty loc-empty-scan"><div class="loc-empty-ic"><span class="spin"></span></div><div class="loc-empty-title">正在扫描本地音乐…</div><div class="loc-empty-desc">第一次扫描需要读取每个音频文件的标签与内嵌封面，请稍候。</div></div>`;
+      } else if (total === 0) {
+        box.innerHTML = `<div class="loc-empty"><div class="loc-empty-ic">${icon('note')}</div><div class="loc-empty-title">这些文件夹里没有找到音频文件</div><div class="loc-empty-desc">支持 MP3 / FLAC / WAV / M4A / AAC / OGG / OPUS，可以换个文件夹或重新扫描。</div><div class="loc-empty-acts"><button type="button" class="btn" data-act="local-add">${icon('plus')}添加文件夹</button><button type="button" class="btn" data-act="local-rescan">${icon('retry')}重新扫描</button></div></div>`;
+      } else {
+        box.innerHTML = `<div class="loc-empty"><div class="loc-empty-ic">${icon('search')}</div><div class="loc-empty-title">没有找到符合条件的本地歌曲</div><div class="loc-empty-desc">试试清空搜索关键词或切换到「全部」文件夹。</div></div>`;
+      }
+      hydrateIcons(box);
+      return;
+    }
+    renderSongRowsChunked(box, songs, { showPill: true, local: true, localMusic: true }, 'local');
+  }
+  async function refreshLocal() {
+    const LA = localApi();
+    if (!LA) return;
+    try {
+      const r = await LA.list();
+      if (r && r.ok) applyLocalState(r);
+    } catch { /* ignore */ }
+    if (state.route === 'local') renderLocal();
+  }
+  async function localPickFolders() {
+    const LA = localApi();
+    if (!LA) return;
+    try {
+      const r = await LA.pickFolders();
+      if (!r || !r.ok) { toast('无法打开文件夹选择窗口', 'err'); return; }
+      applyLocalState(r);
+      if (r.canceled) return;
+      if (state.route === 'local') renderLocal();
+      toast('已添加文件夹，正在扫描本地音乐…', 'ok', null, 2200);
+    } catch { toast('添加文件夹失败', 'err'); }
+  }
+  async function localRescan() {
+    const LA = localApi();
+    if (!LA) return;
+    try {
+      const r = await LA.rescan();
+      if (r && r.ok) {
+        applyLocalState(r);
+        state.local.scanning = true;
+        if (state.route === 'local') renderLocal();
+        toast('正在重新扫描本地音乐…', 'info', null, 1800);
+      }
+    } catch { toast('重新扫描失败', 'err'); }
+  }
+  async function localMatchMissing() {
+    const LA = localApi();
+    if (!LA) return;
+    try {
+      const r = await LA.matchMissing();
+      if (!r || !r.ok) { toast('启动匹配失败', 'err'); return; }
+      if (!r.queued) {
+        toast('所有本地歌曲都已有封面和歌词', 'info', null, 2200);
+        return;
+      }
+      state.local.matching = true;
+      state.local.progress = { phase: 'match', done: 0, total: r.total || r.queued, current: '' };
+      localHeadInfo();
+      renderLocalProgress();
+      toast(`正在为 ${r.queued} 首歌曲匹配封面与歌词`, 'ok', null, 2200);
+    } catch { toast('启动匹配失败', 'err'); }
+  }
+  async function localMatchOne(uid, force) {
+    const LA = localApi();
+    if (!LA || !uid) return;
+    const song = state.local.byUid.get(uid);
+    toast(`正在重新匹配「${(song && song.title) || '歌曲'}」的封面与歌词…`, 'info', null, 1800);
+    try {
+      const r = await LA.match(uid, !!force);
+      if (r && r.ok && r.song) {
+        localUpsertSong(r.song);
+        const okCover = !!r.song.coverFile;
+        const okLyric = !!r.song.hasLyric;
+        if (okCover || okLyric) toast(`匹配完成：${[okCover ? '封面' : '', okLyric ? '歌词' : ''].filter(Boolean).join(' + ')}已更新`, 'ok', null, 2200);
+        else toast('没有匹配到合适的封面或歌词，可尝试把同名 .lrc / 封面图片放到歌曲旁', 'warn', null, 3200);
+        if (state.route === 'local') renderLocal();
+      } else {
+        toast('没有匹配到合适的封面或歌词', 'warn', null, 2600);
+      }
+    } catch { toast('匹配失败，请检查网络后重试', 'err'); }
+  }
+  async function localRemoveSong(uid) {
+    const LA = localApi();
+    if (!LA || !uid) return;
+    try {
+      const r = await LA.remove(uid);
+      if (r && r.ok) {
+        applyLocalState(r);
+        if (state.local.folder !== 'all' && state.route === 'local') renderLocal();
+        else if (state.route === 'local') renderLocal();
+        toast('已从本地音乐移除（磁盘上的源文件仍保留）', 'ok', null, 2400);
+      }
+    } catch { toast('移除失败', 'err'); }
+  }
+  async function localRemoveFolder(dir) {
+    const LA = localApi();
+    if (!LA || !dir) return;
+    try {
+      const r = await LA.removeFolder(dir);
+      if (r && r.ok) {
+        applyLocalState(r);
+        if (state.local.folder === dir) state.local.folder = 'all';
+        state.local.scanning = true;
+        if (state.route === 'local') renderLocal();
+        toast(`已移除文件夹「${localFolderName(dir)}」，正在刷新曲库…`, 'info', null, 2200);
+      }
+    } catch { toast('移除文件夹失败', 'err'); }
+  }
+  let localEventsBound = false;
+  function bindLocalEvents() {
+    const LA = localApi();
+    if (!LA || localEventsBound) return;
+    localEventsBound = true;
+    const onP = LA.onProgress;
+    if (typeof onP === 'function') onP((p) => {
+      if (!p || typeof p !== 'object') return;
+      const L = state.local;
+      const wasScan = L.scanning;
+      const wasMatch = L.matching;
+      L.progress = p;
+      if (p.phase === 'match') { L.matching = true; L.scanning = false; }
+      else { L.scanning = true; }
+      if (state.route === 'local') {
+        localHeadInfo();
+        renderLocalProgress();
+        if (!wasScan && p.phase === 'walk' && !(L.songs || []).length) renderLocal();
+      }
+    });
+    if (typeof LA.onUpdate === 'function') LA.onUpdate((song) => {
+      localUpsertSong(song);
+      if (state.route === 'local') localHeadInfo();
+    });
+    if (typeof LA.onDone === 'function') LA.onDone((d) => {
+      const L = state.local;
+      if (!d || typeof d !== 'object') return;
+      if (d.phase === 'match') {
+        L.matching = false;
+        if (!L.scanning) L.progress = null;
+      } else {
+        L.scanning = false;
+        if (d.ok) {
+          L.progress = L.matching ? L.progress : null;
+        } else {
+          L.progress = null;
+          toast(`扫描本地音乐失败：${d.error || '未知错误'}`, 'err', null, 3200);
+        }
+      }
+      if (state.route === 'local') { renderLocalProgress(); localHeadInfo(); }
+      // v5.38.1：扫描 / 匹配结束后向主进程重新同步完整曲库（文件夹、歌曲与状态），避免只靠增量更新导致状态漂移
+      refreshLocal();
+    });
+  }
+
   function renderFavorites() {
     if (bgState.active && bgState.lowMemory) return;
     const box = $('#favList');
@@ -5226,8 +5658,8 @@
   }
 
   /* ----- v5.32：启动后打开的页面 ----- */
-  const START_ROUTES = ['last', 'home', 'search', 'mymusic', 'downloads', 'library', 'favorites'];
-  const START_ROUTE_LABEL = { last: '上次离开的页面', home: '首页', search: '搜索', mymusic: '我的音乐', downloads: '下载管理', library: '已下载', favorites: '我喜欢' };
+  const START_ROUTES = ['last', 'home', 'search', 'mymusic', 'downloads', 'library', 'local', 'favorites'];
+  const START_ROUTE_LABEL = { last: '上次离开的页面', home: '首页', search: '搜索', mymusic: '我的音乐', downloads: '下载管理', library: '已下载', local: '本地音乐', favorites: '我喜欢' };
   function startRouteValue() {
     const v = state.settings.startRoute;
     return START_ROUTES.includes(v) ? v : 'last';
@@ -5251,6 +5683,7 @@
   }
   function renderAppearanceSettings() {
     renderAccentSetting();
+    renderThemeStyles();
     renderGlassSetting();
     renderStartRouteSetting();
   }
@@ -9002,8 +9435,12 @@
   }
 
   function openSongMenu(song, list, index, anchorRect) {
+    // v5.38：收藏 / 历史里的本地歌曲只有精简字段，菜单操作针对本地曲库里的完整曲目
+    const fullSong = (song && song.platform === 'local' && state.local.byUid.get(song.uid)) || song;
+    song = fullSong;
     const items = [];
-    const local = !!song.local;
+    const localMusic = song.platform === 'local';
+    const local = !!song.local && !localMusic;
     items.push({ icon: 'play', label: '立即播放', fn: () => {
       if (state.current && state.current.uid === song.uid) togglePlay();
       else if (list && list[index]) playSongAt(list, index);
@@ -9043,7 +9480,12 @@
       const text = `${song.artist} - ${song.title}`;
       (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error('no clipboard'))).then(() => toast('已复制歌名', 'ok', null, 1500)).catch(() => toast('复制失败', 'err', null, 1500));
     } });
-    if (local) {
+    if (localMusic) {
+      items.push({ sep: true });
+      items.push({ icon: 'retry', label: '重新匹配封面与歌词', fn: () => localMatchOne(song.uid, true) });
+      items.push({ icon: 'folder', label: '在文件夹中显示', fn: () => { const LA = localApi(); if (LA) LA.openFolder(song.uid); } });
+      items.push({ icon: 'trash', label: '从本地音乐移除（不删文件）', danger: true, fn: () => localRemoveSong(song.uid) });
+    } else if (local) {
       items.push({ sep: true });
       items.push({ icon: 'trash', label: '从「已下载」移除', fn: () => removeLibrary(song.uid, false) });
       items.push({ icon: 'trash', label: '删除本地文件', danger: true, fn: () => removeLibrary(song.uid, true) });
@@ -9608,6 +10050,37 @@
     $('#dlClear').addEventListener('click', () => api.downloads.clearFinished());
     $('#libOpenDir').addEventListener('click', () => api.downloads.openFolder());
     $('#libPlayAll').addEventListener('click', () => playSongAt(state.library.map((e) => e.song), 0));
+    // v5.38：本地音乐页面操作
+    {
+      const LA = localApi();
+      const on = (id, fn) => { const b = $(id); if (b) b.addEventListener('click', fn); };
+      on('#localAddFolder', localPickFolders);
+      on('#localRescan', localRescan);
+      on('#localMatchMissing', localMatchMissing);
+      on('#localPlayAll', () => {
+        const songs = localFilteredSongs();
+        if (!songs.length) return;
+        rememberSongs(songs);
+        playSongAt(songs, 0);
+      });
+      const lf = $('#localFilter');
+      if (lf) lf.addEventListener('input', () => {
+        state.local.filter = lf.value;
+        clearTimeout(localFilterTimer);
+        localFilterTimer = setTimeout(() => { if (state.route === 'local') renderLocal(); }, 120);
+      });
+      const lfold = $('#localFolders');
+      if (lfold) lfold.addEventListener('click', (e) => {
+        const rm = e.target.closest('[data-loc-rm]');
+        if (rm) { e.stopPropagation(); localRemoveFolder(rm.dataset.locRm); return; }
+        const chip = e.target.closest('[data-loc-folder]');
+        if (chip) {
+          if (msActive()) msExit();
+          state.local.folder = chip.dataset.locFolder || 'all';
+          renderLocal();
+        }
+      });
+    }
     $('#favPlayAll').addEventListener('click', () => playSongAt(state.favorites, 0));
     // v5.36：历史听歌页面操作
     {
@@ -9649,6 +10122,14 @@
       const b = e.target.closest('button[data-theme]');
       if (b) changeTheme(b.dataset.theme);
     });
+    // v5.38：主题风格（液态玻璃 / 插件主题 / Poweramp 皮肤）
+    {
+      const ts = $('#setThemeStyles');
+      if (ts) ts.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-theme-style]');
+        if (b) changeThemeStyle(b.dataset.themeStyle);
+      });
+    }
 
     // v5.27：歌词页右侧列表栏内的调节项（翻译 / 逐字 / 注音 / 字号 / 桌面歌词）
     const npFocusBtn = $('#npFocusBtn');
@@ -9680,6 +10161,7 @@
         if (b) b.addEventListener('click', () => enter(key, b));
       };
       bindSel('#libSelect', 'library');
+      bindSel('#localSelect', 'local');
       bindSel('#favSelect', 'favorites');
       bindSel('#histSelect', 'history');
       bindSel('#plSelectBtn', 'playlist');
@@ -10012,6 +10494,16 @@
         if (msActive() && row) msToggleRow(row);
         return;
       }
+      /* ----- v5.38：本地音乐 ----- */
+      case 'local-add':
+        localPickFolders();
+        return;
+      case 'local-rescan':
+        localRescan();
+        return;
+      case 'local-match-missing':
+        localMatchMissing();
+        return;
       case 'row-play': {
         if (!song) return;
         if (state.current && state.current.uid === song.uid) togglePlay();
@@ -10388,6 +10880,7 @@
       renderNav();
     }
 
+    initThemeManager();
     applyTheme();
     applyMotion();
     applyGlassLevel();
@@ -10405,12 +10898,15 @@
     updateFavoriteUI();
 
     try {
-      const [dl, lib] = await Promise.all([api.downloads.list(), api.library.list()]);
+      const LA0 = localApi();
+      const [dl, lib, loc] = await Promise.all([api.downloads.list(), api.library.list(), LA0 ? LA0.list().catch(() => null) : Promise.resolve(null)]);
       state.tasks = dl && dl.ok ? dl.tasks || [] : [];
       for (const t of state.tasks) if (t.status === 'done') state.notifiedDone.add(t.id);
       state.library = lib && lib.ok ? lib.library || [] : [];
       rebuildLibraryMap();
       rememberSongs(state.library.map((e) => e.song));
+      if (loc && loc.ok) applyLocalState(loc);
+      else if (loc && Array.isArray(loc.songs)) applyLocalState(loc);
     } catch (err) {
       console.error('load downloads/library failed', err);
     }
@@ -10424,6 +10920,7 @@
     }
 
     api.onDownloads(handleTasksUpdate);
+    bindLocalEvents();
     bindAudioHost();
     updateNavBadge();
     updateAccountBadge();
@@ -10498,7 +10995,7 @@
     state.booted = true;
     {
       const sr = state.settings.startRoute || 'last';
-      const allowed = ['search', 'mymusic', 'downloads', 'library', 'favorites'];
+      const allowed = ['search', 'mymusic', 'downloads', 'library', 'local', 'favorites', 'history'];
       let first = 'search';
       if (sr === 'last') first = allowed.includes(state.settings.lastRoute) ? state.settings.lastRoute : 'search';
       else if (allowed.includes(sr)) first = sr;

@@ -6,6 +6,7 @@
   <title>Fairy Music</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="glass.css">
+  <link rel="stylesheet" href="v538.css">
 </head>
 <body>
   <!-- 手绘笔触滤镜：给图标加一点铅笔抖动的边缘 -->
@@ -255,6 +256,36 @@
           <div id="libList"></div>
         </section>
 
+        <!-- ---------- v5.38：本地音乐 ---------- -->
+        <section class="view" id="view-local">
+          <div class="page-head">
+            <div>
+              <h1>本地音乐</h1>
+              <div class="page-sub" id="localSub">—</div>
+            </div>
+            <div class="page-actions loc-actions">
+              <button class="btn" id="localSelect" data-icon="check">多选</button>
+              <button class="btn btn-accent" id="localPlayAll" data-icon="play">播放全部</button>
+              <button class="btn" id="localMatchMissing" data-icon="sparkle" title="为缺少封面或歌词的本地歌曲自动跨平台匹配">匹配封面与歌词</button>
+              <button class="btn" id="localRescan" data-icon="retry">重新扫描</button>
+              <button class="btn" id="localAddFolder" data-icon="plus">添加文件夹</button>
+            </div>
+          </div>
+          <div class="loc-toolbar">
+            <div class="loc-folders" id="localFolders" hidden></div>
+            <div class="loc-search">
+              <span class="loc-search-ic" data-icon="search"></span>
+              <input id="localFilter" type="search" placeholder="在本地音乐中搜索歌名、歌手、专辑…" autocomplete="off" spellcheck="false">
+            </div>
+          </div>
+          <div class="loc-progress" id="localProgress" hidden>
+            <div class="locp-head"><span class="locp-title">正在扫描本地音乐</span><span class="locp-detail"></span></div>
+            <div class="locp-bar"><div class="locp-fill"></div></div>
+            <div class="locp-cur"></div>
+          </div>
+          <div id="localList"></div>
+        </section>
+
         <!-- ---------- 我喜欢 ---------- -->
         <section class="view" id="view-favorites">
           <div class="page-head">
@@ -398,6 +429,16 @@
                     <button class="btn btn-sm accent-reset" id="setAccentReset" type="button" data-icon="retry">恢复默认</button>
                   </div>
                 </div>
+                <!-- v5.38：主题风格（由主题插件注册：液态玻璃 / 扁平风格 / Poweramp 风格皮肤） -->
+                <div class="set-group set-group-theme-style">
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">主题风格 <span class="set-state" id="setThemeStyleState">液态玻璃</span></div>
+                      <div class="set-desc">液态玻璃为默认外观；扁平风格与 Poweramp 风格皮肤由「插件」里的主题插件提供，启用插件后在这里切换。</div>
+                    </div>
+                  </div>
+                  <div class="theme-style-list" id="setThemeStyles" role="radiogroup" aria-label="主题风格"></div>
+                </div>
                 <div class="set-group">
                   <div class="set-row">
                     <div class="set-grow">
@@ -426,6 +467,7 @@
                     <button type="button" data-start="mymusic">我的音乐</button>
                     <button type="button" data-start="downloads">下载管理</button>
                     <button type="button" data-start="library">已下载</button>
+                    <button type="button" data-start="local">本地音乐</button>
                     <button type="button" data-start="favorites">我喜欢</button>
                   </div>
                 </div>
@@ -810,7 +852,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">更新内容</div>
-                      <div class="set-desc">v5.37.1：在线更新源可直接填 GitHub 仓库名（owner/repo），优先从最新 Release 获取清单与热补丁，raw 地址不通的网络也能正常检查更新；并修复自动打包环境缺少中文安装向导语言文件的问题。</div>
+                      <div class="set-desc">v5.38：新增「本地音乐」——扫描本机音乐文件夹并直接在软件内播放，缺少封面或歌词的歌曲会自动跨平台匹配补全；哔哩哔哩歌曲优先读取 B 站 AI 字幕作为歌词，没有字幕时按视频标题提取歌名回退匹配；新增主题风格插件（独立审美的扁平风格、接入 Poweramp 风格皮肤的配色导入），在「插件」中开启后到「外观」里切换。</div>
                     </div>
                   </div>
                   <div class="set-note">仅供个人学习与体验，音乐版权归各平台及版权方所有；账号凭证仅保存在本机。</div>
@@ -1167,6 +1209,7 @@
   <script src="js/visual.js"></script>
   <script src="js/lyrics.js"></script>
   <script src="js/glass.js"></script>
+  <script src="js/themes.js"></script>
   <script src="js/app.js"></script>
   <script src="js/plugins.js"></script>
 </body>

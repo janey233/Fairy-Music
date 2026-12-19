@@ -37,6 +37,8 @@ function normalizeCover(url = '', sizeParam = '') {
   if (u.startsWith('//')) u = 'https:' + u;
   if (u.startsWith('http://')) u = 'https://' + u.slice(7);
   if (sizeParam && !u.includes('?')) u += sizeParam;
+  // v5.38.1：酷狗封面地址带 {size} 占位符，不替换会拿到 18KB 的默认占位图
+  if (/\{size\}/i.test(u)) u = u.replace(/\{size\}/gi, '400');
   return u;
 }
 
