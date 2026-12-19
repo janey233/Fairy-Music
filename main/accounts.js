@@ -11,6 +11,14 @@ const neteaseP = require('./providers/netease');
 const qqP = require('./providers/qq');
 const kugouP = require('./providers/kugou');
 const biliP = require('./providers/bilibili');
+/* v5.40：新增平台 */
+const qishuiP = require('./providers/qishui');
+const youtubeP = require('./providers/youtube');
+const spotifyP = require('./providers/spotify');
+const appleP = require('./providers/apple');
+const ALL_PLATFORMS = ['netease', 'qq', 'kugou', 'bilibili', 'qishui', 'youtube', 'spotify', 'apple'];
+// 支持「每日推荐」的平台（汽水音乐走听歌偏好推荐流；YouTube/Spotify/Apple 仅搜索与试听）
+const DAILY_PLATFORMS = ['netease', 'qq', 'kugou', 'bilibili', 'qishui'];
 const { mapSong: mapNetease } = neteaseP;
 const { mapSong: mapQQ, parseCookie: parseQQCookie, hash33 } = qqP;
 const { parseCookie: parseKugouCookie } = kugouP;
@@ -221,7 +229,7 @@ class Accounts {
   status() {
     const all = this._all();
     const out = {};
-    for (const p of ['netease', 'qq', 'kugou', 'bilibili']) {
+    for (const p of ALL_PLATFORMS) {
       const a = all[p];
       out[p] = a && a.loggedIn
         ? {
@@ -504,12 +512,69 @@ class Accounts {
     return this.status().kugou;
   }
 
+  /* ------------------------------------------------------------ v5.40：汽水音乐 / YouTube Music / Spotify / Apple Music */
+  async _qishuiProfile(cookie) {
+    try {
+      const p = await qishuiP.me(cookie);
+      if (p && p.uid) return p;
+    } catch (e) {
+      if (e && (e.code === 'NOT_LOGGED_IN' || /登录已过期/.test(String(e.message || '')))) return null;
+      throw e;
+    }
+    return null;
+  }
+
+  async _qishuiCookieLogin(cookie) {
+    const c = String(cookie || '')
+      .replace(/^\s*cookie\s*[:=]\s*/i, '')
+      .replace(/[\r\n]+/g, ' ')
+      .trim();
+    if (!/(?:^|;\s*)(sessionid|sessionid_ss|sid_tt|sid_guard)=/i.test(c)) {
+      throw new Error('未在凭证中找到 sessionid，请先登录汽水音乐网页版，再复制 qishui.com 的完整 Cookie');
+    }
+    const info = await this._qishuiProfile(c);
+    if (!info) throw new Error('Cookie 已失效或无效，请重新从浏览器复制');
+    this._set('qishui', { loggedIn: true, cookie: c, ...info, updatedAt: Date.now() });
+    return this.status().qishui;
+  }
+
+  async _youtubeCookieLogin(cookie) {
+    const c = youtubeP.normalizeCookie(cookie);
+    if (!youtubeP.cookieLooksValid(c)) {
+      throw new Error('未在凭证中找到 SAPISID / SID 等已登录 Cookie，请登录 music.youtube.com 后复制完整的 document.cookie');
+    }
+    const info = await youtubeP.me(c);
+    this._set('youtube', { loggedIn: true, cookie: c, ...info, updatedAt: Date.now() });
+    return this.status().youtube;
+  }
+
+  async _spotifyCookieLogin(cookie) {
+    const c = String(cookie || '').trim();
+    const cred = spotifyP.parseCreds(c);
+    if (!cred.token && (!cred.clientId || !cred.clientSecret)) {
+      throw new Error('请填写 client_id=...; client_secret=...（应用凭证）或 access_token=...（用户令牌）');
+    }
+    const info = await spotifyP.me(c);
+    this._set('spotify', { loggedIn: true, cookie: c, ...info, updatedAt: Date.now() });
+    return this.status().spotify;
+  }
+
+  async _appleCookieLogin() {
+    const info = await appleP.me('');
+    this._set('apple', { loggedIn: true, cookie: '', ...info, updatedAt: Date.now() });
+    return this.status().apple;
+  }
+
   /* ================================================================ Cookie 登录 */
   async cookieLogin(platform, cookie) {
     if (platform === 'netease') return this._neCookieLogin(cookie);
     if (platform === 'bilibili') return this._biliCookieLogin(cookie);
     if (platform === 'qq') return this._qqCookieLogin(cookie);
     if (platform === 'kugou') return this._kugouCookieLogin(cookie);
+    if (platform === 'qishui') return this._qishuiCookieLogin(cookie);
+    if (platform === 'youtube') return this._youtubeCookieLogin(cookie);
+    if (platform === 'spotify') return this._spotifyCookieLogin(cookie);
+    if (platform === 'apple') return this._appleCookieLogin(cookie);
     throw new Error('不支持的平台');
   }
 
@@ -524,6 +589,10 @@ class Accounts {
     if (platform === 'bilibili') return this._biliPlaylists();
     if (platform === 'qq') return this._qqPlaylists();
     if (platform === 'kugou') return this._kugouPlaylists();
+    if (platform === 'qishui') return this._qishuiPlaylists();
+    if (platform === 'youtube') return this._youtubePlaylists();
+    if (platform === 'spotify') return this._spotifyPlaylists();
+    if (platform === 'apple') return this._applePlaylists();
     throw new Error('不支持的平台');
   }
 
@@ -562,6 +631,10 @@ class Accounts {
       else if (platform === 'bilibili') data = await this._biliPlaylistSongs(id, opts);
       else if (platform === 'qq') data = await this._qqPlaylistSongs(id, opts);
       else if (platform === 'kugou') data = await this._kugouPlaylistSongs(id, opts);
+      else if (platform === 'qishui') data = await this._qishuiPlaylistSongs(id, opts);
+      else if (platform === 'youtube') data = await this._youtubePlaylistSongs(id, opts);
+      else if (platform === 'spotify') data = await this._spotifyPlaylistSongs(id, opts);
+      else if (platform === 'apple') data = await this._applePlaylistSongs(id, opts);
       else throw new Error('不支持的平台');
       this._plCachePut(key, data);
       return data;
@@ -606,7 +679,7 @@ class Accounts {
    * 同一天同一账号命中内存缓存，跨过零点自动换新
    */
   async dailyRecommend(platform, opts = {}) {
-    if (!['netease', 'qq', 'kugou', 'bilibili'].includes(platform)) throw new Error('不支持的平台');
+    if (!DAILY_PLATFORMS.includes(platform)) throw new Error('该平台暂不支持每日推荐');
     const key = `daily:${platform}:${this._uid(platform)}:${localDay()}`;
     if (!opts.force) {
       const hit = this._recCache.get(key);
@@ -616,9 +689,29 @@ class Accounts {
     if (platform === 'netease') data = await this._neDaily();
     else if (platform === 'kugou') data = await this._kugouDaily();
     else if (platform === 'bilibili') data = await this._biliDaily();
+    else if (platform === 'qishui') data = await this._qishuiDaily();
     else data = await this._qqDaily();
     if (data && data.songs && data.songs.length) this._recCache.set(key, { ts: Date.now(), data });
     return data;
+  }
+
+  async _qishuiDaily() {
+    const a = this._all().qishui;
+    if (!a || !a.loggedIn) throw new Error('请先关联汽水音乐账号');
+    const r = await qishuiP.dailyRecommend(a.cookie);
+    const songs = (r && r.songs) || [];
+    if (!songs.length) throw new Error('没有读到汽水音乐的每日推荐，请稍后再试');
+    return {
+      platform: 'qishui',
+      kind: 'daily',
+      title: '每日推荐',
+      subtitle: '汽水音乐 · 根据你的听歌偏好每日更新',
+      date: localDay(),
+      cover: songs[0].cover || '',
+      songs,
+      total: songs.length,
+      seed: null,
+    };
   }
 
   async _neDaily() {
@@ -700,7 +793,7 @@ class Accounts {
 
   /* ================================================================ v5.33：首页聚合 / 猜你喜欢 */
   _feedSig() {
-    return ['netease', 'qq', 'kugou', 'bilibili'].map((p) => this._uid(p) || '-').join('|');
+    return ALL_PLATFORMS.map((p) => this._uid(p) || '-').join('|');
   }
 
   /**
@@ -715,10 +808,17 @@ class Accounts {
       if (hit && Date.now() - hit.ts < 3 * 60 * 1000) return hit.data;
     }
     const all = this._all();
-    const logged = ['netease', 'qq', 'kugou', 'bilibili'].filter((p) => all[p] && all[p].loggedIn);
+    // 已登录的平台都展示在首页「已同步平台」里；每日推荐只取支持该能力的平台
+    const allLogged = ALL_PLATFORMS.filter((p) => all[p] && all[p].loggedIn);
+    const logged = allLogged.filter((p) => DAILY_PLATFORMS.includes(p));
     const date = localDay();
-    const out = { ok: true, date, logged, daily: [], radar: null, radarPlaylists: [], forYou: [] };
+    const out = { ok: true, date, logged: allLogged, daily: [], radar: null, radarPlaylists: [], forYou: [] };
+    if (!allLogged.length) {
+      this._recCache.set(key, { ts: Date.now(), data: out });
+      return out;
+    }
     if (!logged.length) {
+      out.radar = null;
       this._recCache.set(key, { ts: Date.now(), data: out });
       return out;
     }
@@ -869,7 +969,7 @@ class Accounts {
       if (hit && Date.now() - hit.ts < 10 * 60 * 1000) return hit.data;
     }
     const all = this._all();
-    const logged = ['netease', 'qq', 'kugou', 'bilibili'].filter((p) => all[p] && all[p].loggedIn);
+    const logged = DAILY_PLATFORMS.filter((p) => all[p] && all[p].loggedIn);
     const date = localDay();
     const out = { ok: true, date, songs: [], artists: [], source: logged.length ? 'platform' : 'local' };
     const pool = [];
@@ -931,7 +1031,16 @@ class Accounts {
     const tops = Array.from(nameCount.values())
       .sort((a, b) => b.count - a.count)
       .slice(0, 6);
-    const providers = { netease: neteaseP, qq: qqP, kugou: kugouP, bilibili: biliP };
+    const providers = {
+      netease: neteaseP,
+      qq: qqP,
+      kugou: kugouP,
+      bilibili: biliP,
+      qishui: qishuiP,
+      youtube: youtubeP,
+      spotify: spotifyP,
+      apple: appleP,
+    };
     const artists = await Promise.all(
       tops.map(async (it) => {
         const ck = `artist:${it.platform}:${it.name}`;
@@ -962,7 +1071,7 @@ class Accounts {
     if (platform === 'netease') return this._neRadio(opts);
     if (platform === 'kugou') return this._kugouRadio(opts);
     if (platform === 'bilibili') return this._biliRadio(opts);
-    throw new Error('QQ 音乐暂不支持心动电波');
+    throw new Error(`${platform === 'qq' ? 'QQ 音乐' : '该平台'}暂不支持心动电波`);
   }
 
   async _neRadio(opts = {}) {
@@ -1108,7 +1217,7 @@ class Accounts {
   _requireLogin(platform) {
     const a = this._all()[platform];
     if (!a || !a.loggedIn) {
-      const names = { netease: '网易云音乐', qq: 'QQ 音乐', kugou: '酷狗音乐', bilibili: '哔哩哔哩' };
+      const names = { netease: '网易云音乐', qq: 'QQ 音乐', kugou: '酷狗音乐', bilibili: '哔哩哔哩', qishui: '汽水音乐', youtube: 'YouTube Music', spotify: 'Spotify', apple: 'Apple Music' };
       const err = new Error(`请先关联${names[platform] || ''}账号`);
       err.code = 'NOT_LOGGED_IN';
       throw err;
@@ -1153,6 +1262,14 @@ class Accounts {
         const liked = await this._biliLiked(id, a);
         return { platform, id, liked: !!liked, loggedIn: true, unknown: liked === null };
       }
+      if (platform === 'qishui') {
+        const set = await this._qishuiLikedSet(a);
+        return { platform, id, liked: set.has(String(id)), loggedIn: true };
+      }
+      // v5.40：YouTube Music / Spotify / Apple Music 暂不支持把「喜欢」同步回平台
+      if (platform === 'youtube' || platform === 'spotify' || platform === 'apple') {
+        return { platform, id, liked: false, loggedIn: true, unsupported: true };
+      }
       throw new Error('不支持的平台');
     } catch (e) {
       return { platform, id, liked: false, loggedIn: true, error: (e && e.message) || '读取喜欢状态失败' };
@@ -1168,8 +1285,23 @@ class Accounts {
     else if (platform === 'qq') await this._qqSetLike(a, id, on);
     else if (platform === 'kugou') await this._kugouSetLike(a, song, id, on);
     else if (platform === 'bilibili') await this._biliSetLike(a, id, on);
-    else throw new Error('不支持的平台');
+    else if (platform === 'qishui') {
+      await qishuiP.setLike(a.cookie, id, on);
+      this._setLikedInCache('qishui', a.uid || 'qishui', String(id), on);
+    } else if (platform === 'youtube' || platform === 'spotify' || platform === 'apple') {
+      throw new Error('该平台暂不支持同步「我喜歡」，可以短按收藏到软件内「我收藏」');
+    } else throw new Error('不支持的平台');
     return { platform, id, liked: on };
+  }
+
+  /** 汽水音乐：我喜欢的歌曲集合（60 秒内存缓存，点赞后立即更新缓存） */
+  async _qishuiLikedSet(a) {
+    const uid = (a && (a.uid || 'qishui')) || 'qishui';
+    const hit = this._likeCached('qishui', uid, 60000);
+    if (hit && hit.set) return hit.set;
+    const set = await qishuiP.likedSet(a.cookie);
+    this._likeCache.set(`qishui:${uid}`, { ts: Date.now(), set });
+    return set;
   }
 
   /* ------------------------------------------------------------ 网易云：红心 */
@@ -1841,6 +1973,110 @@ class Accounts {
       total: Math.max(Number(info.songcount) || 0, (pg - 1) * ps + songs.length),
       page: pg,
       more: songs.length >= ps && pg * ps < Math.max(Number(info.songcount) || 0, pg * ps + 1),
+    };
+  }
+
+  /* ------------------------------------------------------------ v5.40：汽水音乐 / YouTube Music / Spotify / Apple Music 歌单 */
+  async _qishuiPlaylists() {
+    const a = this._all().qishui;
+    if (!a || !a.loggedIn) throw new Error('请先关联汽水音乐账号');
+    return qishuiP.userPlaylists(a.cookie);
+  }
+
+  async _qishuiPlaylistSongs(id, { page = 1, pageSize = 500 } = {}) {
+    const a = this._all().qishui;
+    if (!a || !a.loggedIn) throw new Error('请先关联汽水音乐账号');
+    const r = await qishuiP.userPlaylistSongs(a.cookie, id, { page, pageSize });
+    const info = r.playlist || {};
+    const songs = r.songs || [];
+    return {
+      platform: 'qishui',
+      playlist: {
+        id: String(id),
+        name: info.name || '汽水音乐歌单',
+        cover: info.cover || (songs[0] && songs[0].cover) || '',
+        count: Number(info.songCount) || r.total || songs.length,
+        creator: info.creator || a.nickname || '',
+        desc: info.description || '',
+      },
+      songs,
+      total: Number(r.total) || songs.length,
+      page: 1,
+      more: false,
+    };
+  }
+
+  async _youtubePlaylists() {
+    const a = this._all().youtube;
+    if (!a || !a.loggedIn) throw new Error('请先关联 YouTube Music 账号');
+    return youtubeP.userPlaylists(a.cookie);
+  }
+
+  async _youtubePlaylistSongs(id, { page = 1, pageSize = 500 } = {}) {
+    const a = this._all().youtube;
+    if (!a || !a.loggedIn) throw new Error('请先关联 YouTube Music 账号');
+    const r = await youtubeP.userPlaylistSongs(a.cookie, id, { page, pageSize });
+    const info = r.playlist || {};
+    const songs = r.songs || [];
+    return {
+      platform: 'youtube',
+      playlist: {
+        id: String(id).replace(/^VL/, ''),
+        name: info.name || 'YouTube Music 歌单',
+        cover: info.cover || (songs[0] && songs[0].cover) || '',
+        count: Number(info.songCount) || r.total || songs.length,
+        creator: info.creator || a.nickname || '',
+        desc: info.description || '',
+      },
+      songs,
+      total: Number(r.total) || songs.length,
+      page: 1,
+      more: false,
+    };
+  }
+
+  async _spotifyPlaylists() {
+    const a = this._all().spotify;
+    if (!a || !a.loggedIn) throw new Error('请先关联 Spotify 凭证');
+    return spotifyP.userPlaylists(a.cookie);
+  }
+
+  async _spotifyPlaylistSongs(id, { page = 1, pageSize = 500 } = {}) {
+    const a = this._all().spotify;
+    if (!a || !a.loggedIn) throw new Error('请先关联 Spotify 凭证');
+    const r = await spotifyP.userPlaylistSongs(a.cookie, id, { page, pageSize });
+    const info = r.playlist || {};
+    const songs = r.songs || [];
+    return {
+      platform: 'spotify',
+      playlist: {
+        id: String(id),
+        name: info.name || 'Spotify 歌单',
+        cover: info.cover || (songs[0] && songs[0].cover) || '',
+        count: Number(info.songCount) || r.total || songs.length,
+        creator: info.creator || a.nickname || '',
+        desc: info.description || '',
+      },
+      songs,
+      total: Number(r.total) || songs.length,
+      page: 1,
+      more: false,
+    };
+  }
+
+  /** Apple Music 公开接口不提供歌单；侧栏「我的音乐」会显示空状态提示 */
+  async _applePlaylists() {
+    return [];
+  }
+
+  async _applePlaylistSongs() {
+    return {
+      platform: 'apple',
+      playlist: { id: '', name: 'Apple Music', cover: '', count: 0, creator: '', desc: '' },
+      songs: [],
+      total: 0,
+      page: 1,
+      more: false,
     };
   }
 }

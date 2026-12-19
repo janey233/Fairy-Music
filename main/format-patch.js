@@ -23,8 +23,9 @@ const FORMAT_LABEL = {
   ape: 'APE',
   wav: 'WAV',
   mp4: 'MP4',
+  webm: 'WEBM',
 };
-const LOSSY = new Set(['mp3', 'm4a', 'ogg', 'mp4']);
+const LOSSY = new Set(['mp3', 'm4a', 'ogg', 'webm', 'mp4']);
 const LOSSLESS = new Set(['flac', 'ape', 'wav']);
 
 const PATCH = {
@@ -57,10 +58,28 @@ const PATCH = {
     dolby: ['m4a'],
     hires: ['flac'],
   },
+  /* v5.40：新增平台 */
+  qishui: {
+    standard: ['m4a'],
+    higher: ['m4a'],
+    exhigh: ['m4a'],
+    lossless: ['flac'],
+    hires: ['flac'],
+  },
+  youtube: {
+    standard: ['m4a', 'webm'],
+    higher: ['m4a', 'webm'],
+  },
+  spotify: {
+    preview: ['mp3'],
+  },
+  apple: {
+    preview: ['m4a'],
+  },
 };
 
 /** 所有平台出现过的格式（下载弹窗按此固定顺序渲染格式选项，避免选项位置跳动） */
-const ALL_FORMATS = ['flac', 'm4a', 'mp3', 'ogg', 'ape', 'wav'];
+const ALL_FORMATS = ['flac', 'm4a', 'mp3', 'ogg', 'webm', 'ape', 'wav'];
 
 function normExt(ext) {
   const e = String(ext || '').trim().toLowerCase();

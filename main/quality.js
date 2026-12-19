@@ -37,6 +37,23 @@ const PLATFORMS = {
     { id: 'dolby', name: '杜比全景声', sub: 'E-AC-3 多声道', badge: '大会员', kind: 'hires' },
     { id: 'hires', name: 'Hi-Res 无损', sub: 'FLAC 24bit', badge: '大会员', kind: 'master' },
   ],
+  /* v5.40：汽水音乐（Luna PC）网页/公开接口最高 256kbps AAC，无损档位仅客户端会员音源可能提供 */
+  qishui: [
+    { id: 'standard', name: '标准', sub: 'AAC 64kbps', badge: '', kind: 'mp3' },
+    { id: 'higher', name: '较高', sub: 'AAC 128kbps', badge: '', kind: 'mp3' },
+    { id: 'exhigh', name: '极高', sub: 'AAC 256kbps', badge: '', kind: 'mp3' },
+    { id: 'lossless', name: '无损', sub: 'FLAC 16bit / 44.1kHz', badge: 'VIP', kind: 'lossless' },
+    { id: 'hires', name: 'Hi-Res', sub: '24bit 高解析', badge: 'SVIP', kind: 'master' },
+  ],
+  /* v5.40：YouTube Music（只有有损 AAC/Opus，取决于当前可用格式） */
+  youtube: [
+    { id: 'standard', name: '标准', sub: 'AAC / Opus 128kbps', badge: '', kind: 'mp3' },
+    { id: 'higher', name: '较高', sub: 'AAC / Opus 256kbps', badge: '', kind: 'mp3' },
+  ],
+  /* v5.40：Spotify Web API 仅能拿到 30 秒试听（128kbps MP3），完整播放受 DRM 限制 */
+  spotify: [{ id: 'preview', name: '试听', sub: '30 秒 MP3 预览', badge: '', kind: 'mp3' }],
+  /* v5.40：Apple Music 通过公开 iTunes 搜索拿到 30 秒试听 */
+  apple: [{ id: 'preview', name: '试听', sub: '30 秒 AAC 预览', badge: '', kind: 'mp3' }],
 };
 
 const PLATFORM_IDS = Object.keys(PLATFORMS);

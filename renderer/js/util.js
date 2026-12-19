@@ -8,6 +8,11 @@
     qq: { name: 'QQ音乐', short: 'QQ音乐', color: '#1fb56f', referer: 'https://y.qq.com/' },
     kugou: { name: '酷狗音乐', short: '酷狗', color: '#2f8fff', referer: 'https://www.kugou.com/' },
     bilibili: { name: '哔哩哔哩', short: 'B站', color: '#fb7299', referer: 'https://www.bilibili.com/' },
+    /* v5.40：新增四个平台 */
+    qishui: { name: '汽水音乐', short: '汽水', color: '#1fc36b', referer: 'https://www.qishui.com/' },
+    youtube: { name: 'YouTube Music', short: 'YouTube', color: '#ff0033', referer: 'https://music.youtube.com/' },
+    spotify: { name: 'Spotify', short: 'Spotify', color: '#1ed760', referer: 'https://open.spotify.com/' },
+    apple: { name: 'Apple Music', short: 'Apple', color: '#fa2d48', referer: 'https://music.apple.com/' },
     local: { name: '本地音乐', short: '本地', color: '#8e8e93', referer: '' },
   };
 
@@ -105,8 +110,22 @@
       { id: 'dolby', name: '杜比全景声', sub: 'E-AC-3 多声道', badge: '大会员', kind: 'hires' },
       { id: 'hires', name: 'Hi-Res 无损', sub: 'FLAC 24bit', badge: '大会员', kind: 'master' },
     ],
+    /* v5.40：汽水音乐 / YouTube Music / Spotify（试听） / Apple Music（试听） */
+    qishui: [
+      { id: 'standard', name: '标准', sub: 'AAC 64kbps', badge: '', kind: 'mp3' },
+      { id: 'higher', name: '较高', sub: 'AAC 128kbps', badge: '', kind: 'mp3' },
+      { id: 'exhigh', name: '极高', sub: 'AAC 256kbps', badge: '', kind: 'mp3' },
+      { id: 'lossless', name: '无损', sub: 'FLAC 16bit / 44.1kHz', badge: 'VIP', kind: 'lossless' },
+      { id: 'hires', name: 'Hi-Res', sub: '24bit 高解析', badge: 'SVIP', kind: 'master' },
+    ],
+    youtube: [
+      { id: 'standard', name: '标准', sub: 'AAC / Opus 128kbps', badge: '', kind: 'mp3' },
+      { id: 'higher', name: '较高', sub: 'AAC / Opus 256kbps', badge: '', kind: 'mp3' },
+    ],
+    spotify: [{ id: 'preview', name: '试听', sub: '30 秒 MP3 预览', badge: '', kind: 'mp3' }],
+    apple: [{ id: 'preview', name: '试听', sub: '30 秒 AAC 预览', badge: '', kind: 'mp3' }],
   };
-  const QUALITY_PLATFORM_IDS = ['netease', 'qq', 'kugou', 'bilibili'];
+  const QUALITY_PLATFORM_IDS = ['netease', 'qq', 'kugou', 'bilibili', 'qishui', 'youtube', 'spotify', 'apple'];
   const AUTO_TIER = { id: 'auto', name: '自动', sub: '最高可用', badge: '', kind: 'auto' };
 
   function qualityTiers(platform) {

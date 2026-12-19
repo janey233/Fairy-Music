@@ -11,12 +11,13 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const PLATFORM_ORDER = ['netease', 'qq', 'kugou', 'bilibili'];
+  /* v5.40：新增 汽水音乐 / YouTube Music / Spotify / Apple Music */
+  const PLATFORM_ORDER = ['netease', 'qq', 'kugou', 'bilibili', 'qishui', 'youtube', 'spotify', 'apple'];
   const ROUTE_TITLES = { home: '首页', mymusic: '我的音乐', playlist: '歌单', downloads: '下载管理', library: '已下载', local: '本地音乐', favorites: '我收藏', history: '历史听歌', settings: '设置' };
   const HOT_SEARCHES = ['周杰伦', '林俊杰', '晴天', '起风了', '邓紫棋', '陈奕迅', '稻香', '薛之谦', '五月天', '孤勇者', '告白气球', '夜曲', '海阔天空', '富士山下', '后来', '演员'];
   const TASK_ACTIVE = ['queued', 'downloading', 'paused'];
   /* 各平台单页可返回的最大条数（搜索「加载更多」时逐页翻，直到平台返回空） */
-  const PAGE_SIZE = { netease: 100, qq: 60, kugou: 50, bilibili: 50, all: 6 };
+  const PAGE_SIZE = { netease: 100, qq: 60, kugou: 50, bilibili: 50, qishui: 30, youtube: 30, spotify: 30, apple: 30, all: 6 };
   const MAX_SEARCH_PAGES = 20;
   const QUALITY_PLATFORMS = U.QUALITY_PLATFORM_IDS;
   const PLATFORM_ACCOUNT_INFO = {
@@ -24,6 +25,11 @@
     qq: { name: 'QQ音乐', color: '#1fb56f', id: 'qq', methods: ['cookie'], hint: '登录 y.qq.com 后，在浏览器控制台复制 document.cookie 全文粘贴到下方。' },
     kugou: { name: '酷狗音乐', color: '#2f8fff', id: 'kugou', methods: ['cookie'], hint: '登录 kugou.com 后，复制 www.kugou.com 的 Cookie（需包含 userid 与 t）粘贴到下方。' },
     bilibili: { name: '哔哩哔哩', color: '#fb7299', id: 'bilibili', methods: ['qr', 'cookie'], hint: '用哔哩哔哩 App 扫码，或粘贴包含 SESSDATA 的 Cookie。' },
+    /* —— v5.40 新平台 —— */
+    qishui: { name: '汽水音乐', color: '#1fc36b', id: 'qishui', methods: ['web', 'cookie'], web: true, hint: '点击「官方网页登录」打开抖音/汽水音乐网页扫码登录；也可以粘贴包含 sessionid 的 Cookie。未登录也能搜索和播放试听。' },
+    youtube: { name: 'YouTube Music', color: '#ff0033', id: 'youtube', methods: ['cookie'], hint: '登录 music.youtube.com 后复制 Cookie（需包含 SAPISID / SID 等）粘贴到下方；需要能访问 YouTube 的网络环境。未登录也能搜索和播放。', emptyNote: '未读取到 YouTube Music 歌单：请确认 Cookie 有效，且当前网络能访问 YouTube Music。' },
+    spotify: { name: 'Spotify', color: '#1ed760', id: 'spotify', methods: ['cookie'], hint: '粘贴 Spotify 应用凭证（client_id=...; client_secret=...）或 access_token=...；受官方限制只能搜索与试听 30 秒片段。', emptyNote: '没有读取到 Spotify 歌单：只有粘贴 access_token 的登录才能读取个人歌单；仅填 client_id / client_secret 时只支持搜索与试听。' },
+    apple: { name: 'Apple Music', color: '#fa2d48', id: 'apple', methods: ['enable'], hint: 'Apple Music 免登录：点击「启用」即可搜索歌曲、专辑与歌手，并试听 30 秒片段（FairPlay 限制无法播放完整曲目）。', emptyNote: 'Apple Music 不提供网页歌单同步：可以在全局搜索里搜歌曲、专辑和歌手，并试听 30 秒片段。' },
   };
   const EQ_FREQ_LABELS = ['31', '62', '125', '250', '500', '1K', '2K', '4K', '8K', '16K'];
   const DEVICE_KIND_LABEL = { usb: 'USB 声卡', bluetooth: '蓝牙', hdmi: 'HDMI 输出', builtin: '内置声卡', virtual: '虚拟声卡', other: '其他' };
@@ -38,6 +44,10 @@
     { key: 'plat-qq', cat: '我的音乐', label: 'QQ音乐', route: 'mymusic', platform: 'qq', icon: 'qq', plat: true, color: '#17b26a', dynamic: 'account' },
     { key: 'plat-kugou', cat: '我的音乐', label: '酷狗音乐', route: 'mymusic', platform: 'kugou', icon: 'kugou', plat: true, color: '#2f8fff', dynamic: 'account' },
     { key: 'plat-bilibili', cat: '我的音乐', label: '哔哩哔哩', route: 'mymusic', platform: 'bilibili', icon: 'bilibili', plat: true, color: '#fb7299', dynamic: 'account' },
+    { key: 'plat-qishui', cat: '我的音乐', label: '汽水音乐', route: 'mymusic', platform: 'qishui', icon: 'qishui', plat: true, color: '#1fc36b', dynamic: 'account' },
+    { key: 'plat-youtube', cat: '我的音乐', label: 'YouTube Music', route: 'mymusic', platform: 'youtube', icon: 'youtube', plat: true, color: '#ff0033', dynamic: 'account' },
+    { key: 'plat-spotify', cat: '我的音乐', label: 'Spotify', route: 'mymusic', platform: 'spotify', icon: 'spotify', plat: true, color: '#1ed760', dynamic: 'account' },
+    { key: 'plat-apple', cat: '我的音乐', label: 'Apple Music', route: 'mymusic', platform: 'apple', icon: 'apple', plat: true, color: '#fa2d48', dynamic: 'account' },
     { key: 'downloads', cat: '资料库', label: '下载管理', route: 'downloads', icon: 'download', badge: 'dl' },
     { key: 'library', cat: '资料库', label: '已下载', route: 'library', icon: 'headset' },
     // v5.38：本地音乐（扫描本机文件夹，软件内播放，自动跨平台匹配封面与歌词）
@@ -110,7 +120,7 @@
     plCache: new Map(),
     songIndex: new Map(),
     favorites: [],
-    platformLikes: { netease: new Map(), qq: new Map(), kugou: new Map(), bilibili: new Map() },
+    platformLikes: { netease: new Map(), qq: new Map(), kugou: new Map(), bilibili: new Map(), qishui: new Map(), youtube: new Map(), spotify: new Map(), apple: new Map() },
     likeBusy: new Set(),
     waveReady: false,
     waveSeeking: false,
@@ -131,8 +141,8 @@
       downloadDir: '',
       volume: 0.85,
       recentSearches: [],
-      quality: { netease: 'auto', qq: 'auto', kugou: 'auto', bilibili: 'auto' },
-      downloadQuality: { netease: 'same', qq: 'same', kugou: 'same', bilibili: 'same' },
+      quality: { netease: 'auto', qq: 'auto', kugou: 'auto', bilibili: 'auto', qishui: 'auto', youtube: 'auto', spotify: 'auto', apple: 'auto' },
+      downloadQuality: { netease: 'same', qq: 'same', kugou: 'same', bilibili: 'same', qishui: 'same', youtube: 'same', spotify: 'same', apple: 'same' },
       eq: { enabled: true, preset: 'flat', preamp: 0, bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], bass: 0, treble: 0, stereo: 0, reverb: 0, balance: 0, limiter: true },
       outputDeviceId: '',
       exclusive: false,
@@ -160,7 +170,7 @@
       closeToTray: true,
       minimizeToTray: false,
       backgroundLowMemory: true,
-      platformBackground: { netease: true, qq: true, kugou: true, bilibili: true },
+      platformBackground: { netease: true, qq: true, kugou: true, bilibili: true, qishui: true, youtube: true, spotify: true, apple: true },
       trayHintShown: false,
       myView: 'grid',
       // v5.32
@@ -260,7 +270,7 @@
     return state.favorites.some((s) => s.uid === uid);
   }
   /* v5.39：三态心形 —— 软件收藏(黄) / 平台我喜欢(红) / 两者都有(绿) */
-  const LIKE_PLATFORMS = ['netease', 'qq', 'kugou', 'bilibili'];
+  const LIKE_PLATFORMS = ['netease', 'qq', 'kugou', 'bilibili', 'qishui'];
   const LIKE_COLOR = { local: '#ffcf3f', platform: '#ff4d6d', both: '#35d07f' };
   function heartStateOf(song) {
     if (!song) return 'none';
@@ -1258,9 +1268,10 @@
           <span class="hs-on-dot" title="已同步" aria-label="已同步"></span>
         </div>`;
       }
+      const offLabel = (PLATFORM_ACCOUNT_INFO[p]?.methods || []).includes('enable') ? '未启用 · 点击启用' : '未关联 · 点击关联';
       return `<button class="hs-card is-off" type="button" data-act="acct-open" data-platform="${p}" style="--pc:${info.color}" title="关联${U.esc(info.name)}账号">
         <span class="hs-ava hs-ava-off">${icon(p)}</span>
-        <span class="hs-tx"><span class="hs-name">${U.esc(info.name)}</span><span class="hs-sub">未关联 · 点击关联</span></span>
+        <span class="hs-tx"><span class="hs-name">${U.esc(info.name)}</span><span class="hs-sub">${offLabel}</span></span>
         <span class="hs-plus">${icon('plus')}</span>
       </button>`;
     }).join('');
@@ -6127,6 +6138,10 @@
     { id: 'qq', name: 'QQ音乐', color: '#1fb56f', icon: 'qq', picks: '每日推荐（今日私享）' },
     { id: 'kugou', name: '酷狗音乐', color: '#2f8fff', icon: 'kugou', picks: '每日推荐 · 猜你喜欢' },
     { id: 'bilibili', name: '哔哩哔哩', color: '#fb7299', icon: 'bilibili', picks: '首页推荐 · 相关推荐' },
+    { id: 'qishui', name: '汽水音乐', color: '#1fc36b', icon: 'qishui', picks: '每日推荐' },
+    { id: 'youtube', name: 'YouTube Music', color: '#ff0033', icon: 'youtube', picks: '搜索 · 歌单' },
+    { id: 'spotify', name: 'Spotify', color: '#1ed760', icon: 'spotify', picks: '搜索 · 试听' },
+    { id: 'apple', name: 'Apple Music', color: '#fa2d48', icon: 'apple', picks: '搜索 · 试听' },
   ];
 
   function platformBgMap() {
@@ -6175,7 +6190,7 @@
     if (now) {
       const keep = platformBgMap();
       const kept = BG_PLATFORMS.filter((p) => keep[p.id] !== false).length;
-      now.textContent = kept === BG_PLATFORMS.length ? '4 个平台均保持' : `${kept} / 4 个平台保持`;
+      now.textContent = kept === BG_PLATFORMS.length ? `${BG_PLATFORMS.length} 个平台均保持` : `${kept} / ${BG_PLATFORMS.length} 个平台保持`;
     }
   }
 
@@ -8131,7 +8146,8 @@
         </div>
       </div>`;
     }
-    const methodLabel = info.methods.includes('qr') ? '扫码或 Cookie 关联' : 'Cookie 关联';
+    const methodLabel = info.methods.includes('enable') ? '启用' : info.methods.includes('web') ? '官方登录 / Cookie 关联' : info.methods.includes('qr') ? '扫码或 Cookie 关联' : 'Cookie 关联';
+    const methodIcon = info.methods.includes('enable') ? 'check' : info.methods.includes('qr') ? 'qr' : 'link';
     return `<div class="acct-card" data-platform="${p}" style="--pc:${info.color}">
       <div class="acct-card-top">
         <span class="acct-dot"></span><span class="acct-card-name">${U.esc(info.name)}</span>
@@ -8139,7 +8155,7 @@
       </div>
       <div class="acct-card-desc">${U.esc(info.hint)}</div>
       <div class="acct-actions">
-        <button class="btn btn-accent btn-sm" data-act="acct-open" data-platform="${p}" data-icon="${info.methods.includes('qr') ? 'qr' : 'link'}">${methodLabel}</button>
+        <button class="btn btn-accent btn-sm" data-act="acct-open" data-platform="${p}" data-icon="${methodIcon}">${methodLabel}</button>
       </div>
     </div>`;
   }
@@ -8151,6 +8167,7 @@
     qq: { daily: '「今日私享」· 每天为你准备的歌单' },
     kugou: { daily: '酷狗每日推荐 · 每天更新', radio: '猜你喜欢 · 根据你的口味持续推荐' },
     bilibili: { daily: '首页推荐 · 越刷越懂你', radio: '沿着相关推荐一路听下去' },
+    qishui: { daily: '汽水每日推荐 · 根据你的口味每天更新' },
   };
 
   function myPlatformInfo() {
@@ -8223,6 +8240,13 @@
     }
     const info = PLATFORM_ACCOUNT_INFO[p];
     const d = PICK_DESC[p] || {};
+    if (!d.daily) {
+      head.hidden = true;
+      box.hidden = true;
+      box.innerHTML = '';
+      if (countEl) countEl.textContent = '';
+      return;
+    }
     const radio = PICK_RADIO_PLATFORMS.includes(p)
       ? `<button class="pick-card pick-radio" data-act="pick-radio" data-platform="${p}" style="--pc:${info.color}" title="心动电波">
           <span class="pick-ic">${icon('wave')}</span>
@@ -8518,7 +8542,7 @@
     if (state.myTab === 'playlists') {
       if (countEl) countEl.textContent = state.myRefreshing ? '自动同步中…' : list.length ? `${list.length} 个` : '';
       if (!list.length) {
-        box.innerHTML = `<div class="my-empty"><div class="my-empty-ic">${icon('list')}</div><div class="my-empty-title">还没有读到${U.esc(info.name)}歌单</div><div class="my-empty-desc">这个账号下暂时没有公开歌单，或者平台的歌单接口暂时不可用。重新进入这个页面时会自动再试一次。</div></div>`;
+        box.innerHTML = `<div class="my-empty"><div class="my-empty-ic">${icon('list')}</div><div class="my-empty-title">还没有读到${U.esc(info.name)}歌单</div><div class="my-empty-desc">${U.esc(infoFull.emptyNote || '这个账号下暂时没有公开歌单，或者平台的歌单接口暂时不可用。重新进入这个页面时会自动再试一次。')}</div></div>`;
         return;
       }
       box.innerHTML = state.myView === 'list' ? `<div class="pl-list">${list.map(plRowHTML).join('')}</div>` : `<div class="pl-grid">${list.map(plCardHTML).join('')}</div>`;
@@ -9528,7 +9552,7 @@
     state.acctPlatform = platform;
     state.acctQrKey = '';
     state.acctRelink = false;
-    state.acctMode = info.web ? 'web' : info.methods.includes('qr') ? 'qr' : 'cookie';
+    state.acctMode = info.methods.includes('enable') ? 'enable' : info.web ? 'web' : info.methods.includes('qr') ? 'qr' : 'cookie';
     renderAccountModal();
     const layer = $('#accountLayer');
     layer.classList.add('open');
@@ -9539,6 +9563,10 @@
     qq: ['在浏览器打开 y.qq.com 并登录', '按 F12 打开开发者工具，切到 Console（控制台）', '输入 document.cookie 回车，复制输出的整串文字（需包含 uin 与 qm_keystones）'],
     kugou: ['在浏览器打开 www.kugou.com 并登录', '按 F12 打开开发者工具，切到 Console（控制台）', '输入 document.cookie 回车，复制输出的整串文字（需包含 userid 与 t）'],
     bilibili: ['在浏览器打开 bilibili.com 并登录', '按 F12 打开开发者工具，切到 Console（控制台）', '输入 document.cookie 回车，复制输出的整串文字（需包含 SESSDATA）'],
+    qishui: ['在浏览器打开 music.douyin.com 或 www.qishui.com 并登录（抖音/汽水账号）', '按 F12 打开开发者工具，切到 Network（网络）面板，刷新页面', '点开任意一条 api.qishui.com 的请求，在 Request Headers 里找到 Cookie，整行复制（需包含 sessionid 或 sid_tt）'],
+    youtube: ['在可访问 YouTube 的浏览器里打开 music.youtube.com 并登录', '按 F12 打开开发者工具，切到 Application（应用）→ Cookies → https://music.youtube.com', '把关键字段按 name=value; 形式拼成一行粘贴（至少包含 SAPISID、SID、HSID、SSID、APISID）'],
+    spotify: ['方式一：在 developer.spotify.com 创建应用，复制 Client ID 与 Client Secret', '按 client_id=你的ID; client_secret=你的密钥 的格式粘贴到下方', '方式二：粘贴 access_token=...（可通过开发者工具或授权流程获取，用于读取你的歌单）'],
+    apple: ['Apple Music 无需登录', '点击下方「启用」即可开始搜索与试听 30 秒片段'],
   };
   function renderAccountModal() {
     const platform = state.acctPlatform;
@@ -9563,25 +9591,39 @@
           </div>
         </div>
         <div class="acct-status">当前已关联。重新关联会覆盖旧凭证：</div>
-        ${canQr ? `<div class="acct-methods"><button class="btn btn-accent" data-act="acct-mode" data-mode="${info.web ? 'web' : 'qr'}" data-icon="${info.web ? 'link' : 'qr'}">${info.web ? '重新官方登录' : '重新扫码'}</button><button class="btn" data-act="acct-mode" data-mode="cookie" data-icon="link">重新粘贴 Cookie</button></div>` : `<div class="acct-methods"><button class="btn btn-accent" data-act="acct-mode" data-mode="cookie" data-icon="link">重新粘贴 Cookie</button></div>`}
+        ${info.methods.includes('enable')
+          ? `<div class="acct-methods"><button class="btn btn-accent" data-act="acct-enable" data-platform="${platform}" data-icon="check">重新启用</button></div>`
+          : canQr ? `<div class="acct-methods"><button class="btn btn-accent" data-act="acct-mode" data-mode="${info.web ? 'web' : 'qr'}" data-icon="${info.web ? 'link' : 'qr'}">${info.web ? '重新官方登录' : '重新扫码'}</button><button class="btn" data-act="acct-mode" data-mode="cookie" data-icon="link">重新粘贴 Cookie</button></div>` : `<div class="acct-methods"><button class="btn btn-accent" data-act="acct-mode" data-mode="cookie" data-icon="link">重新粘贴 Cookie</button></div>`}
         <div class="acct-foot"><button class="link-btn danger" data-act="acct-logout" data-platform="${platform}" data-icon="logout">断开当前账号</button></div>`;
       hydrateIcons(dlg);
       return;
     }
     let body = '';
-    if (mode === 'web' && info.web) {
+    if (mode === 'enable') {
+      body = `<div class="acct-web">
+          <div class="acct-web-ic">${icon('check')}</div>
+          <div class="acct-web-title">${U.esc(info.name)} 免登录启用</div>
+          <ul class="acct-web-list">
+            <li>${U.esc(info.hint)}</li>
+            <li>启用后会在左侧栏显示入口，并在全局搜索与首页「已同步的平台」里出现。</li>
+          </ul>
+          <button class="btn btn-accent acct-web-btn" data-act="acct-enable" data-platform="${platform}" data-icon="check">启用 ${U.esc(info.name)}</button>
+        </div>
+        <div class="acct-status" id="acctStatus">点击上方按钮启用</div>`;
+    } else if (mode === 'web' && info.web) {
+      const webName = platform === 'qishui' ? '抖音 / 汽水音乐' : info.name;
       body = `<div class="acct-web">
           <div class="acct-web-ic">${icon('link')}</div>
-          <div class="acct-web-title">用网易云音乐官方网页登录</div>
+          <div class="acct-web-title">用${U.esc(webName)}官方网页登录</div>
           <ul class="acct-web-list">
-            <li>点击下方按钮，软件会弹出网易云音乐官网的登录窗口。</li>
-            <li>在窗口里像平时一样用手机扫码、手机号或验证码登录（登录过程发生在网易云自己的页面上）。</li>
+            <li>点击下方按钮，软件会弹出${U.esc(webName)}的官方登录窗口。</li>
+            <li>在窗口里像平时一样用手机扫码或验证码登录（登录过程发生在官方自己的页面上）。</li>
             <li>登录成功后窗口自动关闭，登录凭证自动保存并关联账号，不需要手动复制任何东西。</li>
           </ul>
-          <button class="btn btn-accent acct-web-btn" data-act="acct-web-login" data-platform="${platform}" data-icon="link">打开网易云官方登录窗口</button>
+          <button class="btn btn-accent acct-web-btn" data-act="acct-web-login" data-platform="${platform}" data-icon="link">打开${U.esc(webName)}官方登录窗口</button>
         </div>
         <div class="acct-status" id="acctStatus">点上方按钮开始</div>
-        <div class="acct-methods"><button class="link-btn" data-act="acct-mode" data-mode="qr">仍要尝试软件内扫码</button><button class="link-btn" data-act="acct-mode" data-mode="cookie">改用粘贴 Cookie</button></div>`;
+        <div class="acct-methods">${canQr ? '<button class="link-btn" data-act="acct-mode" data-mode="qr">仍要尝试软件内扫码</button>' : ''}<button class="link-btn" data-act="acct-mode" data-mode="cookie">改用粘贴 Cookie</button></div>`;
     } else if (mode === 'qr' && canQr) {
       body = `<div class="acct-qr" id="acctQr" title="点击刷新二维码"></div>
         <div class="acct-status" id="acctStatus">正在生成二维码…</div>
@@ -9689,6 +9731,26 @@
       }
     };
     state.acctPollTimer = setTimeout(tick, 1400);
+  }
+
+  async function enableAccount(platform) {
+    const pf = platform || state.acctPlatform;
+    if (!pf) return;
+    setAcctStatus('正在启用…');
+    const btn = $(`[data-act="acct-enable"][data-platform="${pf}"]`);
+    if (btn) btn.disabled = true;
+    try {
+      const r = await api.accounts.cookieLogin(pf, '');
+      if (!r || !r.ok) throw new Error((r && r.error && r.error.message) || '启用失败');
+      if (r.accounts) setAccounts(r.accounts);
+      toast(`${U.platformName(pf)}已启用`, 'ok', null, 2200);
+      closeAccountModal();
+      handleAccountChanged(pf);
+    } catch (err) {
+      setAcctStatus((err && err.message) || '启用失败', 'err');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   }
 
   async function webLoginAccount(platform) {
@@ -11088,6 +11150,9 @@
       case 'acct-web-login':
         webLoginAccount(actEl.dataset.platform);
         return;
+      case 'acct-enable':
+        enableAccount(actEl.dataset.platform);
+        return;
       case 'acct-cookie-submit':
         submitAcctCookie();
         return;
@@ -11337,7 +11402,7 @@
           closeAccountModal();
           handleAccountChanged(pf);
         } else if (res.cancelled) {
-          setAcctStatus('已关闭官方登录窗口，未完成关联');
+          setAcctStatus(res.message || '已关闭官方登录窗口，未完成关联', res.message ? 'err' : '');
         } else {
           setAcctStatus(res.message || '官方登录未完成，请重试', 'err');
         }

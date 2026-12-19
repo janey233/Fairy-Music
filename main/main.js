@@ -1357,20 +1357,61 @@ function createWindow() {
  */
 let webLoginWin = null;
 
-function openNeteaseWebLogin(platform) {
-  if (platform && platform !== 'netease') throw new Error('该平台暂不需要网页登录');
+const WEB_LOGIN_CONFIG = {
+  netease: {
+    title: '网易云音乐 · 官方网页登录',
+    url: 'https://music.163.com/',
+    cookieUrl: 'https://music.163.com/',
+    partition: 'netease-web-login',
+    preload: 'netease-web-preload.js',
+    allow: /^https?:\/\/([a-z0-9-]+\.)*(163\.com|163yun\.com|126\.net|netease\.com)(\/|$)/i,
+    ready: (cookies) => cookies.some((c) => c.name === 'MUSIC_U' && c.value),
+    pick: (cookies) => {
+      const keep = ['MUSIC_U', 'MUSIC_A', 'MUSIC_R_U', '__csrf', '__remember_me', 'NMTID', 'WEVNSM', 'os', 'mode', 'info', 'JSESSIONID-WYYY'];
+      const picked = {};
+      for (const c of cookies) if (c.value && keep.includes(c.name)) picked[c.name] = c.value;
+      return Object.entries(picked).map(([k, v]) => `${k}=${v}`).join('; ');
+    },
+    failHint: '登录成功但读取账号信息失败，请重试',
+  },
+  /* v5.40：汽水音乐官方网页版（抖音账号扫码登录），从窗口会话读取 sessionid 等 Cookie */
+  qishui: {
+    title: '汽水音乐 · 官方网页登录',
+    url: 'https://music.douyin.com/',
+    cookieUrl: 'https://music.douyin.com/',
+    partition: 'qishui-web-login',
+    preload: null,
+    allow: /^https?:\/\/([a-z0-9-]+\.)*(douyin\.com|qishui\.com|bytedance\.com|snssdk\.com|douyinpic\.com|byteimg\.com|volces\.com|zijieapi\.com)(\/|$)/i,
+    ready: (cookies) => cookies.some((c) => /^(sessionid|sessionid_ss|sid_tt|sid_guard)$/i.test(c.name) && c.value),
+    pick: () => '',
+    failHint: '已检测到抖音登录态，但汽水音乐接口没有接受该会话；请关闭窗口改用「粘贴 Cookie」并粘贴 qishui.com 的完整 Cookie',
+  },
+};
+
+function openPlatformWebLogin(platform) {
+  const key = platform || 'netease';
+  const cfg = WEB_LOGIN_CONFIG[key];
+  if (!cfg) throw new Error('该平台不需要网页登录');
   if (webLoginWin && !webLoginWin.isDestroyed()) {
     try { webLoginWin.show(); webLoginWin.focus(); } catch { /* ignore */ }
     return { started: true, reused: true };
   }
   const loginUA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-  const part = session.fromPartition('netease-web-login'); // 内存会话，关闭后不落盘
+  const part = session.fromPartition(cfg.partition); // 内存会话，关闭后不落盘
   const notify = (payload) => {
     if (win && !win.isDestroyed()) {
       try { win.webContents.send('account:web-login', payload); } catch { /* ignore */ }
     }
   };
 
+  const webPreferences = {
+    session: part,
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: true,
+    spellcheck: false,
+  };
+  if (cfg.preload) webPreferences.preload = path.join(__dirname, cfg.preload);
   const w = new BrowserWindow({
     width: 1180,
     height: 800,
@@ -1380,29 +1421,24 @@ function openNeteaseWebLogin(platform) {
     show: false,
     autoHideMenuBar: true,
     backgroundColor: '#ffffff',
-    title: '网易云音乐 · 官方网页登录',
+    title: cfg.title,
     icon: path.join(__dirname, '..', 'assets', 'icon.png'),
-    webPreferences: {
-      session: part,
-      preload: path.join(__dirname, 'netease-web-preload.js'), // 打开窗口后自动点开官网右上角的「登录」弹层
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      spellcheck: false,
-    },
+    webPreferences,
   });
   webLoginWin = w;
   w.setMenuBarVisibility(false);
   w.webContents.setUserAgent(loginUA);
   w.webContents.setWindowOpenHandler(({ url }) => {
     // 官方页面里点到的站外链接交给系统浏览器，站内登录相关链接留在窗口内
-    if (/^https?:\/\/([a-z0-9-]+\.)*(163\.com|163yun\.com|126\.net|netease\.com)(\/|$)/i.test(url)) return { action: 'allow' };
+    if (cfg.allow.test(url)) return { action: 'allow' };
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
 
   let finished = false;
   let pollTimer = null;
+  let validating = false;
+  let lastFailAt = 0;
 
   const finish = async (result) => {
     if (finished) return;
@@ -1415,25 +1451,42 @@ function openNeteaseWebLogin(platform) {
   };
 
   const checkLogin = async () => {
-    if (finished || !w || w.isDestroyed()) return;
+    if (finished || validating || !w || w.isDestroyed()) return;
+    // 非网易云平台在校验失败后 4 秒内不重复请求（避免 cookie 已出现但尚未生效时每秒打接口）
+    if (key !== 'netease' && lastFailAt && Date.now() - lastFailAt < 4000) return;
     try {
-      const cookies = await part.cookies.get({ url: 'https://music.163.com/' });
-      const musicU = cookies.find((c) => c.name === 'MUSIC_U' && c.value);
-      if (!musicU) return;
-      const keep = ['MUSIC_U', 'MUSIC_A', 'MUSIC_R_U', '__csrf', '__remember_me', 'NMTID', 'WEVNSM', 'os', 'mode', 'info', 'JSESSIONID-WYYY'];
-      const picked = {};
-      for (const c of cookies) if (c.value && keep.includes(c.name)) picked[c.name] = c.value;
-      const cookie = Object.entries(picked).map(([k, v]) => `${k}=${v}`).join('; ');
+      const cookies = await part.cookies.get({ url: cfg.cookieUrl });
+      if (!cfg.ready(cookies)) return;
+      validating = true;
+      let cookie = cfg.pick(cookies);
+      if (key === 'qishui') {
+        // 合并 music.douyin.com 与 qishui.com 两个域名的登录 Cookie
+        const all = await part.cookies.get({});
+        const picked = {};
+        const keep = ['sessionid', 'sessionid_ss', 'sid_tt', 'sid_guard', 'uid_tt', 'uid_tt_ss', 'passport_csrf_token', 'passport_csrf_token_default', 'ttwid', 'odin_tt', 's_v_web_id', 'msToken'];
+        for (const c of all) {
+          if (!c || !c.value) continue;
+          if (!/(^|\.)(douyin\.com|qishui\.com)$/i.test(String(c.domain || ''))) continue;
+          if (keep.includes(c.name) && !picked[c.name]) picked[c.name] = c.value;
+        }
+        cookie = Object.entries(picked).map(([k, v]) => `${k}=${v}`).join('; ');
+      }
       let account = null;
       let message = '';
       try {
-        account = await accounts.cookieLogin('netease', cookie);
+        account = await accounts.cookieLogin(key, cookie);
       } catch (err) {
         message = (err && err.message) || '读取账号信息失败';
+      } finally {
+        validating = false;
       }
-      if (account) await finish({ ok: true, platform: 'netease', account, accounts: accounts.status() });
-      else await finish({ ok: false, platform: 'netease', message: message || '登录成功但读取账号信息失败，请重试' });
-    } catch { /* 继续等待 */ }
+      if (account) await finish({ ok: true, platform: key, account, accounts: accounts.status() });
+      else if (key === 'netease') await finish({ ok: false, platform: key, message: message || cfg.failHint });
+      else lastFailAt = Date.now();
+    } catch {
+      validating = false;
+      /* 继续等待 */
+    }
   };
 
   w.once('ready-to-show', () => { try { w.show(); } catch { /* ignore */ } });
@@ -1444,11 +1497,11 @@ function openNeteaseWebLogin(platform) {
     if (!finished) {
       finished = true;
       part.clearStorageData().catch(() => {});
-      notify({ ok: false, platform: 'netease', cancelled: true, message: '已关闭官方登录窗口' });
+      notify({ ok: false, platform: key, cancelled: true, message: key === 'qishui' ? cfg.failHint : '已关闭官方登录窗口' });
     }
   });
   pollTimer = setInterval(checkLogin, 1000);
-  w.loadURL('https://music.163.com/').catch(() => {});
+  w.loadURL(cfg.url).catch(() => {});
   return { started: true };
 }
 
@@ -1549,6 +1602,15 @@ function registerIpc() {
   });
 
   // ---------- 搜索 ----------
+  // v5.40：YouTube / Spotify 在无网络或被墙时可能长时间挂起，聚合搜索里给它们 4.5 秒上限，超时按“该平台暂时无法连接”处理
+  const AGG_CAP_IDS = new Set(['youtube', 'spotify']);
+  const aggCap = (id, pr, ms = 4500) => {
+    if (!AGG_CAP_IDS.has(id)) return pr;
+    return Promise.race([
+      pr,
+      new Promise((_, rej) => setTimeout(() => rej(new Error('连接超时')), ms)),
+    ]);
+  };
   h('search', async (_e, { platform, keyword, page = 1, limit } = {}) => {
     const p = providers[platform];
     if (!p) throw Object.assign(new Error('未知平台'), { code: 'FAIL' });
@@ -1561,7 +1623,7 @@ function registerIpc() {
   h('search:aggregate', async (_e, { keyword, limit = 6 } = {}) => {
     const kw = String(keyword || '').trim();
     const ids = Object.keys(providers);
-    const settled = await Promise.allSettled(ids.map((id) => providers[id].search(kw, { limit })));
+    const settled = await Promise.allSettled(ids.map((id) => aggCap(id, providers[id].search(kw, { limit }))));
     const results = {};
     ids.forEach((id, i) => {
       const r = settled[i];
@@ -1593,7 +1655,7 @@ function registerIpc() {
       ids.map((id) => {
         const p = providers[id];
         if (typeof p.searchExt !== 'function') return Promise.resolve({ list: [], unsupported: true });
-        return p.searchExt(kw, kind, { limit: per, page: 1 });
+        return aggCap(id, p.searchExt(kw, kind, { limit: per, page: 1 }));
       })
     );
     const results = {};
@@ -1893,7 +1955,7 @@ function registerIpc() {
   h('account:qrStart', async (_e, platform) => ok({ qr: await accounts.qrStart(platform) }));
   h('account:qrPoll', async (_e, platform, key) => ok({ ...(await accounts.qrPoll(platform, key)), accounts: accounts.status() }));
   h('account:cookieLogin', async (_e, platform, cookie) => ok({ account: await accounts.cookieLogin(platform, cookie), accounts: accounts.status() }));
-  h('account:webLogin', async (_e, platform) => ok(await openNeteaseWebLogin(platform)));
+  h('account:webLogin', async (_e, platform) => ok(await openPlatformWebLogin(platform)));
   h('account:logout', (_e, platform) => ok(accounts.logout(platform)));
   h('account:playlists', async (_e, platform) => ok({ playlists: await accounts.playlists(platform) }));
   h('account:playlistSongs', async (_e, platform, id, opts) => ok(await accounts.playlistSongs(platform, id, opts || {})));
