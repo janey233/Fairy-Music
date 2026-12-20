@@ -452,3 +452,292 @@ body[data-widget-style="immersive"].is-dragging .card {
   box-shadow: none !important;
 }
 body[data-widget-style="immersive"] .cover-ph { color: rgba(255, 255, 255, 0.82); }
+
+/* ======================================================================
+ * v5.65：方形形态 + 沉浸式两行布局
+ * ====================================================================== */
+
+/* ---------- 方形形态（卡片样式）：上封面、中名字、下播放进度 ---------- */
+body[data-form="square"]:not([data-widget-style="immersive"]) .card {
+  padding: 10px 14px 12px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+body[data-form="square"]:not([data-widget-style="immersive"]) .row.main {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  flex: 0 0 auto;
+}
+body[data-form="square"]:not([data-widget-style="immersive"]) .cover {
+  width: min(46vw, 44vh, 140px);
+  height: auto;
+  aspect-ratio: 1 / 1;
+  border-radius: 22px;
+  box-shadow: 0 12px 26px var(--shadow-a), 0 3px 8px var(--shadow-b), inset 0 0 0 1px var(--card-line);
+}
+body[data-form="square"]:not([data-widget-style="immersive"]) .cover-ph svg { width: 34%; height: 34%; }
+body[data-form="square"]:not([data-widget-style="immersive"]) .row.main .info {
+  margin-left: 0;
+  align-items: center;
+  text-align: center;
+  flex: 0 0 auto;
+  max-width: 100%;
+  gap: 1px;
+}
+body[data-form="square"]:not([data-widget-style="immersive"]) .title { font-size: 14.5px; max-width: 100%; }
+body[data-form="square"]:not([data-widget-style="immersive"]) .artist { font-size: 11.5px; max-width: 100%; }
+body[data-form="square"]:not([data-widget-style="immersive"]) .acts,
+body[data-form="square"]:not([data-widget-style="immersive"]) .row.bottom { display: none !important; }
+body[data-form="square"]:not([data-widget-style="immersive"]) .timebar {
+  width: 100%;
+  flex: 0 0 auto;
+  padding: 0 4px;
+  gap: 6px;
+}
+body[data-form="square"]:not([data-widget-style="immersive"]) .resize-grip { right: 5px; bottom: 5px; }
+
+/* ---------- 沉浸式：无背景透明组件 ---------- */
+body[data-widget-style="immersive"] {
+  --imm-text: #ffffff;
+  --imm-text2: rgba(255, 255, 255, 0.82);
+  --imm-glass-a: rgba(255, 255, 255, 0.26);
+  --imm-glass-b: rgba(255, 255, 255, 0.1);
+  --imm-glass-line: rgba(255, 255, 255, 0.38);
+  --imm-shadow: rgba(0, 0, 0, 0.38);
+  --imm-hi: rgba(255, 255, 255, 0.45);
+  --imm-track: rgba(255, 255, 255, 0.34);
+  --imm-ts: 0 1px 2px rgba(0, 0, 0, 0.8), 0 2px 10px rgba(0, 0, 0, 0.55);
+  --text: #ffffff;
+  --text-2: rgba(255, 255, 255, 0.8);
+  --hover: rgba(255, 255, 255, 0.18);
+  --cover-bg: rgba(255, 255, 255, 0.14);
+  --card-line: rgba(255, 255, 255, 0.22);
+  --card-hi: rgba(255, 255, 255, 0.2);
+}
+/* 桌面背景偏亮：切为深色文字 + 浅色玻璃控件，避免白字融进壁纸 */
+body[data-widget-style="immersive"][data-text-mode="dark"] {
+  --imm-text: #171a22;
+  --imm-text2: rgba(23, 26, 34, 0.7);
+  --imm-glass-a: rgba(255, 255, 255, 0.62);
+  --imm-glass-b: rgba(255, 255, 255, 0.28);
+  --imm-glass-line: rgba(255, 255, 255, 0.78);
+  --imm-shadow: rgba(22, 26, 38, 0.18);
+  --imm-hi: rgba(255, 255, 255, 0.86);
+  --imm-track: rgba(23, 26, 34, 0.2);
+  --imm-ts: 0 1px 0 rgba(255, 255, 255, 0.55);
+  --text: #171a22;
+  --text-2: rgba(23, 26, 34, 0.68);
+  --hover: rgba(23, 26, 34, 0.12);
+  --cover-bg: rgba(255, 255, 255, 0.44);
+  --card-line: rgba(255, 255, 255, 0.72);
+  --card-hi: rgba(255, 255, 255, 0.8);
+}
+
+.imm {
+  display: none;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+}
+body[data-widget-style="immersive"] .card > .imm { display: flex; }
+body[data-widget-style="immersive"]:not([data-form="min"]) .card > .row.main,
+body[data-widget-style="immersive"]:not([data-form="min"]) .card > .timebar,
+body[data-widget-style="immersive"]:not([data-form="min"]) .card > .row.bottom { display: none !important; }
+body[data-widget-style="immersive"][data-form="min"] .card > .imm { display: none !important; }
+body[data-widget-style="immersive"] .card {
+  padding: 8px 10px 6px;
+}
+body[data-widget-style="immersive"][data-form="large"] .card {
+  padding: 11px 14px 9px;
+}
+body[data-widget-style="immersive"][data-form="large"] .imm { gap: 7px; }
+
+.imm-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.imm-cover {
+  position: relative;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--cover-bg);
+  box-shadow: 0 5px 14px var(--imm-shadow), inset 0 0 0 1px var(--imm-glass-line), inset 0 1px 0 var(--imm-hi);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: width 0.26s var(--w-ease), height 0.26s var(--w-ease), border-radius 0.26s var(--w-ease);
+}
+body[data-widget-style="immersive"][data-form="large"] .imm-cover { width: 54px; height: 54px; border-radius: 15px; }
+.imm-cover img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity 0.28s ease; }
+.imm-cover img.is-loaded { opacity: 1; }
+.imm-cover .cover-ph svg { width: 46%; height: 46%; }
+.imm-cover img.is-loaded + .cover-ph { display: none; }
+.imm-info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.imm-title {
+  font-size: 15px;
+  font-weight: 760;
+  letter-spacing: -0.012em;
+  color: var(--imm-text);
+  text-shadow: var(--imm-ts);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 0.3s ease, text-shadow 0.3s ease;
+}
+.imm-artist {
+  font-size: 11.5px;
+  font-weight: 560;
+  color: var(--imm-text2);
+  text-shadow: var(--imm-ts);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 0.3s ease, text-shadow 0.3s ease;
+}
+body[data-widget-style="immersive"][data-form="large"] .imm-title { font-size: 17px; }
+body[data-widget-style="immersive"][data-form="large"] .imm-artist { font-size: 12.5px; }
+
+.imm-heart {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--imm-text);
+  background: linear-gradient(150deg, var(--imm-glass-a), var(--imm-glass-b));
+  border: 1px solid var(--imm-glass-line);
+  box-shadow: 0 4px 12px var(--imm-shadow), inset 0 1px 0 var(--imm-hi);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  backdrop-filter: blur(16px) saturate(170%);
+  transition: background 0.2s ease, color 0.2s ease, transform 0.24s var(--w-spring), border-color 0.2s ease;
+}
+.imm-heart:hover { transform: translateY(-1px) scale(1.06); }
+.imm-heart:active { transform: scale(0.92); }
+.imm-heart svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: fill 0.2s ease, transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.imm-heart.is-on { color: var(--fav); border-color: color-mix(in srgb, var(--fav) 48%, var(--imm-glass-line)); background: linear-gradient(150deg, color-mix(in srgb, var(--fav) 28%, var(--imm-glass-a)), var(--imm-glass-b)); }
+.imm-heart.is-on svg { fill: currentColor; }
+.imm-heart.is-bump svg { transform: scale(1.28); }
+
+.imm-prog {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 0 2px;
+  font-size: 10.5px;
+  font-weight: 620;
+  letter-spacing: 0.15px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.imm-t { flex: 0 0 auto; min-width: 30px; color: var(--imm-text2); text-shadow: var(--imm-ts); transition: color 0.3s ease; }
+.imm-t:first-child { text-align: right; }
+.imm-t:last-child { text-align: left; opacity: 0.86; }
+.imm-track { position: relative; flex: 1 1 auto; min-width: 24px; height: 14px; display: flex; align-items: center; }
+.imm-track::before {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; top: 50%;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 999px;
+  background: var(--imm-track);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25), inset 0 1px 1px rgba(0, 0, 0, 0.16);
+}
+.imm-fill {
+  position: absolute;
+  left: 0; top: 50%;
+  height: 4px;
+  width: 0%;
+  max-width: 100%;
+  margin-top: -2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-hi));
+  box-shadow: 0 0 9px color-mix(in srgb, var(--accent) 55%, transparent);
+  transition: width 0.22s linear;
+}
+.imm-dot {
+  position: absolute;
+  top: 50%; left: 0%;
+  width: 9px; height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), 0 0 0 2px color-mix(in srgb, var(--accent) 68%, transparent);
+  transition: left 0.22s linear;
+}
+body[data-widget-style="immersive"].is-empty .imm-dot { opacity: 0; }
+
+.imm-ctl { display: flex; align-items: center; justify-content: center; gap: clamp(8px, 4.2vw, 18px); min-width: 0; }
+.imm-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--imm-text);
+  background: linear-gradient(150deg, var(--imm-glass-a), var(--imm-glass-b));
+  border: 1px solid var(--imm-glass-line);
+  box-shadow: 0 4px 12px var(--imm-shadow), inset 0 1px 0 var(--imm-hi);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  backdrop-filter: blur(16px) saturate(170%);
+  transition: transform 0.24s var(--w-spring), background 0.2s ease, color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.imm-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.imm-ico { display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; }
+.imm-ico svg { width: 100%; height: 100%; }
+.imm-btn:hover { transform: translateY(-1px) scale(1.06); color: var(--imm-text); background: linear-gradient(150deg, color-mix(in srgb, var(--imm-glass-a) 88%, #fff), var(--imm-glass-b)); }
+.imm-btn:active { transform: scale(0.92); }
+.imm-btn.is-on {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 58%, var(--imm-glass-line));
+  background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 30%, var(--imm-glass-a)), color-mix(in srgb, var(--accent) 14%, var(--imm-glass-b)));
+  box-shadow: 0 3px 15px color-mix(in srgb, var(--accent) 34%, transparent), inset 0 1px 0 var(--imm-hi);
+}
+.imm-btn.play {
+  width: 40px;
+  height: 40px;
+  color: #fff;
+  border-color: color-mix(in srgb, #fff 44%, transparent);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--accent-hi) 76%, transparent), color-mix(in srgb, var(--accent) 82%, transparent));
+  box-shadow: 0 0 17px color-mix(in srgb, var(--accent) 46%, transparent), 0 5px 14px var(--imm-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.48);
+}
+.imm-btn.play:hover { filter: brightness(1.07); color: #fff; }
+.imm-btn.play svg { width: 17px; height: 17px; }
+.imm-btn.play .play-ico { display: inline-flex; width: 17px; height: 17px; align-items: center; justify-content: center; }
+.imm-btn.play .play-ico svg { width: 100%; height: 100%; }
+body[data-widget-style="immersive"][data-form="large"] .imm-btn { width: 38px; height: 38px; }
+body[data-widget-style="immersive"][data-form="large"] .imm-btn.play { width: 44px; height: 44px; }
+body[data-widget-style="immersive"] .resize-grip {
+  color: var(--imm-text);
+  opacity: 0.62;
+  filter: none;
+  text-shadow: none;
+}
+body[data-widget-style="immersive"] .resize-grip:hover {
+  color: var(--imm-text);
+  background: linear-gradient(150deg, var(--imm-glass-a), var(--imm-glass-b));
+  opacity: 1;
+}
+
+/* 矮一点的沉浸式窗口：收紧间距，保证两行完整 */
+@media (max-height: 150px) {
+  body[data-widget-style="immersive"] .card { padding: 5px 9px 4px; }
+  body[data-widget-style="immersive"] .imm { gap: 2px; }
+  body[data-widget-style="immersive"] .imm-cover { width: 36px; height: 36px; border-radius: 10px; }
+  body[data-widget-style="immersive"] .imm-title { font-size: 13.5px; }
+  body[data-widget-style="immersive"] .imm-artist { font-size: 10.5px; }
+  body[data-widget-style="immersive"] .imm-btn { width: 29px; height: 29px; }
+  body[data-widget-style="immersive"] .imm-btn.play { width: 34px; height: 34px; }
+  body[data-widget-style="immersive"] .imm-heart { width: 29px; height: 29px; }
+}

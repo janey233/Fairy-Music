@@ -83,6 +83,8 @@
   };
   let lastResourcePressureAt = 0;
   let resourceCleanupCount = 0;
+  // v5.65：只限制后台预取任务，不再拦截任何用户可见的列表/页面渲染。
+  // 资源调度进入承压档或后台低内存时，主界面、搜索、队列、我的歌等仍会立即绘制已有数据。
   function prefetchBlocked() {
     return (bgState.active && bgState.lowMemory) || (resourceState.enabled && resourceState.level >= 2);
   }
@@ -2102,7 +2104,6 @@
     }
   }
   function renderHomeBody() {
-    if (prefetchBlocked()) return;
     const box = $('#homeBody');
     if (!box) return;
     const logged = loggedPlatforms();
@@ -2142,7 +2143,6 @@
     refreshAllRowStates();
   }
   function renderHomeView() {
-    if (prefetchBlocked()) return;
     renderHomeHead();
     renderHomeSync();
     renderHomeBody();
@@ -2692,7 +2692,6 @@
   }
 
   function renderSearchBody() {
-    if (prefetchBlocked()) return;
     const body = $('#searchBody');
     const kw = state.keyword.trim();
     if (!kw) {
@@ -5924,14 +5923,13 @@
     }
     if (state.npOpen) {
       syncNpSidePanels();
-      if (open) {
-        renderQueuePanel(fromNp ? '#npQpList' : null);
-        wakeNpSideDock();
-      } else {
-        scheduleNpSideDock(NP_SIDE_IDLE_MS);
-      }
+      if (open) wakeNpSideDock();
+      else scheduleNpSideDock(NP_SIDE_IDLE_MS);
       wakeNpChrome();
     }
+    // v5.65：主界面底部播放栏的队列面板同样要在打开时立即渲染；
+    // 旧逻辑只在歌词页打开时填充列表，导致主界面点开「播放队列」只有标题、没有歌曲。
+    if (open) renderQueuePanel(state.npOpen ? (fromNp ? '#npQpList' : null) : null);
   }
   function closeQueuePanel() {
     if (state.queueOpen) toggleQueuePanel(false);
@@ -5997,7 +5995,6 @@
   }
 
   function renderQueuePanel(scrollTarget) {
-    if (prefetchBlocked()) return;
     const count = state.queue.length ? `${state.queue.length} 首` : '';
     const c1 = $('#qpCount');
     if (c1) c1.textContent = count;
@@ -6802,7 +6799,6 @@
   }
 
   function renderDownloads() {
-    if (prefetchBlocked()) return;
     const list = $('#dlList');
     if (!list) return;
     state.dlSignature = tasksSignature(state.tasks);
@@ -6877,7 +6873,6 @@
   }
 
   function renderLibrary() {
-    if (prefetchBlocked()) return;
     const box = $('#libList');
     const songs = state.library.map((e) => e.song);
     rememberSongs(songs);
@@ -7108,7 +7103,6 @@
     if (add) add.disabled = !!L.scanning;
   }
   function renderLocal() {
-    if (prefetchBlocked()) return;
     const box = $('#localList');
     if (!box) return;
     const L = state.local;
@@ -7633,7 +7627,6 @@
   }
 
   function renderFavorites() {
-    if (prefetchBlocked()) return;
     const head = $('#favIndexHead');
     const index = $('#favIndex');
     const detail = $('#favDetail');
@@ -7706,7 +7699,6 @@
   }
 
   function renderFavoritesIndex() {
-    if (prefetchBlocked()) return;
     const box = $('#favIndex');
     if (!box) return;
     const cards = localPlaylistCards();
@@ -7784,7 +7776,6 @@
   }
 
   function renderFavoritesDetailFav() {
-    if (prefetchBlocked()) return;
     const box = $('#favList');
     const songs = state.favorites || [];
     rememberSongs(songs);
@@ -7820,7 +7811,6 @@
   }
 
   function renderFavoritesDetailCustom() {
-    if (prefetchBlocked()) return;
     const lp = localPlayObj(state.favDetailId);
     if (!lp) {
       state.favDetailId = '';
@@ -7893,7 +7883,6 @@
     return historyFilteredEntries().slice(0, lim).map((e) => e.song);
   }
   function renderHistory() {
-    if (prefetchBlocked()) return;
     const box = $('#histList');
     const sub = $('#histSub');
     const all = historyEntries();
@@ -8148,7 +8137,6 @@
     });
   }
   function renderStats() {
-    if (prefetchBlocked()) return;
     const box = $('#statsBody');
     if (!box) return;
     renderStatsRangeButtons();
@@ -9934,6 +9922,9 @@
       muted: !!state.muted,
       currentTime: Number(state.currentTime) || 0,
       duration: Number(state.duration) || 0,
+      // v5.65：悬浮小组件沉浸式两行布局需要同步随机 / 循环状态
+      shuffle: !!state.shuffle,
+      repeat: state.repeat === 'one' ? 'one' : state.repeat === 'all' ? 'all' : 'off',
     };
   }
 
@@ -10009,6 +10000,16 @@
       if (!state.current) return;
       nextTrack();
       setTimeout(() => pushTrayState(true), 300);
+      return;
+    }
+    if (type === 'shuffle-toggle') {
+      toggleShuffle();
+      pushTrayState(true);
+      return;
+    }
+    if (type === 'repeat-cycle') {
+      cycleRepeat();
+      pushTrayState(true);
       return;
     }
     if (type === 'fav-current') {
@@ -11634,7 +11635,6 @@
 
   /* v5.21：侧栏平台入口进入的是单个平台的「我的音乐」——账号卡、推荐、歌单 / 歌手 / 专辑都只看这个平台 */
   function renderMyMusic() {
-    if (prefetchBlocked()) return;
     const box = $('#myAccounts');
     if (!box) return;
     const p = U.PLATFORMS[state.myPlatform] ? state.myPlatform : 'netease';
@@ -12191,7 +12191,6 @@
   const MY_AGG_PAGE = 96;
 
   function renderMyPlaylists() {
-    if (prefetchBlocked()) return;
     const box = $('#myPlaylists');
     const countEl = $('#myPlaylistCount');
     if (!box) return;
@@ -13131,7 +13130,6 @@
   }
 
   function renderPlaylistView() {
-    if (prefetchBlocked()) return;
     const view = $('#view-playlist');
     if (!view) return;
     const pl = state.playlist;

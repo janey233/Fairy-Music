@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, shell, dialog, Menu, session, screen, globalShortcut, Tray, nativeImage, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, Menu, session, screen, globalShortcut, Tray, nativeImage, nativeTheme, desktopCapturer } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -101,9 +101,16 @@ let trayPlayback = {
   muted: false,
   currentTime: 0,
   duration: 0,
+  shuffle: false,
+  repeat: 'off',
 };
 let widgetDrag = null;
 let widgetResize = null;
+/* v5.65：沉浸式悬浮组件按桌面背景明暗自动切换浅色 / 深色文字 */
+let widgetTextMode = 'light';
+let widgetTextTimer = 0;
+let widgetTextBusy = false;
+let widgetTextPoll = 0;
 /* v5.56：主界面当前主题风格 / 明暗 / 主题色的解析快照，用于同步托盘迷你播放器 */
 let trayThemeInfo = null;
 const TRAY_THEME_VAR_KEYS = new Set([
@@ -312,6 +319,9 @@ function buildTrayPanelState() {
       loading: !!pb.loading,
       favorited: !!pb.favorited,
       cover: pb.cover || '',
+      // v5.65：随机 / 循环状态同步到悬浮小组件沉浸式控制
+      shuffle: !!pb.shuffle,
+      repeat: pb.repeat === 'one' ? 'one' : pb.repeat === 'all' ? 'all' : 'off',
     },
     theme: trayPanelTheme(),
     // v5.56：主题风格（液态玻璃 / Poweramp 皮肤等）、明暗与主题色同步到托盘迷你播放器
@@ -390,6 +400,8 @@ function buildWidgetState() {
     opacity: Number.isFinite(op) ? Math.max(0.55, Math.min(1, op)) : 1,
     widgetStyle: s.widgetStyle === 'immersive' ? 'immersive' : 'card',
     size: widgetSize(),
+    // v5.65：桌面背景明暗 -> 沉浸式文字配色（light 用白字 / dark 用深色字）
+    textMode: widgetTextMode,
   };
 }
 
@@ -397,6 +409,83 @@ function pushWidgetState() {
   // v5.58：悬浮小组件隐藏时不发送 IPC，显示前统一由 showWidget() 补推最新状态
   if (!widgetWin || widgetWin.isDestroyed() || !widgetWin.isVisible()) return;
   try { widgetWin.webContents.send('widget:state', buildWidgetState()); } catch { /* ignore */ }
+}
+
+/* v5.65：截取小组件四周一圈桌面背景，按 WCAG 对比度决定沉浸式文字用浅色还是深色。
+   只在小窗可见且处于沉浸式时低频采样（6s 一次 + 拖动/缩放/显示时即时采样），避免持续占用。 */
+function sendWidgetTextMode() {
+  if (!widgetWin || widgetWin.isDestroyed()) return;
+  try { widgetWin.webContents.send('widget:text-mode', { mode: widgetTextMode }); } catch { /* ignore */ }
+}
+function scheduleWidgetTextSample(delay) {
+  clearTimeout(widgetTextTimer);
+  widgetTextTimer = setTimeout(() => { refreshWidgetTextMode(true); }, Math.max(60, Number(delay) || 180));
+}
+async function refreshWidgetTextMode(force) {
+  if (!widgetWin || widgetWin.isDestroyed() || !widgetWin.isVisible()) return;
+  const s = (store && store.get('settings')) || {};
+  if (s.widgetStyle !== 'immersive') {
+    if (widgetTextMode !== 'light') { widgetTextMode = 'light'; sendWidgetTextMode(); }
+    return;
+  }
+  if (widgetTextBusy) return;
+  widgetTextBusy = true;
+  let mode = widgetTextMode;
+  try {
+    const b = widgetWin.getBounds();
+    const display = screen.getDisplayMatching(b);
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: false });
+    if (!sources || !sources.length) throw new Error('no screen source');
+    const src = sources.find((x) => String(x.display_id) === String(display.id)) || sources[0];
+    const img = src && src.thumbnail;
+    if (!img || (typeof img.isEmpty === 'function' && img.isEmpty())) throw new Error('empty thumbnail');
+    const size = img.getSize();
+    const buf = img.toBitmap();
+    const W = size.width, H = size.height;
+    if (!buf || !W || !H || buf.length < W * H * 4) throw new Error('bad bitmap');
+    const db = display.bounds || { x: 0, y: 0, width: W, height: H };
+    const kx = W / Math.max(1, db.width), ky = H / Math.max(1, db.height);
+    const rx = Math.round((b.x - db.x) * kx);
+    const ry = Math.round((b.y - db.y) * ky);
+    const rw = Math.max(1, Math.round(b.width * kx));
+    const rh = Math.max(1, Math.round(b.height * ky));
+    const pad = Math.max(5, Math.round(12 * kx));
+    const x0 = Math.max(0, rx - pad), x1 = Math.min(W - 1, rx + rw + pad);
+    const y0 = Math.max(0, ry - pad), y1 = Math.min(H - 1, ry + rh + pad);
+    let sr = 0, sg = 0, sb = 0, n = 0;
+    const step = W > 280 ? 2 : 1;
+    const lin = (v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+    for (let y = y0; y <= y1; y += step) {
+      const yOff = y * W * 4;
+      for (let x = x0; x <= x1; x += step) {
+        // 只取小组件矩形外侧的一圈，避免把组件自身像素算进去
+        if (x >= rx && x <= rx + rw && y >= ry && y <= ry + rh) continue;
+        const i = yOff + x * 4;
+        sb += buf[i]; sg += buf[i + 1]; sr += buf[i + 2];
+        n++;
+      }
+    }
+    if (n > 12) {
+      const L = 0.2126 * lin(sr / n) + 0.7152 * lin(sg / n) + 0.0722 * lin(sb / n);
+      const whiteC = 1.05 / (L + 0.05);
+      const darkC = (L + 0.05) / 0.05;
+      if (darkC > whiteC * 1.12) mode = 'dark';
+      else if (whiteC > darkC * 1.12) mode = 'light';
+    }
+  } catch { /* 采样失败时保持上一次结果 */ }
+  finally { widgetTextBusy = false; }
+  if (mode !== widgetTextMode || force) {
+    widgetTextMode = mode;
+    sendWidgetTextMode();
+  }
+}
+function ensureWidgetTextPoll() {
+  if (widgetTextPoll) return;
+  widgetTextPoll = setInterval(() => {
+    if (!widgetWin || widgetWin.isDestroyed() || !widgetWin.isVisible()) return;
+    const s = (store && store.get('settings')) || {};
+    if (s.widgetStyle === 'immersive') refreshWidgetTextMode(false);
+  }, superPerfBoot ? 9000 : 6000);
 }
 
 function widgetSavedPos() {
@@ -488,6 +577,7 @@ function ensureWidget() {
     hideWidget();
   });
   widgetWin.on('closed', () => { widgetWin = null; });
+  ensureWidgetTextPoll();
   widgetWin.loadFile(path.join(__dirname, '..', 'renderer', 'widget.html'));
   return widgetWin;
 }
@@ -503,6 +593,7 @@ function showWidget() {
       widgetWin.setAlwaysOnTop(true, 'floating');
     } catch { /* ignore */ }
     pushWidgetState();
+    scheduleWidgetTextSample(360);
   };
   if (w.webContents && w.webContents.isLoading()) {
     let done = false;
@@ -2778,6 +2869,7 @@ function registerIpc() {
       sendToWin('widget:size', { width: WIDGET_W, height: WIDGET_H });
     }
     pushWidgetState();
+    scheduleWidgetTextSample(220);
     return ok({ settings: { desktopWidget: s.desktopWidget === true, widgetOpacity: Number.isFinite(Number(s.widgetOpacity)) ? Number(s.widgetOpacity) : 1, widgetW: widgetSize().width, widgetH: widgetSize().height, widgetStyle: s.widgetStyle === 'immersive' ? 'immersive' : 'card' } });
   });
   h('widget:getState', (e) => {
@@ -2803,7 +2895,7 @@ function registerIpc() {
       sendToWin('widget:size', { width: w, height: h });
       pushWidgetState();
     }
-    else if (act === 'prev' || act === 'next' || act === 'play-pause' || act === 'fav-current' || act === 'mute-toggle' || act === 'set-volume') {
+    else if (act === 'prev' || act === 'next' || act === 'play-pause' || act === 'fav-current' || act === 'shuffle-toggle' || act === 'repeat-cycle' || act === 'mute-toggle' || act === 'set-volume') {
       if (win && !win.isDestroyed() && win.webContents) {
         const payload = { type: act };
         if (act === 'set-volume') payload.value = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
@@ -2839,6 +2931,7 @@ function registerIpc() {
     } catch { /* ignore */ }
     widgetDrag = null;
     saveWidgetBounds();
+    scheduleWidgetTextSample(240);
   });
   ipcMain.on('widget:resize', (e, phase) => {
     if (!widgetWin || widgetWin.isDestroyed() || e.sender !== widgetWin.webContents) return;
@@ -2857,6 +2950,7 @@ function registerIpc() {
       widgetResize = null;
       saveWidgetSize();
       pushWidgetState();
+      scheduleWidgetTextSample(240);
     }
   });
 
@@ -2889,6 +2983,8 @@ function registerIpc() {
       muted: !!payload.muted,
       currentTime: Math.max(0, Number(payload.currentTime) || 0),
       duration: Math.max(0, Number(payload.duration) || 0),
+      shuffle: !!payload.shuffle,
+      repeat: payload.repeat === 'one' ? 'one' : payload.repeat === 'all' ? 'all' : 'off',
     };
     refreshTrayMenu();
     pushWidgetState();

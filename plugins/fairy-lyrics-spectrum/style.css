@@ -1,63 +1,179 @@
-/* v5.64 歌词频谱：铺满窗口底部的沉浸式声浪，无背景、无边框、无模糊盒（兼容玻璃风格 / 扁平风 / 自制主题） */
-#nowplaying .np-spec,
-html[data-fairy-theme-kind="poweramp"] #nowplaying .np-spec {
+/* v5.65 歌词频谱插件样式：三种形态 + 设置面板；无背景、无边框、不拦截鼠标 */
+#nowplaying .np-spec {
   position: absolute;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0;
+  visibility: hidden;
+  z-index: 1;
+  transition: opacity 0.34s ease, visibility 0.34s ease;
+}
+
+/* 形态一：铺满播放页窗口底部 */
+#nowplaying .np-spec[data-mode="bottom"] {
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 1;
   width: 100%;
-  height: clamp(112px, 20vh, 196px);
-  box-sizing: border-box;
-  display: block;
-  padding: 0;
-  margin: 0;
-  overflow: hidden;
-  pointer-events: none;
-  background: transparent !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
-  opacity: 0;
-  visibility: hidden;
-  transform: translateY(18px);
-  transition: opacity 0.42s ease, transform 0.72s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)), visibility 0s linear 0.44s;
-  contain: layout paint;
+  height: calc(clamp(112px, 20vh, 196px) * var(--spec-scale, 1));
 }
-#nowplaying .np-spec::before,
-#nowplaying .np-spec::after {
-  display: none !important;
-}
-#nowplaying .np-spec-canvas {
+
+/* 形态二：叠在歌曲封面内（唱片型 / 全屏背景型禁用） */
+#nowplaying #npArt > .np-spec[data-mode="cover"] {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  display: block;
-}
-#nowplaying.np.open:not(.np-focus) .np-spec {
-  opacity: 1;
-  visibility: visible;
-  transform: translateY(0);
-  transition: opacity 0.56s ease 0.1s, transform 0.86s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) 0.06s, visibility 0s linear 0s;
+  z-index: 4;
+  border-radius: inherit;
 }
 
-/* 收起界面（沉浸布局）时不显示，避免遮挡歌词与波浪播放条 */
-#nowplaying.np.open.np-focus .np-spec {
+/* 形态三：吸附在播放页歌曲进度条上方 */
+#nowplaying .np-progress { position: relative; }
+#nowplaying .np-progress > .range { position: relative; z-index: 2; }
+#nowplaying .np-progress > div:not(.np-spec) { position: relative; z-index: 2; }
+#nowplaying .np-spec[data-mode="bar"] {
+  left: 0;
+  right: 0;
+  bottom: calc(100% - 8px);
+  width: 100%;
+  height: calc(clamp(34px, 4.6vh, 58px) * var(--spec-scale, 1));
+  z-index: 1;
+}
+
+#nowplaying .np-spec-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 仅播放页展开且未收起时显示；暂停 / 空曲由 JS 绘制底部细浪 */
+#nowplaying.np.open:not(.np-focus) .np-spec {
+  visibility: visible;
+  opacity: var(--spec-opacity, 0.92);
+}
+#nowplaying.np-focus .np-spec {
   opacity: 0 !important;
   visibility: hidden !important;
-  transform: translateY(18px) !important;
-  transition: opacity 0.2s ease, transform 0.26s ease, visibility 0s linear 0.22s !important;
 }
 
-/* 减少动态效果：保留静态频谱，关闭入场上移 */
-html[data-motion="reduced"] #nowplaying .np-spec {
-  transition-duration: 0.01s !important;
-  transition-delay: 0s !important;
+/* 唱片型封面 / 全屏背景封面没有可叠的方块封面，强制隐藏封面内形态 */
+html[data-cover-shape="vinyl"] #nowplaying .np-spec[data-mode="cover"],
+html[data-cover-shape="bg"] #nowplaying .np-spec[data-mode="cover"],
+html[data-fairy-theme-kind] #nowplaying .np-spec[data-mode="cover"][data-cover-off="1"] {
+  opacity: 0 !important;
+  visibility: hidden !important;
 }
 
-@media (max-height: 680px) {
-  #nowplaying .np-spec {
-    height: clamp(92px, 18vh, 132px);
-  }
+/* 降低动态效果：保持静止的细浪 */
+@media (prefers-reduced-motion: reduce) {
+  #nowplaying .np-spec { transition: none; }
+}
+
+/* ================= 设置 → 插件：频谱设置面板 ================= */
+.fp-spec-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 8px 0 4px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--glass-panel, var(--card-2, rgba(255, 255, 255, 0.06)));
+  border: 1px solid var(--glass-stroke, var(--card-line, rgba(255, 255, 255, 0.12)));
+}
+.fp-spec-panel * { box-sizing: border-box; }
+.fp-spec-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.fp-spec-mode {
+  height: 34px;
+  padding: 0 6px;
+  border-radius: 10px;
+  border: 1px solid var(--glass-stroke, var(--card-line, rgba(255, 255, 255, 0.14)));
+  background: color-mix(in srgb, var(--text, #fff) 5%, transparent);
+  color: var(--text-2, rgba(255, 255, 255, 0.72));
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.18s ease;
+}
+.fp-spec-mode:hover:not(:disabled) {
+  color: var(--text, #fff);
+  background: color-mix(in srgb, var(--text, #fff) 10%, transparent);
+}
+.fp-spec-mode:active:not(:disabled) { transform: scale(0.97); }
+.fp-spec-mode.is-on {
+  color: var(--accent, #fa2d48);
+  border-color: color-mix(in srgb, var(--accent, #fa2d48) 55%, transparent);
+  background: color-mix(in srgb, var(--accent, #fa2d48) 14%, transparent);
+}
+.fp-spec-mode:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+  text-decoration: line-through;
+}
+.fp-spec-hint {
+  min-height: 16px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-2, rgba(255, 255, 255, 0.58));
+}
+.fp-spec-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--text, #fff);
+}
+.fp-spec-row > span {
+  flex: 0 0 44px;
+  color: var(--text-2, rgba(255, 255, 255, 0.72));
+  white-space: nowrap;
+}
+.fp-spec-row > em {
+  flex: 0 0 44px;
+  text-align: right;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2, rgba(255, 255, 255, 0.72));
+}
+.fp-spec-range {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--accent, #fa2d48);
+  cursor: pointer;
+}
+html[data-fairy-theme-kind="poweramp"] .fp-spec-panel {
+  background: var(--pa-card, var(--surface-1, #232019));
+  border-color: var(--pa-border, rgba(255, 255, 255, 0.14));
+}
+html[data-fairy-theme-kind="poweramp"] .fp-spec-mode {
+  background: color-mix(in srgb, var(--pa-text, #fff) 6%, transparent);
+  border-color: var(--pa-border, rgba(255, 255, 255, 0.14));
+  color: var(--pa-text2, rgba(255, 255, 255, 0.72));
+}
+html[data-fairy-theme-kind="poweramp"] .fp-spec-mode.is-on {
+  color: var(--pa-accent, #e8b061);
+  border-color: color-mix(in srgb, var(--pa-accent, #e8b061) 58%, transparent);
+  background: color-mix(in srgb, var(--pa-accent, #e8b061) 16%, transparent);
+}
+html[data-fairy-theme-kind="poweramp"] .fp-spec-range { accent-color: var(--pa-accent, #e8b061); }
+html[data-fairy-theme-kind="poweramp"] .fp-spec-hint,
+html[data-fairy-theme-kind="poweramp"] .fp-spec-row > span,
+html[data-fairy-theme-kind="poweramp"] .fp-spec-row > em { color: var(--pa-text2, rgba(255, 255, 255, 0.68)); }
+html[data-fairy-theme-kind="poweramp"] .fp-spec-row { color: var(--pa-text, #fff); }
+
+@media (max-width: 520px) {
+  .fp-spec-mode { font-size: 11.5px; height: 32px; }
+  .fp-spec-row > span { flex-basis: 38px; font-size: 12px; }
+  .fp-spec-row > em { flex-basis: 38px; font-size: 11.5px; }
 }

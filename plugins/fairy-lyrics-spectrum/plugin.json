@@ -1,9 +1,9 @@
 {
   "id": "fairy-lyrics-spectrum",
   "name": "歌词频谱",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "Fairy Music",
-  "description": "在歌词界面窗口底部铺开随歌曲声音起伏的沉浸式声浪，无背景无边框，兼容玻璃风格、扁平风与自制主题，收起界面时自动隐藏。",
+  "description": "在歌词界面显示随歌曲声音起伏的沉浸式声浪，可在底部、封面内或播放条上方三种形态间切换，支持调节透明度与高度，兼容玻璃风格、扁平风与自制主题。",
   "category": "lyrics",
   "entry": "index.js",
   "style": "style.css",

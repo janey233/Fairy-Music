@@ -17,4 +17,10 @@ contextBridge.exposeInMainWorld('sonaWidget', {
     ipcRenderer.on('widget:state', listener);
     return () => ipcRenderer.removeListener('widget:state', listener);
   },
+  // v5.65：桌面背景明暗变化时切换沉浸式文字配色
+  onTextMode: (cb) => {
+    const listener = (_e, data) => { try { cb(data); } catch { /* ignore */ } };
+    ipcRenderer.on('widget:text-mode', listener);
+    return () => ipcRenderer.removeListener('widget:text-mode', listener);
+  },
 });

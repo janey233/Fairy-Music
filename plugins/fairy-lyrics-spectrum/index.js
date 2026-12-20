@@ -1,4 +1,5 @@
-/* v5.64 沉浸式歌词频谱：在窗口底部整幅铺开、从底边向上起伏的无背景声波 */
+/* v5.65 歌词频谱：支持三种形态（底部沉浸 / 封面内 / 播放条吸附）、透明度与高度调节
+   无背景、无边框；封面内形态在唱片型封面下自动禁用；兼容玻璃风格 / 扁平风 / 自制主题 */
 define({
   onEnable(api) {
     var host = this;
@@ -7,6 +8,8 @@ define({
 
     var old = np.querySelector('.np-spec[data-fp-owner="' + api.id + '"]');
     if (old) old.remove();
+    var oldArt = document.querySelector('#npArt .np-spec[data-fp-owner="' + api.id + '"]');
+    if (oldArt) oldArt.remove();
 
     var box = document.createElement('div');
     box.className = 'np-spec';
@@ -18,9 +21,25 @@ define({
     np.appendChild(box);
     var ctx = canvas.getContext('2d');
 
-    var BARS = 96;
-    var levels = new Float32Array(BARS);
-    var targets = new Float32Array(BARS);
+    function clampNum(v, lo, hi, def) {
+      var n = Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.max(lo, Math.min(hi, n));
+    }
+    function normalizeMode(m) {
+      return m === 'cover' || m === 'bar' ? m : 'bottom';
+    }
+
+    var cfg = {
+      mode: normalizeMode(api.storage.get('mode', 'bottom')),
+      opacity: clampNum(api.storage.get('opacity', 0.92), 0.15, 1, 0.92),
+      height: clampNum(api.storage.get('height', 1), 0.5, 1.8, 1),
+    };
+
+    var MAX_BARS = 96;
+    var barCount = MAX_BARS;
+    var levels = new Float32Array(MAX_BARS);
+    var targets = new Float32Array(MAX_BARS);
     var raf = 0;
     var running = false;
     var lastTs = 0;
@@ -33,6 +52,7 @@ define({
     var gradGlow = null;
     var gradLine = null;
     var playing = !!(api.player.get() && api.player.get().playing);
+    var panelSync = null;
 
     /* 临时元素用于把任意 CSS 颜色（hex / rgb / hsl / 变量）解析成 rgb 数组 */
     var probe = document.createElement('i');
@@ -98,12 +118,54 @@ define({
       gradLine = null;
     }
 
+    /* 当前封面形状是否允许把频谱叠进封面：唱片型 / 全屏背景型不可用 */
+    function coverAllowed() {
+      var shape = document.documentElement.getAttribute('data-cover-shape') || 'square';
+      if (shape === 'vinyl' || shape === 'bg') return false;
+      var col = document.querySelector('#nowplaying .np-art-col');
+      if (col && getComputedStyle(col).display === 'none') return false;
+      return true;
+    }
+
+    function seatFor(mode) {
+      if (mode === 'cover') return document.getElementById('npArt') || np;
+      if (mode === 'bar') return np.querySelector('.np-progress') || np;
+      return np;
+    }
+
+    function applyLook() {
+      box.style.setProperty('--spec-opacity', String(cfg.opacity));
+      box.style.setProperty('--spec-scale', String(cfg.height));
+    }
+
+    function applyMode(silent) {
+      box.dataset.mode = cfg.mode;
+      var seat = seatFor(cfg.mode);
+      if (seat && box.parentNode !== seat) seat.appendChild(box);
+      applyLook();
+      if (!silent) {
+        cssW = 0; cssH = 0;
+        resize();
+        syncRun();
+      }
+    }
+
+    function setMode(mode, persist) {
+      var next = normalizeMode(mode);
+      if (next === 'cover' && !coverAllowed()) next = 'bottom';
+      cfg.mode = next;
+      if (persist !== false) api.storage.set('mode', next);
+      applyMode(false);
+      if (panelSync) { try { panelSync(); } catch (err) { /* ignore */ } }
+    }
+
     function resize() {
       var r = box.getBoundingClientRect();
       var w = Math.max(1, Math.round(canvas.clientWidth || r.width || 1280));
       var h = Math.max(1, Math.round(canvas.clientHeight || r.height || 140));
+      if (r.width < 2 || r.height < 2) return false;
       dpr = Math.min(2, window.devicePixelRatio || 1);
-      if (w === cssW && h === cssH && canvas.width === Math.round(w * dpr)) return;
+      if (w === cssW && h === cssH && canvas.width === Math.round(w * dpr)) return true;
       cssW = w;
       cssH = h;
       canvas.width = Math.round(w * dpr);
@@ -113,43 +175,48 @@ define({
       gradIdle = null;
       gradGlow = null;
       gradLine = null;
+      return true;
     }
 
     function ensureGradients() {
       if (gradFill) return;
       var hot = mix(palette.accent, [255, 255, 255], 0.22);
+      var k = cfg.mode === 'cover' ? 0.82 : 1;
       /* 柱体从底向上淡出：底部最亮、顶部融进背景，看不见盒子的边界 */
       gradFill = ctx.createLinearGradient(0, 0, 0, cssH);
       if (palette.glass) {
-        gradFill.addColorStop(0, rgba(palette.accent2, 0.0));
-        gradFill.addColorStop(0.26, rgba(palette.accent2, 0.34));
-        gradFill.addColorStop(0.62, rgba(palette.accent, 0.84));
-        gradFill.addColorStop(1, rgba(hot, 0.98));
+        gradFill.addColorStop(0, rgba(palette.accent2, 0));
+        gradFill.addColorStop(0.26, rgba(palette.accent2, 0.34 * k));
+        gradFill.addColorStop(0.62, rgba(palette.accent, 0.84 * k));
+        gradFill.addColorStop(1, rgba(hot, 0.98 * k));
       } else {
-        gradFill.addColorStop(0, rgba(palette.accent2, 0.0));
-        gradFill.addColorStop(0.22, rgba(palette.accent2, 0.48));
-        gradFill.addColorStop(0.66, rgba(palette.accent, 0.92));
-        gradFill.addColorStop(1, rgba(hot, 1));
+        gradFill.addColorStop(0, rgba(palette.accent2, 0));
+        gradFill.addColorStop(0.22, rgba(palette.accent2, 0.48 * k));
+        gradFill.addColorStop(0.66, rgba(palette.accent, 0.92 * k));
+        gradFill.addColorStop(1, rgba(hot, 1 * k));
       }
       gradIdle = ctx.createLinearGradient(0, 0, 0, cssH);
-      gradIdle.addColorStop(0, rgba(palette.accent, 0.0));
-      gradIdle.addColorStop(0.5, rgba(palette.accent, palette.glass ? 0.28 : 0.38));
-      gradIdle.addColorStop(1, rgba(palette.accent2, palette.glass ? 0.5 : 0.62));
+      gradIdle.addColorStop(0, rgba(palette.accent, 0));
+      gradIdle.addColorStop(0.5, rgba(palette.accent, (palette.glass ? 0.28 : 0.38) * k));
+      gradIdle.addColorStop(1, rgba(palette.accent2, (palette.glass ? 0.5 : 0.62) * k));
       /* 底部贴着地平线的一层极淡泛光，像屏幕边缘被声音点亮，而不是一个容器 */
-      gradGlow = ctx.createLinearGradient(0, cssH, 0, cssH - 78);
-      gradGlow.addColorStop(0, rgba(palette.accent, playing ? 0.2 : 0.09));
-      gradGlow.addColorStop(0.45, rgba(palette.accent2, playing ? 0.075 : 0.035));
+      var glowH = Math.min(78, Math.max(24, cssH * 0.9));
+      gradGlow = ctx.createLinearGradient(0, cssH, 0, cssH - glowH);
+      gradGlow.addColorStop(0, rgba(palette.accent, (playing ? 0.2 : 0.09) * k));
+      gradGlow.addColorStop(0.45, rgba(palette.accent2, (playing ? 0.075 : 0.035) * k));
       gradGlow.addColorStop(1, rgba(palette.accent2, 0));
       gradLine = ctx.createLinearGradient(0, 0, cssW, 0);
-      gradLine.addColorStop(0, rgba(palette.accent2, 0.12));
-      gradLine.addColorStop(0.28, rgba(palette.accent, 0.62));
-      gradLine.addColorStop(0.5, rgba(mix(palette.accent2, [255, 255, 255], 0.35), 0.92));
-      gradLine.addColorStop(0.72, rgba(palette.accent, 0.62));
-      gradLine.addColorStop(1, rgba(palette.accent2, 0.12));
+      gradLine.addColorStop(0, rgba(palette.accent2, 0.12 * k));
+      gradLine.addColorStop(0.28, rgba(palette.accent, 0.62 * k));
+      gradLine.addColorStop(0.5, rgba(mix(palette.accent2, [255, 255, 255], 0.35), 0.92 * k));
+      gradLine.addColorStop(0.72, rgba(palette.accent, 0.62 * k));
+      gradLine.addColorStop(1, rgba(palette.accent2, 0.12 * k));
     }
 
     function isActive() {
-      return !!(np.classList.contains('open') && !np.classList.contains('np-focus') && !document.hidden && box.isConnected);
+      if (!(np.classList.contains('open') && !np.classList.contains('np-focus') && !document.hidden && box.isConnected)) return false;
+      if (cfg.mode === 'cover' && !coverAllowed()) return false;
+      return true;
     }
 
     function computeTargets(now) {
@@ -164,8 +231,8 @@ define({
         var peak = 0;
         for (var p = 1; p <= maxBin; p += 4) { if (spec[p] > peak) peak = spec[p]; }
         if (peak > 3) {
-          for (var i = 0; i < BARS; i++) {
-            var d = BARS > 1 ? Math.abs(i - (BARS - 1) / 2) / ((BARS - 1) / 2) : 0;
+          for (var i = 0; i < barCount; i++) {
+            var d = barCount > 1 ? Math.abs(i - (barCount - 1) / 2) / ((barCount - 1) / 2) : 0;
             /* 低频在中心、高频向两侧铺开，形成左右对称的声浪 */
             var bin = 1 + Math.floor(Math.pow(d, 1.5) * (maxBin - 1));
             var v = (spec[bin] * 1.0 + (spec[bin + 1] || 0) * 0.5 + (spec[bin - 1] || 0) * 0.5) / 2;
@@ -181,8 +248,8 @@ define({
         var beat = 0.5 + 0.5 * Math.sin(t * 4.4);
         var beat2 = 0.5 + 0.5 * Math.sin(t * 2.1 + 1.3);
         var bass = Math.pow(beat, 2.5) * (0.58 + 0.26 * beat2);
-        for (var j = 0; j < BARS; j++) {
-          var dj = BARS > 1 ? Math.abs(j - (BARS - 1) / 2) / ((BARS - 1) / 2) : 0;
+        for (var j = 0; j < barCount; j++) {
+          var dj = barCount > 1 ? Math.abs(j - (barCount - 1) / 2) / ((barCount - 1) / 2) : 0;
           var center = Math.exp(-Math.pow(dj / 0.52, 2));
           var w1 = 0.5 + 0.5 * Math.sin(t * (2.25 + dj * 2.0) + dj * 5.4);
           var w2 = 0.5 + 0.5 * Math.sin(t * (3.7 + dj * 2.4) - dj * 4.1 + 1.1);
@@ -192,42 +259,44 @@ define({
         return;
       }
       /* 暂停：贴着底边轻微呼吸的一条低浪 */
-      for (var k = 0; k < BARS; k++) {
-        var dk = BARS > 1 ? Math.abs(k - (BARS - 1) / 2) / ((BARS - 1) / 2) : 0;
+      for (var k = 0; k < barCount; k++) {
+        var dk = barCount > 1 ? Math.abs(k - (barCount - 1) / 2) / ((barCount - 1) / 2) : 0;
         var g = 0.5 + 0.5 * Math.sin(t * 1.25 + dk * 4.2);
         targets[k] = (0.032 + g * 0.03) * (0.55 + 0.45 * (1 - dk * 0.7));
       }
     }
 
     function draw(now) {
-      resize();
+      if (!resize()) return;
+      barCount = (cfg.mode === 'cover' || cssW < 420) ? 56 : MAX_BARS;
       computeTargets(now);
       ensureGradients();
       var w = cssW, h = cssH;
       ctx.clearRect(0, 0, w, h);
-      var gap = w > 920 ? 2.6 : w > 520 ? 2 : 1.5;
-      var bw = Math.max(1.4, (w - gap * (BARS - 1)) / BARS);
+      var gap = barCount > 72 ? (w > 920 ? 2.6 : 2) : 1.7;
+      var bw = Math.max(1.4, (w - gap * (barCount - 1)) / barCount);
       var radius = Math.min(bw * 0.46, 3.4);
-      var maxH = h * 0.88;
+      var maxH = h * (cfg.mode === 'cover' ? 0.78 : cfg.mode === 'bar' ? 0.92 : 0.88);
       var minH = 1.6;
       var rise = playing ? 0.4 : 0.13;
       var fall = playing ? 0.14 : 0.09;
       var grad = playing ? gradFill : gradIdle;
 
-      /* 贴着窗口底边的柔和泛光 + 一条地平线光带：都没有边框和容器 */
+      /* 贴着底边的柔和泛光 + 一条地平线光带：都没有边框和容器 */
       if (gradGlow) {
+        var gh = Math.min(78, Math.max(24, h * 0.9));
         ctx.fillStyle = gradGlow;
-        ctx.fillRect(0, h - 78, w, 78);
+        ctx.fillRect(0, h - gh, w, gh);
       }
 
       ctx.globalAlpha = playing ? 1 : 0.78;
       if (!playing) {
         /* 暂停 / 空曲：不画一根根柱体，改为贴着底边轻轻呼吸的一条连续细浪 */
-        for (var q = 0; q < BARS; q++) {
+        for (var q = 0; q < barCount; q++) {
           levels[q] += (targets[q] - levels[q]) * 0.12;
         }
         ctx.beginPath();
-        for (var s = 0; s < BARS; s++) {
+        for (var s = 0; s < barCount; s++) {
           var sx = s * (bw + gap) + bw / 2;
           var sy = h - 3 - levels[s] * h * 0.34;
           if (s === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
@@ -242,7 +311,7 @@ define({
       }
       ctx.fillStyle = grad;
       ctx.beginPath();
-      for (var i = 0; i < BARS; i++) {
+      for (var i = 0; i < barCount; i++) {
         var cur = levels[i];
         var tar = targets[i];
         cur += (tar - cur) * (tar > cur ? rise : fall);
@@ -299,18 +368,105 @@ define({
       }
     }
 
+    /* ---------- 设置面板：形态切换 / 透明度 / 高度 ---------- */
+    function buildPanel(body) {
+      body.innerHTML =
+        '<div class="fp-spec-panel">' +
+          '<div class="fp-spec-modes" role="group" aria-label="频谱形态">' +
+            '<button class="fp-spec-mode" type="button" data-spec-mode="bottom">底部沉浸</button>' +
+            '<button class="fp-spec-mode" type="button" data-spec-mode="cover">封面内</button>' +
+            '<button class="fp-spec-mode" type="button" data-spec-mode="bar">播放条</button>' +
+          '</div>' +
+          '<div class="fp-spec-hint"></div>' +
+          '<label class="fp-spec-row"><span>透明度</span><input class="fp-spec-range" type="range" data-spec-op min="15" max="100" step="5"><em data-spec-opv></em></label>' +
+          '<label class="fp-spec-row"><span>高度</span><input class="fp-spec-range" type="range" data-spec-ht min="50" max="180" step="5"><em data-spec-htv></em></label>' +
+        '</div>';
+      var modeBtns = Array.prototype.slice.call(body.querySelectorAll('[data-spec-mode]'));
+      var hint = body.querySelector('.fp-spec-hint');
+      var opRange = body.querySelector('[data-spec-op]');
+      var opVal = body.querySelector('[data-spec-opv]');
+      var htRange = body.querySelector('[data-spec-ht]');
+      var htVal = body.querySelector('[data-spec-htv]');
+      function paint() {
+        var allowCover = coverAllowed();
+        modeBtns.forEach(function (btn) {
+          var m = btn.dataset.specMode;
+          var on = m === cfg.mode;
+          btn.classList.toggle('is-on', on);
+          btn.setAttribute('aria-pressed', String(on));
+          var dis = m === 'cover' && !allowCover;
+          btn.disabled = dis;
+          btn.title = dis ? '唱片型封面不支持封面内频谱' : '';
+        });
+        var op = Math.round(cfg.opacity * 100);
+        var ht = Math.round(cfg.height * 100);
+        opRange.value = String(op);
+        opVal.textContent = op + '%';
+        htRange.value = String(ht);
+        htVal.textContent = ht + '%';
+        hint.textContent = !allowCover
+          ? '当前唱片型封面不支持封面内频谱，切换为其他封面形状后可用。'
+          : cfg.mode === 'cover'
+            ? '频谱叠在封面底部，唱片型封面不可用。'
+            : cfg.mode === 'bar'
+              ? '频谱吸附在播放页歌曲进度条上方。'
+              : '频谱铺满播放页窗口底部，无背景无边框。';
+      }
+      modeBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (btn.disabled) return;
+          setMode(btn.dataset.specMode, true);
+          paint();
+        });
+      });
+      opRange.addEventListener('input', function () {
+        cfg.opacity = clampNum(Number(opRange.value) / 100, 0.15, 1, 0.92);
+        api.storage.set('opacity', cfg.opacity);
+        applyLook();
+        opVal.textContent = Math.round(cfg.opacity * 100) + '%';
+      });
+      htRange.addEventListener('input', function () {
+        cfg.height = clampNum(Number(htRange.value) / 100, 0.5, 1.8, 1);
+        api.storage.set('height', cfg.height);
+        applyLook();
+        htVal.textContent = Math.round(cfg.height * 100) + '%';
+        if (cssW > 0) { cssH = 0; resize(); }
+      });
+      panelSync = paint;
+      paint();
+    }
+
+    var offPanel = api.panel({ title: '频谱设置', render: buildPanel });
+
     var npObs = new MutationObserver(function () { syncRun(); });
     npObs.observe(np, { attributes: true, attributeFilter: ['class'] });
+    /* 播放页 --np-c1-rgb 等取色变量会写在行内 style 上；首次取色晚于插件挂载时补一次刷新 */
+    var npStyleObs = new MutationObserver(function () { refreshPalette(); });
+    npStyleObs.observe(np, { attributes: true, attributeFilter: ['style'] });
 
-    var themeObs = new MutationObserver(function () { refreshPalette(); });
-    themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-fairy-theme', 'data-fairy-theme-kind', 'data-fairy-theme-tone', 'style'] });
+    var themeObs = new MutationObserver(function () {
+      if (cfg.mode === 'cover' && !coverAllowed()) setMode('bottom', true);
+      refreshPalette();
+      if (panelSync) { try { panelSync(); } catch (err) { /* ignore */ } }
+      syncRun();
+    });
+    themeObs.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'data-fairy-theme', 'data-fairy-theme-kind', 'data-fairy-theme-tone', 'data-cover-shape', 'style'],
+    });
 
     var ro = null;
     if (window.ResizeObserver) {
-      ro = new ResizeObserver(function () { resize(); if (playing) refreshPalette(); });
+      ro = new ResizeObserver(function () {
+        if (resize()) refreshPalette();
+        if (panelSync) { try { panelSync(); } catch (err) { /* ignore */ } }
+        syncRun();
+      });
       ro.observe(box);
+      var artCol = document.querySelector('#nowplaying .np-art-col');
+      if (artCol) ro.observe(artCol);
     }
-    function onWinResize() { resize(); }
+    function onWinResize() { resize(); syncRun(); }
     window.addEventListener('resize', onWinResize);
     function onVis() { syncRun(); }
     document.addEventListener('visibilitychange', onVis);
@@ -318,11 +474,18 @@ define({
     var offState = api.on('state', function (s) {
       playing = !!(s && s.playing);
       if (isActive()) startLoop();
+      else syncRun();
     });
     var offTrack = api.on('track', function () { refreshPalette(); });
-    var offTheme = api.theme.onChange(function () { refreshPalette(); });
+    var offTheme = api.theme.onChange(function () {
+      if (cfg.mode === 'cover' && !coverAllowed()) setMode('bottom', true);
+      refreshPalette();
+      if (panelSync) { try { panelSync(); } catch (err) { /* ignore */ } }
+      syncRun();
+    });
 
     refreshPalette();
+    applyMode(true);
     resize();
     syncRun();
 
@@ -330,10 +493,13 @@ define({
       running = false;
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
+      panelSync = null;
+      try { offPanel(); } catch (e0) { /* ignore */ }
       try { offState(); } catch (e1) { /* ignore */ }
       try { offTrack(); } catch (e2) { /* ignore */ }
       try { offTheme(); } catch (e3) { /* ignore */ }
       try { npObs.disconnect(); } catch (e4) { /* ignore */ }
+      try { npStyleObs.disconnect(); } catch (e4b) { /* ignore */ }
       try { themeObs.disconnect(); } catch (e5) { /* ignore */ }
       try { if (ro) ro.disconnect(); } catch (e6) { /* ignore */ }
       window.removeEventListener('resize', onWinResize);
