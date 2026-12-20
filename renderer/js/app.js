@@ -182,6 +182,8 @@
       platformBackground: { netease: true, qq: true, kugou: true, bilibili: true, qishui: true, youtube: true, spotify: true, apple: true },
       trayHintShown: false,
       myView: 'grid',
+      // v5.59.1：我的音乐歌单筛选（false = 仅显示「我的歌」，隐藏平台歌单）
+      myShowPlatform: true,
       // v5.32
       lyricViewLines: 'one',
       desktopLyricLines: 'three',
@@ -7330,9 +7332,12 @@
       np.dataset.focusLayout = key;
       np.classList.remove('corner-cover-hover');
     }
-    $$('#npLayoutSwitch button').forEach((b) => {
+    const st = $('#setNpLayoutState');
+    if (st) st.textContent = FOCUS_LAYOUT_LABEL[key];
+    $$('#setNpLayout button').forEach((b) => {
       const on = b.dataset.focusLayout === key;
       b.classList.toggle('is-active', on);
+      b.classList.toggle('active', on);
       b.setAttribute('aria-checked', String(on));
     });
     syncFocusLyricMode();
@@ -7367,6 +7372,35 @@
     col.dataset.hoverWired = '1';
     col.addEventListener('pointerenter', () => { if (np.dataset.focusLayout === 'corner') np.classList.add('corner-cover-hover'); });
     col.addEventListener('pointerleave', () => np.classList.remove('corner-cover-hover'));
+  }
+
+  /* v5.59.1：左侧栏默认只显示图标；鼠标移入展开，移开立即收起（不会被点击后的焦点锁住） */
+  function wireSidebarExpand() {
+    const sb = $('#sidebar');
+    if (!sb || sb.dataset.expandWired === '1') return;
+    sb.dataset.expandWired = '1';
+    const open = () => sb.classList.add('side-open');
+    const close = () => {
+      sb.classList.remove('side-open');
+      if (sb.classList.contains('nav-editing')) return;
+      const a = document.activeElement;
+      if (a && a !== sb && sb.contains(a) && typeof a.blur === 'function') {
+        try { a.blur(); } catch { /* ignore */ }
+      }
+    };
+    sb.addEventListener('pointerenter', open);
+    sb.addEventListener('pointerleave', close);
+    sb.addEventListener('focusin', (e) => {
+      const t = e.target;
+      if (t && t.matches && t.matches(':focus-visible')) open();
+    });
+    sb.addEventListener('focusout', () => {
+      setTimeout(() => {
+        if (sb.matches(':hover') || sb.classList.contains('nav-editing')) return;
+        const a = document.activeElement;
+        if (!a || !sb.contains(a) || !(a.matches && a.matches(':focus-visible'))) sb.classList.remove('side-open');
+      }, 0);
+    });
   }
 
   /* v5.59：超级性能模式 —— 运行时关闭特效与预取；重启后主进程关闭硬件加速 */
@@ -9815,6 +9849,16 @@
     $$('#myViewToggle button').forEach((b) => b.classList.toggle('active', b.dataset.myview === state.myView));
     const toggle = $('#myViewToggle');
     if (toggle) toggle.hidden = state.myTab !== 'playlists';
+    const plFilter = $('#myPlFilter');
+    if (plFilter) {
+      plFilter.hidden = state.myTab !== 'playlists';
+      const showPlatform = state.settings.myShowPlatform !== false;
+      $$('#myPlFilter button').forEach((b) => {
+        const on = b.dataset.myplfilter === (showPlatform ? 'all' : 'fav');
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
+    }
     const head = $('#myListHead');
     if (head) head.textContent = state.myTab === 'artists' ? '歌手' : state.myTab === 'albums' ? '专辑' : '歌单';
     // v5.32：歌手分类下显示歌手搜索框
@@ -9867,7 +9911,7 @@
     if (a.nickname) parts.push(a.nickname);
     if (a.vip && a.vipLabel) parts.push(a.vipLabel);
     const list = (state.myPlaylists || []).filter((x) => x.platform === p);
-    if (state.myPlaylists) parts.push(`${list.length} 个歌单`);
+    if (state.myPlaylists) parts.push(`${state.settings.myShowPlatform === false ? 1 : 1 + list.length} 个歌单`);
     parts.push('自动同步');
     return parts.join(' · ');
   }
@@ -10363,20 +10407,71 @@
     const p = state.myPlatform;
     const info = PLATFORM_ACCOUNT_INFO[p] || { name: U.platformName(p), color: U.platformColor(p) };
     const infoFull = PLATFORM_ACCOUNT_INFO[p] || { methods: [] };
-    if (!acctOf(p).loggedIn) {
+    const loggedIn = acctOf(p).loggedIn;
+    const showPlatform = state.settings.myShowPlatform !== false;
+    const favPl = favPlaylistObj();
+    const skelCard = '<div class="pl-card pl-card-skel"><div class="pl-card-cover skel"></div><div class="pl-card-name skel-line"></div><div class="pl-card-meta skel-line short"></div></div>';
+    const renderFavList = (extra = '') => {
+      const html = state.myView === 'list'
+        ? `<div class="pl-list">${plRowHTML(favPl)}</div>`
+        : `<div class="pl-grid pl-stack-grid">${plCardHTML(favPl)}</div>`;
+      box.innerHTML = html + extra;
+      hydrateIcons(box);
+      hydratePlaylistPreviews(box);
+    };
+    // v5.59.1：歌单分类始终展示「我的歌」，并可按筛选隐藏平台歌单
+    if (state.myTab === 'playlists') {
+      if (!loggedIn) {
+        if (countEl) countEl.textContent = showPlatform ? '1 个 · 未关联账号' : '1 个';
+        const hint = showPlatform
+          ? `<div class="my-plat-hint">关联${U.esc(info.name)}账号后，平台歌单会显示在这里</div>`
+          : '';
+        renderFavList(hint);
+        return;
+      }
+      // 关闭「显示平台歌单」时只渲染「我的歌」，不受平台歌单读取 / 报错影响
+      if (!showPlatform) {
+        if (countEl) countEl.textContent = '1 个';
+        renderFavList('');
+        return;
+      }
+      if (state.myLoading) {
+        if (countEl) countEl.textContent = '读取中…';
+        if (showPlatform) {
+          if (state.myView === 'list') {
+            box.innerHTML = `<div class="pl-list">${'<div class="pl-row is-skel"><span class="pl-row-cover skel"></span><span class="pl-row-main"><span class="skel-line"></span><span class="skel-line short"></span></span></div>'.repeat(8)}</div>`;
+          } else {
+            box.innerHTML = `<div class="pl-grid pl-stack-grid">${skelCard.repeat(8)}</div>`;
+          }
+        } else {
+          renderFavList('');
+        }
+        return;
+      }
+      if (state.myError) {
+        if (countEl) countEl.textContent = '';
+        box.innerHTML = `<div class="my-empty"><div class="my-empty-ic">${icon('info')}</div><div class="my-empty-title">歌单读取失败</div><div class="my-empty-desc">${U.esc(state.myError)}</div><button class="btn" data-act="my-refresh" data-icon="retry">重试</button></div>`;
+        hydrateIcons(box);
+        return;
+      }
+      const all = state.myPlaylists || [];
+      const list = showPlatform ? all.filter((pl) => pl.platform === p) : [];
+      const shownList = [favPl, ...list];
+      if (countEl) countEl.textContent = state.myRefreshing ? '自动同步中…' : `${shownList.length} 个`;
+      box.innerHTML = state.myView === 'list' ? `<div class="pl-list">${shownList.map(plRowHTML).join('')}</div>` : `<div class="pl-grid pl-stack-grid">${shownList.map(plCardHTML).join('')}</div>`;
+      hydrateIcons(box);
+      hydratePlaylistPreviews(box);
+      return;
+    }
+    if (!loggedIn) {
       if (countEl) countEl.textContent = '';
       box.innerHTML = `<div class="my-empty"><div class="my-empty-ic">${icon('user-plus')}</div><div class="my-empty-title">关联${U.esc(info.name)}账号</div><div class="my-empty-desc">${U.esc(infoFull.hint || '')}</div><button class="btn btn-accent" data-act="acct-open" data-platform="${p}" data-icon="${infoFull.methods && infoFull.methods.includes('qr') ? 'qr' : 'link'}">关联${U.esc(info.name)}账号</button></div>`;
       hydrateIcons(box);
       return;
     }
-    const skelCard = '<div class="pl-card pl-card-skel"><div class="pl-card-cover skel"></div><div class="pl-card-name skel-line"></div><div class="pl-card-meta skel-line short"></div></div>';
     if (state.myLoading) {
       if (countEl) countEl.textContent = '读取中…';
-      if (state.myTab === 'playlists' && state.myView === 'list') {
-        box.innerHTML = `<div class="pl-list">${'<div class="pl-row is-skel"><span class="pl-row-cover skel"></span><span class="pl-row-main"><span class="skel-line"></span><span class="skel-line short"></span></span></div>'.repeat(8)}</div>`;
-      } else {
-        box.innerHTML = `<div class="pl-grid pl-stack-grid">${skelCard.repeat(8)}</div>`;
-      }
+      box.innerHTML = `<div class="pl-grid pl-stack-grid">${skelCard.repeat(8)}</div>`;
       return;
     }
     if (state.myError) {
@@ -10385,18 +10480,7 @@
       hydrateIcons(box);
       return;
     }
-    const all = state.myPlaylists || [];
-    const list = all.filter((pl) => pl.platform === p);
-    if (state.myTab === 'playlists') {
-      // v5.59：「我的歌」收纳为一个置顶歌单（软件收藏），与平台歌单使用同一套网格/列表排版
-      const favPl = favPlaylistObj();
-      const shownList = [favPl, ...list];
-      if (countEl) countEl.textContent = state.myRefreshing ? '自动同步中…' : `${shownList.length} 个`;
-      box.innerHTML = state.myView === 'list' ? `<div class="pl-list">${shownList.map(plRowHTML).join('')}</div>` : `<div class="pl-grid pl-stack-grid">${shownList.map(plCardHTML).join('')}</div>`;
-      hydrateIcons(box);
-      hydratePlaylistPreviews(box);
-      return;
-    }
+    const list = (state.myPlaylists || []).filter((pl) => pl.platform === p);
     // 歌手 / 专辑分类：由该平台歌单里的歌曲聚合
     const entry = platformSongsEntry(p);
     // v5.32：歌手搜索 —— 歌单里的歌手先过滤，同时搜索当前平台的歌手库
@@ -13848,7 +13932,7 @@
         const b = e.target.closest('button[data-cover-shape]');
         if (b) setCoverShape(b.dataset.coverShape);
       });
-      const sw = $('#npLayoutSwitch');
+      const sw = $('#setNpLayout');
       if (sw) sw.addEventListener('click', (e) => {
         const b = e.target.closest('button[data-focus-layout]');
         if (b) applyNpFocusLayout(b.dataset.focusLayout);
@@ -14180,6 +14264,19 @@
         renderMyPlaylists();
         const box = $('#myPlaylists');
         if (box && state.myTab !== 'playlists') box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      });
+    }
+    // v5.59.1：我的音乐 → 歌单筛选（全部歌单 / 仅我的歌）
+    const myPlFilterEl = $('#myPlFilter');
+    if (myPlFilterEl) {
+      myPlFilterEl.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-myplfilter]');
+        if (!b) return;
+        const show = b.dataset.myplfilter !== 'fav';
+        if ((state.settings.myShowPlatform !== false) === show) return;
+        state.settings.myShowPlatform = show;
+        persistSettings({ myShowPlatform: show }).catch(() => {});
+        renderMyPlaylists();
       });
     }
     // v5.32：我的音乐 → 歌手分类里的歌手搜索
@@ -15281,6 +15378,7 @@
     applyCoverShape();
     applyNpFocusLayout(state.settings.npFocusLayout || 'classic', { silent: true });
     wireNpLayoutHover();
+    wireSidebarExpand();
     syncBrandUser();
     applyGlassLevel();
     renderAppearanceSettings();

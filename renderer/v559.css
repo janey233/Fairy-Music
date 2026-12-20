@@ -214,69 +214,7 @@ html[data-cover-shape="bg"] #nowplaying .np-art-shadow {
 }
 
 /* ---------- 4. 歌曲界面收起布局 ---------- */
-/* 4.0 布局切换条（仅收起态显示） */
-.np-layout-switch {
-  display: none;
-  position: absolute;
-  left: 50%;
-  bottom: 22px;
-  transform: translateX(-50%);
-  z-index: 14;
-  align-items: center;
-  gap: 4px;
-  padding: 5px;
-  border-radius: 999px;
-  background: rgba(20, 20, 26, 0.52);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  backdrop-filter: blur(24px) saturate(160%);
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  -webkit-app-region: no-drag;
-}
-#nowplaying.np.open.np-focus .np-layout-switch {
-  display: flex;
-}
-.np-layout-switch button {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  color: rgba(255, 255, 255, 0.62);
-  transition: background 0.18s ease, color 0.18s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.np-layout-switch button svg {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.75;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.np-layout-switch button:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.12);
-  transform: translateY(-1px);
-}
-.np-layout-switch button.is-active {
-  color: #fff;
-  background: hsl(var(--np-c1, 220 70% 60%) / 0.55);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.28);
-}
-html[data-fairy-theme-kind="poweramp"] .np-layout-switch {
-  background: var(--pa-card) !important;
-  border-color: var(--pa-border) !important;
-  border-radius: calc(var(--pa-radius) * 1.6) !important;
-}
-html[data-fairy-theme-kind="poweramp"] .np-layout-switch button {
-  color: var(--pa-text2);
-  border-radius: calc(var(--pa-radius) * 0.7);
-}
-html[data-fairy-theme-kind="poweramp"] .np-layout-switch button.is-active {
-  color: var(--pa-accent) !important;
-  background: var(--pa-accent-soft) !important;
-}
+/* 4.0 布局切换已移入「设置 → 歌词 → 收起界面排版」，歌曲界面不再显示悬浮切换条 */
 
 /* 4.1 封左词右 */
 #nowplaying.np.open.np-focus[data-focus-layout="left"] .np-layout {
@@ -561,22 +499,24 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus[data-focus-l
   }
 }
 
-/* ---------- 5. 左侧栏：默认仅图标，悬停 / 聚焦展开 ---------- */
+/* ---------- 5. 左侧栏：默认仅居中图标；悬停 / 键盘聚焦 / 编辑时展开，移开立即收起 ---------- */
 #app {
   grid-template-columns: 80px minmax(0, 1fr);
 }
 #sidebar {
-  width: 66px;
+  width: 68px;
   margin: 12px 0 12px 12px;
-  padding: 0 10px 10px;
+  padding: 4px 8px 10px;
   overflow: hidden;
-  transition: width 0.38s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.32s ease, border-color 0.24s ease;
+  transition: width 0.34s cubic-bezier(0.22, 1, 0.36, 1), padding 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.32s ease, border-color 0.24s ease, background 0.24s ease;
   will-change: width;
 }
 #sidebar:hover,
-#sidebar:focus-within,
+#sidebar.side-open,
 #sidebar.nav-editing {
   width: 238px;
+  padding: 4px 12px 12px;
   background: rgba(12, 13, 17, 0.86);
   -webkit-backdrop-filter: blur(42px) saturate(170%);
   backdrop-filter: blur(42px) saturate(170%);
@@ -598,7 +538,6 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus[data-focus-l
   white-space: nowrap;
   opacity: 1;
   transform: translateX(0);
-  transition: opacity 0.22s ease 0.08s, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1) 0.06s;
 }
 .brand-tx .brand-name {
   display: block;
@@ -685,33 +624,27 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus[data-focus-l
   transition: opacity 0.2s ease, transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 .brand-edit {
+  display: grid;
   opacity: 1;
-  transition: opacity 0.2s ease 0.05s;
 }
 
-/* 折叠态隐藏文字 / 徽标 / 标签，仅保留图标并居中 */
-#sidebar .nav-label,
+/* 折叠态：文字 / 标签 / 徽标全部移出布局，只保留居中图标，不再挤压裁切 */
+#sidebar .brand-tx,
 #sidebar .brand-edit,
+#sidebar .nav-label,
 #sidebar .nav-edit-bar,
-#sidebar .nav-item > span:not(.nav-ic):not(.nav-dot),
-#sidebar .nav-item > .nav-ic + span,
+#sidebar .nav-item .nav-text,
+#sidebar .nav-item .nav-edit-grip,
+#sidebar .nav-item .nav-edit-remove,
+#sidebar .nav-item .nav-badge,
 #sidebar .sidebar-foot .nav-item > span:not(.nav-ic) {
-  opacity: 0;
-  transform: translateX(-8px);
-  pointer-events: none;
-  transition: opacity 0.16s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-  white-space: nowrap;
+  display: none !important;
 }
-#sidebar .nav-label {
-  height: 0;
-  padding: 0;
-  margin: 0;
-  overflow: hidden;
-}
-#sidebar .brand-tx {
-  opacity: 0;
-  transform: translateX(-8px);
-  transition: opacity 0.16s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+#sidebar .nav-edit-bar {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: 62px;
 }
 #sidebar .brand {
   justify-content: center;
@@ -722,79 +655,141 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus[data-focus-l
   justify-content: center;
   gap: 0;
   padding: 0;
-  transition: background 0.18s ease, color 0.18s ease, padding 0.3s cubic-bezier(0.22, 1, 0.36, 1), gap 0.3s ease, transform 0.16s var(--ease-spring);
+  transition: background 0.18s ease, color 0.18s ease, padding 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    gap 0.3s ease, transform 0.16s var(--ease-spring);
 }
-#sidebar .nav-edit-bar {
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  top: 62px;
-}
-#sidebar .nav-item .nav-badge {
-  display: none;
+#sidebar .nav-ic {
+  margin: 0;
 }
 #sidebar .brand-mark-user {
   opacity: 1;
   transform: scale(1);
 }
+/* 折叠态禁止页面横向滚动条因绝对定位编辑条而出现 */
+#sidebar .nav {
+  overflow-x: hidden;
+}
 
-/* 展开态还原文字与排版 */
+/* 展开态：还原全部组件（仅用 :hover / .side-open / .nav-editing，不用 :focus-within，点击后焦点不会锁住展开） */
 #sidebar:hover .brand-tx,
-#sidebar:focus-within .brand-tx,
-#sidebar.nav-editing .brand-tx,
-#sidebar:hover .brand-edit,
-#sidebar:focus-within .brand-edit {
+#sidebar.side-open .brand-tx,
+#sidebar.nav-editing .brand-tx {
+  display: flex !important;
   opacity: 1;
   transform: none;
   pointer-events: auto;
+  animation: sideTextIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+#sidebar:hover .brand-edit,
+#sidebar.side-open .brand-edit {
+  display: grid !important;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  animation: sideTextIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 #sidebar:hover .nav-label,
-#sidebar:focus-within .nav-label,
+#sidebar.side-open .nav-label,
 #sidebar.nav-editing .nav-label {
+  display: block !important;
   opacity: 1;
   transform: none;
   height: auto;
   padding: 17px 11px 7px;
   pointer-events: auto;
+  animation: sideTextIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-#sidebar:hover .nav-item > span:not(.nav-ic):not(.nav-dot),
-#sidebar:focus-within .nav-item > span:not(.nav-ic):not(.nav-dot),
-#sidebar.nav-editing .nav-item > span:not(.nav-ic):not(.nav-dot),
+#sidebar:hover .nav-item .nav-text,
+#sidebar.side-open .nav-item .nav-text,
+#sidebar.nav-editing .nav-item .nav-text {
+  display: block !important;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  animation: sideTextIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
 #sidebar:hover .sidebar-foot .nav-item > span:not(.nav-ic),
-#sidebar:focus-within .sidebar-foot .nav-item > span:not(.nav-ic) {
+#sidebar.side-open .sidebar-foot .nav-item > span:not(.nav-ic),
+#sidebar.nav-editing .sidebar-foot .nav-item > span:not(.nav-ic) {
+  display: inline !important;
+  white-space: nowrap;
   opacity: 1;
   transform: none;
   pointer-events: auto;
 }
+#sidebar:not(.nav-editing):hover .nav-item .nav-badge,
+#sidebar:not(.nav-editing).side-open .nav-item .nav-badge {
+  display: inline-flex !important;
+}
+#sidebar .nav-item .nav-badge[hidden] {
+  display: none !important;
+}
 #sidebar:hover .brand,
-#sidebar:focus-within .brand,
+#sidebar.side-open .brand,
 #sidebar.nav-editing .brand {
   justify-content: flex-start;
   gap: 10px;
   padding: 0 8px;
 }
 #sidebar:hover .nav-item,
-#sidebar:focus-within .nav-item,
+#sidebar.side-open .nav-item,
 #sidebar.nav-editing .nav-item {
   justify-content: flex-start;
   gap: 10px;
   padding: 0 11px;
 }
-#sidebar:hover .nav-item .nav-badge,
-#sidebar:focus-within .nav-item .nav-badge,
-#sidebar.nav-editing .nav-item .nav-badge {
-  display: inline-flex;
+#sidebar.nav-editing .nav-edit-grip,
+#sidebar.nav-editing .nav-edit-remove {
+  display: inline-flex !important;
+}
+#sidebar:hover .nav-edit-bar,
+#sidebar.side-open .nav-edit-bar,
+#sidebar.nav-editing .nav-edit-bar {
+  display: flex !important;
+  position: static;
+  left: auto;
+  right: auto;
+  top: auto;
+}
+#sidebar .nav-edit-bar[hidden] {
+  display: none !important;
 }
 #sidebar:hover .brand-mark-user,
-#sidebar:focus-within .brand-mark-user,
+#sidebar.side-open .brand-mark-user,
 #sidebar.nav-editing .brand-mark-user {
   opacity: 0;
   transform: scale(0.7);
 }
-/* 扁平风皮肤展开时不加投影（全局已禁用 box-shadow） */
+@keyframes sideTextIn {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+/* 扁平风皮肤展开时保持同一宽度；背景由 flat-theme.css 接管 */
 html[data-fairy-theme-kind="poweramp"] #sidebar:hover,
-html[data-fairy-theme-kind="poweramp"] #sidebar:focus-within {
+html[data-fairy-theme-kind="poweramp"] #sidebar.side-open,
+html[data-fairy-theme-kind="poweramp"] #sidebar.nav-editing {
   width: 238px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #sidebar,
+  #sidebar:hover .brand-tx,
+  #sidebar.side-open .brand-tx,
+  #sidebar.nav-editing .brand-tx,
+  #sidebar:hover .brand-edit,
+  #sidebar.side-open .brand-edit,
+  #sidebar:hover .nav-label,
+  #sidebar.side-open .nav-label,
+  #sidebar.nav-editing .nav-label,
+  #sidebar:hover .nav-item .nav-text,
+  #sidebar.side-open .nav-item .nav-text,
+  #sidebar.nav-editing .nav-item .nav-text {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 /* ---------- 6. 播放栏控件放大（仅右侧辅助控件与音质 / 独占角标） ---------- */
@@ -919,4 +914,75 @@ html[data-perf="super"] #sidebar,
 html[data-perf="super"] #playerbar {
   background: var(--surface-1, rgba(18, 18, 24, 0.96));
   border-color: rgba(255, 255, 255, 0.1);
+}
+/* ---------- 9. v5.59.1：我的音乐歌单筛选 + 收起界面排版设置 ---------- */
+.my-list-tools {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+#myPlFilter[hidden] {
+  display: none !important;
+}
+.my-pl-filter {
+  padding: 3px;
+}
+.my-pl-filter button {
+  height: 28px;
+  padding: 0 13px;
+  font-size: 12px;
+}
+.my-plat-hint {
+  margin: 14px 2px 0;
+  padding: 15px 16px;
+  border-radius: 16px;
+  border: 1px dashed var(--surface-border, rgba(255, 255, 255, 0.14));
+  color: var(--text-3);
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-align: center;
+}
+.focus-layout-seg {
+  display: flex;
+  flex-wrap: wrap;
+  width: fit-content;
+  max-width: 100%;
+  margin: 4px 2px 2px;
+  padding: 4px;
+  gap: 4px;
+  border-radius: 14px;
+}
+.focus-layout-seg button {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+.set-group-np-layout .set-state {
+  margin-left: 4px;
+}
+@media (max-width: 760px) {
+  .my-list-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .my-list-tools {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+/* v5.59.1：隐藏的滤镜定义 SVG 不受全局 svg{width/height:1em} 影响，避免占据文档流把 #app 整体顶下去 */
+body > svg.ink-defs,
+body > svg.lg-defs,
+body > svg.sg-defs {
+  position: absolute !important;
+  left: 0;
+  top: 0;
+  width: 0 !important;
+  height: 0 !important;
+  overflow: hidden;
+  pointer-events: none;
 }

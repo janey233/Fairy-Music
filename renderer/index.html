@@ -202,7 +202,13 @@
           </div>
           <div class="my-section-head my-list-head">
             <h2 id="myListHead">歌单</h2>
-            <span class="my-section-count" id="myPlaylistCount"></span>
+            <div class="my-list-tools">
+              <div class="segmented my-pl-filter" id="myPlFilter" role="group" aria-label="歌单筛选">
+                <button type="button" data-myplfilter="all" title="显示我的歌与平台歌单">全部歌单</button>
+                <button type="button" data-myplfilter="fav" title="只显示我的歌，隐藏平台歌单">仅我的歌</button>
+              </div>
+              <span class="my-section-count" id="myPlaylistCount"></span>
+            </div>
           </div>
           <div id="myPlaylists" class="pl-grid-wrap"></div>
         </section>
@@ -728,6 +734,22 @@
                     <button class="switch" id="setLyricKaraoke" role="switch" aria-checked="true" title="开启 / 关闭逐字点亮"><span class="switch-knob"></span></button>
                   </div>
                 </div>
+                <!-- v5.59.1：收起界面排版从歌词页悬浮切换条移入设置 -->
+                <div class="set-group set-group-np-layout">
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">收起界面排版 <span class="set-state" id="setNpLayoutState">经典</span></div>
+                      <div class="set-desc">歌曲界面收起后使用的排版；中轴与角落沉浸自动使用单行歌词，舞台使用多段歌词。</div>
+                    </div>
+                  </div>
+                  <div class="segmented focus-layout-seg" id="setNpLayout" role="radiogroup" aria-label="收起界面排版">
+                    <button type="button" data-focus-layout="classic" title="经典：歌词在左，封面在右">经典</button>
+                    <button type="button" data-focus-layout="left" title="封面在左，歌词在右">封左词右</button>
+                    <button type="button" data-focus-layout="axis" title="封面在上，单行歌词居中，播放线在歌词下面">中轴</button>
+                    <button type="button" data-focus-layout="corner" title="封面吸附左上角，鼠标移到封面时展开">角落沉浸</button>
+                    <button type="button" data-focus-layout="stage" title="大封面居中，多行歌词显示在玻璃底板上">舞台</button>
+                  </div>
+                </div>
                 <div class="set-group">
                   <div class="set-row">
                     <div class="set-grow">
@@ -960,7 +982,6 @@
                   <div class="set-note">插件运行在本机界面进程，请只安装可信来源的插件。</div>
                 </div>
                 </div>
-              </div>
 
               <!-- 关于 -->
               <div class="st-panel" data-panel="about" role="tabpanel">
@@ -1176,15 +1197,6 @@
       <span class="np-focus-dock-line" aria-hidden="true"></span>
       <button class="np-focus-fab" id="npFocusBtn" type="button" title="收起界面（仅保留封面与歌词）" aria-label="收起界面，仅保留封面与歌词" aria-pressed="false" data-icon="chevron-up"></button>
     </div>
-    <!-- v5.59：收起布局切换（经典 / 封左词右 / 中轴 / 角落沉浸 / 舞台） -->
-    <div class="np-layout-switch" id="npLayoutSwitch" role="radiogroup" aria-label="收起布局">
-      <button type="button" data-focus-layout="classic" title="经典：歌词在左，封面在右" aria-label="经典布局"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="10" height="14" rx="2"/><rect x="15.5" y="6.5" width="5.5" height="11" rx="1.6"/></svg></button>
-      <button type="button" data-focus-layout="left" title="封面在左，歌词在右" aria-label="封左词右布局"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6.5" width="5.5" height="11" rx="1.6"/><rect x="11" y="5" width="10" height="14" rx="2"/></svg></button>
-      <button type="button" data-focus-layout="axis" title="中轴：封面在上，单行歌词在下，播放线跟随" aria-label="中轴布局"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="8" rx="2"/><path d="M7 14.5h10M5 18.5c2.3-2 4.7-2 7 0s4.7 2 7 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
-      <button type="button" data-focus-layout="corner" title="角落沉浸：封面吸附左上角，悬停展开" aria-label="角落沉浸布局"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="5.5" height="5.5" rx="1.4"/><path d="M6 12.5h12M4.5 16.5h15M8 20.5h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
-      <button type="button" data-focus-layout="stage" title="舞台：大封面居中，多行歌词在玻璃底板上" aria-label="舞台布局"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="3" width="11" height="9" rx="2"/><rect x="3" y="14.5" width="18" height="6.5" rx="2" fill="currentColor" fill-opacity=".28"/><path d="M6.5 17.2h11M8.5 19h7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>
-    </div>
-
     <!-- v5.17：收起界面后只保留「左歌词 + 右封面」，右上角保留唯一的恢复按钮 -->
     <button class="np-restore" id="npRestoreBtn" type="button" title="显示界面组件 (Esc)" aria-label="显示界面组件" aria-hidden="true" data-icon="expand-full"></button>
 
