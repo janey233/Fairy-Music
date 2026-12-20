@@ -915,36 +915,7 @@ html[data-perf="super"] #playerbar {
   background: var(--surface-1, rgba(18, 18, 24, 0.96));
   border-color: rgba(255, 255, 255, 0.1);
 }
-/* ---------- 9. v5.59.1：我的音乐歌单筛选 + 收起界面排版设置 ---------- */
-.my-list-tools {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-left: auto;
-}
-#myPlFilter[hidden] {
-  display: none !important;
-}
-.my-pl-filter {
-  padding: 3px;
-}
-.my-pl-filter button {
-  height: 28px;
-  padding: 0 13px;
-  font-size: 12px;
-}
-.my-plat-hint {
-  margin: 14px 2px 0;
-  padding: 15px 16px;
-  border-radius: 16px;
-  border: 1px dashed var(--surface-border, rgba(255, 255, 255, 0.14));
-  color: var(--text-3);
-  font-size: 12.5px;
-  line-height: 1.5;
-  text-align: center;
-}
+/* ---------- 9. v5.59.1：收起界面排版设置（v5.59.2 移除我的音乐歌单筛选） ---------- */
 .focus-layout-seg {
   display: flex;
   flex-wrap: wrap;
@@ -963,16 +934,6 @@ html[data-perf="super"] #playerbar {
 }
 .set-group-np-layout .set-state {
   margin-left: 4px;
-}
-@media (max-width: 760px) {
-  .my-list-head {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .my-list-tools {
-    width: 100%;
-    justify-content: space-between;
-  }
 }
 /* v5.59.1：隐藏的滤镜定义 SVG 不受全局 svg{width/height:1em} 影响，避免占据文档流把 #app 整体顶下去 */
 body > svg.ink-defs,

@@ -1021,3 +1021,54 @@ html[data-fairy-theme-kind="poweramp"] :is(#nowplaying .np-fx-body, .set-fx-deck
 html[data-fairy-theme-kind="poweramp"] :is(#nowplaying .np-fx-body, .set-fx-deck) ::-webkit-scrollbar-thumb {
   background: var(--pa-border);
 }
+
+/* ==========================================================================
+   v5.59.2：设置页精简（覆写扁平风此前带 !important 的大号内边距与导航尺寸）
+   ========================================================================== */
+html[data-fairy-theme-kind="poweramp"] #view-settings .st-panel-head {
+  padding: 7px 14px 9px !important;
+  margin-bottom: 10px !important;
+}
+html[data-fairy-theme-kind="poweramp"] #view-settings .st-panel-head h2 {
+  font-size: 17px !important;
+}
+html[data-fairy-theme-kind="poweramp"] #view-settings .st-nav {
+  padding: 2px 0 !important;
+  gap: 2px !important;
+}
+html[data-fairy-theme-kind="poweramp"] #view-settings .st-nav-item {
+  padding: 6px 9px !important;
+  min-height: 0 !important;
+  gap: 9px !important;
+  border-radius: 11px !important;
+}
+html[data-fairy-theme-kind="poweramp"] #view-settings .st-nav-item .st-nav-ic {
+  width: 27px !important;
+  height: 27px !important;
+  border-radius: 8px !important;
+}
+html[data-fairy-theme-kind="poweramp"] #view-settings .st-nav-item .st-nav-ic svg,
+html[data-fairy-theme-kind="poweramp"] #view-settings .st-nav-item .st-nav-ic .ic {
+  width: 15px !important;
+  height: 15px !important;
+}
+html[data-fairy-theme-kind="poweramp"] #view-settings .st-nav-item .st-nav-tx {
+  gap: 1px !important;
+}
+html[data-fairy-theme-kind="poweramp"] #view-settings .st-nav-item .st-nav-tx b {
+  font-size: 13px !important;
+}
+html[data-fairy-theme-kind="poweramp"] #view-settings .st-nav-item .st-nav-tx i {
+  font-size: 10.5px !important;
+}
+html[data-fairy-theme-kind="poweramp"] #view-settings .st-panel .set-group {
+  padding: 2px 16px !important;
+  border-radius: 16px !important;
+}
+html[data-fairy-theme-kind="poweramp"] #view-settings .set-row {
+  padding-top: 9px !important;
+  padding-bottom: 9px !important;
+}
+html[data-fairy-theme-kind="poweramp"] #view-settings .set-label {
+  padding-top: 9px !important;
+}

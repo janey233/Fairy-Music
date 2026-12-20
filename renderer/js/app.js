@@ -182,8 +182,6 @@
       platformBackground: { netease: true, qq: true, kugou: true, bilibili: true, qishui: true, youtube: true, spotify: true, apple: true },
       trayHintShown: false,
       myView: 'grid',
-      // v5.59.1：我的音乐歌单筛选（false = 仅显示「我的歌」，隐藏平台歌单）
-      myShowPlatform: true,
       // v5.32
       lyricViewLines: 'one',
       desktopLyricLines: 'three',
@@ -6702,13 +6700,39 @@
     rememberSongs(songs);
     const favTitle = document.querySelector('#view-favorites h1');
     if (favTitle) favTitle.textContent = '我的歌';
-    $('#favSub').textContent = songs.length ? `歌单 · ${songs.length} 首歌曲${totalDurationText(songs) ? ' · ' + totalDurationText(songs) : ''}` : '软件收藏的歌都在这里；短按心形收藏（黄）· 双击平台喜欢（红）· 长按两者（绿）';
+    const durText = totalDurationText(songs);
+    const metaEl = $('#favMeta');
+    if (metaEl) metaEl.textContent = songs.length ? `${songs.length} 首歌曲${durText ? ' · ' + durText : ''} · 三态心形自动同步` : '还没有收藏歌曲 · 三态心形自动同步';
     $('#favPlayAll').disabled = !songs.length;
+    const shuffleBtn = $('#favShufflePlay');
+    if (shuffleBtn) shuffleBtn.disabled = !songs.length;
+    // v5.59.2：我的歌首页复用平台歌单详情的 hero 布局（大封面 + 标题 / 信息 / 操作区 + 歌曲列表）
+    const coverWrap = $('#favCoverWrap');
+    const coverImg = $('#favCover');
+    const coverGlyph = $('#favCoverGlyph');
+    const coverSong = songs.find((s) => s && s.cover && typeof s.cover === 'string' && !/placeholder/i.test(s.cover));
+    if (coverWrap && coverImg && coverGlyph) {
+      if (coverSong) {
+        coverWrap.classList.remove('is-ph');
+        coverWrap.style.background = '';
+        const src = U.imgProxy(coverSong.cover, coverSong.platform);
+        coverImg.dataset.fallback = '1';
+        if (coverImg.getAttribute('src') !== src) coverImg.src = src;
+        coverGlyph.style.display = 'none';
+      } else {
+        coverWrap.classList.add('is-ph');
+        coverWrap.style.background = U.gradientFor('favorites');
+        coverImg.removeAttribute('src');
+        coverGlyph.style.display = '';
+        coverGlyph.innerHTML = icon('heart-fill');
+      }
+    }
     if (!songs.length) {
       box.innerHTML = emptyState('我的歌里还没有歌曲', '短按心形收藏（黄心）· 双击喜欢到平台（红心）· 长按两者都有（绿心）。', 'heart', '去搜索歌曲');
       return;
     }
-    renderSongRowsChunked(box, songs, { showPill: true, local: false }, 'favorites');
+    const footHtml = `<div class="pl-foot"><span>共 ${songs.length} 首</span>${durText ? `<i></i><span>${U.esc(durText)}</span>` : ''}</div>`;
+    renderSongRowsChunked(box, songs, { showPill: true, local: false, dlBadge: true }, 'favorites', footHtml);
     // v5.59：批量读取平台喜欢状态，三态心形（黄/红/绿）一次同步到位
     ensurePlatformLikesBatch(songs).catch(() => {});
   }
@@ -9849,16 +9873,6 @@
     $$('#myViewToggle button').forEach((b) => b.classList.toggle('active', b.dataset.myview === state.myView));
     const toggle = $('#myViewToggle');
     if (toggle) toggle.hidden = state.myTab !== 'playlists';
-    const plFilter = $('#myPlFilter');
-    if (plFilter) {
-      plFilter.hidden = state.myTab !== 'playlists';
-      const showPlatform = state.settings.myShowPlatform !== false;
-      $$('#myPlFilter button').forEach((b) => {
-        const on = b.dataset.myplfilter === (showPlatform ? 'all' : 'fav');
-        b.classList.toggle('active', on);
-        b.setAttribute('aria-pressed', String(on));
-      });
-    }
     const head = $('#myListHead');
     if (head) head.textContent = state.myTab === 'artists' ? '歌手' : state.myTab === 'albums' ? '专辑' : '歌单';
     // v5.32：歌手分类下显示歌手搜索框
@@ -9911,7 +9925,7 @@
     if (a.nickname) parts.push(a.nickname);
     if (a.vip && a.vipLabel) parts.push(a.vipLabel);
     const list = (state.myPlaylists || []).filter((x) => x.platform === p);
-    if (state.myPlaylists) parts.push(`${state.settings.myShowPlatform === false ? 1 : 1 + list.length} 个歌单`);
+    if (state.myPlaylists) parts.push(`${list.length} 个歌单`);
     parts.push('自动同步');
     return parts.join(' · ');
   }
@@ -10037,8 +10051,6 @@
   /** 当前可立即显示的歌曲封面：优先预览缓存，其次已打开 / 预热的歌单快照 */
   function plPreviewDisplayCovers(pl) {
     if (!pl) return [];
-    // v5.59：「我的歌」虚拟歌单直接取软件收藏里的歌曲封面
-    if (pl.isFav) return plPreviewCoversFromSongs(state.favorites || [], PL_PREVIEW_KEEP);
     if (!pl.platform || !pl.id) return [];
     const hit = state.plPreviewCache.get(plPreviewKey(pl.platform, pl.id));
     if (hit) return hit.covers || [];
@@ -10248,22 +10260,14 @@
     return list.map((c, i) => `<span class="pl-row-stk hd-stk is-live${isLive ? ' is-new' : ''}" style="--i:${i};z-index:${i + 1}" aria-hidden="true">${plPreviewImgHTML(c, platform)}</span>`).join('');
   }
 
-  /* v5.59：「我的歌」虚拟歌单（软件收藏收纳为一个歌单，不依赖平台登录） */
-  function favPlaylistObj() {
-    const songs = state.favorites || [];
-    const cover = plPreviewCoversFromSongs(songs, 1)[0] || '';
-    return { platform: 'local', id: '__favorites__', name: '我的歌', special: false, mine: false, isFav: true, count: songs.length, cover };
-  }
-
   /* v5.21 / v5.59：列表视图的单行歌单（右侧改为每日推荐同款横向重叠封面） */
   function plRowHTML(pl) {
     const hasCover = !!pl.cover;
-    const coverSrc = hasCover ? (pl.isFav ? U.coverSrc({ cover: pl.cover, platform: 'netease' }) : U.imgProxy(pl.cover, pl.platform)) : '';
+    const coverSrc = hasCover ? U.imgProxy(pl.cover, pl.platform) : '';
     const cover = hasCover
       ? `<img src="${U.esc(coverSrc)}" alt="" loading="lazy" data-fallback="1" draggable="false">`
-      : `<span class="pl-ph" style="background:${U.gradientFor(pl.platform + pl.id)}">${icon(pl.special ? 'heart-fill' : (pl.isFav ? 'heart' : 'note'))}</span>`;
+      : `<span class="pl-ph" style="background:${U.gradientFor(pl.platform + pl.id)}">${icon(pl.special ? 'heart-fill' : 'note')}</span>`;
     const tags = [];
-    if (pl.isFav) tags.push('软件收藏');
     if (pl.special) tags.push('我喜欢的音乐');
     else if (pl.mine) tags.push('我创建');
     if (pl.count) tags.push(`${pl.count} 首`);
@@ -10408,61 +10412,7 @@
     const info = PLATFORM_ACCOUNT_INFO[p] || { name: U.platformName(p), color: U.platformColor(p) };
     const infoFull = PLATFORM_ACCOUNT_INFO[p] || { methods: [] };
     const loggedIn = acctOf(p).loggedIn;
-    const showPlatform = state.settings.myShowPlatform !== false;
-    const favPl = favPlaylistObj();
     const skelCard = '<div class="pl-card pl-card-skel"><div class="pl-card-cover skel"></div><div class="pl-card-name skel-line"></div><div class="pl-card-meta skel-line short"></div></div>';
-    const renderFavList = (extra = '') => {
-      const html = state.myView === 'list'
-        ? `<div class="pl-list">${plRowHTML(favPl)}</div>`
-        : `<div class="pl-grid pl-stack-grid">${plCardHTML(favPl)}</div>`;
-      box.innerHTML = html + extra;
-      hydrateIcons(box);
-      hydratePlaylistPreviews(box);
-    };
-    // v5.59.1：歌单分类始终展示「我的歌」，并可按筛选隐藏平台歌单
-    if (state.myTab === 'playlists') {
-      if (!loggedIn) {
-        if (countEl) countEl.textContent = showPlatform ? '1 个 · 未关联账号' : '1 个';
-        const hint = showPlatform
-          ? `<div class="my-plat-hint">关联${U.esc(info.name)}账号后，平台歌单会显示在这里</div>`
-          : '';
-        renderFavList(hint);
-        return;
-      }
-      // 关闭「显示平台歌单」时只渲染「我的歌」，不受平台歌单读取 / 报错影响
-      if (!showPlatform) {
-        if (countEl) countEl.textContent = '1 个';
-        renderFavList('');
-        return;
-      }
-      if (state.myLoading) {
-        if (countEl) countEl.textContent = '读取中…';
-        if (showPlatform) {
-          if (state.myView === 'list') {
-            box.innerHTML = `<div class="pl-list">${'<div class="pl-row is-skel"><span class="pl-row-cover skel"></span><span class="pl-row-main"><span class="skel-line"></span><span class="skel-line short"></span></span></div>'.repeat(8)}</div>`;
-          } else {
-            box.innerHTML = `<div class="pl-grid pl-stack-grid">${skelCard.repeat(8)}</div>`;
-          }
-        } else {
-          renderFavList('');
-        }
-        return;
-      }
-      if (state.myError) {
-        if (countEl) countEl.textContent = '';
-        box.innerHTML = `<div class="my-empty"><div class="my-empty-ic">${icon('info')}</div><div class="my-empty-title">歌单读取失败</div><div class="my-empty-desc">${U.esc(state.myError)}</div><button class="btn" data-act="my-refresh" data-icon="retry">重试</button></div>`;
-        hydrateIcons(box);
-        return;
-      }
-      const all = state.myPlaylists || [];
-      const list = showPlatform ? all.filter((pl) => pl.platform === p) : [];
-      const shownList = [favPl, ...list];
-      if (countEl) countEl.textContent = state.myRefreshing ? '自动同步中…' : `${shownList.length} 个`;
-      box.innerHTML = state.myView === 'list' ? `<div class="pl-list">${shownList.map(plRowHTML).join('')}</div>` : `<div class="pl-grid pl-stack-grid">${shownList.map(plCardHTML).join('')}</div>`;
-      hydrateIcons(box);
-      hydratePlaylistPreviews(box);
-      return;
-    }
     if (!loggedIn) {
       if (countEl) countEl.textContent = '';
       box.innerHTML = `<div class="my-empty"><div class="my-empty-ic">${icon('user-plus')}</div><div class="my-empty-title">关联${U.esc(info.name)}账号</div><div class="my-empty-desc">${U.esc(infoFull.hint || '')}</div><button class="btn btn-accent" data-act="acct-open" data-platform="${p}" data-icon="${infoFull.methods && infoFull.methods.includes('qr') ? 'qr' : 'link'}">关联${U.esc(info.name)}账号</button></div>`;
@@ -10481,6 +10431,21 @@
       return;
     }
     const list = (state.myPlaylists || []).filter((pl) => pl.platform === p);
+    // v5.59.2：平台「我的音乐」只展示平台自己的歌单；软件收藏的「我的歌」单独在侧栏入口
+    if (state.myTab === 'playlists') {
+      if (countEl) countEl.textContent = state.myRefreshing ? '自动同步中…' : `${list.length} 个`;
+      if (!list.length) {
+        box.innerHTML = `<div class="my-empty"><div class="my-empty-ic">${icon('list')}</div><div class="my-empty-title">还没有读取到歌单</div><div class="my-empty-desc">${U.esc(info.name)}账号里暂时没有可显示的歌单；如果刚刚创建，可点重试刷新。</div><button class="btn" data-act="my-refresh" data-icon="retry">重试</button></div>`;
+        hydrateIcons(box);
+        return;
+      }
+      box.innerHTML = state.myView === 'list'
+        ? `<div class="pl-list">${list.map(plRowHTML).join('')}</div>`
+        : `<div class="pl-grid pl-stack-grid">${list.map(plCardHTML).join('')}</div>`;
+      hydrateIcons(box);
+      hydratePlaylistPreviews(box);
+      return;
+    }
     // 歌手 / 专辑分类：由该平台歌单里的歌曲聚合
     const entry = platformSongsEntry(p);
     // v5.32：歌手搜索 —— 歌单里的歌手先过滤，同时搜索当前平台的歌手库
@@ -14266,19 +14231,6 @@
         if (box && state.myTab !== 'playlists') box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       });
     }
-    // v5.59.1：我的音乐 → 歌单筛选（全部歌单 / 仅我的歌）
-    const myPlFilterEl = $('#myPlFilter');
-    if (myPlFilterEl) {
-      myPlFilterEl.addEventListener('click', (e) => {
-        const b = e.target.closest('button[data-myplfilter]');
-        if (!b) return;
-        const show = b.dataset.myplfilter !== 'fav';
-        if ((state.settings.myShowPlatform !== false) === show) return;
-        state.settings.myShowPlatform = show;
-        persistSettings({ myShowPlatform: show }).catch(() => {});
-        renderMyPlaylists();
-      });
-    }
     // v5.32：我的音乐 → 歌手分类里的歌手搜索
     const myArtistInp = $('#myArtistSearch');
     if (myArtistInp) {
@@ -14466,6 +14418,12 @@
       });
     }
     $('#favPlayAll').addEventListener('click', () => playSongAt(state.favorites, 0));
+    $('#favShufflePlay').addEventListener('click', () => {
+      const songs = state.favorites;
+      if (!songs.length) return;
+      if (!state.shuffle) toggleShuffle();
+      playSongAt(songs, Math.floor(Math.random() * songs.length));
+    });
     // v5.36：历史听歌页面操作
     {
       const hp = $('#histPlayAll');
@@ -15177,7 +15135,6 @@
         loadMyPlaylists(true);
         return;
       case 'pl-open':
-        if (actEl.dataset.platform === 'local' && actEl.dataset.id === '__favorites__') { routeTo('favorites'); return; }
         openPlaylist(actEl.dataset.platform, actEl.dataset.id, { origin: actEl.dataset.origin || 'mymusic' });
         return;
       case 'ext-playlist': {
@@ -15552,7 +15509,7 @@
       { ico: 'heart-fill', title: '一颗心形，三种收藏方式', desc: '播放栏与列表里的心形支持单键三态操作，并会同步显示对应颜色。', tips: ['短按一次：收藏到软件「我的歌」（黄色）', '短按两次：喜欢到平台「我喜欢的音乐」（红色）', '长按：同时收藏并喜欢（绿色）'] },
       { ico: 'lyrics', title: '沉浸歌词页', desc: '点开封面进入沉浸播放：背景随封面配色渲染并保持朦胧，当前歌词放大，其余歌词缩小，支持逐字歌词、罗马音注音与翻译。', tips: ['展开右侧工具栏可调节字号、翻译、注音与单行 / 多行', '「通用与外观」可更换全局字体（界面、弹窗与歌词页同步）；桌面歌词可在「歌词」里单独指定字体、颜色与透明度'] },
       { ico: 'folder', title: '本地音乐与母带格式', desc: '扫描本地音乐文件夹，自动匹配缺失的封面和歌词；除 MP3 / FLAC / WAV 外，还支持 DSD、APE、WV、AIFF 等母带格式播放。', tips: ['母带格式首次播放会自动解码为无损缓存，之后秒播', '支持扫描封面、匹配歌词，以及哔哩哔哩 AI 歌词回退'] },
-      { ico: 'widget', title: '桌面悬浮小组件与插件', desc: '桌面悬浮小组件已正式内置：在底部播放栏音质右侧的悬浮卡片按钮即可开关，也可在「设置 → 后台与托盘」调整不透明度与位置。「设置 → 插件」仍可自由启用黑胶唱盘、歌词呼吸等扩展。', tips: ['开启后收进托盘，桌面会出现可拖动的播放控制条', '可在小组件上切歌、播放/暂停、收藏、调音量与返回主界面'] },
+      { ico: 'widget', title: '桌面悬浮小组件与插件', desc: '桌面悬浮小组件已正式内置：在底部播放栏音质右侧的悬浮卡片按钮即可开关，也可在「设置 → 后台与性能」调整不透明度与位置。「设置 → 插件」仍可自由启用黑胶唱盘、歌词呼吸等扩展。', tips: ['开启后收进托盘，桌面会出现可拖动的播放控制条', '可在小组件上切歌、播放/暂停、收藏、调音量与返回主界面'] },
       { ico: 'cupPhone', title: '一起听 · 纸杯电话', desc: '在歌词页点纸杯电话就能创建或加入一起听房间，跨平台同步听歌；房主有 VIP 时，没有会员的好友也能一起听 VIP 歌曲。', tips: ['第一次打开软件时给自己起个昵称（也可以随机），好友会在邀请里认出你', '弹窗底部「以前一起听过」会记住一起听过的好友，对方在线时点「邀请」即可一键发送', '随时可以在「一起听」弹窗里点「改名」调整昵称'] },
     ];
     const layer = document.createElement('div');

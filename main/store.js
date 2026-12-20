@@ -102,9 +102,7 @@ const DEFAULTS = {
     navHidden: [],
     // v5.21：平台「我的音乐」歌单显示方式（grid 网格 / list 列表）
     myView: 'grid',
-    // v5.59.1：我的音乐歌单筛选（是否显示平台歌单）
-    myShowPlatform: true,
-    // v5.25：后台与托盘
+    // v5.25：后台与性能（旧称后台与托盘）
     closeToTray: true, // 关闭窗口时隐藏到托盘继续播放
     minimizeToTray: false, // 最小化时也收进托盘
     backgroundLowMemory: true, // 置于后台时进入低内存模式
@@ -248,8 +246,9 @@ function normalizeSettings(raw, base) {
   out.navHidden = normalizeNavHidden(raw && raw.navHidden);
   // v5.21：我的音乐歌单视图
   out.myView = raw && raw.myView === 'list' ? 'list' : 'grid';
-  out.myShowPlatform = !(raw && raw.myShowPlatform === false);
-  // v5.25：后台与托盘设置（旧存档缺省时：关闭到托盘开、最小化到托盘关、后台低内存开、各平台后台保持开）
+  // v5.59.2：我的歌已移出平台「我的音乐」，清理旧存档里的筛选开关
+  delete out.myShowPlatform;
+  // v5.25：后台与性能设置（旧存档缺省时：关闭到托盘开、最小化到托盘关、后台低内存开、各平台后台保持开）
   out.closeToTray = out.closeToTray !== false;
   out.minimizeToTray = out.minimizeToTray === true;
   out.backgroundLowMemory = out.backgroundLowMemory !== false;

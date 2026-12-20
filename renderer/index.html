@@ -22,6 +22,7 @@
 <link rel="stylesheet" href="v555.css">
 <link rel="stylesheet" href="v557.css">
   <link rel="stylesheet" href="v559.css">
+  <link rel="stylesheet" href="v5592.css">
   <link rel="stylesheet" href="flat-theme.css">
 </head>
 <body>
@@ -202,13 +203,7 @@
           </div>
           <div class="my-section-head my-list-head">
             <h2 id="myListHead">歌单</h2>
-            <div class="my-list-tools">
-              <div class="segmented my-pl-filter" id="myPlFilter" role="group" aria-label="歌单筛选">
-                <button type="button" data-myplfilter="all" title="显示我的歌与平台歌单">全部歌单</button>
-                <button type="button" data-myplfilter="fav" title="只显示我的歌，隐藏平台歌单">仅我的歌</button>
-              </div>
-              <span class="my-section-count" id="myPlaylistCount"></span>
-            </div>
+            <span class="my-section-count" id="myPlaylistCount"></span>
           </div>
           <div id="myPlaylists" class="pl-grid-wrap"></div>
         </section>
@@ -321,16 +316,20 @@
           <div id="localList"></div>
         </section>
 
-        <!-- ---------- 我的歌 ---------- -->
+        <!-- ---------- 我的歌（v5.59.2：与平台歌单详情一致的单页歌单排列） ---------- -->
         <section class="view" id="view-favorites">
-          <div class="page-head">
-            <div>
-              <h1>我的歌</h1>
-              <div class="page-sub" id="favSub">—</div>
-            </div>
-            <div class="page-actions">
-              <button class="btn" id="favSelect" data-icon="check">多选</button>
-              <button class="btn btn-accent" id="favPlayAll" data-icon="play">播放全部</button>
+          <div class="pl-hero fav-hero" id="favHero">
+            <div class="pl-cover-wrap is-ph" id="favCoverWrap"><img id="favCover" alt="" draggable="false"><span class="pl-ph-glyph" id="favCoverGlyph"></span></div>
+            <div class="pl-hero-main">
+              <div class="pl-kind" id="favKind"><span class="res-dot" style="background:var(--accent)"></span>软件收藏 · 我的歌</div>
+              <h1 id="favTitle">我的歌</h1>
+              <div class="pl-meta" id="favMeta">—</div>
+              <div class="pl-desc" id="favDesc">短按心形收藏（黄）· 双击喜欢到平台（红）· 长按两者都有（绿）。</div>
+              <div class="pl-actions">
+                <button class="btn btn-accent" id="favPlayAll" data-icon="play">播放全部</button>
+                <button class="btn" id="favShufflePlay" data-icon="shuffle">随机播放</button>
+                <button class="btn" id="favSelect" data-icon="check">多选</button>
+              </div>
             </div>
           </div>
           <div id="favList"></div>
@@ -362,38 +361,38 @@
           <div class="page-head st-head">
             <div>
               <h1>设置</h1>
-              <div class="page-sub">外观、音质、音效、输出、歌词与后台。</div>
+              <div class="page-sub">外观、音质、音效、输出、歌词与性能。</div>
             </div>
           </div>
           <div class="st-shell">
             <nav class="st-nav" id="stNav" role="tablist" aria-label="设置分类">
               <button class="st-nav-item" data-st="appearance" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="palette"></span>
-                <span class="st-nav-tx"><b>通用与外观</b><i>主题、字体、动效与账号</i></span>
+                <span class="st-nav-tx"><b>通用与外观</b><i>主题、字体与动效</i></span>
               </button>
               <button class="st-nav-item" data-st="quality" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="disc"></span>
-                <span class="st-nav-tx"><b>音质与下载</b><i>分平台音质与下载</i></span>
+                <span class="st-nav-tx"><b>音质与下载</b><i>按平台设置音质</i></span>
               </button>
               <button class="st-nav-item" data-st="sound" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="sliders"></span>
-                <span class="st-nav-tx"><b>音效</b><i>拟物调音台与十段均衡器</i></span>
+                <span class="st-nav-tx"><b>音效</b><i>调音台与均衡器</i></span>
               </button>
               <button class="st-nav-item" data-st="output" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="usb"></span>
-                <span class="st-nav-tx"><b>音频输出</b><i>声卡选择与独占直通</i></span>
+                <span class="st-nav-tx"><b>音频输出</b><i>声卡与独占输出</i></span>
               </button>
               <button class="st-nav-item" data-st="lyrics" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="lyrics"></span>
-                <span class="st-nav-tx"><b>歌词</b><i>字号、翻译、注音与桌面歌词</i></span>
+                <span class="st-nav-tx"><b>歌词</b><i>歌词与桌面歌词</i></span>
               </button>
               <button class="st-nav-item" data-st="background" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="tray"></span>
-                <span class="st-nav-tx"><b>后台与托盘</b><i>托盘、后台与低内存</i></span>
+                <span class="st-nav-tx"><b>后台与性能</b><i>托盘、后台与性能模式</i></span>
               </button>
               <button class="st-nav-item" data-st="plugins" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="sparkle"></span>
-                <span class="st-nav-tx"><b>插件</b><i>插件管理、安装与自制插件</i></span>
+                <span class="st-nav-tx"><b>插件</b><i>安装与管理</i></span>
               </button>
               <button class="st-nav-item" data-st="about" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="info"></span>
@@ -854,10 +853,10 @@
                 </div>
               </div>
 
-              <!-- 后台与托盘（v5.25） -->
+              <!-- 后台与性能（v5.59.2：由「后台与托盘」更名） -->
               <div class="st-panel" data-panel="background" role="tabpanel">
                 <div class="st-panel-head">
-                  <h2>后台与托盘</h2>
+                  <h2>后台与性能</h2>
                   <p>关闭窗口后继续在托盘播放，后台自动省内存。</p>
                 </div>
                 <div class="set-group">
@@ -1002,7 +1001,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">更新内容</div>
-                      <div class="set-desc">v5.59.0：我的歌成为置顶歌单，批量同步三态心形；歌单列表改为横向重叠封面；歌曲界面收起新增五种布局与四种封面形状；悬浮小组件支持播放时间、自由缩放与弹性拖动动画；首页心动电波改为圆环弧线波浪；全局字体与设置文案整理；歌单全选完整加载；新增超级性能模式。</div>
+                      <div class="set-desc">v5.59.2：「我的歌」改为与平台歌单详情一致的单页歌单排列（大封面、标题信息、播放全部 / 随机播放 / 多选与歌曲列表）；平台「我的音乐」只保留平台歌单，不再混入「我的歌」；设置页精简体积，「后台与托盘」更名为「后台与性能」。v5.59.0：歌单列表改为横向重叠封面；歌曲界面收起新增五种布局与四种封面形状；悬浮小组件支持播放时间、自由缩放与弹性拖动动画；首页心动电波改为圆环弧线波浪；新增超级性能模式。</div>
                     </div>
                   </div>
                   <div class="set-row about-repo-row">

@@ -1,0 +1,228 @@
+/* ==========================================================================
+   Fairy Music v5.59.2
+   1) 「我的歌」页面改为与平台歌单详情一致的单页歌单排列
+   2) 设置页精简：整体与模块卡片体积缩小，信息密度更高
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. 我的歌：歌单详情式 hero + 歌曲列表
+   -------------------------------------------------------------------------- */
+#view-favorites > .fav-hero {
+  margin-top: 14px;
+  --pc: var(--accent);
+}
+#view-favorites.active > .fav-hero {
+  animation: fadeUp 0.42s var(--ease-out) both;
+}
+#view-favorites .fav-hero .pl-cover-wrap.is-ph {
+  background: linear-gradient(145deg, var(--accent-2) 0%, var(--accent) 100%);
+}
+#view-favorites .fav-hero .pl-actions {
+  flex-wrap: wrap;
+}
+#view-favorites .fav-hero .pl-cover-wrap .pl-ph-glyph svg {
+  filter: drop-shadow(0 10px 20px rgba(0, 0, 0, 0.28));
+}
+#view-favorites #favList {
+  padding-bottom: 8px;
+}
+
+/* --------------------------------------------------------------------------
+   2. 设置页精简（作用于所有主题；扁平风额外在 flat-theme.css 末尾覆写 !important）
+   -------------------------------------------------------------------------- */
+#view-settings .st-head {
+  padding: 0 0 10px;
+  align-items: center;
+}
+#view-settings .st-head h1 {
+  font-size: 26px;
+  letter-spacing: -0.03em;
+}
+#view-settings .st-head .page-sub {
+  margin-top: 3px;
+  font-size: 12px;
+}
+#view-settings .st-shell {
+  grid-template-columns: 204px minmax(0, 1fr);
+  gap: 18px;
+  max-width: 1080px;
+  padding-bottom: 30px;
+}
+#view-settings .st-nav {
+  gap: 2px;
+  padding: 6px;
+  border-radius: 18px;
+}
+#view-settings .st-nav-item {
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: 12px;
+}
+#view-settings .st-nav-ic {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+}
+#view-settings .st-nav-ic .ic {
+  width: 15px;
+  height: 15px;
+}
+#view-settings .st-nav-tx {
+  gap: 1px;
+}
+#view-settings .st-nav-tx b {
+  font-size: 13px;
+  line-height: 1.3;
+}
+#view-settings .st-nav-tx i {
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+#view-settings .st-panel-head {
+  padding: 2px 4px 10px;
+}
+#view-settings .st-panel-head h2 {
+  font-size: 17px;
+}
+#view-settings .st-panel-head p {
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+#view-settings .st-panel .set-group {
+  padding: 2px 16px;
+  border-radius: 17px;
+}
+#view-settings .st-panel .set-group + .set-group {
+  margin-top: 10px;
+}
+#view-settings .set-label {
+  padding: 9px 0 2px;
+  font-size: 11px;
+}
+#view-settings .set-row {
+  padding: 10px 0;
+  gap: 14px;
+}
+#view-settings .set-title {
+  font-size: 13.5px;
+  gap: 6px;
+}
+#view-settings .set-desc {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  max-width: 540px;
+}
+#view-settings .set-note {
+  padding: 8px 0 10px;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+#view-settings .st-label-row .set-label {
+  padding: 9px 0 2px;
+}
+#view-settings .st-current {
+  font-size: 11px;
+  padding: 1px 8px;
+}
+#view-settings .q-options {
+  gap: 7px;
+  margin: 6px 0 10px;
+}
+#view-settings .q-opt {
+  min-height: 46px;
+  padding: 7px 10px;
+  gap: 9px;
+  border-radius: 13px;
+}
+#view-settings .q-radio {
+  width: 17px;
+  height: 17px;
+}
+#view-settings .q-radio::after {
+  width: 7px;
+  height: 7px;
+}
+#view-settings .q-opt-name {
+  font-size: 13px;
+}
+#view-settings .q-opt-sub {
+  font-size: 11px;
+  line-height: 1.4;
+}
+#view-settings .st-steps {
+  gap: 7px;
+  padding: 8px 0;
+}
+#view-settings .st-step {
+  gap: 10px;
+}
+#view-settings .st-step-no {
+  width: 21px;
+  height: 21px;
+  font-size: 11px;
+}
+#view-settings .st-step b {
+  font-size: 12.5px;
+}
+#view-settings .st-step i {
+  margin-top: 1px;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+#view-settings .st-about {
+  padding: 12px 0;
+  gap: 13px;
+}
+#view-settings .st-about-mark {
+  width: 50px;
+  height: 50px;
+  border-radius: 14px;
+}
+#view-settings .st-about-mark svg {
+  width: 28px;
+  height: 28px;
+}
+#view-settings .st-about-name {
+  font-size: 16px;
+}
+#view-settings .st-about-main .set-desc {
+  margin-top: 3px;
+}
+#view-settings .lyric-preview {
+  margin: 6px 0 8px;
+  padding: 14px 18px 15px;
+  border-radius: 14px;
+}
+#view-settings .lyr-size-ctl .lyr-step {
+  width: 28px;
+  height: 28px;
+}
+#view-settings .num-step-wrap {
+  height: 28px;
+}
+#view-settings .btn {
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+#view-settings .btn-sm {
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+#view-settings .switch {
+  flex: none;
+}
+#view-settings .set-group-font .gf-preview {
+  padding: 8px 12px;
+}
+
+@media (max-width: 980px) {
+  #view-settings .st-shell {
+    grid-template-columns: 182px minmax(0, 1fr);
+    gap: 12px;
+  }
+  #view-settings .st-nav-tx i {
+    display: none;
+  }
+}
