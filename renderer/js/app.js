@@ -13,7 +13,7 @@
 
   /* v5.40：新增 汽水音乐 / YouTube Music / Spotify / Apple Music */
   const PLATFORM_ORDER = ['netease', 'qq', 'kugou', 'bilibili', 'qishui', 'youtube', 'spotify', 'apple'];
-  const ROUTE_TITLES = { home: '首页', mymusic: '我的音乐', playlist: '歌单', downloads: '下载管理', library: '已下载', local: '本地音乐', favorites: '我的歌', history: '历史听歌', settings: '设置' };
+  const ROUTE_TITLES = { home: '首页', mymusic: '我的音乐', playlist: '歌单', downloads: '下载管理', library: '已下载', local: '本地音乐', favorites: '我的歌', history: '历史听歌', stats: '听歌统计', settings: '设置' };
   const HOT_SEARCHES = ['周杰伦', '林俊杰', '晴天', '起风了', '邓紫棋', '陈奕迅', '稻香', '薛之谦', '五月天', '孤勇者', '告白气球', '夜曲', '海阔天空', '富士山下', '后来', '演员'];
   const TASK_ACTIVE = ['queued', 'downloading', 'paused'];
   /* 各平台单页可返回的最大条数（搜索「加载更多」时逐页翻，直到平台返回空） */
@@ -55,6 +55,8 @@
     { key: 'favorites', cat: '资料库', label: '我的歌', route: 'favorites', icon: 'heart' },
     // v5.36：历史听歌（参考网易云「最近播放」，可按来源歌单 / 每日推荐等筛选）
     { key: 'history', cat: '资料库', label: '历史听歌', route: 'history', icon: 'history' },
+    // v5.60：听歌统计（累计时长 / 次数 / 趋势 / 时段 / 平台 / 常听歌曲）
+    { key: 'stats', cat: '资料库', label: '听歌统计', route: 'stats', icon: 'chart' },
   ];
   const NAV_DEFAULT_ORDER = NAV_DEFS.map((d) => d.key);
   const NAV_DEF_MAP = Object.fromEntries(NAV_DEFS.map((d) => [d.key, d]));
@@ -138,6 +140,10 @@
     history: [],
     historyFilter: 'all',
     historyLimit: 120,
+    // v5.60：听歌统计（累计时长 / 次数 / 按天 / 时段 / 平台 / 单曲）
+    stats: { version: 1, totalMs: 0, totalPlays: 0, completedPlays: 0, firstAt: 0, lastAt: 0, songs: {}, daily: {}, platforms: {}, hoursMs: [], hoursPlays: [], updatedAt: 0 },
+    statsRange: '30d',
+    statsLoading: false,
     // v5.36：多选模式 { on, sel:Set<uid>, src, label }
     ms: { on: false, sel: new Set(), src: '', label: '' },
     library: [],
@@ -1606,7 +1612,7 @@
   }
 
   /* ------------------------------------------------------------------ 路由 */
-  const TOP_ROUTES = ['home', 'search', 'mymusic', 'downloads', 'library', 'local', 'favorites', 'history'];
+  const TOP_ROUTES = ['home', 'search', 'mymusic', 'downloads', 'library', 'local', 'favorites', 'history', 'stats'];
   function routeTo(route, platform) {
     rowFeedToken++;
     if (route === 'home') {
@@ -1657,6 +1663,7 @@
     else if (state.route === 'local') renderLocal();
     else if (state.route === 'favorites') renderFavorites();
     else if (state.route === 'history') renderHistory();
+    else if (state.route === 'stats') openStatsView();
     else if (state.route === 'settings') {
       renderSettings();
       refreshDevices();
@@ -4747,6 +4754,7 @@
       if (ev.event === 'pos') {
         if (!state.exclusiveActive || state.seeking) return;
         state.currentTime = Number(ev.position) || 0;
+        statsTick(state.currentTime, !!state.isPlaying);
         updateProgressUI();
         updateLyric();
         return;
@@ -4756,6 +4764,7 @@
         state.exclusiveActive = false;
         state.exInfo = null;
         state.isPlaying = false;
+        statsMarkComplete();
         renderExclusiveUi();
         nextTrack({ auto: true });
         return;
@@ -4875,8 +4884,101 @@
     }
   }
 
+  /* v5.60：听歌统计采集 —— 以实际播放推进的时间为准（暂停 / 拖动进度不计入） */
+  const statsTracker = { uid: '', song: null, lastPos: -1, pendingMs: 0, playCounted: false, playSent: false, completed: false, completedSent: false };
+  function statsLiteSong(song) {
+    const s = song || {};
+    const uid = String(s.uid || '');
+    return {
+      uid,
+      title: s.title || '未知歌曲',
+      artist: s.artist || '',
+      album: s.album || '',
+      platform: s.platform || uid.split(':')[0] || 'unknown',
+      cover: s.cover || '',
+      duration: Number(s.duration) || 0,
+    };
+  }
+  function statsFlush() {
+    if (!statsTracker.uid || !statsTracker.song) return;
+    const ms = Math.max(0, Math.round(statsTracker.pendingMs));
+    // 播放次数 / 完播每首歌只上报一次：分段落盘只累计时长，不重复计次
+    const play = statsTracker.playCounted && !statsTracker.playSent ? 1 : 0;
+    const completed = statsTracker.completed && !statsTracker.completedSent ? 1 : 0;
+    if (!ms && !play && !completed) return;
+    const payload = { song: statsTracker.song, ms, play, completed, at: Date.now() };
+    statsTracker.pendingMs = 0;
+    if (play) statsTracker.playSent = true;
+    if (completed) statsTracker.completedSent = true;
+    if (!api || !api.db || typeof api.db.statsAdd !== 'function') return;
+    api.db.statsAdd(payload).then((res) => {
+      if (res && res.ok && !res.skipped && state.stats) {
+        state.stats.totalMs = Number(res.totalMs) || ((Number(state.stats.totalMs) || 0) + ms);
+        state.stats.totalPlays = Number(res.totalPlays) || ((Number(state.stats.totalPlays) || 0) + play);
+        state.stats.completedPlays = Number(res.completedPlays) || ((Number(state.stats.completedPlays) || 0) + completed);
+        if (!state.stats.firstAt) state.stats.firstAt = payload.at;
+        state.stats.lastAt = payload.at;
+      }
+    }).catch(() => {});
+  }
+  function statsTick(pos, playing) {
+    const song = state.current;
+    const p = Math.max(0, Number(pos) || 0);
+    if (!song || !song.uid) {
+      if (statsTracker.uid) statsEndSession();
+      return;
+    }
+    const uid = String(song.uid);
+    if (statsTracker.uid !== uid) {
+      statsFlush();
+      statsTracker.uid = uid;
+      statsTracker.song = statsLiteSong(song);
+      statsTracker.lastPos = p;
+      statsTracker.pendingMs = 0;
+      statsTracker.playCounted = false;
+      statsTracker.playSent = false;
+      statsTracker.completed = false;
+      statsTracker.completedSent = false;
+    } else if (!statsTracker.song || statsTracker.song.uid !== uid) {
+      statsTracker.song = statsLiteSong(song);
+    } else if (!statsTracker.song.cover && song.cover) {
+      statsTracker.song.cover = song.cover;
+    }
+    if (!playing) {
+      statsTracker.lastPos = p;
+      return;
+    }
+    const prev = statsTracker.lastPos;
+    statsTracker.lastPos = p;
+    if (prev < 0) return;
+    const delta = p - prev;
+    // 正常播放推进才计入；拖动进度条 / 跳转 / 一起听大跨度同步造成的跳变忽略
+    if (delta > 0.04 && delta <= 3) {
+      statsTracker.pendingMs += delta * 1000;
+      if (!statsTracker.playCounted && statsTracker.pendingMs >= 400) statsTracker.playCounted = true;
+    }
+    if (statsTracker.pendingMs >= 15000) statsFlush();
+  }
+  function statsMarkComplete() {
+    if (statsTracker.uid) statsTracker.completed = true;
+    statsFlush();
+  }
+  function statsEndSession() {
+    statsFlush();
+    statsTracker.uid = '';
+    statsTracker.song = null;
+    statsTracker.lastPos = -1;
+    statsTracker.pendingMs = 0;
+    statsTracker.playCounted = false;
+    statsTracker.playSent = false;
+    statsTracker.completed = false;
+    statsTracker.completedSent = false;
+  }
+
   function finishLoaded(song, seq) {
     if (seq !== state.loadSeq) return;
+    // v5.60：切歌前先把上一首尚未落盘的收听时长写回
+    statsFlush();
     renderCurrent();
     renderSettingsOutput();
     api.db.recentAdd(cleanSong(song)).then((res) => {
@@ -4912,6 +5014,8 @@
   }
 
   function stopPlayback() {
+    // v5.60：停止播放前保存本次收听统计
+    statsEndSession();
     ++state.loadSeq;
     stopSharedAudio();
     stopExclusive();
@@ -5270,6 +5374,7 @@
     audio.addEventListener('pause', () => {
       if (state.recovering || state.exclusiveActive) return;
       state.isPlaying = false;
+      statsFlush();
       updatePlayUI();
     });
     audio.addEventListener('timeupdate', () => {
@@ -5278,6 +5383,7 @@
       if (Number.isFinite(audio.duration) && audio.duration > 0 && Math.abs(audio.duration - state.duration) > 0.8) {
         state.duration = audio.duration;
       }
+      statsTick(state.currentTime, !audio.paused && !audio.ended);
       updateProgressUI();
       updateLyric();
     });
@@ -5291,12 +5397,17 @@
     audio.addEventListener('ended', () => {
       if (state.exclusiveActive) return;
       state.isPlaying = false;
+      statsMarkComplete();
       nextTrack({ auto: true });
     });
     audio.addEventListener('error', () => {
       if (state.exclusiveActive) return;
       handleAudioError();
     });
+    // v5.60：隐藏到后台 / 关闭窗口前落盘当前收听时长
+    window.addEventListener('pagehide', () => statsFlush());
+    window.addEventListener('beforeunload', () => statsFlush());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) statsFlush(); });
   }
 
   async function handleAudioError() {
@@ -5817,39 +5928,191 @@
     return `已关联${U.platformName(platform)}：${a.nickname || ''}（未检测到会员）`;
   }
 
-  /* ------------------------------------------------------------------ v5.33：歌曲信息面板 */
+  /* ------------------------------------------------------------------ v5.33：歌曲信息面板（v5.60 扩展：完整音频规格 / 创作信息 / 本地文件与匹配信息） */
   let songInfoSong = null;
+  function siFmtSampleRate(v) {
+    const n = Number(v) || 0;
+    if (!n) return '';
+    if (n >= 1000000) {
+      const lab = n === 2822400 ? 'DSD64' : n === 5644800 ? 'DSD128' : n === 11289600 ? 'DSD256' : n === 22579200 ? 'DSD512' : '';
+      const mhz = String(Math.round((n / 1000000) * 100) / 100);
+      return `${lab ? `${lab} · ` : ''}${mhz} MHz`;
+    }
+    const khz = n / 1000;
+    return `${Number.isInteger(khz) ? khz : khz.toFixed(1)} kHz`;
+  }
+  function siFmtPublish(v) {
+    if (v == null || v === '') return '';
+    const s = String(v).trim();
+    if (/^(19|20)\d{6}$/.test(s)) return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
+    if (/^\d{13}$/.test(s) || /^\d{10}$/.test(s)) {
+      const n = Number(s);
+      const d = new Date(s.length === 10 ? n * 1000 : n);
+      if (!isNaN(d.getTime()) && d.getFullYear() > 1900 && d.getFullYear() < 2200) {
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      }
+      return '';
+    }
+    if (/^(19|20)\d{2}[-/.]\d{1,2}([-/.]\d{1,2})?/.test(s)) return s.replace(/[/.]/g, '-').slice(0, 10);
+    if (/^(19|20)\d{2}$/.test(s)) return s;
+    return '';
+  }
+  function siFmtCount(n) {
+    const v = Number(n) || 0;
+    if (!v) return '';
+    if (v >= 100000000) return `${Math.round((v / 100000000) * 10) / 10} 亿`;
+    if (v >= 10000) return `${Math.round((v / 10000) * 10) / 10} 万`;
+    return v.toLocaleString('zh-CN');
+  }
+  function siChannelsLabel(n) {
+    return ({ 1: ' · 单声道', 2: ' · 立体声', 4: ' · 4.0 声道', 6: ' · 5.1 声道', 8: ' · 7.1 声道' })[Number(n)] || '';
+  }
+  function siChannelsSpec(n) {
+    return ({ 1: '单声道', 2: '立体声', 4: '4.0 声道', 6: '5.1 声道', 8: '7.1 声道' })[Number(n)] || `${Number(n)} 声道`;
+  }
+  function siSourceLabel(src, meta) {
+    const k = String(src || '').toLowerCase();
+    if (k === 'embedded') return '内嵌元数据';
+    if (k === 'sidecar') return '同目录外挂文件';
+    if (k === 'match') {
+      const pf = meta && meta.platform ? (U.platformName(meta.platform) || meta.platform) : '';
+      return pf ? `平台自动匹配（${pf}）` : '平台自动匹配';
+    }
+    if (k === 'cache') return '本地缓存';
+    return String(src || '');
+  }
   function songInfoData(song) {
     const s = song || {};
     const p = s.platform || '';
     const info = U.PLATFORMS[p] || null;
+    const isLocal = !!s.local || p === 'local';
     const isCur = !!(state.current && state.current.uid === s.uid);
     const album = s.album && s.album !== '哔哩哔哩视频' ? String(s.album).trim() : '';
     const rows = [];
-    rows.push({ k: '专辑', v: album || '暂无专辑信息', accent: !!album });
-    rows.push({ k: '歌手', v: s.artist || '未知歌手' });
-    rows.push({ k: '来源平台', v: s.local ? '本地文件' : (info ? info.name : (p || '未知')) });
+    const push = (group, k, v, opts = {}) => {
+      if (v === undefined || v === null) return;
+      const text = String(v);
+      if (!text.trim()) return;
+      rows.push({ group, k, v: text, accent: !!opts.accent, mono: !!opts.mono });
+    };
+    const platformName = isLocal ? '本地音乐' : (info ? info.name : (p || '未知'));
     const dur = isCur && state.duration > 0 ? state.duration : Number(s.duration) || 0;
-    if (dur > 0) rows.push({ k: '时长', v: U.fmtTime(dur) });
+    const extText = String(s.ext || '').toUpperCase();
+    const bitrateText = Number(s.bitrate) > 0 ? `${Math.round(Number(s.bitrate))} kbps` : '';
+    const srText = siFmtSampleRate(s.sampleRate);
+    const bitDepthText = Number(s.bitDepth) > 0 ? `${Number(s.bitDepth)} bit` : '';
+    const chanText = Number(s.channels) > 0 ? `${Number(s.channels)} 声道${siChannelsLabel(s.channels)}` : '';
+    const lossTags = [];
+    if (s.dsd) lossTags.push('DSD');
+    if (s.lossless || s.dsd) lossTags.push('无损');
+    const localFormat = [extText, lossTags.join(' / '), bitrateText].filter(Boolean).join(' · ');
     let qv = '';
     if (isCur && state.currentStream) {
       const st = state.currentStream;
       qv = st.qualityDetail || st.quality || '';
       if (st.trial) qv += qv ? ' · 试听片段' : '试听片段';
     }
-    if (!qv && s.local) qv = '本地文件';
+    if (!qv && isLocal) qv = '本地文件';
+    if (isLocal && (!qv || qv === '已下载到本地' || qv === '本地文件')) qv = localFormat || '本地文件';
     if (!qv) qv = '播放时自动匹配最高可用音质';
-    rows.push({ k: '音质', v: qv });
-    if (s.extra && s.extra.reason) rows.push({ k: '推荐理由', v: String(s.extra.reason) });
-    if (s.local && s.filePath) rows.push({ k: '文件位置', v: String(s.filePath), mono: true });
-    else if (s.id) rows.push({ k: '歌曲编号', v: String(s.id), mono: true });
+    const playCount = Number(s.playCount || (s.extra && s.extra.playCount) || 0);
+
+    // —— 基本信息
+    push('基本信息', '专辑', album || '暂无专辑信息', { accent: !!album });
+    push('基本信息', '歌手', s.artist || '未知歌手');
+    if (s.albumArtist && s.albumArtist !== s.artist) push('基本信息', '专辑艺人', s.albumArtist);
+    push('基本信息', '来源平台', platformName);
+    if (dur > 0) push('基本信息', '时长', U.fmtTime(dur));
+    const pub = siFmtPublish(s.publishTime != null && s.publishTime !== '' ? s.publishTime : (s.extra && (s.extra.publishTime != null && s.extra.publishTime !== '' ? s.extra.publishTime : s.extra.pubTime)));
+    if (pub) push('基本信息', '发行时间', pub);
+    if (s.genre) push('基本信息', '曲风', s.genre);
+    const trackBits = [];
+    if (Number(s.trackNo) > 0) trackBits.push(`第 ${Number(s.trackNo)}${Number(s.trackOf) > 0 ? ` / ${Number(s.trackOf)}` : ''} 首`);
+    if (Number(s.discNo) > 0) trackBits.push(`Disc ${Number(s.discNo)}${Number(s.discOf) > 0 ? ` / ${Number(s.discOf)}` : ''}`);
+    if (trackBits.length) push('基本信息', '曲目', trackBits.join(' · '));
+    if (!isLocal && s.extra && s.extra.reason) push('基本信息', '推荐理由', String(s.extra.reason));
+
+    // —— 音频规格
+    push('音频规格', '音质', qv, { accent: true });
+    if (isLocal) {
+      if (bitrateText) push('音频规格', '码率', bitrateText);
+      if (srText) push('音频规格', '采样率', srText);
+      if (bitDepthText) push('音频规格', '位深', bitDepthText);
+      if (chanText) push('音频规格', '声道', chanText);
+      const fmtBits = [];
+      const lowExt = String(s.ext || '').toLowerCase();
+      if (extText) fmtBits.push(extText);
+      if (s.container && String(s.container).toUpperCase() !== extText && String(s.container).toLowerCase() !== lowExt) fmtBits.push(String(s.container));
+      if (s.codec && String(s.codec).toUpperCase() !== extText && String(s.codec).toLowerCase() !== lowExt) fmtBits.push(String(s.codec));
+      if (fmtBits.length) push('音频规格', '音频格式', fmtBits.join(' · '));
+      const typeBits = [];
+      if (s.lossless || s.dsd) typeBits.push('无损音频');
+      if (s.dsd) typeBits.push('DSD 母带');
+      else if (s.master) typeBits.push('母带规格');
+      if (typeBits.length) push('音频规格', '音源类型', typeBits.join(' · '));
+      if (Number(s.size) > 0) push('音频规格', '文件大小', U.fmtBytes(s.size));
+    } else if (bitrateText) {
+      push('音频规格', '码率', bitrateText);
+    }
+
+    // —— 创作与发行
+    if (s.lyricist) push('创作与发行', '作词', s.lyricist);
+    if (s.composer) push('创作与发行', '作曲', s.composer);
+    if (s.publisher) push('创作与发行', '唱片公司', s.publisher);
+
+    if (isLocal) {
+      // —— 文件与记录（本地曲库）
+      if (s.filePath) push('文件与记录', '文件位置', String(s.filePath), { mono: true });
+      if (s.fileName) push('文件与记录', '文件名', String(s.fileName));
+      if (s.coverSource) push('文件与记录', '封面来源', siSourceLabel(s.coverSource, s.matchMeta));
+      if (s.hasLyric || s.lyricSource) push('文件与记录', '歌词来源', s.hasLyric ? siSourceLabel(s.lyricSource || 'cache', s.matchMeta) : '暂无歌词');
+      const mm = s.matchMeta;
+      if (mm && (mm.title || mm.id)) {
+        const pf = mm.platform ? (U.platformName(mm.platform) || mm.platform) : '';
+        const matched = [mm.title, mm.artist].filter(Boolean).join(' — ');
+        const sc = Number(mm.score) > 0 ? ` · 匹配度 ${Math.round(Number(mm.score) * 100)}%` : '';
+        push('文件与记录', '匹配歌曲', `${[pf, matched].filter(Boolean).join(' · ')}${sc}`);
+        if (mm.album) push('文件与记录', '匹配专辑', mm.album);
+        if (mm.at) push('文件与记录', '匹配时间', statsFmtDateTime(mm.at));
+      }
+      if (s.addedAt) push('文件与记录', '收录时间', statsFmtDateTime(s.addedAt));
+      if (s.updatedAt) push('文件与记录', '信息更新', statsFmtDateTime(s.updatedAt));
+      if (s.id) push('文件与记录', '曲库标识', String(s.id), { mono: true });
+    } else {
+      // —— 平台信息
+      if (s.id) push('平台信息', '歌曲编号', String(s.id), { mono: true });
+      if (playCount > 0) push('平台信息', '播放热度', siFmtCount(playCount));
+      if (s.vip) push('平台信息', '会员标记', 'VIP 专属');
+    }
+
+    const specs = [];
+    if (isLocal) {
+      if (extText) specs.push({ t: extText, hot: true });
+      if (s.dsd) specs.push({ t: 'DSD 无损' });
+      else if (s.lossless) specs.push({ t: '无损' });
+      if (bitrateText) specs.push({ t: bitrateText });
+      if (srText) specs.push({ t: srText });
+      if (bitDepthText) specs.push({ t: bitDepthText });
+      if (chanText) specs.push({ t: siChannelsSpec(s.channels) });
+      if (Number(s.size) > 0) specs.push({ t: U.fmtBytes(s.size) });
+    } else {
+      if (qv && qv !== '播放时自动匹配最高可用音质') specs.push({ t: qv, hot: true });
+      if (dur > 0) specs.push({ t: U.fmtTime(dur) });
+      if (playCount > 0) specs.push({ t: `${siFmtCount(playCount)} 热度` });
+    }
+
     const tags = [];
     if (isCur) tags.push({ t: state.isPlaying ? '正在播放' : '已暂停', hot: true });
-    if (s.local || (state.libraryMap && state.libraryMap[s.uid])) tags.push({ t: '已下载' });
+    if (isLocal) tags.push({ t: '本地曲库' });
+    else if (state.libraryMap && state.libraryMap[s.uid]) tags.push({ t: '已下载' });
     if (isFav(s.uid)) tags.push({ t: '已收藏' });
+    if (s.dsd) tags.push({ t: 'DSD' });
+    else if (s.lossless) tags.push({ t: '无损' });
+    if (s.master && !s.dsd) tags.push({ t: '母带' });
+    if (s.vip && !isLocal) tags.push({ t: 'VIP' });
     if (s.extra && s.extra.radio) tags.push({ t: '心动电波推荐' });
     if (s.extra && s.extra.fresh) tags.push({ t: '新歌推荐' });
-    return { s, p, info, album, rows, tags, isCur };
+    return { s, p, info, album, rows, tags, specs, isLocal, isCur };
   }
   function fillSongInfo(song) {
     songInfoSong = song || null;
@@ -5862,7 +6125,7 @@
     }
     const badge = $('#siBadge');
     if (badge) {
-      if (d.p && d.info && !s.local) {
+      if (d.p && d.info && !d.isLocal) {
         badge.hidden = false;
         badge.style.setProperty('--pc', d.info.color || '#fa2d48');
         badge.innerHTML = `${icon(d.p)}<span>${U.esc(d.info.name)}</span>`;
@@ -5872,18 +6135,35 @@
       }
     }
     const k = $('#siKicker');
-    if (k) k.innerHTML = `${icon('info')}<span>歌曲信息</span>`;
+    if (k) k.innerHTML = `${icon('info')}<span>${d.isLocal ? '本地歌曲信息' : '歌曲信息'}</span>`;
     const t = $('#siTitle');
     if (t) t.textContent = s.title || '未知歌曲';
     const a = $('#siArtist');
     if (a) a.textContent = s.artist || '未知歌手';
     const tags = $('#siTags');
     if (tags) tags.innerHTML = d.tags.map((x) => `<span class="si-tag${x.hot ? ' is-hot' : ''}">${U.esc(x.t)}</span>`).join('');
+    const specBox = $('#siSpecs');
+    if (specBox) {
+      if (d.specs && d.specs.length) {
+        specBox.hidden = false;
+        specBox.innerHTML = d.specs.map((x) => `<span class="si-spec${x.hot ? ' is-hot' : ''}">${U.esc(x.t)}</span>`).join('');
+      } else {
+        specBox.hidden = true;
+        specBox.innerHTML = '';
+      }
+    }
     const box = $('#siRows');
     if (box) {
-      box.innerHTML = d.rows
-        .map((r) => `<div class="si-row${r.accent ? ' is-accent' : ''}${r.mono ? ' is-mono' : ''}"><span class="si-k">${U.esc(r.k)}</span><span class="si-v" title="${U.esc(r.v)}">${U.esc(r.v)}</span></div>`)
-        .join('');
+      let lastGroup = '';
+      box.innerHTML = d.rows.map((r) => {
+        let head = '';
+        const group = r.group || '歌曲信息';
+        if (group !== lastGroup) {
+          head = `<div class="si-group-title">${U.esc(group)}</div>`;
+          lastGroup = group;
+        }
+        return `${head}<div class="si-row${r.accent ? ' is-accent' : ''}${r.mono ? ' is-mono' : ''}"><span class="si-k">${U.esc(r.k)}</span><span class="si-v" title="${U.esc(r.v)}">${U.esc(r.v)}</span></div>`;
+      }).join('');
     }
   }
   function openSongInfo(song) {
@@ -5912,7 +6192,8 @@
     if (!s) return;
     const d = songInfoData(s);
     const lines = [`${s.title || '未知歌曲'} - ${s.artist || '未知歌手'}`];
-    for (const r of d.rows) if (r.k !== '歌曲编号' && r.k !== '文件位置') lines.push(`${r.k}：${r.v}`);
+    const skipCopy = new Set(['歌曲编号', '文件位置', '曲库标识', '收录时间', '信息更新']);
+    for (const r of d.rows) if (!skipCopy.has(r.k)) lines.push(`${r.k}：${r.v}`);
     const text = lines.join('\n');
     const done = () => toast('歌曲信息已复制', 'ok', null, 1800);
     try {
@@ -6507,7 +6788,7 @@
     if (!n) return s;
     if (n.updatedAt && s.updatedAt && n.updatedAt <= s.updatedAt) return s;
     let changed = false;
-    for (const k of ['title', 'artist', 'album', 'duration', 'coverFile', 'coverSource', 'hasLyric', 'lyricSource', 'matchSource', 'updatedAt']) {
+    for (const k of ['title', 'artist', 'album', 'albumArtist', 'duration', 'coverFile', 'coverSource', 'hasLyric', 'lyricSource', 'matchSource', 'matchMeta', 'bitrate', 'sampleRate', 'bitDepth', 'channels', 'codec', 'container', 'lossless', 'dsd', 'master', 'year', 'genre', 'trackNo', 'trackOf', 'discNo', 'discOf', 'composer', 'lyricist', 'publisher', 'fromName', 'ext', 'size', 'updatedAt']) {
       if (n[k] !== undefined && n[k] !== s[k]) { changed = true; break; }
     }
     return changed ? { ...s, ...n } : s;
@@ -7402,6 +7683,458 @@
     } catch { toast('清空失败，请重试', 'err'); }
   }
 
+  /* ------------------------------------------------------------------ v5.60：听歌统计 */
+  let statsTopSongsCache = [];
+  function statsPad2(n) { return String(n).padStart(2, '0'); }
+  function statsDayKeyOf(d) { return `${d.getFullYear()}-${statsPad2(d.getMonth() + 1)}-${statsPad2(d.getDate())}`; }
+  function statsDateFromKey(k) {
+    const p = String(k || '').split('-').map(Number);
+    return new Date(p[0] || 1970, (p[1] || 1) - 1, p[2] || 1, 12, 0, 0, 0);
+  }
+  function statsFmtDate(ts) {
+    const n = Number(ts) || 0;
+    if (!n) return '';
+    const d = new Date(n);
+    return `${d.getFullYear()}-${statsPad2(d.getMonth() + 1)}-${statsPad2(d.getDate())}`;
+  }
+  function statsFmtDateTime(ts) {
+    const n = Number(ts) || 0;
+    if (!n) return '';
+    const d = new Date(n);
+    return `${d.getMonth() + 1}月${d.getDate()}日 ${statsPad2(d.getHours())}:${statsPad2(d.getMinutes())}`;
+  }
+  function fmtListenDuration(ms) {
+    const sec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+    if (sec < 60) return sec ? `${sec} 秒` : '0 分钟';
+    const min = Math.floor(sec / 60);
+    if (min < 60) return `${min} 分钟`;
+    const h = Math.floor(min / 60);
+    const m = min % 60;
+    if (h < 100) return m ? `${h} 小时 ${m} 分钟` : `${h} 小时`;
+    return `${h.toLocaleString('zh-CN')} 小时`;
+  }
+  function fmtListenShort(ms) {
+    const min = Math.round((Number(ms) || 0) / 60000);
+    if (min < 1) return '<1 分钟';
+    if (min < 60) return `${min} 分钟`;
+    const h = min / 60;
+    return h >= 10 ? `${Math.round(h)} 小时` : `${Math.round(h * 10) / 10} 小时`;
+  }
+  function statsPlatformLabel(p) {
+    const k = String(p || '').toLowerCase();
+    if (k === 'local') return '本地音乐';
+    if (U.PLATFORMS && U.PLATFORMS[k] && U.PLATFORMS[k].name) return U.PLATFORMS[k].name;
+    return k ? k.charAt(0).toUpperCase() + k.slice(1) : '未知来源';
+  }
+  function statsPlatformColor(p) {
+    const k = String(p || '').toLowerCase();
+    if (k === 'local') return 'var(--accent)';
+    try {
+      const c = U.platformColor ? U.platformColor(k) : '';
+      return c || 'var(--accent)';
+    } catch { return 'var(--accent)'; }
+  }
+  function statsLiveSong(uid) {
+    const id = String(uid || '');
+    if (!id) return null;
+    try {
+      if (state.local && state.local.byUid && state.local.byUid.has(id)) return state.local.byUid.get(id);
+    } catch { /* ignore */ }
+    if (state.songIndex && state.songIndex.has(id)) return state.songIndex.get(id);
+    const fav = (state.favorites || []).find((s) => s && s.uid === id);
+    if (fav) return fav;
+    const he = (state.history || []).find((e) => e && e.uid === id && e.song);
+    return he ? he.song : null;
+  }
+  function statsPlayableSong(it) {
+    const live = statsLiveSong(it && it.uid);
+    if (live) {
+      return {
+        ...live,
+        title: (it && it.title) || live.title || '未知歌曲',
+        artist: (it && it.artist) || live.artist || '',
+        album: (it && it.album) || live.album || '',
+        cover: live.cover || (it && it.cover) || '',
+        duration: Number(live.duration) || Number(it && it.duration) || 0,
+      };
+    }
+    const uid = String((it && it.uid) || '');
+    const i = uid.indexOf(':');
+    const platform = (it && it.platform) || (i > 0 ? uid.slice(0, i) : '');
+    return {
+      uid,
+      id: i > 0 ? uid.slice(i + 1) : '',
+      platform,
+      title: (it && it.title) || '未知歌曲',
+      artist: (it && it.artist) || '',
+      album: (it && it.album) || '',
+      cover: (it && it.cover) || '',
+      duration: Number(it && it.duration) || 0,
+    };
+  }
+  function statsStreak(daily) {
+    if (!daily) return 0;
+    const has = (d) => {
+      const v = daily[statsDayKeyOf(d)];
+      return !!(v && ((Number(v.ms) || 0) > 0 || (Number(v.plays) || 0) > 0));
+    };
+    const cur = new Date();
+    cur.setHours(12, 0, 0, 0);
+    if (!has(cur)) cur.setDate(cur.getDate() - 1);
+    let n = 0;
+    while (n < 3660 && has(cur)) { n++; cur.setDate(cur.getDate() - 1); }
+    return n;
+  }
+  function statsTrendSeries(daily, range) {
+    const map = daily && typeof daily === 'object' ? daily : {};
+    const today = new Date();
+    today.setHours(12, 0, 0, 0);
+    if (range === 'all') {
+      const keys = Object.keys(map).filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k) && map[k]).sort();
+      if (!keys.length) return { series: [], mode: 'day', empty: true };
+      const first = statsDateFromKey(keys[0]);
+      const last = statsDateFromKey(keys[keys.length - 1]);
+      const spanDays = Math.max(1, Math.round((last - first) / 86400000) + 1);
+      if (spanDays <= 45) {
+        const series = [];
+        for (let i = 0; i < spanDays; i++) {
+          const d = new Date(first);
+          d.setDate(first.getDate() + i);
+          const key = statsDayKeyOf(d);
+          const v = map[key] || {};
+          const wd = '日一二三四五六'[d.getDay()];
+          series.push({
+            label: `${d.getMonth() + 1}/${d.getDate()}`,
+            full: `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 周${wd}`,
+            ms: Number(v.ms) || 0,
+            plays: Number(v.plays) || 0,
+          });
+        }
+        return { series, mode: 'day', empty: false };
+      }
+      // 跨度较长时按月份聚合
+      const mm = new Map();
+      for (const k of keys) {
+        const mk = k.slice(0, 7);
+        const v = map[k] || {};
+        const cur = mm.get(mk) || { ms: 0, plays: 0 };
+        cur.ms += Number(v.ms) || 0;
+        cur.plays += Number(v.plays) || 0;
+        mm.set(mk, cur);
+      }
+      const mkeys = Array.from(mm.keys()).sort().slice(-24);
+      return {
+        series: mkeys.map((mk) => {
+          const [y, m] = mk.split('-');
+          const v = mm.get(mk) || {};
+          return { label: `${Number(m)}月`, full: `${y}年${Number(m)}月`, ms: v.ms, plays: v.plays };
+        }),
+        mode: 'month',
+        empty: false,
+      };
+    }
+    const n = range === '7d' ? 7 : 30;
+    const series = [];
+    for (let i = n - 1; i >= 0; i--) {
+      const d = new Date(today);
+      d.setDate(today.getDate() - i);
+      const key = statsDayKeyOf(d);
+      const v = map[key] || {};
+      const wd = '日一二三四五六'[d.getDay()];
+      series.push({
+        label: n === 7 ? `周${wd}` : `${d.getMonth() + 1}/${d.getDate()}`,
+        full: `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 周${wd}`,
+        ms: Number(v.ms) || 0,
+        plays: Number(v.plays) || 0,
+      });
+    }
+    return { series, mode: 'day', empty: false };
+  }
+  function statsBarsHTML(series) {
+    const max = Math.max(1, ...series.map((d) => Number(d.ms) || 0));
+    let peak = -1;
+    for (let i = 0; i < series.length; i++) if ((Number(series[i].ms) || 0) === max) { peak = i; break; }
+    const n = series.length;
+    const labelEvery = n <= 8 ? 1 : n <= 16 ? 2 : Math.max(1, Math.ceil(n / 8));
+    const showVals = n <= 8;
+    return `<div class="st-bars${n > 14 ? ' is-dense' : ''}" style="--cols:${n}">${series.map((d, i) => {
+      const ms = Number(d.ms) || 0;
+      const plays = Number(d.plays) || 0;
+      const pct = ms > 0 ? Math.max(4, Math.round((ms / max) * 100)) : 0;
+      const showLab = n <= 12 || i === 0 || i === n - 1 || i % labelEvery === 0;
+      const tip = `${d.full} · ${ms ? fmtListenDuration(ms) : '0 分钟'}${plays ? ` · ${plays} 次播放` : ''}`;
+      return `<div class="st-bar-col${ms > 0 ? ' has-val' : ''}${i === peak && ms > 0 ? ' is-peak' : ''}" title="${U.esc(tip)}">
+        <div class="st-bar-track"><div class="st-bar-fill" style="height:${pct}%">${showVals && ms > 0 ? `<span class="st-bar-val">${U.esc(fmtListenShort(ms))}</span>` : ''}</div></div>
+        <div class="st-bar-lab">${showLab ? U.esc(d.label) : ''}</div>
+      </div>`;
+    }).join('')}</div>`;
+  }
+  function renderStatsRangeButtons() {
+    const seg = $('#statsRange');
+    if (!seg) return;
+    const cur = ['7d', '30d', 'all'].includes(state.statsRange) ? state.statsRange : '30d';
+    seg.querySelectorAll('button[data-range]').forEach((b) => {
+      const on = b.dataset.range === cur;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  function renderStats() {
+    if (bgState.active && bgState.lowMemory) return;
+    const box = $('#statsBody');
+    if (!box) return;
+    renderStatsRangeButtons();
+    const st = state.stats && typeof state.stats === 'object' ? state.stats : {};
+    const daily = st.daily && typeof st.daily === 'object' ? st.daily : {};
+    const songsMap = st.songs && typeof st.songs === 'object' ? st.songs : {};
+    const songList = Object.values(songsMap).filter((x) => x && x.uid);
+    const totalMs = Math.max(0, Number(st.totalMs) || 0);
+    const totalPlays = Math.max(0, Number(st.totalPlays) || 0);
+    const completedPlays = Math.max(0, Number(st.completedPlays) || 0);
+    const dayKeys = Object.keys(daily).filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k) && daily[k] && ((Number(daily[k].ms) || 0) > 0 || (Number(daily[k].plays) || 0) > 0));
+    const activeDays = dayKeys.length;
+    const sub = $('#statsSub');
+    const resetBtn = $('#statsReset');
+    if (resetBtn) resetBtn.disabled = !totalMs && !totalPlays && !songList.length;
+    if (!totalMs && !totalPlays && !songList.length) {
+      if (sub) sub.textContent = '每一次播放都算数，这里记录你的音乐足迹。';
+      box.innerHTML = emptyState('还没有听歌统计', '开始播放歌曲后，软件会自动累计你的聆听时长、常听歌曲、收听时段与平台偏好。', 'chart', '去搜索歌曲');
+      return;
+    }
+    if (sub) {
+      const lastTxt = st.lastAt ? ` · 最近记录 ${statsFmtDateTime(st.lastAt)}` : '';
+      sub.textContent = `累计 ${totalPlays} 次播放 · ${activeDays || 1} 个听歌日${lastTxt}`;
+    }
+    // 1. 概览卡片
+    const streak = statsStreak(daily);
+    const dailyVals = Object.values(daily).map((d) => (d && Number(d.ms)) || 0);
+    const bestDayMs = dailyVals.length ? Math.max(...dailyVals) : 0;
+    const avgMs = activeDays > 0 ? Math.round(totalMs / activeDays) : totalMs;
+    const doneRate = totalPlays > 0 ? Math.round((completedPlays / totalPlays) * 100) : 0;
+    const hero = `<div class="st-hero">
+      <div class="st-stat is-primary">
+        <span class="st-stat-ic">${icon('clock')}</span>
+        <div class="st-stat-k">累计聆听时长</div>
+        <div class="st-stat-v">${U.esc(fmtListenDuration(totalMs))}</div>
+        <div class="st-stat-s">${st.firstAt ? `自 ${statsFmtDate(st.firstAt)} 开始记录` : '播放歌曲后自动累计'}</div>
+      </div>
+      <div class="st-stat">
+        <span class="st-stat-ic">${icon('play')}</span>
+        <div class="st-stat-k">累计播放次数</div>
+        <div class="st-stat-v">${totalPlays}<small> 次</small></div>
+        <div class="st-stat-s">完整听完 ${completedPlays} 次${totalPlays ? ` · 完播率 ${doneRate}%` : ''}</div>
+      </div>
+      <div class="st-stat">
+        <span class="st-stat-ic">${icon('star')}</span>
+        <div class="st-stat-k">听歌天数</div>
+        <div class="st-stat-v">${activeDays}<small> 天</small></div>
+        <div class="st-stat-s">${streak >= 2 ? `已连续听歌 ${streak} 天` : (activeDays ? '保持每天来听一首吧' : '今天开始记录')}</div>
+      </div>
+      <div class="st-stat">
+        <span class="st-stat-ic">${icon('chart')}</span>
+        <div class="st-stat-k">日均聆听时长</div>
+        <div class="st-stat-v">${U.esc(fmtListenDuration(avgMs))}</div>
+        <div class="st-stat-s">${bestDayMs ? `单日最高 ${U.esc(fmtListenShort(bestDayMs))}` : '按有记录的天数计算'} · ${songList.length} 首歌</div>
+      </div>
+    </div>`;
+    // 2. 聆听趋势（分段控制图表窗口）
+    const range = ['7d', '30d', 'all'].includes(state.statsRange) ? state.statsRange : '30d';
+    const trend = statsTrendSeries(daily, range);
+    const rangeLabel = range === '7d' ? '近 7 天' : range === '30d' ? '近 30 天' : '全部记录';
+    const chartMs = trend.series.reduce((a, d) => a + (Number(d.ms) || 0), 0);
+    const chartPlays = trend.series.reduce((a, d) => a + (Number(d.plays) || 0), 0);
+    const trendDesc = range === 'all'
+      ? (trend.mode === 'month' ? '按月份汇总的聆听时长（全部记录）' : '全部有记录日期的每日聆听时长')
+      : `${rangeLabel}每天的聆听时长`;
+    let trendInner;
+    if (!trend.series.length) {
+      trendInner = `<div class="st-chart-empty">${icon('wave')}<span>这个时间段还没有听歌记录，换个范围或开始播放吧</span></div>`;
+    } else {
+      const peakItem = trend.series.reduce((a, b) => ((Number(b.ms) || 0) > (Number(a.ms) || 0) ? b : a), trend.series[0]);
+      trendInner = `${statsBarsHTML(trend.series)}<div class="st-chart-foot"><span>${rangeLabel}合计 <b>${U.esc(fmtListenDuration(chartMs))}</b> · ${chartPlays} 次播放</span>${peakItem && Number(peakItem.ms) > 0 ? `<span>峰值：${U.esc(peakItem.full)}（${U.esc(fmtListenShort(peakItem.ms))}）</span>` : ''}</div>`;
+    }
+    const trendCard = `<section class="st-card st-trend">
+      <div class="st-card-head">
+        <div><h2>聆听趋势</h2><p>${U.esc(trendDesc)}</p></div>
+        <div class="st-chart-total"><span>${U.esc(rangeLabel)}</span><b>${U.esc(fmtListenDuration(range === 'all' ? chartMs : chartMs))}</b></div>
+      </div>
+      ${trendInner}
+    </section>`;
+
+    // 3. 平台占比
+    const platRaw = st.platforms && typeof st.platforms === 'object' ? st.platforms : {};
+    const platItems = Object.entries(platRaw).map(([key, v]) => ({
+      key,
+      name: statsPlatformLabel(key),
+      color: statsPlatformColor(key),
+      ms: Math.max(0, Number(v && v.ms) || 0),
+      plays: Math.max(0, Number(v && v.plays) || 0),
+    })).filter((x) => x.ms > 0 || x.plays > 0);
+    platItems.forEach((x) => { x.weight = totalMs > 0 ? x.ms : x.plays; });
+    platItems.sort((a, b) => b.weight - a.weight);
+    const platSum = platItems.reduce((a, b) => a + b.weight, 0) || 1;
+    const platStack = platItems.length
+      ? `<div class="st-plat-stack" role="img" aria-label="各平台聆听占比">${platItems.map((x) => `<span style="width:${Math.max(1.5, (x.weight / platSum) * 100).toFixed(2)}%;background:${x.color}" title="${U.esc(x.name)} · ${Math.round((x.weight / platSum) * 100)}%"></span>`).join('')}</div>`
+      : '';
+    const platRows = platItems.length
+      ? platItems.map((x) => {
+          const pct = Math.round((x.weight / platSum) * 100);
+          return `<div class="st-plat-row" title="${U.esc(x.name)}">
+            <span class="st-dot" style="background:${x.color}"></span>
+            <span class="st-plat-name">${U.esc(x.name)}</span>
+            <span class="st-plat-bar"><i style="width:${Math.max(2, pct)}%;background:${x.color}"></i></span>
+            <span class="st-plat-meta">${pct}% · ${x.ms ? U.esc(fmtListenShort(x.ms)) : x.plays + ' 次'}</span>
+          </div>`;
+        }).join('')
+      : `<div class="st-chart-empty">${icon('disc')}<span>还没有平台来源记录</span></div>`;
+    const platCard = `<section class="st-card st-plat">
+      <div class="st-card-head"><div><h2>平台偏好</h2><p>累计在各平台的聆听占比</p></div></div>
+      ${platStack}${platRows}
+    </section>`;
+
+    // 4. 听歌时段
+    const hoursMs = Array.from({ length: 24 }, (_, i) => Math.max(0, Number((st.hoursMs || [])[i]) || 0));
+    const hoursPl = Array.from({ length: 24 }, (_, i) => Math.max(0, Number((st.hoursPlays || [])[i]) || 0));
+    const useMs = hoursMs.some((v) => v > 0);
+    const hourVals = useMs ? hoursMs : hoursPl;
+    let peakHour = -1;
+    let peakVal = 0;
+    hourVals.forEach((v, i) => { if (v > peakVal) { peakVal = v; peakHour = i; } });
+    const hmax = Math.max(1, ...hourVals);
+    const hoursHTML = hourVals.map((v, i) => {
+      const pct = v > 0 ? Math.max(5, Math.round((v / hmax) * 100)) : 0;
+      const tip = `${statsPad2(i)}:00 – ${statsPad2((i + 1) % 24)}:00 · ${v ? (useMs ? fmtListenDuration(v) : v + ' 次播放') : '暂无记录'}`;
+      return `<div class="st-hour-col${v > 0 ? ' has-val' : ''}${i === peakHour ? ' is-peak' : ''}" title="${U.esc(tip)}">
+        <div class="st-hour-track"><div class="st-hour-fill" style="height:${pct}%"></div></div>
+        <div class="st-hour-lab">${i % 3 === 0 ? i : ''}</div>
+      </div>`;
+    }).join('');
+    const hoursCard = `<section class="st-card st-hours-card">
+      <div class="st-card-head"><div><h2>听歌时段</h2><p>一天 24 小时里的收听分布</p></div></div>
+      ${peakHour >= 0 ? `<div class="st-hours-peak">${icon('clock')}<span>最常在 <b>${statsPad2(peakHour)}:00 – ${statsPad2((peakHour + 1) % 24)}:00</b> 听歌</span></div>` : ''}
+      <div class="st-hours">${hoursHTML}</div>
+    </section>`;
+
+    // 5. 常听歌曲
+    const topSongs = songList.slice().sort((a, b) => ((Number(b.ms) || 0) - (Number(a.ms) || 0)) || ((Number(b.plays) || 0) - (Number(a.plays) || 0))).slice(0, 10);
+    statsTopSongsCache = topSongs;
+    const topMs = topSongs.length ? Math.max(1, Number(topSongs[0].ms) || Number(topSongs[0].plays) || 1) : 1;
+    const topSongsHTML = topSongs.map((it, i) => {
+      const live = statsLiveSong(it.uid);
+      const src = U.coverSrc(live || it) || '';
+      const cover = src
+        ? `<img src="${U.esc(src)}" alt="" data-fallback="1" loading="lazy" draggable="false">`
+        : icon('note');
+      const ms = Number(it.ms) || 0;
+      const plays = Number(it.plays) || 0;
+      const weight = ms > 0 ? ms : plays;
+      const barPct = Math.max(3, Math.round((weight / topMs) * 100));
+      return `<button class="st-song" type="button" data-st-song="${i}" title="播放 ${U.esc(it.title || '未知歌曲')}">
+        <span class="st-rank${i < 3 ? ' is-top' : ''}">${i + 1}</span>
+        <span class="st-cover">${cover}</span>
+        <span class="st-song-main">
+          <span class="st-song-title">${U.esc(it.title || '未知歌曲')}</span>
+          <span class="st-song-sub">${U.esc(it.artist || '未知歌手')}${it.album ? ` · ${U.esc(it.album)}` : ''}</span>
+          <span class="st-song-bar"><i style="width:${barPct}%"></i></span>
+        </span>
+        <span class="st-song-nums"><b>${ms ? U.esc(fmtListenShort(ms)) : plays + ' 次'}</b><small>${plays} 次播放</small></span>
+      </button>`;
+    }).join('');
+    const songsCard = `<section class="st-card st-top-songs">
+      <div class="st-card-head">
+        <div><h2>常听歌曲</h2><p>按累计聆听时长排序 · 点击任意一首立即播放</p></div>
+        ${topSongs.length ? `<button class="btn btn-sm" id="statsPlayTop" type="button" data-icon="play">播放常听</button>` : ''}
+      </div>
+      <div class="st-song-list">${topSongsHTML || `<div class="st-chart-empty">${icon('note')}<span>还没有单曲记录</span></div>`}</div>
+    </section>`;
+
+    // 6. 常听歌手
+    const artistMap = new Map();
+    for (const it of songList) {
+      const name = String(it.artist || '').trim() || '未知歌手';
+      const cur = artistMap.get(name) || { name, ms: 0, plays: 0, songs: 0 };
+      cur.ms += Number(it.ms) || 0;
+      cur.plays += Number(it.plays) || 0;
+      cur.songs++;
+      artistMap.set(name, cur);
+    }
+    const topArtists = Array.from(artistMap.values()).sort((a, b) => (b.ms - a.ms) || (b.plays - a.plays)).slice(0, 6);
+    const artistMax = topArtists.length ? Math.max(1, topArtists[0].ms || topArtists[0].plays) : 1;
+    const artistsHTML = topArtists.map((a, i) => {
+      const pct = Math.max(4, Math.round(((a.ms || a.plays) / artistMax) * 100));
+      const initial = String(a.name || '?').trim().slice(0, 1).toUpperCase() || '?';
+      return `<div class="st-artist" title="${U.esc(a.name)}">
+        <span class="st-rank${i < 3 ? ' is-top' : ''}">${i + 1}</span>
+        <span class="st-ava">${U.esc(initial)}</span>
+        <span class="st-artist-main">
+          <span class="st-artist-top"><b>${U.esc(a.name)}</b><small>${a.ms ? U.esc(fmtListenShort(a.ms)) : a.plays + ' 次'}</small></span>
+          <span class="st-artist-bar"><i style="width:${pct}%"></i></span>
+          <span class="st-artist-sub">${a.plays} 次播放 · ${a.songs} 首歌</span>
+        </span>
+      </div>`;
+    }).join('');
+    const artistsCard = `<section class="st-card st-artists">
+      <div class="st-card-head"><div><h2>常听歌手</h2><p>陪伴你最久的音乐人</p></div></div>
+      <div class="st-artist-list">${artistsHTML || `<div class="st-chart-empty">${icon('user')}<span>还没有歌手记录</span></div>`}</div>
+    </section>`;
+
+    box.innerHTML = `${hero}${trendCard}<div class="st-grid">${platCard}${hoursCard}</div><div class="st-grid st-grid-2">${songsCard}${artistsCard}</div>`;
+  }
+  function openStatsView() {
+    renderStats();
+    if (!api || !api.db || typeof api.db.statsGet !== 'function') return;
+    api.db.statsGet().then((r) => {
+      if (r && r.ok && r.stats) {
+        state.stats = r.stats;
+        if (state.route === 'stats' && !bgState.active) renderStats();
+      }
+    }).catch(() => {});
+  }
+  function statsPlayFromCache(index) {
+    const it = statsTopSongsCache[index];
+    if (!it) return;
+    const live = statsLiveSong(it.uid);
+    if (it.platform === 'local' && !live) {
+      toast('本地歌曲信息尚未载入，请先打开「本地音乐」', 'warn');
+      return;
+    }
+    const list = statsTopSongsCache.filter((x) => x.platform !== 'local' || statsLiveSong(x.uid)).map(statsPlayableSong);
+    const uid = String(it.uid);
+    const idx = list.findIndex((s) => s.uid === uid);
+    if (idx < 0) return;
+    rememberSongs(list);
+    playSongAt(list, idx, { src: { type: 'stats', id: 'top', name: '听歌统计 · 常听歌曲', platform: '' } });
+  }
+  function statsResetAll() {
+    const st = state.stats || {};
+    if (!((Number(st.totalMs) || 0) || (Number(st.totalPlays) || 0) || Object.keys(st.songs || {}).length)) return;
+    openConfirmDialog({
+      title: '清空听歌统计',
+      icon: 'trash',
+      desc: '确定清空全部听歌统计吗？累计聆听时长、播放次数、常听歌曲和时段分布都会归零，历史听歌和收藏不会受影响。',
+      confirmText: '清空统计',
+      onConfirm: async () => {
+        try {
+          const r = await api.db.statsReset();
+          if (r && r.ok) {
+            state.stats = r.stats || { version: 1, totalMs: 0, totalPlays: 0, completedPlays: 0, firstAt: 0, lastAt: 0, songs: {}, daily: {}, platforms: {}, hoursMs: [], hoursPlays: [], updatedAt: 0 };
+            // 正在播放的歌曲从当前时刻重新累计
+            if (statsTracker.uid) {
+              statsTracker.pendingMs = 0;
+              statsTracker.playCounted = false;
+              statsTracker.playSent = false;
+              statsTracker.completed = false;
+              statsTracker.completedSent = false;
+              statsTracker.lastPos = Number(state.currentTime) || 0;
+            }
+            if (state.route === 'stats') renderStats();
+            toast('听歌统计已清空', 'ok', null, 1800);
+          }
+        } catch { toast('清空失败，请重试', 'err'); }
+      },
+    });
+  }
+
   async function removeLibrary(uid, deleteFile) {
     try {
       const r = await api.library.remove(uid, !!deleteFile);
@@ -7497,7 +8230,7 @@
   }
 
   /* ----- v5.32：启动后打开的页面 ----- */
-  const START_ROUTES = ['last', 'home', 'mymusic', 'downloads', 'library', 'local', 'favorites'];
+  const START_ROUTES = ['last', 'home', 'mymusic', 'downloads', 'library', 'local', 'favorites', 'stats'];
   const START_ROUTE_LABEL = { last: '上次离开的页面', home: '首页（含搜索）', mymusic: '我的音乐', downloads: '下载管理', library: '已下载', local: '本地音乐', favorites: '我的歌' };
   function startRouteValue() {
     const v = state.settings.startRoute;
@@ -13125,6 +13858,7 @@
       T.statusType = '';
     }
     if (!song) {
+      statsEndSession();
       if (state.current) stopPlayback();
       state.isPlaying = false;
       state.loading = false;
@@ -13158,6 +13892,7 @@
     state.wantPlay = !!ts.playing;
     state.duration = Number(ts.duration) || state.duration || 0;
     state.currentTime = currentPos();
+    statsTick(state.currentTime, !!state.isPlaying);
     updatePlayUI();
     updateProgressUI();
     updateLyric(changed || prevPlaying !== state.isPlaying);
@@ -15123,6 +15858,35 @@
         renderHistory();
       });
     }
+    // v5.60：听歌统计页面操作
+    {
+      const statsView = $('#view-stats');
+      if (statsView) {
+        statsView.addEventListener('click', (e) => {
+          const rb = e.target.closest('#statsRange button[data-range]');
+          if (rb) {
+            const v = ['7d', '30d', 'all'].includes(rb.dataset.range) ? rb.dataset.range : '30d';
+            if (state.statsRange === v) return;
+            state.statsRange = v;
+            renderStats();
+            return;
+          }
+          const sb = e.target.closest('[data-st-song]');
+          if (sb) {
+            statsPlayFromCache(Number(sb.dataset.stSong));
+            return;
+          }
+          if (e.target.closest('#statsPlayTop')) {
+            if (statsTopSongsCache.length) statsPlayFromCache(0);
+            return;
+          }
+          if (e.target.closest('#statsReset')) {
+            statsResetAll();
+            return;
+          }
+        });
+      }
+    }
     $('#setPickDir').addEventListener('click', async () => {
       try {
         const r = await api.settings.pickDir();
@@ -15994,6 +16758,7 @@
         state.localPlaylists = Array.isArray(db.localPlaylists) ? db.localPlaylists : [];
         state.recent = db.recent || [];
         state.history = Array.isArray(db.history) ? db.history : [];
+        state.stats = db.stats && typeof db.stats === 'object' ? db.stats : state.stats;
       }
     } catch (err) {
       console.error('db load failed', err);
@@ -16147,7 +16912,7 @@
     {
       const sr = state.settings.startRoute || 'last';
       // v5.41：全局搜索已并入首页，启动路由不再单独提供 search
-      const allowed = ['home', 'mymusic', 'downloads', 'library', 'local', 'favorites', 'history'];
+      const allowed = ['home', 'mymusic', 'downloads', 'library', 'local', 'favorites', 'history', 'stats'];
       let first = 'home';
       const srNorm = sr === 'search' ? 'home' : sr;
       if (srNorm === 'last') {

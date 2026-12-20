@@ -8,7 +8,7 @@ const os = require('node:os');
 const { spawn } = require('node:child_process');
 
 const { StreamServer } = require('./stream-server');
-const { Store, normalizeSettings, DEFAULTS, normalizeLocalPlaylists } = require('./store');
+const { Store, normalizeSettings, normalizeStats, DEFAULTS, normalizeLocalPlaylists } = require('./store');
 const { DownloadManager } = require('./downloader');
 const { providers } = require('./providers');
 const { AudioHost } = require('./audio-host');
@@ -2325,7 +2325,90 @@ function registerIpc() {
     localPlaylists: normalizeLocalPlaylists(store.get('localPlaylists') || []),
     recent: store.get('recent') || [],
     history: store.get('history') || [],
+    stats: normalizeStats(store.get('stats')),
   }));
+
+  /* v5.60：听歌统计 —— 渲染层按实际播放时长增量写入；单次增量与总时长都做上限保护 */
+  const statsDateKey = (ts) => {
+    const d = new Date(Number(ts) || Date.now());
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  };
+  h('db:statsGet', () => {
+    const stats = normalizeStats(store.get('stats'));
+    return ok({ stats });
+  });
+  h('db:statsAdd', (_e, entry) => {
+    if (!entry || !entry.song || !entry.song.uid) return ok({ skipped: true });
+    const stats = normalizeStats(store.get('stats'));
+    const song = entry.song;
+    const uid = String(song.uid).slice(0, 160);
+    const now = Math.max(1, Math.min(Date.now() + 60000, Number(entry.at) || Date.now()));
+    const addMs = Math.max(0, Math.min(10 * 60 * 1000, Math.round(Number(entry.ms) || 0)));
+    const addPlay = entry.play ? 1 : 0;
+    const addDone = entry.completed ? 1 : 0;
+    if (!addMs && !addPlay && !addDone) return ok({ skipped: true });
+    const clean = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
+    const platform = clean(song.platform || String(uid).split(':')[0] || 'unknown', 24).toLowerCase() || 'unknown';
+    const prev = stats.songs[uid] || {
+      uid,
+      title: clean(song.title, 160) || '未知歌曲',
+      artist: clean(song.artist, 120),
+      album: clean(song.album, 120),
+      platform,
+      cover: clean(song.cover, 600),
+      duration: Math.max(0, Math.min(86400, Math.round(Number(song.duration) || 0))),
+      plays: 0,
+      ms: 0,
+      completed: 0,
+      firstAt: now,
+      lastAt: 0,
+    };
+    // 同一首歌可能从不同来源播放：保留最新歌名/歌手/封面，便于统计页跳转播放
+    if (clean(song.title, 160)) prev.title = clean(song.title, 160);
+    if (clean(song.artist, 120)) prev.artist = clean(song.artist, 120);
+    if (clean(song.album, 120)) prev.album = clean(song.album, 120);
+    if (clean(song.cover, 600)) prev.cover = clean(song.cover, 600);
+    if (Number(song.duration) > 0) prev.duration = Math.max(0, Math.min(86400, Math.round(Number(song.duration))));
+    prev.platform = platform;
+    prev.plays = Math.max(0, (Number(prev.plays) || 0) + addPlay);
+    prev.ms = Math.max(0, (Number(prev.ms) || 0) + addMs);
+    prev.completed = Math.max(0, (Number(prev.completed) || 0) + addDone);
+    if (!prev.firstAt || now < prev.firstAt) prev.firstAt = now;
+    prev.lastAt = Math.max(Number(prev.lastAt) || 0, now);
+    stats.songs[uid] = prev;
+    stats.totalMs += addMs;
+    stats.totalPlays += addPlay;
+    stats.completedPlays += addDone;
+    if (!stats.firstAt || now < stats.firstAt) stats.firstAt = now;
+    stats.lastAt = Math.max(Number(stats.lastAt) || 0, now);
+    const dayKey = statsDateKey(now);
+    const day = stats.daily[dayKey] || { ms: 0, plays: 0 };
+    day.ms += addMs;
+    day.plays += addPlay;
+    stats.daily[dayKey] = day;
+    const pf = stats.platforms[platform] || { ms: 0, plays: 0 };
+    pf.ms += addMs;
+    pf.plays += addPlay;
+    stats.platforms[platform] = pf;
+    const hour = new Date(now).getHours();
+    stats.hoursMs[hour] = (stats.hoursMs[hour] || 0) + addMs;
+    stats.hoursPlays[hour] = (stats.hoursPlays[hour] || 0) + addPlay;
+    stats.updatedAt = now;
+    store.set('stats', stats);
+    return ok({
+      totalMs: stats.totalMs,
+      totalPlays: stats.totalPlays,
+      completedPlays: stats.completedPlays,
+      firstAt: stats.firstAt,
+      lastAt: stats.lastAt,
+    });
+  });
+  h('db:statsReset', () => {
+    const stats = normalizeStats(null);
+    store.set('stats', stats);
+    return ok({ stats });
+  });
 
   // v5.59.3：本地自建歌单保存（整表校验后落盘，返回归一化结果供渲染层同步）
   h('db:localPlaylistsSave', (_e, list) => {

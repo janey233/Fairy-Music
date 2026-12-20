@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="v559.css">
   <link rel="stylesheet" href="v5592.css">
   <link rel="stylesheet" href="v5593.css">
+  <link rel="stylesheet" href="v560.css">
   <link rel="stylesheet" href="flat-theme.css">
 </head>
 <body>
@@ -379,6 +380,25 @@
           </div>
           <div id="histList"></div>
           <div class="hist-more-wrap"><button class="btn" id="histMore" hidden>加载更多</button></div>
+        </section>
+
+        <!-- ---------- 听歌统计（v5.60） ---------- -->
+        <section class="view" id="view-stats">
+          <div class="page-head st-head">
+            <div>
+              <h1>听歌统计</h1>
+              <div class="page-sub" id="statsSub">每一次播放都算数，这里记录你的音乐足迹。</div>
+            </div>
+            <div class="page-actions">
+              <div class="segmented stats-range" id="statsRange" role="group" aria-label="统计范围">
+                <button type="button" data-range="7d" aria-pressed="false">近 7 天</button>
+                <button type="button" data-range="30d" aria-pressed="true" class="active">近 30 天</button>
+                <button type="button" data-range="all" aria-pressed="false">全部</button>
+              </div>
+              <button class="btn" id="statsReset" type="button" data-icon="trash">清空统计</button>
+            </div>
+          </div>
+          <div id="statsBody"></div>
         </section>
 
         <!-- ---------- 设置（v4：分类面板） ---------- -->
@@ -1412,6 +1432,7 @@
           <div class="si-tags" id="siTags"></div>
         </div>
       </div>
+      <div class="si-specs" id="siSpecs" hidden></div>
       <div class="si-rows" id="siRows"></div>
       <div class="si-foot">
         <button class="btn btn-sm" id="siCopy" type="button" data-icon="copy">复制歌曲信息</button>

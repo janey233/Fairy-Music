@@ -23,6 +23,8 @@ function mapSong(s) {
     cover,
     duration: Math.round((s.dt || s.duration || 0) / (s.dt ? 1000 : 1)) || 0,
     vip: s.fee === 1 || s.fee === 4,
+    publishTime: Number(album.publishTime) || 0,
+    playCount: Number(s.playCount) || 0,
     extra: {},
     url: `https://music.163.com/#/song?id=${s.id}`,
   };

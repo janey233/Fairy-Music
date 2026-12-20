@@ -41,6 +41,7 @@ const NAV_ITEM_KEYS = [
   'library',
   'favorites',
   'history',
+  'stats',
 ];
 
 function normalizeNavOrder(raw) {
@@ -89,6 +90,86 @@ function normalizeLocalPlaylists(raw) {
     out.push({ id, name, desc, songs, createdAt: Math.round(created), updatedAt: Math.round(updated) });
     seen.add(id);
     if (out.length >= 80) break;
+  }
+  return out;
+}
+
+/* v5.60：听歌统计（累计时长 / 播放次数 / 按天 / 按时段 / 平台 / 单曲）
+   数据量上限：单曲最多 4000 首（按最近播放保留）、按天最多 800 天，防止存档无限膨胀 */
+const STATS_MAX_SONGS = 4000;
+const STATS_MAX_DAYS = 800;
+function normalizeStats(raw) {
+  const out = {
+    version: 1,
+    totalMs: 0,
+    totalPlays: 0,
+    completedPlays: 0,
+    firstAt: 0,
+    lastAt: 0,
+    songs: {},
+    daily: {},
+    platforms: {},
+    hoursMs: new Array(24).fill(0),
+    hoursPlays: new Array(24).fill(0),
+    updatedAt: 0,
+  };
+  if (!raw || typeof raw !== 'object') return out;
+  const num = (v, max) => Math.max(0, Math.min(max, Math.round(Number(v) || 0)));
+  const str = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
+  out.totalMs = num(raw.totalMs, 1e13);
+  out.totalPlays = num(raw.totalPlays, 1e8);
+  out.completedPlays = num(raw.completedPlays, 1e8);
+  out.firstAt = num(raw.firstAt, 4e12);
+  out.lastAt = num(raw.lastAt, 4e12);
+  out.updatedAt = num(raw.updatedAt, 4e12);
+  for (let i = 0; i < 24; i++) {
+    out.hoursMs[i] = num(Array.isArray(raw.hoursMs) ? raw.hoursMs[i] : 0, 1e12);
+    out.hoursPlays[i] = num(Array.isArray(raw.hoursPlays) ? raw.hoursPlays[i] : 0, 1e8);
+  }
+  if (raw.daily && typeof raw.daily === 'object') {
+    const keys = Object.keys(raw.daily).filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k)).sort();
+    const keep = keys.slice(-STATS_MAX_DAYS);
+    for (const k of keep) {
+      const d = raw.daily[k] || {};
+      const ms = num(d.ms, 1e11);
+      const plays = num(d.plays, 1e6);
+      if (ms || plays) out.daily[k] = { ms, plays };
+    }
+  }
+  if (raw.platforms && typeof raw.platforms === 'object') {
+    for (const [k0, v] of Object.entries(raw.platforms)) {
+      const k = str(k0, 24).toLowerCase();
+      if (!k || !/^[a-z0-9_-]+$/.test(k) || !v || typeof v !== 'object') continue;
+      const ms = num(v.ms, 1e13);
+      const plays = num(v.plays, 1e8);
+      if (ms || plays) out.platforms[k] = { ms, plays };
+    }
+  }
+  if (raw.songs && typeof raw.songs === 'object') {
+    const list = [];
+    for (const [uid0, v] of Object.entries(raw.songs)) {
+      const uid = str(uid0, 160);
+      if (!uid || !v || typeof v !== 'object') continue;
+      const plays = num(v.plays, 1e7);
+      const ms = num(v.ms, 1e11);
+      if (!plays && !ms) continue;
+      list.push({
+        uid,
+        title: str(v.title, 160) || '未知歌曲',
+        artist: str(v.artist, 120),
+        album: str(v.album, 120),
+        platform: str(v.platform || uid.split(':')[0], 24).toLowerCase(),
+        cover: str(v.cover, 600),
+        duration: num(v.duration, 86400),
+        plays,
+        ms,
+        completed: num(v.completed, 1e7),
+        firstAt: num(v.firstAt, 4e12),
+        lastAt: num(v.lastAt, 4e12),
+      });
+    }
+    list.sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
+    for (const it of list.slice(0, STATS_MAX_SONGS)) out.songs[it.uid] = it;
   }
   return out;
 }
@@ -208,6 +289,8 @@ const DEFAULTS = {
   recent: [],
   // v5.36：历史听歌 [{ uid, song, at, src:{ type, id, name, platform } }]，最新在前
   history: [],
+  // v5.60：听歌统计（累计时长 / 次数 / 按天 / 时段 / 平台 / 单曲）
+  stats: normalizeStats(null),
   library: [],
   downloads: [],
   accounts: {},
@@ -324,8 +407,8 @@ function normalizeSettings(raw, base) {
   out.lyricViewLines = ['one', 'three', 'multi'].includes(out.lyricViewLines) ? out.lyricViewLines : 'one';
   out.desktopLyricLines = out.desktopLyricLines === 'one' ? 'one' : 'three';
   if (!['full', 'balanced', 'lite', 'off'].includes(out.glassLevel)) out.glassLevel = 'full';
-  if (!['last', 'home', 'search', 'mymusic', 'downloads', 'library', 'favorites', 'history', 'local'].includes(out.startRoute)) out.startRoute = 'last';
-  if (!['home', 'search', 'mymusic', 'downloads', 'library', 'favorites', 'history', 'local'].includes(out.lastRoute)) out.lastRoute = 'home';
+  if (!['last', 'home', 'search', 'mymusic', 'downloads', 'library', 'favorites', 'history', 'local', 'stats'].includes(out.startRoute)) out.startRoute = 'last';
+  if (!['home', 'search', 'mymusic', 'downloads', 'library', 'favorites', 'history', 'local', 'stats'].includes(out.lastRoute)) out.lastRoute = 'home';
   // v5.58：扁平风主题（glass 为默认液态玻璃，flat 为正式扁平风主题，其余由主题插件注册）
   out.themeStyle = (typeof out.themeStyle === 'string' && /^[a-zA-Z0-9_-]{1,48}$/.test(out.themeStyle)) ? out.themeStyle : 'glass';
   if (!out.themeStyle) out.themeStyle = 'glass';
@@ -420,6 +503,7 @@ class Store {
         ...raw,
         settings: normalizeSettings(raw.settings, DEFAULTS.settings),
         localPlaylists: normalizeLocalPlaylists(raw.localPlaylists),
+        stats: normalizeStats(raw.stats),
         accounts: raw.accounts && typeof raw.accounts === 'object' ? raw.accounts : {},
       };
     } catch {
@@ -452,4 +536,4 @@ class Store {
   }
 }
 
-module.exports = { Store, normalizeSettings, DEFAULTS, normalizeQualityMap, NAV_ITEM_KEYS, normalizeLocalPlaylists };
+module.exports = { Store, normalizeSettings, normalizeStats, DEFAULTS, normalizeQualityMap, NAV_ITEM_KEYS, normalizeLocalPlaylists };

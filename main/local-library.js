@@ -24,6 +24,9 @@ const IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.webp'];
 const SKIP_DIRS = new Set(['system volume information', '$recycle.bin', 'node_modules', '.git', '.svn', 'recycler', 'windows', 'program files', 'program files (x86)']);
 const MAX_DEPTH = 12;
 const MATCH_CONCURRENCY = 2;
+// v5.60：本地曲库元数据版本（低于该版本的旧缓存会在下次扫描时重新读取标签；启动时先做低成本迁移）
+const TRACK_META_VERSION = 2;
+const RE_GENERIC_ARTIST = /^(未知|未知歌手|未知艺人|未知艺术家|未知\s*UP\s*主|网络歌手|群星|various|various artists|unknown|unknown artist|本地音乐)$/i;
 
 let mmPromise = null;
 function getMM() {
@@ -53,11 +56,28 @@ function sameDir(a, b) {
 }
 
 function parseFileName(filePath) {
-  let base = path.basename(filePath, path.extname(filePath));
-  base = base.replace(/^\s*\d{1,3}\s*[.\-_、]\s*/, '').trim();
-  const m = base.match(/^(.{1,40}?)\s+[-–—]\s+(.{1,80})$/);
-  if (m) return { artist: m[1].trim(), title: m[2].trim() };
-  return { artist: '', title: base || path.basename(filePath) };
+  const rawBase = path.basename(filePath, path.extname(filePath));
+  // v5.60：下划线转空格；去掉常见序号前缀与末尾的数字 ID（如 xxx-63061048）
+  let base = cleanText(rawBase.replace(/_+/g, ' '));
+  base = base.replace(/^\s*\d{1,3}\s*[.\-_、)\]]\s*/, '').trim();
+  base = base.replace(/\s*[-–—－]\s*\d{5,}$/, '').trim();
+  base = cleanTitleText(base) || cleanTitleText(rawBase);
+  // 1) 带空格的「歌手 - 歌名」/「歌名 | 歌手」等
+  let m = base.match(/^(.{1,60}?)\s+[-–—－|｜]\s+(.{1,140})$/);
+  if (m && cleanTitleText(m[1]) && cleanTitleText(m[2])) {
+    return { artist: cleanTitleText(m[1]), title: cleanTitleText(m[2]) };
+  }
+  // 2) 无空格分隔（常见于下载文件名，如 Artist-Title 或 Title-Artist）：仅在中段足够长或存在多个分段时拆开，避免误拆 Hi-Res / X-Japan
+  const hasUnderline = /_/.test(rawBase);
+  const segs = base.split(/\s*[-–—－]\s*/).map(cleanTitleText).filter(Boolean);
+  if (segs.length === 2 && segs[0].length >= 3 && segs[1].length >= 3 && (hasUnderline || base.length >= 12)) {
+    return { artist: segs[0], title: segs[1] };
+  }
+  if (segs.length >= 3) {
+    // 多段：前段作歌手、剩余段合并为歌名（匹配阶段还能对调重试）
+    return { artist: segs[0], title: segs.slice(1).join(' - ') };
+  }
+  return { artist: '', title: base || cleanTitleText(rawBase) || path.basename(filePath) };
 }
 
 function extFromFormat(fmt) {
@@ -69,7 +89,39 @@ function extFromFormat(fmt) {
 }
 
 function cleanText(v) {
-  return String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  return String(v == null ? '' : v)
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ' ')
+    .replace(/\uFFFD/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** v5.60：清理歌名——去掉标签里常见的开头杂点 / 序号，避免出现「. Love Yourself」这类脏标题 */
+function cleanTitleText(v) {
+  let s = cleanText(v);
+  s = s.replace(/^[\s.\-_~·•,，、:：|｜/\\]+/, '');
+  s = s.replace(/^\d{1,3}\s*[.\-_、)\]]\s*/, '');
+  return cleanText(s);
+}
+
+function isNoisyTitle(v) {
+  const s = cleanText(v);
+  if (!s) return true;
+  if (/^[\s.\-_~·•,，、:：|｜/\\#]+/.test(s)) return true;
+  if (/^[a-z0-9]{8,}$/i.test(s) && !/[aeiou]{2}/i.test(s) && /\d/.test(s)) return true;
+  return false;
+}
+
+function joinTagList(v, sep = ' / ') {
+  if (Array.isArray(v)) return cleanText(v.map((x) => cleanText(x)).filter(Boolean).join(sep));
+  return cleanText(v);
+}
+
+function firstYear(v) {
+  if (v == null) return 0;
+  const m = String(v).match(/(19|20)\d{2}/);
+  const n = m ? parseInt(m[0], 10) : parseInt(String(v), 10);
+  return n >= 1800 && n <= 2100 ? n : 0;
 }
 
 /** v5.39：读取 DSF / DFF 文件头里的采样率与时长（毫秒），解析失败返回 null */
@@ -83,8 +135,9 @@ function readDsdHeader(filePath) {
     // DSF: "DSD "，fmt 块在 28 字节处
     if (magic === 'DSD ' && n >= 80 && buf.toString('ascii', 28, 32) === 'fmt ') {
       const sampleRate = buf.readUInt32LE(56);
+      const channels = buf.readUInt32LE(52) || 2;
       const sampleCount = Number(buf.readBigUInt64LE(64));
-      if (sampleRate > 0 && sampleCount > 0) return { sampleRate, duration: sampleCount / sampleRate };
+      if (sampleRate > 0 && sampleCount > 0) return { sampleRate, channels, duration: sampleCount / sampleRate };
       return null;
     }
     // DFF / DSDIFF: "FRM8" ... "FS  " (采样率) / "CHNL"（声道数）/ "DSD " 块（64 位大端数据字节数）
@@ -149,12 +202,60 @@ class LocalLibrary {
       }
     } catch { /* 首次使用 */ }
     // 清理已不存在文件的封面 / 歌词缓存引用
+    let migrated = 0;
     for (const t of this.data.tracks) {
       if (t.coverFile && !fs.existsSync(path.join(this.coversDir, t.coverFile))) {
         t.coverFile = '';
         if (t.coverSource === 'match') t.coverSource = '';
       }
+      // v5.60：旧缓存低成本修正（脏歌名 / 文件名猜测 / 用已保存的匹配结果补全歌手与专辑）
+      if (this._migrateTrack(t)) migrated++;
     }
+    if (migrated) this.saveNow();
+  }
+
+  /** v5.60：修正单条本地曲目的展示信息；返回是否有改动。
+      只依赖已有记录，不读磁盘音频；完整标签字段由下一次扫描（TRACK_META_VERSION 升级）补齐 */
+  _migrateTrack(t) {
+    if (!t || typeof t !== 'object') return false;
+    const before = [t.title, t.artist, t.album, t.duration, t.fromName].join('|');
+    if (t.fromName) {
+      const ni = parseFileName(t.filePath || t.fileName || '');
+      if (ni.title) t.title = ni.title;
+      if (ni.artist) t.artist = ni.artist;
+    }
+    t.title = cleanTitleText(t.title) || cleanTitleText(t.fileName) || '未知歌曲';
+    t.artist = cleanText(t.artist);
+    if (RE_GENERIC_ARTIST.test(t.artist)) t.artist = '';
+    t.album = cleanText(t.album);
+    // 用历史匹配结果修正：匹配源来自平台干净元数据（旧记录里 lyricsSource / coverSource 带专辑）
+    const mt0 = t.match && typeof t.match === 'object' ? t.match : null;
+    const mm = mt0 ? (mt0.meta || mt0.lyricsSource || mt0.coverSource || mt0.source) : null;
+    const mScore = Number(mt0 && mt0.meta && mt0.meta.score) || Number(mt0 && mt0.source && mt0.source.score) || 0;
+    if (mm && typeof mm === 'object') {
+      const mt = cleanTitleText(mm.title);
+      const ma = cleanText(mm.artist);
+      const mal = cleanText(mm.album);
+      const strong = mScore >= 0.72 || (mt0 && mt0.source && !mScore);
+      if (strong && mt) {
+        if (t.fromName || isNoisyTitle(t.title) || !t.title) {
+          t.title = mt || t.title;
+          if (ma) t.artist = ma;
+          t.fromName = false;
+        } else if (!t.artist && ma) {
+          t.artist = ma;
+        }
+      }
+      if (!t.artist && ma) t.artist = ma;
+      if (!t.album && mal) t.album = mal;
+      if ((!t.duration || Number(t.duration) <= 0) && Number(mm.duration) > 0) t.duration = Math.round(Number(mm.duration));
+    }
+    const after = [t.title, t.artist, t.album, t.duration, t.fromName].join('|');
+    if (after !== before) {
+      t.updatedAt = Date.now();
+      return true;
+    }
+    return false;
   }
 
   _emit(type, payload) {
@@ -226,11 +327,21 @@ class LocalLibrary {
   publicTrack(t) {
     const coverOk = this.hasCover(t);
     const ly = this.lyricInfo(t);
-    const lp = this.lyricInfo(t);
-    let coverSource = coverOk ? (t.coverSource || 'embedded') : '';
-    let lyricSource = lp.source || '';
-    if (t.lyricSource === 'embedded' && lp.source && lp.source !== 'sidecar') lyricSource = 'embedded';
-    if (t.lyricSource === 'match' && lp.source === ly.source) lyricSource = 'match';
+    const coverSource = coverOk ? (t.coverSource || 'embedded') : '';
+    const lyricSource = ly.source || (ly.lrc ? (t.lyricSource || '') : '');
+    const ext = String(t.ext || '').toLowerCase();
+    const matchMeta = t.match && typeof t.match === 'object' ? {
+      at: Number(t.match.at) || 0,
+      cover: !!t.match.cover,
+      lyric: !!t.match.lyric,
+      reason: cleanText(t.match.reason || ''),
+      score: t.match.source && Number(t.match.source.score) || 0,
+      platform: cleanText((t.match.source && t.match.source.platform) || (t.match.meta && t.match.meta.platform) || ''),
+      id: cleanText((t.match.source && t.match.source.id) || (t.match.meta && t.match.meta.id) || ''),
+      title: cleanText((t.match.source && t.match.source.title) || (t.match.meta && t.match.meta.title) || ''),
+      artist: cleanText((t.match.source && t.match.source.artist) || (t.match.meta && t.match.meta.artist) || ''),
+      album: cleanText((t.match.meta && t.match.meta.album) || ''),
+    } : null;
     return {
       uid: t.uid,
       id: t.id,
@@ -239,22 +350,39 @@ class LocalLibrary {
       title: t.title || t.fileName || '未知歌曲',
       artist: t.artist || '未知歌手',
       album: t.album || '',
+      albumArtist: t.albumArtist || '',
       duration: Number(t.duration) || 0,
       filePath: t.filePath,
       fileName: t.fileName || path.basename(t.filePath || ''),
       coverFile: coverOk ? t.coverFile : '',
       coverSource,
       cover: '',
-      ext: t.ext || '',
+      ext,
       size: Number(t.size) || 0,
       bitrate: Number(t.bitrate) || 0,
       sampleRate: Number(t.sampleRate) || 0,
+      bitDepth: Number(t.bitDepth) || 0,
+      channels: Number(t.channels) || 0,
+      codec: cleanText(t.codec || ''),
+      container: cleanText(t.container || ''),
       lossless: !!t.lossless,
-      dsd: DSD_EXTS.has('.' + String(t.ext || '').toLowerCase()),
-      master: MASTER_EXTS.has('.' + String(t.ext || '').toLowerCase()),
-      hasLyric: !!(ly.lrc || lp.lrc),
+      dsd: DSD_EXTS.has('.' + ext),
+      master: MASTER_EXTS.has('.' + ext),
+      year: Number(t.year) || 0,
+      genre: cleanText(t.genre || ''),
+      trackNo: Number(t.trackNo) || 0,
+      trackOf: Number(t.trackOf) || 0,
+      discNo: Number(t.discNo) || 0,
+      discOf: Number(t.discOf) || 0,
+      composer: cleanText(t.composer || ''),
+      lyricist: cleanText(t.lyricist || ''),
+      publisher: cleanText(t.publisher || ''),
+      hasLyric: !!ly.lrc,
       lyricSource,
       matchSource: t.match && t.match.source ? t.match.source : null,
+      matchMeta,
+      fromName: !!t.fromName,
+      metaVersion: Number(t.metaVersion) || 0,
       addedAt: t.addedAt || 0,
       updatedAt: t.updatedAt || 0,
     };
@@ -451,24 +579,50 @@ class LocalLibrary {
 
     const nameInfo = parseFileName(filePath);
     // v5.39：music-metadata 解析不了 DSD 头时，自己读 DSF / DFF 头拿采样率与时长
-    if ((!format.duration || !format.sampleRate) && DSD_EXTS.has('.' + ext)) {
+    if (DSD_EXTS.has('.' + ext) && (!format.duration || !format.sampleRate || !format.numberOfChannels)) {
       try {
         const d = readDsdHeader(filePath);
         if (d) {
           if (!format.sampleRate && d.sampleRate) format.sampleRate = d.sampleRate;
           if (!format.duration && d.duration) format.duration = d.duration;
+          if (!format.numberOfChannels && d.channels) format.numberOfChannels = d.channels;
           format.lossless = true;
         }
       } catch { /* ignore */ }
     }
-    const taggedTitle = cleanText(common.title);
+    const taggedTitle = cleanTitleText(common.title);
     const artistList = Array.isArray(common.artists) ? common.artists.filter(Boolean) : [];
-    const taggedArtist = cleanText(common.artist || artistList.join(' / '));
-    const title = taggedTitle || nameInfo.title || fileName;
-    const artist = taggedArtist || nameInfo.artist || '';
+    let taggedArtist = cleanText(common.artist || artistList.join(' / ') || common.albumartist);
+    if (RE_GENERIC_ARTIST.test(taggedArtist)) taggedArtist = '';
+    const normKey = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, '');
+    const title = taggedTitle || nameInfo.title || cleanTitleText(fileName) || fileName;
+    let artist = taggedArtist || nameInfo.artist || '';
+    let fromFilename = !taggedArtist && !!nameInfo.artist;
+    // 文件名常见两种顺序：「歌手 - 歌名」或「歌名 - 歌手（- 下载站编号）」。
+    // 若标签里已有歌名，而文件名解析出的“歌手”恰好就是歌名本身，则说明顺序反了，取另一段作为歌手。
+    if (!taggedArtist && nameInfo.artist && nameInfo.title && taggedTitle && normKey(nameInfo.artist) === normKey(taggedTitle) && normKey(nameInfo.title) !== normKey(taggedTitle)) {
+      artist = nameInfo.title;
+      fromFilename = true;
+    }
+    if (RE_GENERIC_ARTIST.test(artist)) artist = '';
     // v5.38：歌名/歌手来自文件名（「A - B」先后顺序不确定），匹配时可对调重试
-    const fromName = !taggedTitle;
+    const fromName = !taggedTitle || fromFilename;
     const album = cleanText(common.album);
+    const albumArtist = cleanText(common.albumartist);
+    const year = firstYear(common.year) || firstYear(common.date) || firstYear(common.originaldate);
+    const genre = joinTagList(common.genre);
+    const trackNo = Math.max(0, Number(common.track && common.track.no) || 0);
+    const trackOf = Math.max(0, Number(common.track && common.track.of) || 0);
+    const rawDiscNo = Math.max(0, Number(common.disk && common.disk.no) || 0);
+    const discOf = Math.max(0, Number(common.disk && common.disk.of) || 0);
+    const discNo = (rawDiscNo > 1 || discOf > 0) ? rawDiscNo : 0;
+    const composer = joinTagList(common.composer);
+    const lyricist = joinTagList(common.lyricist || common.lyric);
+    const publisher = joinTagList(common.publisher || common.label);
+    const channels = Math.max(0, Number(format.numberOfChannels) || 0);
+    const bitDepth = Math.max(0, Number(format.bitsPerSample) || (DSD_EXTS.has('.' + ext) ? 1 : 0));
+    const codec = cleanText(format.codec || format.encoding || '');
+    const container = cleanText(format.container || ext.toUpperCase());
     const duration = Math.round(Number(format.duration) || 0);
     const sampleRate = Number(format.sampleRate) || 0;
     let bitrate = format.bitrate ? Math.round(format.bitrate / 1000) : 0;
@@ -517,7 +671,7 @@ class LocalLibrary {
     }
 
     const matchMeta = sameFile && old && old.match ? old.match : null;
-    return {
+    const track = {
       uid,
       id,
       platform: 'local',
@@ -525,6 +679,7 @@ class LocalLibrary {
       title,
       artist,
       album,
+      albumArtist,
       duration,
       filePath,
       fileName,
@@ -534,14 +689,31 @@ class LocalLibrary {
       mtimeMs: st.mtimeMs,
       bitrate,
       sampleRate,
+      bitDepth,
+      channels,
+      codec,
+      container,
       lossless: !!format.lossless || MASTER_EXTS.has('.' + ext) || DSD_EXTS.has('.' + ext),
+      year,
+      genre,
+      trackNo,
+      trackOf,
+      discNo,
+      discOf,
+      composer,
+      lyricist,
+      publisher,
       coverFile,
       coverSource,
       lyricSource,
       match: matchMeta,
+      metaVersion: TRACK_META_VERSION,
       addedAt: old && old.addedAt ? old.addedAt : Date.now(),
       updatedAt: Date.now(),
     };
+    // 文件没变时沿用的旧匹配结果：如果新解析出的标签仍缺歌手/专辑，用匹配元数据补全
+    if (matchMeta && (!track.artist || track.fromName || !track.album)) this._migrateTrack(track);
+    return track;
   }
 
   scan() {
@@ -585,7 +757,7 @@ class LocalLibrary {
       try { st = await fsp.stat(fp); } catch { continue; }
       const old = oldByPath.get(fp.toLowerCase());
       let track;
-      if (old && old.size === st.size && Math.abs(Number(old.mtimeMs) - st.mtimeMs) < 2 && fs.existsSync(old.filePath)) {
+      if (old && old.metaVersion === TRACK_META_VERSION && old.size === st.size && Math.abs(Number(old.mtimeMs) - st.mtimeMs) < 2 && fs.existsSync(old.filePath)) {
         track = old;
         reused++;
       } else {
@@ -721,11 +893,26 @@ class LocalLibrary {
         // 歌名/歌手顺序不确定（文件名或标签把两者写反）时，第一次不够理想就对调重试
         swapFallback: true,
       });
-      // 对调后结果更好：把歌名与歌手对调回来（例如「晴天 - 周杰伦」「周杰伦 - 晴天」都能正确显示）
-      if (res && res.swapped && t.title && t.artist) {
-        const tmp = t.title;
-        t.title = t.artist;
-        t.artist = tmp;
+      // 对调后结果更好，或本地歌名/歌手来自文件名猜测：直接用平台干净元数据校正（避免标题里带文件名分隔符或脏前缀）
+      const mm = res && (res.meta || res.source);
+      if (mm && mm.title) {
+        const score = Number(mm.score != null ? mm.score : (res.source && res.source.score)) || 0;
+        const mt = cleanTitleText(mm.title);
+        const ma = cleanText(mm.artist);
+        const mal = cleanText(mm.album);
+        const nameOnly = !!t.fromName || !t.artist;
+        if (mt && (nameOnly || res.swapped || (score >= 0.8 && isNoisyTitle(t.title)))) {
+          t.title = mt;
+          if (ma) t.artist = ma;
+          t.fromName = false;
+        } else if (res.swapped && t.title && t.artist) {
+          const tmp = t.title;
+          t.title = t.artist;
+          t.artist = tmp;
+        }
+        if (!t.artist && ma) t.artist = ma;
+        if (!t.album && mal && score >= 0.55) t.album = mal;
+        if ((!t.duration || Number(t.duration) <= 0) && Number(mm.duration) > 0) t.duration = Math.round(Number(mm.duration));
       }
     } catch (err) {
       res = { ok: false, reason: err.message || '匹配失败' };
@@ -755,6 +942,7 @@ class LocalLibrary {
     t.match = {
       at: Date.now(),
       source: (res && res.source) || null,
+      meta: (res && res.meta) || null,
       lyricsSource: (res && res.lyricSource) || null,
       cover: !!(res && res.cover),
       lyric: !!(res && res.lyric),

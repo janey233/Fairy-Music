@@ -85,6 +85,10 @@ contextBridge.exposeInMainWorld('sona', {
     historyAdd: (entry) => invoke('db:historyAdd', entry),
     historyRemove: (uid) => invoke('db:historyRemove', uid),
     historyClear: () => invoke('db:historyClear'),
+    // v5.60：听歌统计
+    statsGet: () => invoke('db:statsGet'),
+    statsAdd: (entry) => invoke('db:statsAdd', entry),
+    statsReset: () => invoke('db:statsReset'),
   },
 
   // v5.36：热补丁 / 在线更新

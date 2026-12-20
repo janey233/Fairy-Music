@@ -413,6 +413,7 @@ async function findOnce(input) {
   }
 
   const src = lyricSource || coverSource || strong[0];
+  const cleanM = (v) => String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim();
   return {
     ok: !!(cover || lyric),
     info,
@@ -425,6 +426,16 @@ async function findOnce(input) {
       id: String(src.id || ''),
       title: src.title || '',
       artist: src.artist || '',
+      score: Math.round((src._score || 0) * 100) / 100,
+    },
+    // v5.60：供本地曲库回填干净的歌名 / 歌手 / 专辑 / 时长（来自匹配度最高的平台候选）
+    meta: {
+      platform: src._platform || '',
+      id: String(src.id || ''),
+      title: cleanM(src.title),
+      artist: cleanM(src.artist),
+      album: cleanM(src.album),
+      duration: Number(src.duration) || 0,
       score: Math.round((src._score || 0) * 100) / 100,
     },
   };
