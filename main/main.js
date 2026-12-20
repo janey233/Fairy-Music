@@ -483,11 +483,12 @@ async function refreshWidgetTextMode(force) {
 }
 function ensureWidgetTextPoll() {
   if (widgetTextPoll) return;
+  // v5.68：桌面背景采样从 6s 放宽到 20s（拖动/缩放/显示时仍即时重采样），减少沉浸式组件常驻时的截屏占用
   widgetTextPoll = setInterval(() => {
     if (!widgetWin || widgetWin.isDestroyed() || !widgetWin.isVisible()) return;
     const s = (store && store.get('settings')) || {};
     if (s.widgetStyle === 'immersive') refreshWidgetTextMode(false);
-  }, superPerfBoot ? 9000 : 6000);
+  }, superPerfBoot ? 40000 : 20000);
 }
 
 function widgetSavedPos() {
@@ -1059,11 +1060,12 @@ function downloadQualityFor(platform) {
   return dq && dq !== 'same' ? dq : qualityFor(platform);
 }
 
-/** 独占播放助手路径：开发态在 tools/audio-host/bin，打包后在 resources/bin */
+/** 独占播放助手路径：开发态在 tools/audio-host/bin，打包后在 resources/audio（兼容旧版 resources/bin） */
 function resolveHelperPath() {
-  const packaged = path.join(process.resourcesPath || '', 'bin', 'SonaAudio.exe');
+  const base = process.resourcesPath || '';
+  const packaged = [path.join(base, 'audio', 'SonaAudio.exe'), path.join(base, 'bin', 'SonaAudio.exe')].find((p) => fs.existsSync(p)) || '';
   const dev = path.join(__dirname, '..', 'tools', 'audio-host', 'bin', 'SonaAudio.exe');
-  if (app.isPackaged && fs.existsSync(packaged)) return packaged;
+  if (app.isPackaged && packaged) return packaged;
   return dev;
 }
 

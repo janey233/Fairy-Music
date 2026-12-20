@@ -111,8 +111,9 @@ if (!fs.existsSync(packagerBin)) {
 
 // 需要从 app.asar 里排除的内容（正则相对项目根）
 const IGNORE = [
-  '^/(dist|release|test|tests|tools|预览图|build|installer)($|/)',
-  '^/\\.git($|/)',
+  '^/(dist|release|test|tests|tools|docs|预览图|build|installer)($|/)',
+  '^/\\.git($|/)', '^/\\.github($|/)',
+  '^/(package-lock\\.json|\\.gitignore)$',
   '^/node_modules/kuromoji/test($|/)',
   '^/node_modules/kuromoji/build($|/)',
   '^/node_modules/doublearray/test($|/)',
@@ -207,6 +208,31 @@ for (const junk of ['debug.log', 'chrome_debug.log', 'en-US-1.pak']) {
     log('清理残留:', junk);
   }
 }
+
+/* v5.68：整理安装后的运行时目录，让 resources 下的结构更直观 */
+try {
+  const oldBin = path.join(OUT_APP, 'resources', 'bin');
+  const newAudio = path.join(OUT_APP, 'resources', 'audio');
+  if (fs.existsSync(oldBin) && !fs.existsSync(newAudio)) {
+    fs.renameSync(oldBin, newAudio);
+    log('运行时目录：resources/bin → resources/audio');
+  }
+} catch (e) { log('整理 resources/audio 失败:', e.message || e); }
+try {
+  const licDir = path.join(OUT_APP, 'licenses');
+  const moveLic = [
+    ['LICENSE', 'Electron-LICENSE.txt'],
+    ['LICENSES.chromium.html', 'Chromium-LICENSES.html'],
+  ];
+  let moved = false;
+  for (const [src, dst] of moveLic) {
+    const from = path.join(OUT_APP, src);
+    if (!fs.existsSync(from)) continue;
+    if (!moved) { fs.mkdirSync(licDir, { recursive: true }); moved = true; }
+    fs.renameSync(from, path.join(licDir, dst));
+  }
+  if (moved) log('许可证文件已收进 runtime/licenses');
+} catch (e) { log('整理 licenses 目录失败:', e.message || e); }
 
 const total = dirSize(OUT_APP);
 log(`裁剪后目录大小: ${fmt(total)}  →  ${OUT_APP}`);

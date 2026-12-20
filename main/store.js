@@ -521,7 +521,8 @@ class Store {
     clearTimeout(this.timer);
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(this.file, JSON.stringify(this.data, null, 2), 'utf8');
+      // v5.68：紧凑写入，减少每次保存的序列化与磁盘写入耗时
+      fs.writeFileSync(this.file, JSON.stringify(this.data), 'utf8');
     } catch (e) {
       console.error('[store] save failed:', e.message);
     }

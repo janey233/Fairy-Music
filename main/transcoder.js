@@ -4,7 +4,7 @@
  * v5.39：本地母带格式转码（DSD / APE / WV / AIFF / ALAC / MKA / TAK / TTA 等）
  *  - 浏览器内核不能直接解码的格式，首次播放时调用 ffmpeg 转成无损 FLAC 缓存到 userData/transcode-cache
  *  - 之后同一文件（路径 + 大小 + 修改时间）直接命中缓存秒播
- *  - ffmpeg 位置：打包后的 resources/bin/ffmpeg.exe；开发态 tools/audio-host/bin 或 node_modules/@ffmpeg-installer
+ *  - ffmpeg 位置：打包后的 resources/audio/ffmpeg.exe（兼容旧版 resources/bin）；开发态 tools/audio-host/bin 或 node_modules/@ffmpeg-installer
  */
 
 const fs = require('node:fs');
@@ -23,7 +23,10 @@ function resolveFfmpeg() {
   const exe = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
   const cands = [];
   if (process.env.FAIRY_FFMPEG) cands.push(process.env.FAIRY_FFMPEG);
-  if (process.resourcesPath) cands.push(path.join(process.resourcesPath, 'bin', exe));
+  if (process.resourcesPath) {
+    cands.push(path.join(process.resourcesPath, 'audio', exe));
+    cands.push(path.join(process.resourcesPath, 'bin', exe));
+  }
   cands.push(path.join(__dirname, '..', 'tools', 'audio-host', 'bin', exe));
   cands.push(path.join(__dirname, '..', 'node_modules', '@ffmpeg-installer', process.platform === 'win32' ? 'win32-x64' : `${process.platform}-${process.arch}`, exe));
   for (const p of cands) {

@@ -1699,6 +1699,8 @@
     }
     // 切换页面时退出多选，避免选中集跨列表错位
     if (msActive() && !(state.route === 'playlist' && state.ms.src === 'playlist')) msExit();
+    // v5.68：离开设置页时停止性能指标轮询，回到后台与性能页再恢复
+    startPerfMetricsPolling();
   }
 
   function updateTopbarTitle() {
@@ -9108,10 +9110,19 @@
   function startPerfMetricsPolling() {
     clearInterval(perfMetricsTimer);
     perfMetricsTimer = 0;
-    if (state.settingsTab !== 'background' || !state.route || state.route !== 'settings') return;
+    if (state.settingsTab !== 'background' || state.route !== 'settings' || document.hidden) return;
     refreshPerfMetrics();
-    perfMetricsTimer = setInterval(refreshPerfMetrics, 2000);
+    // v5.68：离开设置页或切到后台时自动停止轮询，不再空转 IPC
+    perfMetricsTimer = setInterval(() => {
+      if (state.route !== 'settings' || state.settingsTab !== 'background' || document.hidden) {
+        clearInterval(perfMetricsTimer);
+        perfMetricsTimer = 0;
+        return;
+      }
+      refreshPerfMetrics();
+    }, 3000);
   }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) startPerfMetricsPolling(); });
   async function toggleSuperPerf(on) {
     const want = !!on;
     state.settings.superPerf = want;
@@ -9131,7 +9142,7 @@
     try { await persistSettings({ smartResource: want }); } catch { /* ignore */ }
     try { const r = await api.resource.get(); if (r && r.ok && r.status) applyResourceState(r.status); } catch { /* ignore */ }
     refreshPerfMetrics();
-    toast(want ? '已开启智能资源调度：自动调节后台并发与线程预算，内存偏高时释放缓存' : '已关闭智能资源调度：使用默认线程池与后台并发', 'ok', null, 2600);
+    toast(want ? '已开启资源调度' : '已关闭资源调度', 'ok', null, 2000);
   }
 
   async function toggleBackgroundOption(key, on) {
@@ -17710,17 +17721,17 @@
     } else if (!state.settings.onboardingDone) setTimeout(openOnboarding, 640);
   }
 
-  /* ------------------------------------------------------------------ v5.39：首次启动功能指引 */
+  /* ------------------------------------------------------------------ v5.39：首次启动功能指引（v5.68 精简文案） */
   function openOnboarding() {
     if (document.getElementById('onboarding')) return;
     const steps = [
-      { ico: 'note', title: '欢迎使用 Fairy Music', desc: '把网易云音乐、QQ 音乐、酷狗音乐、哔哩哔哩和你的本地音乐，放进一个干净、统一的播放器里。', tips: ['左侧栏切换首页、平台音乐与本地音乐，首页顶部可直接搜索全平台歌曲与联想词', '底部播放栏常驻控制播放、收藏与音量'] },
-      { ico: 'heart', title: '登录平台，听你的专属内容', desc: '关联平台账号后，可以直接在软件内收听每日推荐、私人雷达（心动模式）、我喜欢的音乐与自己的歌单。', tips: ['登录后左侧会出现对应平台入口', '歌单自动加载完整曲目，可列表 / 网格查看，也支持歌手与专辑分类'] },
-      { ico: 'heart-fill', title: '一颗心形，三种收藏方式', desc: '播放栏与列表里的心形支持单键三态操作，并会同步显示对应颜色。', tips: ['短按一次：收藏到软件「我的歌」（黄色）', '短按两次：喜欢到平台「我喜欢的音乐」（红色）', '长按：同时收藏并喜欢（绿色）'] },
-      { ico: 'lyrics', title: '沉浸歌词页', desc: '点开封面进入沉浸播放：背景随封面配色渲染并保持朦胧，当前歌词放大，其余歌词缩小，支持逐字歌词、罗马音注音与翻译。', tips: ['展开右侧工具栏可调节字号、翻译、注音与单行 / 多行', '「通用与外观」可更换全局字体（界面、弹窗与歌词页同步）；桌面歌词可在「歌词」里单独指定字体、颜色与透明度'] },
-      { ico: 'folder', title: '本地音乐与母带格式', desc: '扫描本地音乐文件夹，自动匹配缺失的封面和歌词；除 MP3 / FLAC / WAV 外，还支持 DSD、APE、WV、AIFF 等母带格式播放。', tips: ['母带格式首次播放会自动解码为无损缓存，之后秒播', '支持扫描封面、匹配歌词，以及哔哩哔哩 AI 歌词回退'] },
-      { ico: 'widget', title: '桌面悬浮小组件与插件', desc: '桌面悬浮小组件已正式内置：在底部播放栏音质右侧的悬浮卡片按钮即可开关，也可在「设置 → 后台与性能」调整不透明度与位置。「设置 → 插件」仍可自由启用黑胶唱盘、歌词呼吸等扩展。', tips: ['开启后收进托盘，桌面会出现可拖动的播放控制条', '可在小组件上切歌、播放/暂停、收藏、调音量与返回主界面'] },
-      { ico: 'cupPhone', title: '一起听 · 纸杯电话', desc: '在歌词页点纸杯电话就能创建或加入一起听房间，跨平台同步听歌；房主有 VIP 时，没有会员的好友也能一起听 VIP 歌曲。', tips: ['第一次打开软件时给自己起个昵称（也可以随机），好友会在邀请里认出你', '弹窗底部「以前一起听过」会记住一起听过的好友，对方在线时点「邀请」即可一键发送', '随时可以在「一起听」弹窗里点「改名」调整昵称'] },
+      { ico: 'note', title: '欢迎使用 Fairy Music', desc: '统一播放各平台与本地音乐。', tips: ['左侧栏切换页面，首页顶部搜索全平台歌曲', '底部播放栏控制播放、收藏与音量'] },
+      { ico: 'heart', title: '关联平台账号', desc: '登录后可查看每日推荐、歌单与我喜欢的音乐。', tips: ['登录后左侧显示对应平台入口', '歌曲与歌单支持列表和网格视图'] },
+      { ico: 'heart-fill', title: '心形收藏', desc: '短按、双击、长按分别对应三种收藏状态。', tips: ['短按：收藏到「我的歌」（黄）', '双击：喜欢到平台（红）', '长按：同时收藏并喜欢（绿）'] },
+      { ico: 'lyrics', title: '歌词页', desc: '点击封面进入歌词页，支持逐字、翻译与读音注释。', tips: ['右侧工具条调整字号、行数与翻译', '「设置 → 通用与外观」更换全局字体；桌面歌词可在「歌词」里单独设置'] },
+      { ico: 'folder', title: '本地音乐与母带格式', desc: '扫描本地文件夹，支持 MP3 / FLAC / WAV 以及 DSD、APE、WV、AIFF 等格式。', tips: ['自动匹配缺失的封面与歌词', '母带格式首次播放会转码缓存，之后直接播放'] },
+      { ico: 'widget', title: '桌面悬浮组件与插件', desc: '悬浮组件可在播放栏或设置中开关；插件在「设置 → 插件」管理。', tips: ['悬浮组件支持切歌、收藏、音量与进度', '插件可自由启用，也可安装自制扩展'] },
+      { ico: 'cupPhone', title: '一起听', desc: '在歌词页创建或加入一起听房间，同步播放。', tips: ['第一次使用先设置昵称', '可从以前一起听过的好友一键邀请'] },
     ];
     const layer = document.createElement('div');
     layer.className = 'ob-layer';

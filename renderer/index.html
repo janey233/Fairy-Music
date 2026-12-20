@@ -406,7 +406,7 @@
           <div class="page-head st-head">
             <div>
               <h1>听歌统计</h1>
-              <div class="page-sub" id="statsSub">每一次播放都算数，这里记录你的音乐足迹。</div>
+              <div class="page-sub" id="statsSub">按时间范围统计播放次数与时长。</div>
             </div>
             <div class="page-actions">
               <div class="segmented stats-range" id="statsRange" role="group" aria-label="统计范围">
@@ -1029,15 +1029,15 @@
                 <div class="set-group set-group-superperf">
                   <div class="set-row">
                     <div class="set-grow">
-                      <div class="set-title">智能资源调度 <span class="set-state" id="setSmartResourceState">已开启</span></div>
-                      <div class="set-desc">实时判断 CPU 与内存压力，分档收紧后台并发与线程预算；内存偏高时自动释放缓存并回收工作集。启动时即收窄线程池，重启后生效。</div>
+                      <div class="set-title">资源调度 <span class="set-state" id="setSmartResourceState">已开启</span></div>
+                      <div class="set-desc">按 CPU 与内存占用调整后台并发和缓存，重启后生效。</div>
                     </div>
-                    <button class="switch" id="setSmartResource" role="switch" aria-checked="true" title="开启 / 关闭智能资源调度"><span class="switch-knob"></span></button>
+                    <button class="switch" id="setSmartResource" role="switch" aria-checked="true" title="开启 / 关闭资源调度"><span class="switch-knob"></span></button>
                   </div>
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">超级性能模式 <span class="set-state" id="setSuperPerfState">已关闭</span></div>
-                      <div class="set-desc">前台保持极低 CPU 与内存占用：关闭模糊、折射、阴影和动效，停用预取与多余缓存；重启后进一步关闭硬件加速。</div>
+                      <div class="set-desc">关闭模糊、阴影与动效，停用多余缓存；重启后生效。</div>
                     </div>
                     <button class="switch" id="setSuperPerf" role="switch" aria-checked="false" title="开启 / 关闭超级性能模式"><span class="switch-knob"></span></button>
                   </div>
@@ -1105,7 +1105,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">更新内容</div>
-                      <div class="set-desc">v5.59.3：「我的歌」改为多列歌单首页，支持新建、重命名、删除本地自建歌单，并可多选加入或移出歌曲；修复左侧栏收纳时时间插件错乱与悬停抽搐；设置中可保存并一键套用主题配色与桌面歌词配色。v5.59.2：「我的歌」改为单页歌单排列，平台「我的音乐」只保留平台歌单，设置精简并更名「后台与性能」。</div>
+                      <div class="set-desc">v5.68：悬浮组件沉浸式改为与卡片统一排版；安装程序支持选择安装硬盘；整理安装目录与运行时结构；优化占用并精简界面文案。</div>
                     </div>
                   </div>
                   <div class="set-row about-repo-row">
