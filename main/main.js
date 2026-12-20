@@ -8,7 +8,7 @@ const os = require('node:os');
 const { spawn } = require('node:child_process');
 
 const { StreamServer } = require('./stream-server');
-const { Store, normalizeSettings, DEFAULTS } = require('./store');
+const { Store, normalizeSettings, DEFAULTS, normalizeLocalPlaylists } = require('./store');
 const { DownloadManager } = require('./downloader');
 const { providers } = require('./providers');
 const { AudioHost } = require('./audio-host');
@@ -2322,9 +2322,17 @@ function registerIpc() {
   h('db:get', () => ok({
     settings: store.get('settings'),
     favorites: store.get('favorites') || [],
+    localPlaylists: normalizeLocalPlaylists(store.get('localPlaylists') || []),
     recent: store.get('recent') || [],
     history: store.get('history') || [],
   }));
+
+  // v5.59.3：本地自建歌单保存（整表校验后落盘，返回归一化结果供渲染层同步）
+  h('db:localPlaylistsSave', (_e, list) => {
+    const localPlaylists = normalizeLocalPlaylists(list);
+    store.set('localPlaylists', localPlaylists);
+    return ok({ localPlaylists });
+  });
 
   /* v5.36：历史听歌（带来源：来自哪个歌单 / 每日推荐 / 搜索等），最新在前，最多保留 settings.historyMax 条 */
   h('db:historyAdd', (_e, entry) => {

@@ -75,6 +75,8 @@ contextBridge.exposeInMainWorld('sona', {
   db: {
     get: () => invoke('db:get'),
     favToggle: (song) => invoke('db:favToggle', song),
+    // v5.59.3：本地自建歌单（我的歌多列歌单）
+    localPlaylistsSave: (list) => invoke('db:localPlaylistsSave', list),
     recentAdd: (song) => invoke('db:recentAdd', song),
     recentClear: () => invoke('db:recentClear'),
     recentSearchAdd: (keyword) => invoke('db:recentSearchAdd', keyword),

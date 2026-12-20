@@ -63,6 +63,61 @@ function normalizeNavHidden(raw) {
   return NAV_ITEM_KEYS.filter((k) => set.has(k));
 }
 
+/* v5.59.3：本地自建歌单（与软件收藏「我的歌」并列显示在我的歌多列歌单里） */
+function normalizeLocalPlaylists(raw) {
+  const out = [];
+  const seen = new Set();
+  for (const p of Array.isArray(raw) ? raw : []) {
+    if (!p || typeof p !== 'object') continue;
+    const id = String(p.id || '');
+    if (!/^lp_[a-zA-Z0-9_-]{4,32}$/.test(id) || seen.has(id)) continue;
+    const clean = (v, n) => String(v == null ? '' : v).replace(/[\r\n<>]/g, '').trim().slice(0, n);
+    const name = clean(p.name, 40) || '未命名歌单';
+    const desc = clean(p.desc, 160);
+    const songs = [];
+    const su = new Set();
+    for (const s of Array.isArray(p.songs) ? p.songs : []) {
+      if (!s || typeof s !== 'object' || !s.uid || !s.title) continue;
+      const uid = String(s.uid);
+      if (su.has(uid)) continue;
+      su.add(uid);
+      songs.push(s);
+      if (songs.length >= 5000) break;
+    }
+    const created = Number(p.createdAt) || Date.now();
+    const updated = Number(p.updatedAt) || created;
+    out.push({ id, name, desc, songs, createdAt: Math.round(created), updatedAt: Math.round(updated) });
+    seen.add(id);
+    if (out.length >= 80) break;
+  }
+  return out;
+}
+
+function normalizeSavedColors(raw, mode) {
+  const HEX = /^#[0-9a-fA-F]{6}$/;
+  const out = [];
+  const seen = new Set();
+  for (const c of Array.isArray(raw) ? raw : []) {
+    if (!c || typeof c !== 'object') continue;
+    const id = String(c.id || '');
+    if (!/^[a-zA-Z0-9_-]{3,40}$/.test(id) || seen.has(id)) continue;
+    const name = String(c.name == null ? '' : c.name).replace(/[\r\n<>]/g, '').trim().slice(0, 24) || '我的配色';
+    if (mode === 'theme') {
+      const p = String(c.primary || '').trim();
+      const s = String(c.secondary || '').trim();
+      if (!HEX.test(p) || !HEX.test(s)) continue;
+      out.push({ id, name, primary: p.toLowerCase(), secondary: s.toLowerCase() });
+    } else {
+      const col = String(c.color || '').trim();
+      if (!HEX.test(col)) continue;
+      out.push({ id, name, color: col.toLowerCase() });
+    }
+    seen.add(id);
+    if (out.length >= 24) break;
+  }
+  return out;
+}
+
 const DEFAULTS = {
   settings: {
     theme: 'dark',
@@ -143,8 +198,13 @@ const DEFAULTS = {
     npFocusLayout: 'classic',
     // v5.59：超级性能模式（低 CPU / 低内存，重启后关闭硬件加速）
     superPerf: false,
+    // v5.59.3：保存的配色（主题主副色 / 歌词自定义色）
+    savedThemeColors: [],
+    savedLyricColors: [],
   },
   favorites: [],
+  // v5.59.3：本地自建歌单 [{ id, name, desc, songs, createdAt, updatedAt }]
+  localPlaylists: [],
   recent: [],
   // v5.36：历史听歌 [{ uid, song, at, src:{ type, id, name, platform } }]，最新在前
   history: [],
@@ -320,6 +380,9 @@ function normalizeSettings(raw, base) {
     };
     out.accentPrimary = hex(out.accentPrimary, '#fa2d48');
     out.accentSecondary = hex(out.accentSecondary, '#ff5f73');
+    // v5.59.3：已保存的主题配色 / 歌词配色（非法条目忽略，最多各 24 组）
+    out.savedThemeColors = normalizeSavedColors(out.savedThemeColors, 'theme');
+    out.savedLyricColors = normalizeSavedColors(out.savedLyricColors, 'lyric');
   }
   // v5.36：热补丁更新清单地址（http/https 清单 URL，或 GitHub 仓库简写 owner/repo）
   {
@@ -356,6 +419,7 @@ class Store {
         ...DEFAULTS,
         ...raw,
         settings: normalizeSettings(raw.settings, DEFAULTS.settings),
+        localPlaylists: normalizeLocalPlaylists(raw.localPlaylists),
         accounts: raw.accounts && typeof raw.accounts === 'object' ? raw.accounts : {},
       };
     } catch {
@@ -388,4 +452,4 @@ class Store {
   }
 }
 
-module.exports = { Store, normalizeSettings, DEFAULTS, normalizeQualityMap, NAV_ITEM_KEYS };
+module.exports = { Store, normalizeSettings, DEFAULTS, normalizeQualityMap, NAV_ITEM_KEYS, normalizeLocalPlaylists };

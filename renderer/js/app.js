@@ -125,6 +125,10 @@
     plPreviewPending: new Set(),
     songIndex: new Map(),
     favorites: [],
+    // v5.59.3：本地自建歌单与「我的歌」多列歌单视图状态
+    localPlaylists: [],
+    favDetailId: '',
+    favView: 'grid',
     platformLikes: { netease: new Map(), qq: new Map(), kugou: new Map(), bilibili: new Map(), qishui: new Map(), youtube: new Map(), spotify: new Map(), apple: new Map() },
     likeBusy: new Set(),
     waveReady: false,
@@ -192,6 +196,9 @@
       // v5.33：主题色（主色 / 副色）
       accentPrimary: '#fa2d48',
       accentSecondary: '#ff5f73',
+      // v5.59.3：保存的主题配色 / 歌词配色
+      savedThemeColors: [],
+      savedLyricColors: [],
       // v5.38：主题风格（glass 默认液态玻璃，其余由主题插件注册）
       themeStyle: 'glass',
       // v5.52：本机身份（一起听昵称与在线发现 id）与历史一起听好友
@@ -924,6 +931,7 @@
     if (sh) sh.textContent = c.secondary.toUpperCase();
     const st = $('#setAccentState');
     if (st) st.textContent = preset ? preset.name : '自定义';
+    renderSavedThemeColors();
   }
   let accentSaveTimer = 0;
   function commitAccent(primary, secondary, opts = {}) {
@@ -956,6 +964,130 @@
     const cur = accentColors();
     if (cur.primary === ACCENT_DEFAULT.primary && cur.secondary === ACCENT_DEFAULT.secondary) return;
     commitAccent(ACCENT_DEFAULT.primary, ACCENT_DEFAULT.secondary, { immediate: true, toast: '已恢复默认主题色「绯红」' });
+  }
+
+  /* ------------------------------------------------------------------ v5.59.3：保存 / 一键套用配色 */
+  function newSavedColorId(prefix) {
+    return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  }
+  function savedColorList(key) {
+    const list = state.settings && Array.isArray(state.settings[key]) ? state.settings[key] : [];
+    return list.filter((it) => it && it.id && it.name);
+  }
+  function renderSavedThemeColors() {
+    const box = $('#setSavedThemeColors');
+    if (!box) return;
+    const list = savedColorList('savedThemeColors');
+    if (!list.length) {
+      box.innerHTML = '<div class="color-save-empty">还没有保存的主题配色，调好上面的主色与副色后点「保存当前配色」。</div>';
+      return;
+    }
+    const cur = accentColors();
+    box.innerHTML = list.map((it) => {
+      const on = cur.primary === it.primary && cur.secondary === it.secondary;
+      return `<div class="color-chip${on ? ' is-active' : ''}" role="button" tabindex="0" data-saved-theme="${U.esc(it.id)}" title="套用「${U.esc(it.name)}」">
+        <span class="color-chip-sw"><i style="background:${U.esc(it.primary)}"></i><i style="background:${U.esc(it.secondary)}"></i></span>
+        <span class="color-chip-name">${U.esc(it.name)}</span>
+        ${on ? '<span class="color-chip-on">当前</span>' : ''}
+        <button class="color-chip-x" type="button" data-del-theme-color="${U.esc(it.id)}" title="删除这个配色">${icon('close')}</button>
+      </div>`;
+    }).join('');
+  }
+  function renderSavedLyricColors() {
+    const box = $('#setSavedLyricColors');
+    if (!box) return;
+    const list = savedColorList('savedLyricColors');
+    if (!list.length) {
+      box.innerHTML = '<div class="color-save-empty">还没有保存的歌词配色，切到「自定义」调好颜色后点「保存当前歌词色」。</div>';
+      return;
+    }
+    const mode = dlColorMode();
+    const col = dlColorValue();
+    box.innerHTML = list.map((it) => {
+      const on = mode === 'custom' && col === it.color;
+      return `<div class="color-chip${on ? ' is-active' : ''}" role="button" tabindex="0" data-saved-lyric="${U.esc(it.id)}" title="套用「${U.esc(it.name)}」">
+        <span class="color-chip-sw is-one"><i style="background:${U.esc(it.color)}"></i></span>
+        <span class="color-chip-name">${U.esc(it.name)}</span>
+        ${on ? '<span class="color-chip-on">当前</span>' : ''}
+        <button class="color-chip-x" type="button" data-del-lyric-color="${U.esc(it.id)}" title="删除这个配色">${icon('close')}</button>
+      </div>`;
+    }).join('');
+  }
+  function openSaveThemeColorDialog() {
+    const c = accentColors();
+    const list = savedColorList('savedThemeColors');
+    const dup = list.find((it) => it.primary === c.primary && it.secondary === c.secondary);
+    if (dup) { toast(`当前配色已经保存为「${dup.name}」`, 'info', null, 2000); return; }
+    if (list.length >= 24) { toast('最多保存 24 组主题配色，请先删除不用的配色', 'info', null, 2400); return; }
+    const defName = `我的配色 ${list.length + 1}`;
+    openPromptDialog({
+      title: '保存主题配色', icon: 'palette',
+      desc: `保存当前主色 ${c.primary.toUpperCase()} 与副色 ${c.secondary.toUpperCase()}，之后在设置里点一下色卡就能套用。`,
+      label: '配色名称', value: defName, maxLength: 24, placeholder: '例如：晚霞 / 薄荷夏日',
+      confirmText: '保存配色', emptyTip: '请给这套配色起个名字',
+      onSubmit: (name) => {
+        const item = { id: newSavedColorId('tc_'), name: String(name).trim().slice(0, 24) || defName, primary: c.primary, secondary: c.secondary };
+        const next = [...savedColorList('savedThemeColors'), item].slice(0, 24);
+        state.settings.savedThemeColors = next;
+        renderSavedThemeColors();
+        persistSettings({ savedThemeColors: next }).then(() => renderSavedThemeColors()).catch(() => {});
+        toast(`已保存主题配色「${item.name}」`, 'ok', null, 2000);
+      },
+    });
+  }
+  function applySavedThemeColor(id) {
+    const it = savedColorList('savedThemeColors').find((x) => x.id === id);
+    if (!it) return;
+    commitAccent(it.primary, it.secondary, { immediate: true, toast: `已套用主题配色「${it.name}」` });
+  }
+  function deleteSavedThemeColor(id) {
+    const it = savedColorList('savedThemeColors').find((x) => x.id === id);
+    const next = savedColorList('savedThemeColors').filter((x) => x.id !== id);
+    state.settings.savedThemeColors = next;
+    renderSavedThemeColors();
+    persistSettings({ savedThemeColors: next }).then(() => renderSavedThemeColors()).catch(() => {});
+    toast(it ? `已删除主题配色「${it.name}」` : '已删除保存的配色', 'ok', null, 1800);
+  }
+  function openSaveLyricColorDialog() {
+    if (dlColorMode() !== 'custom') {
+      toast('请先切到「自定义」并调好歌词颜色，再保存', 'info', null, 2400);
+      return;
+    }
+    const col = dlColorValue();
+    const list = savedColorList('savedLyricColors');
+    const dup = list.find((it) => it.color === col);
+    if (dup) { toast(`当前歌词颜色已经保存为「${dup.name}」`, 'info', null, 2000); return; }
+    if (list.length >= 24) { toast('最多保存 24 组歌词配色，请先删除不用的配色', 'info', null, 2400); return; }
+    const defName = `歌词色 ${list.length + 1}`;
+    openPromptDialog({
+      title: '保存歌词配色', icon: 'palette',
+      desc: `保存当前歌词颜色 ${col.toUpperCase()}，之后在设置里点一下色卡就能恢复到桌面歌词。`,
+      label: '配色名称', value: defName, maxLength: 24, placeholder: '例如：奶油白 / 薄荷绿',
+      confirmText: '保存歌词色', emptyTip: '请给这个歌词颜色起个名字',
+      onSubmit: (name) => {
+        const item = { id: newSavedColorId('lc_'), name: String(name).trim().slice(0, 24) || defName, color: col };
+        const next = [...savedColorList('savedLyricColors'), item].slice(0, 24);
+        state.settings.savedLyricColors = next;
+        renderSavedLyricColors();
+        persistSettings({ savedLyricColors: next }).then(() => renderSavedLyricColors()).catch(() => {});
+        toast(`已保存歌词配色「${item.name}」`, 'ok', null, 2000);
+      },
+    });
+  }
+  function applySavedLyricColor(id) {
+    const it = savedColorList('savedLyricColors').find((x) => x.id === id);
+    if (!it) return;
+    setDlColor('custom', it.color);
+    renderSavedLyricColors();
+    toast(`已套用歌词配色「${it.name}」`, 'ok', null, 2000);
+  }
+  function deleteSavedLyricColor(id) {
+    const it = savedColorList('savedLyricColors').find((x) => x.id === id);
+    const next = savedColorList('savedLyricColors').filter((x) => x.id !== id);
+    state.settings.savedLyricColors = next;
+    renderSavedLyricColors();
+    persistSettings({ savedLyricColors: next }).then(() => renderSavedLyricColors()).catch(() => {});
+    toast(it ? `已删除歌词配色「${it.name}」` : '已删除保存的配色', 'ok', null, 1800);
   }
 
   /* ------------------------------------------------------------------ Toast / 菜单 */
@@ -1448,6 +1580,7 @@
         }
         routeTo('mymusic');
       } else {
+        if (route === 'favorites') state.favDetailId = '';
         routeTo(route);
       }
     });
@@ -2894,6 +3027,7 @@
       if (src === 'library') el.__songs = state.library.map((e) => e.song);
       else if (src === 'local') el.__songs = localFilteredSongs();
       else if (src === 'favorites') el.__songs = state.favorites;
+      else if (src === 'localpl') el.__songs = currentFavDetailSongs();
       else if (src === 'history' || src === 'history-filtered') el.__songs = historyFilteredSongs();
       else if (src === 'playlist') el.__songs = playlistViewSongs(state.playlist);
       else if (state.customSongs.has(src)) el.__songs = state.customSongs.get(src) || [];
@@ -2911,11 +3045,13 @@
     if (src === 'library') return 'library';
     if (src === 'local') return 'local';
     if (src === 'favorites') return 'favorites';
+    if (src === 'localpl') return 'localpl';
     if (src === 'history' || src === 'history-filtered') return 'history';
     if (src === 'playlist') return 'playlist';
     return '';
   }
   function msLabelFor(key) {
+    if (key === 'localpl') return currentFavDetailName() || '我的歌单';
     return { library: '已下载', local: '本地音乐', favorites: '我的歌', history: '历史听歌', playlist: '歌单' }[key] || '当前列表';
   }
   function msEnter(key, listEl) {
@@ -2959,6 +3095,7 @@
       return [];
     }
     if (src === 'favorites') return uniq(state.favorites || []);
+    if (src === 'localpl') return uniq(currentFavDetailSongs());
     if (src === 'history' || src === 'history-filtered') { try { return uniq(historyFilteredSongs()); } catch { return []; } }
     if (src === 'library') {
       return uniq((state.library || []).filter((s) => s && (!(s.taskId) || (state.tasks || []).some((t) => t.id === s.taskId && t.status === 'done'))));
@@ -3064,7 +3201,7 @@
     const rm = $('#msRemove');
     if (rm) {
       const key = state.ms.src;
-      const can = key === 'favorites' || key === 'library' || key === 'local' || key === 'history' || key === 'playlist';
+      const can = key === 'favorites' || key === 'localpl' || key === 'library' || key === 'local' || key === 'history' || key === 'playlist';
       rm.hidden = !can;
     }
   }
@@ -3132,6 +3269,11 @@
       if (state.route === 'favorites') renderFavorites();
       toast(`已从「我的歌」移除 ${songs.length} 首`, 'ok', null, 2200);
       msExit();
+    } else if (key === 'localpl') {
+      // v5.59.3：从当前自建歌单移除所选歌曲（仅移出歌单，不影响收藏与平台）
+      const id = state.favDetailId;
+      const n = await removeSongsFromLocalPlaylist(id, songs.map((s) => s.uid));
+      if (n) msExit();
     } else if (key === 'library') {
       for (const s of songs) {
         try { await api.library.remove(s.uid, false); } catch { /* ignore */ }
@@ -4460,7 +4602,12 @@
       if (pl.kind === 'artist') return { type: 'artist', id: `${platform}:${pl.id}`, name: `歌手 ${name}`, platform };
       return { type: 'playlist', id: `${platform}:${pl.id}`, name, platform };
     }
-    if (route === 'favorites') return { type: 'favorites', id: 'favorites', name: '我的歌', platform: '' };
+    if (route === 'favorites') {
+      if (state.favDetailId && state.favDetailId !== '__favorites__') {
+        return { type: 'playlist', id: `local:${state.favDetailId}`, name: currentFavDetailName() || '我的歌单', platform: '' };
+      }
+      return { type: 'favorites', id: 'favorites', name: '我的歌', platform: '' };
+    }
     if (route === 'library') return { type: 'library', id: 'library', name: '已下载', platform: '' };
     if (route === 'local') return { type: 'local', id: 'local', name: '本地音乐', platform: 'local' };
     if (route === 'history') return { type: 'history', id: 'history', name: '历史听歌', platform: '' };
@@ -6693,40 +6840,426 @@
     });
   }
 
+  /* ------------------------------------------------------------------ v5.59.3：我的歌（多列歌单）+ 本地自建歌单 */
+  function localPlayObj(id) {
+    return (state.localPlaylists || []).find((p) => p && p.id === id) || null;
+  }
+  function favDetailIsFav() {
+    return state.favDetailId === '__favorites__';
+  }
+  function favDetailIsCustom() {
+    return !!(state.favDetailId && state.favDetailId !== '__favorites__');
+  }
+  function currentFavDetailSongs() {
+    if (favDetailIsFav()) return state.favorites || [];
+    const pl = localPlayObj(state.favDetailId);
+    return pl && Array.isArray(pl.songs) ? pl.songs : [];
+  }
+  function currentFavDetailName() {
+    if (favDetailIsFav()) return '我的歌';
+    const pl = localPlayObj(state.favDetailId);
+    return pl ? pl.name : '我的歌';
+  }
+  function firstSongCover(songs) {
+    for (const s of songs || []) {
+      const c = s && s.cover;
+      if (c && typeof c === 'string' && !/placeholder/i.test(c)) return c;
+    }
+    return '';
+  }
+  function localPlaylistCards() {
+    const favSongs = state.favorites || [];
+    const favCover = firstSongCover(favSongs);
+    const fav = {
+      id: '__favorites__', platform: 'local', local: true, localFav: true,
+      name: '我的歌', count: favSongs.length, cover: favCover, songs: favSongs,
+    };
+    const mine = (state.localPlaylists || []).map((p) => ({
+      ...p, platform: 'local', local: true, mine: true,
+      count: Array.isArray(p.songs) ? p.songs.length : 0,
+      cover: firstSongCover(p.songs),
+    }));
+    return [fav, ...mine];
+  }
+  function newLocalPlId() {
+    return 'lp_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+  let localPlSaveChain = Promise.resolve();
+  function persistLocalPlaylists() {
+    const snapshot = JSON.parse(JSON.stringify(state.localPlaylists || []));
+    localPlSaveChain = localPlSaveChain.then(async () => {
+      try {
+        if (!api || !api.db || typeof api.db.localPlaylistsSave !== 'function') return null;
+        const r = await api.db.localPlaylistsSave(snapshot);
+        if (r && r.ok && Array.isArray(r.localPlaylists)) {
+          // 只在不影响当前操作的情况下同步归一化后的数据
+          state.localPlaylists = r.localPlaylists;
+        }
+        return r;
+      } catch (e) { return null; }
+    });
+    return localPlSaveChain;
+  }
+  async function createLocalPlaylist(name, desc, songsToAdd) {
+    const cleanName = String(name == null ? '' : name).replace(/[\r\n]/g, ' ').trim().slice(0, 40);
+    if (!cleanName) { toast('请填写歌单名称', 'info', null, 1800); return null; }
+    const now = Date.now();
+    const pl = { id: newLocalPlId(), name: cleanName, desc: String(desc || '').replace(/[\r\n]/g, ' ').trim().slice(0, 160), songs: [], createdAt: now, updatedAt: now };
+    const have = new Set();
+    let added = 0;
+    for (const s of songsToAdd || []) {
+      if (!s || !s.uid || !s.title || have.has(s.uid)) continue;
+      have.add(s.uid);
+      pl.songs.push({ ...cleanSong(s), addedAt: now });
+      added++;
+    }
+    state.localPlaylists = [...(state.localPlaylists || []), pl];
+    await persistLocalPlaylists();
+    toast(added ? `已新建「${pl.name}」并加入 ${added} 首歌曲` : `已新建歌单「${pl.name}」`, 'ok', null, 2200);
+    if (state.route === 'favorites') renderFavorites();
+    return pl;
+  }
+  async function updateLocalPlaylist(id, patch) {
+    const pl = localPlayObj(id);
+    if (!pl) return null;
+    if (patch.name !== undefined) {
+      const name = String(patch.name || '').replace(/[\r\n]/g, ' ').trim().slice(0, 40);
+      if (!name) { toast('歌单名称不能为空', 'info', null, 1800); return null; }
+      pl.name = name;
+    }
+    if (patch.desc !== undefined) pl.desc = String(patch.desc || '').replace(/[\r\n]/g, ' ').trim().slice(0, 160);
+    pl.updatedAt = Date.now();
+    state.localPlaylists = [...state.localPlaylists];
+    await persistLocalPlaylists();
+    if (state.route === 'favorites') renderFavorites();
+    return pl;
+  }
+  async function deleteLocalPlaylist(id) {
+    const pl = localPlayObj(id);
+    if (!pl) return;
+    state.localPlaylists = (state.localPlaylists || []).filter((p) => p.id !== id);
+    if (state.favDetailId === id) state.favDetailId = '';
+    if (msActive()) msExit();
+    await persistLocalPlaylists();
+    toast(`已删除歌单「${pl.name}」`, 'ok', null, 2000);
+    if (state.route === 'favorites') renderFavorites();
+  }
+  async function addSongsToLocalPlaylist(id, songs) {
+    const pl = localPlayObj(id);
+    if (!pl) return 0;
+    const have = new Set((pl.songs || []).map((s) => String(s.uid)));
+    const now = Date.now();
+    const next = [...(pl.songs || [])];
+    let added = 0;
+    for (const s of songs || []) {
+      if (!s || !s.uid || !s.title || have.has(String(s.uid))) continue;
+      have.add(String(s.uid));
+      next.push({ ...cleanSong(s), addedAt: now });
+      added++;
+      if (next.length >= 5000) break;
+    }
+    if (!added) {
+      toast(`所选歌曲都已经在「${pl.name}」里了`, 'info', null, 2000);
+      return 0;
+    }
+    pl.songs = next;
+    pl.updatedAt = now;
+    state.localPlaylists = [...state.localPlaylists];
+    await persistLocalPlaylists();
+    toast(`已把 ${added} 首歌加入「${pl.name}」`, 'ok', null, 2200);
+    if (state.route === 'favorites' && state.favDetailId === id) renderFavorites();
+    return added;
+  }
+  async function removeSongsFromLocalPlaylist(id, uids) {
+    const pl = localPlayObj(id);
+    if (!pl) return 0;
+    const set = new Set((uids || []).map((u) => String(u)));
+    const before = (pl.songs || []).length;
+    pl.songs = (pl.songs || []).filter((s) => !set.has(String(s.uid)));
+    const removed = before - pl.songs.length;
+    if (!removed) return 0;
+    pl.updatedAt = Date.now();
+    state.localPlaylists = [...state.localPlaylists];
+    await persistLocalPlaylists();
+    toast(`已从「${pl.name}」移除 ${removed} 首歌`, 'ok', null, 2000);
+    if (state.route === 'favorites') renderFavorites();
+    return removed;
+  }
+  function openFavDetail(id) {
+    state.favDetailId = id || '__favorites__';
+    if (msActive()) msExit();
+    const view = $('#view-favorites');
+    if (view) view.scrollTop = 0;
+    renderFavorites();
+  }
+  function closeFavDetail() {
+    state.favDetailId = '';
+    if (msActive()) msExit();
+    const view = $('#view-favorites');
+    if (view) view.scrollTop = 0;
+    renderFavorites();
+  }
+
+  /* v5.59.3：通用弹窗（新建 / 重命名歌单、加入歌单、删除确认、命名保存配色） */
+  function lpLayerOpen() {
+    const layer = $('#lpLayer');
+    if (!layer) return null;
+    layer.classList.add('open');
+    layer.setAttribute('aria-hidden', 'false');
+    return layer;
+  }
+  function closeLpDialog() {
+    const layer = $('#lpLayer');
+    if (!layer) return;
+    layer.classList.remove('open');
+    layer.setAttribute('aria-hidden', 'true');
+    const body = $('#lpBody');
+    if (body) body.innerHTML = '';
+  }
+  function lpSetHeader(title, iconName) {
+    const t = $('#lpTitle');
+    if (t) t.textContent = title || '';
+    const ic = $('#lpIcon');
+    if (ic) ic.innerHTML = icon(iconName || 'plus');
+  }
+  function openPromptDialog(opts) {
+    const body = $('#lpBody');
+    if (!body) return;
+    lpSetHeader(opts.title || '保存配色', opts.icon || 'palette');
+    body.innerHTML = `<div class="lp-form">
+      ${opts.desc ? `<p class="tg-lead">${U.esc(opts.desc)}</p>` : ''}
+      <label class="lp-field" for="lpTextInput"><span>${U.esc(opts.label || '名称')}</span>
+        <input class="lp-input" id="lpTextInput" type="text" maxlength="${Number(opts.maxLength) || 24}" placeholder="${U.esc(opts.placeholder || '')}" autocomplete="off" spellcheck="false" value="${U.esc(opts.value || '')}">
+      </label>
+      ${opts.note ? `<div class="lp-note">${U.esc(opts.note)}</div>` : ''}
+      <div class="lp-actions">
+        <button class="btn" id="lpCancel" type="button">取消</button>
+        <button class="btn btn-accent" id="lpConfirm" type="button">${U.esc(opts.confirmText || '保存')}</button>
+      </div>
+    </div>`;
+    const inp = $('#lpTextInput');
+    const submit = () => {
+      const v = String(inp.value || '').trim();
+      if (!v) {
+        inp.classList.add('is-invalid');
+        inp.focus();
+        toast(opts.emptyTip || '请先填写内容', 'info', null, 1800);
+        return;
+      }
+      const cb = opts.onSubmit;
+      closeLpDialog();
+      try { if (cb) cb(v); } catch (e) { console.error(e); }
+    };
+    const cancel = $('#lpCancel');
+    if (cancel) cancel.onclick = closeLpDialog;
+    const ok = $('#lpConfirm');
+    if (ok) ok.onclick = submit;
+    if (inp) {
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+      inp.addEventListener('input', () => inp.classList.remove('is-invalid'));
+    }
+    lpLayerOpen();
+    setTimeout(() => { try { if (inp) { inp.focus(); inp.select(); } } catch { /* ignore */ } }, 60);
+  }
+  function openConfirmDialog(opts) {
+    const body = $('#lpBody');
+    if (!body) return;
+    lpSetHeader(opts.title || '请确认', opts.icon || 'trash');
+    body.innerHTML = `<div class="lp-form">
+      <p class="tg-lead">${U.esc(opts.desc || '')}</p>
+      <div class="lp-actions">
+        <button class="btn" id="lpCancel" type="button">${U.esc(opts.cancelText || '取消')}</button>
+        <button class="btn lp-danger" id="lpConfirm" type="button">${U.esc(opts.confirmText || '删除')}</button>
+      </div>
+    </div>`;
+    const cancel = $('#lpCancel');
+    if (cancel) cancel.onclick = closeLpDialog;
+    const ok = $('#lpConfirm');
+    if (ok) ok.onclick = () => { const cb = opts.onConfirm; closeLpDialog(); try { if (cb) cb(); } catch (e) { console.error(e); } };
+    lpLayerOpen();
+    setTimeout(() => { try { if (ok) ok.focus(); } catch { /* ignore */ } }, 60);
+  }
+  function openPlaylistEditor(opts = {}) {
+    const body = $('#lpBody');
+    if (!body) return;
+    const editing = !!opts.pl;
+    const pl = opts.pl || null;
+    const adding = Array.isArray(opts.songsToAdd) ? opts.songsToAdd : null;
+    lpSetHeader(editing ? '编辑歌单' : '新建歌单', editing ? 'edit' : 'plus');
+    body.innerHTML = `<div class="lp-form">
+      <p class="tg-lead">${editing
+        ? '修改歌单名称和简介，里面的歌曲不会受影响。'
+        : (adding && adding.length ? `新建一个空白歌单，并把所选的 ${adding.length} 首歌一起放进去。` : '给新歌单起个名字，创建后可以在歌曲的「更多」菜单或多选栏里添加歌曲。')}</p>
+      <label class="lp-field" for="lpPlName"><span>歌单名称</span>
+        <input class="lp-input" id="lpPlName" type="text" maxlength="40" placeholder="例如：深夜循环 / 通勤歌单" autocomplete="off" spellcheck="false" value="${U.esc(pl ? pl.name : '')}">
+      </label>
+      <label class="lp-field" for="lpPlDesc"><span>简介 <em>可选</em></span>
+        <input class="lp-input" id="lpPlDesc" type="text" maxlength="160" placeholder="写一句这个歌单的心情或场景" autocomplete="off" spellcheck="false" value="${U.esc(pl ? (pl.desc || '') : '')}">
+      </label>
+      <div class="lp-actions">
+        <button class="btn" id="lpCancel" type="button">取消</button>
+        <button class="btn btn-accent" id="lpConfirm" type="button">${editing ? '保存修改' : '创建歌单'}</button>
+      </div>
+    </div>`;
+    const nameInp = $('#lpPlName');
+    const descInp = $('#lpPlDesc');
+    const submit = () => {
+      const name = String(nameInp.value || '').replace(/[\r\n]/g, ' ').trim();
+      if (!name) {
+        nameInp.classList.add('is-invalid');
+        nameInp.focus();
+        toast('请先给歌单起个名字', 'info', null, 1800);
+        return;
+      }
+      const desc = String(descInp.value || '').replace(/[\r\n]/g, ' ').trim();
+      closeLpDialog();
+      if (editing) updateLocalPlaylist(pl.id, { name, desc });
+      else createLocalPlaylist(name, desc, opts.songsToAdd || []);
+    };
+    const cancel = $('#lpCancel');
+    if (cancel) cancel.onclick = closeLpDialog;
+    const ok = $('#lpConfirm');
+    if (ok) ok.onclick = submit;
+    if (nameInp) {
+      nameInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+      nameInp.addEventListener('input', () => nameInp.classList.remove('is-invalid'));
+    }
+    if (descInp) descInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+    lpLayerOpen();
+    setTimeout(() => { try { if (nameInp) { nameInp.focus(); nameInp.select(); } } catch { /* ignore */ } }, 60);
+  }
+  function openAddToPlaylistDialog(songs) {
+    const list = (songs || []).filter((s) => s && s.uid && s.title);
+    if (!list.length) { toast('请先选择要加入歌单的歌曲', 'info', null, 1800); return; }
+    const body = $('#lpBody');
+    if (!body) return;
+    const pls = state.localPlaylists || [];
+    lpSetHeader(list.length === 1 ? '加入歌单' : `加入歌单（${list.length} 首）`, 'list');
+    body.innerHTML = `<div class="lp-form">
+      <p class="tg-lead">${list.length === 1 ? `把「${U.esc(list[0].title)}」加入哪个歌单？` : `把所选的 ${list.length} 首歌一起加入哪个歌单？`}</p>
+      <div class="lp-pick-list">
+        <button class="lp-pick lp-pick-new" type="button" data-lp-pick="__new__"><span class="lp-pick-ic">${icon('plus')}</span><span class="lp-pick-tx"><b>新建歌单</b><i>创建一个新歌单并立刻加入所选歌曲</i></span></button>
+        ${pls.length ? pls.map((p) => {
+          const have = new Set((p.songs || []).map((s) => String(s.uid)));
+          const dup = list.filter((s) => have.has(String(s.uid))).length;
+          const allDup = dup === list.length;
+          return `<button class="lp-pick${allDup ? ' is-dup' : ''}" type="button" data-lp-pick="${U.esc(p.id)}">
+            <span class="lp-pick-ic">${icon('list')}</span>
+            <span class="lp-pick-tx"><b>${U.esc(p.name)}</b><i>${(p.songs || []).length} 首${dup ? ` · 其中 ${dup} 首已在歌单` : ''}</i></span>
+          </button>`;
+        }).join('') : `<div class="lp-empty">还没有自建歌单，点上面的「新建歌单」创建一个。</div>`}
+      </div>
+      <div class="lp-actions"><button class="btn" id="lpCancel" type="button">取消</button></div>
+    </div>`;
+    body.querySelectorAll('[data-lp-pick]').forEach((b) => {
+      b.onclick = () => {
+        const id = b.dataset.lpPick;
+        closeLpDialog();
+        if (id === '__new__') openPlaylistEditor({ songsToAdd: list });
+        else addSongsToLocalPlaylist(id, list);
+      };
+    });
+    const cancel = $('#lpCancel');
+    if (cancel) cancel.onclick = closeLpDialog;
+    lpLayerOpen();
+  }
+
   function renderFavorites() {
     if (bgState.active && bgState.lowMemory) return;
-    const box = $('#favList');
-    const songs = state.favorites;
-    rememberSongs(songs);
-    const favTitle = document.querySelector('#view-favorites h1');
-    if (favTitle) favTitle.textContent = '我的歌';
-    const durText = totalDurationText(songs);
-    const metaEl = $('#favMeta');
-    if (metaEl) metaEl.textContent = songs.length ? `${songs.length} 首歌曲${durText ? ' · ' + durText : ''} · 三态心形自动同步` : '还没有收藏歌曲 · 三态心形自动同步';
-    $('#favPlayAll').disabled = !songs.length;
-    const shuffleBtn = $('#favShufflePlay');
-    if (shuffleBtn) shuffleBtn.disabled = !songs.length;
-    // v5.59.2：我的歌首页复用平台歌单详情的 hero 布局（大封面 + 标题 / 信息 / 操作区 + 歌曲列表）
+    const head = $('#favIndexHead');
+    const index = $('#favIndex');
+    const detail = $('#favDetail');
+    if (!head || !index || !detail) return;
+    if (!state.favDetailId) {
+      head.hidden = false;
+      index.hidden = false;
+      detail.hidden = true;
+      renderFavoritesIndex();
+      return;
+    }
+    head.hidden = true;
+    index.hidden = true;
+    detail.hidden = false;
+    if (favDetailIsFav()) renderFavoritesDetailFav();
+    else renderFavoritesDetailCustom();
+  }
+
+  function renderFavoritesIndex() {
+    if (bgState.active && bgState.lowMemory) return;
+    const box = $('#favIndex');
+    if (!box) return;
+    const cards = localPlaylistCards();
+    const view = state.favView === 'list' ? 'list' : 'grid';
+    const customCount = (state.localPlaylists || []).length;
+    const favCount = (state.favorites || []).length;
+    const sub = $('#favIndexSub');
+    if (sub) sub.textContent = `${customCount + 1} 个歌单 · 收藏 ${favCount} 首 · 自建 ${customCount} 个`;
+    $$('#favViewToggle button').forEach((b) => {
+      const on = b.dataset.favview === view;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    box.classList.toggle('is-list', view === 'list');
+    if (view === 'list') {
+      box.innerHTML = `<div class="pl-list">${cards.map((pl) => plRowHTML(pl)).join('')}</div>`;
+    } else {
+      const createCard = `<button class="pl-card lp-create-card" type="button" data-act="lp-new" title="新建歌单">
+        <span class="pl-card-cover lp-create-cover"><span class="lp-create-ic">${icon('plus')}</span></span>
+        <span class="pl-card-name">新建歌单</span>
+        <span class="pl-card-meta">创建空白歌单，再往里面添歌</span>
+      </button>`;
+      box.innerHTML = `<div class="pl-grid pl-stack-grid">${cards.map((pl) => plCardHTML(pl)).join('')}${createCard}</div>`;
+    }
+    hydrateIcons(box);
+  }
+
+  function setFavHeroCover(coverSong, fallbackSeed, glyphName) {
     const coverWrap = $('#favCoverWrap');
     const coverImg = $('#favCover');
     const coverGlyph = $('#favCoverGlyph');
-    const coverSong = songs.find((s) => s && s.cover && typeof s.cover === 'string' && !/placeholder/i.test(s.cover));
-    if (coverWrap && coverImg && coverGlyph) {
-      if (coverSong) {
-        coverWrap.classList.remove('is-ph');
-        coverWrap.style.background = '';
-        const src = U.imgProxy(coverSong.cover, coverSong.platform);
-        coverImg.dataset.fallback = '1';
-        if (coverImg.getAttribute('src') !== src) coverImg.src = src;
-        coverGlyph.style.display = 'none';
-      } else {
-        coverWrap.classList.add('is-ph');
-        coverWrap.style.background = U.gradientFor('favorites');
-        coverImg.removeAttribute('src');
-        coverGlyph.style.display = '';
-        coverGlyph.innerHTML = icon('heart-fill');
-      }
+    if (!coverWrap || !coverImg || !coverGlyph) return;
+    if (coverSong && coverSong.cover) {
+      coverWrap.classList.remove('is-ph');
+      coverWrap.style.background = '';
+      const src = U.imgProxy(coverSong.cover, coverSong.platform);
+      coverImg.dataset.fallback = '1';
+      if (coverImg.getAttribute('src') !== src) coverImg.src = src;
+      coverGlyph.style.display = 'none';
+    } else {
+      coverWrap.classList.add('is-ph');
+      coverWrap.style.background = U.gradientFor(fallbackSeed || 'favorites');
+      coverImg.removeAttribute('src');
+      coverGlyph.style.display = '';
+      coverGlyph.innerHTML = icon(glyphName || 'heart-fill');
     }
+  }
+
+  function renderFavoritesDetailFav() {
+    if (bgState.active && bgState.lowMemory) return;
+    const box = $('#favList');
+    const songs = state.favorites || [];
+    rememberSongs(songs);
+    const renameBtn = $('#favRename');
+    const delBtn = $('#favDelete');
+    if (renameBtn) renameBtn.hidden = true;
+    if (delBtn) delBtn.hidden = true;
+    const back = $('#favBack');
+    if (back) back.hidden = false;
+    const durText = totalDurationText(songs);
+    const metaEl = $('#favMeta');
+    if (metaEl) metaEl.textContent = songs.length ? `${songs.length} 首歌曲${durText ? ' · ' + durText : ''} · 三态心形自动同步` : '还没有收藏歌曲 · 三态心形自动同步';
+    const kindEl = $('#favKind');
+    if (kindEl) kindEl.innerHTML = '<span class="res-dot" style="background:var(--accent)"></span>软件收藏 · 我的歌';
+    const titleEl = $('#favTitle');
+    if (titleEl) titleEl.textContent = '我的歌';
+    const descEl = $('#favDesc');
+    if (descEl) descEl.textContent = '短按心形收藏（黄）· 双击喜欢到平台（红）· 长按两者都有（绿）。';
+    $('#favPlayAll').disabled = !songs.length;
+    const shuffleBtn = $('#favShufflePlay');
+    if (shuffleBtn) shuffleBtn.disabled = !songs.length;
+    const selBtn = $('#favSelect');
+    if (selBtn) selBtn.disabled = !songs.length;
+    setFavHeroCover(songs.find((s) => s && s.cover && typeof s.cover === 'string' && !/placeholder/i.test(s.cover)), 'favorites', 'heart-fill');
     if (!songs.length) {
       box.innerHTML = emptyState('我的歌里还没有歌曲', '短按心形收藏（黄心）· 双击喜欢到平台（红心）· 长按两者都有（绿心）。', 'heart', '去搜索歌曲');
       return;
@@ -6734,6 +7267,47 @@
     const footHtml = `<div class="pl-foot"><span>共 ${songs.length} 首</span>${durText ? `<i></i><span>${U.esc(durText)}</span>` : ''}</div>`;
     renderSongRowsChunked(box, songs, { showPill: true, local: false, dlBadge: true }, 'favorites', footHtml);
     // v5.59：批量读取平台喜欢状态，三态心形（黄/红/绿）一次同步到位
+    ensurePlatformLikesBatch(songs).catch(() => {});
+  }
+
+  function renderFavoritesDetailCustom() {
+    if (bgState.active && bgState.lowMemory) return;
+    const lp = localPlayObj(state.favDetailId);
+    if (!lp) {
+      state.favDetailId = '';
+      renderFavorites();
+      return;
+    }
+    const box = $('#favList');
+    const songs = lp.songs || [];
+    rememberSongs(songs);
+    const renameBtn = $('#favRename');
+    const delBtn = $('#favDelete');
+    if (renameBtn) renameBtn.hidden = false;
+    if (delBtn) delBtn.hidden = false;
+    const back = $('#favBack');
+    if (back) back.hidden = false;
+    const durText = totalDurationText(songs);
+    const kindEl = $('#favKind');
+    if (kindEl) kindEl.innerHTML = '<span class="res-dot" style="background:var(--accent)"></span>我的歌单 · 本地自建';
+    const titleEl = $('#favTitle');
+    if (titleEl) titleEl.textContent = lp.name;
+    const metaEl = $('#favMeta');
+    if (metaEl) metaEl.textContent = songs.length ? `${songs.length} 首歌曲${durText ? ' · ' + durText : ''} · 本地自建歌单` : '空歌单 · 本地自建';
+    const descEl = $('#favDesc');
+    if (descEl) descEl.textContent = lp.desc || '在任意歌曲的「更多」菜单里选「加入自建歌单…」，或在「我的歌」里多选后点「加入歌单」。';
+    $('#favPlayAll').disabled = !songs.length;
+    const shuffleBtn = $('#favShufflePlay');
+    if (shuffleBtn) shuffleBtn.disabled = !songs.length;
+    const selBtn = $('#favSelect');
+    if (selBtn) selBtn.disabled = !songs.length;
+    setFavHeroCover(songs.find((s) => s && s.cover && typeof s.cover === 'string' && !/placeholder/i.test(s.cover)), lp.id, 'list');
+    if (!songs.length) {
+      box.innerHTML = emptyState('这个歌单还是空的', '在任意歌曲的「更多」菜单里选「加入自建歌单…」，或在「我的歌」里多选后点「加入歌单」把歌放进来。', 'list', '去搜索歌曲');
+      return;
+    }
+    const footHtml = `<div class="pl-foot"><span>共 ${songs.length} 首</span>${durText ? `<i></i><span>${U.esc(durText)}</span>` : ''}</div>`;
+    renderSongRowsChunked(box, songs, { showPill: true, local: false, dlBadge: true }, 'localpl', footHtml);
     ensurePlatformLikesBatch(songs).catch(() => {});
   }
 
@@ -7886,6 +8460,7 @@
     if (dot) dot.style.background = col;
     const wrap = $('#setDlColorWrap');
     if (wrap) wrap.classList.toggle('is-on', mode === 'custom');
+    renderSavedLyricColors();
   }
 
   function syncDlControls() {
@@ -10051,6 +10626,8 @@
   /** 当前可立即显示的歌曲封面：优先预览缓存，其次已打开 / 预热的歌单快照 */
   function plPreviewDisplayCovers(pl) {
     if (!pl) return [];
+    // v5.59.3：本地「我的歌」/ 自建歌单：封面直接取歌曲快照，无需走平台接口
+    if (pl.local) return plPreviewCoversFromSongs(pl.songs || [], PL_PREVIEW_KEEP);
     if (!pl.platform || !pl.id) return [];
     const hit = state.plPreviewCache.get(plPreviewKey(pl.platform, pl.id));
     if (hit) return hit.covers || [];
@@ -10064,7 +10641,8 @@
   }
 
   function plPlaceholderHTML(pl, seed = '') {
-    return `<span class="pl-ph" style="background:${U.gradientFor(pl.platform + pl.id + seed)}">${icon(pl.special ? 'heart-fill' : 'note')}</span>`;
+    const ic = (pl.localFav || pl.special) ? 'heart-fill' : (pl.mine ? 'list' : 'note');
+    return `<span class="pl-ph" style="background:${U.gradientFor(pl.platform + pl.id + seed)}">${icon(ic)}</span>`;
   }
 
   /**
@@ -10210,7 +10788,8 @@
 
   function plCardHTML(pl) {
     const tags = [];
-    if (pl.special) tags.push('我喜欢的音乐');
+    if (pl.localFav) tags.push('软件收藏');
+    else if (pl.special) tags.push('我喜欢的音乐');
     else if (pl.mine) tags.push('我创建');
     if (pl.count) tags.push(`${pl.count} 首`);
     // v5.50：去重后的歌曲封面按顺序逐层堆叠（一点透视、近大远小）；未加载前只显示前层歌单封面，避免重复占位
@@ -10219,7 +10798,8 @@
     const frontHTML = layers.front ? plPreviewImgHTML(layers.front, pl.platform) : plPlaceholderHTML(pl);
     const sheetAHtml = layers.near ? plPreviewImgHTML(layers.near, pl.platform) : '';
     const sheetBHtml = layers.far ? plPreviewImgHTML(layers.far, pl.platform) : '';
-    return `<button class="pl-card${layers.songDriven || layers.near || layers.far ? ' has-song-covers' : ''}" data-act="pl-open" data-platform="${pl.platform}" data-id="${U.esc(pl.id)}" data-pl-cover="${U.esc(pl.cover || '')}" data-special="${pl.special ? '1' : '0'}" title="${U.esc(pl.name)}">
+    const act = pl.local ? 'lp-open' : 'pl-open';
+    return `<button class="pl-card${layers.songDriven || layers.near || layers.far ? ' has-song-covers' : ''}" data-act="${act}" data-platform="${U.esc(pl.platform || 'local')}" data-id="${U.esc(pl.id)}" data-pl-cover="${U.esc(pl.cover || '')}" data-special="${pl.special ? '1' : '0'}" data-local-fav="${pl.localFav ? '1' : '0'}" title="${U.esc(pl.name)}">
       <div class="pl-card-cover">
         <span class="pl-card-sheet sheet-b${layers.far ? '' : ' is-empty'}" data-cover="${U.esc(layers.far || '')}" aria-hidden="true">${sheetBHtml}</span>
         <span class="pl-card-sheet sheet-a${layers.near ? '' : ' is-empty'}" data-cover="${U.esc(layers.near || '')}" aria-hidden="true">${sheetAHtml}</span>
@@ -10263,18 +10843,20 @@
   /* v5.21 / v5.59：列表视图的单行歌单（右侧改为每日推荐同款横向重叠封面） */
   function plRowHTML(pl) {
     const hasCover = !!pl.cover;
-    const coverSrc = hasCover ? U.imgProxy(pl.cover, pl.platform) : '';
+    const coverSrc = hasCover ? U.imgProxy(pl.cover, pl.platform || 'local') : '';
     const cover = hasCover
       ? `<img src="${U.esc(coverSrc)}" alt="" loading="lazy" data-fallback="1" draggable="false">`
-      : `<span class="pl-ph" style="background:${U.gradientFor(pl.platform + pl.id)}">${icon(pl.special ? 'heart-fill' : 'note')}</span>`;
+      : `<span class="pl-ph" style="background:${U.gradientFor((pl.platform || 'local') + pl.id)}">${icon((pl.localFav || pl.special) ? 'heart-fill' : (pl.mine ? 'list' : 'note'))}</span>`;
     const tags = [];
-    if (pl.special) tags.push('我喜欢的音乐');
+    if (pl.localFav) tags.push('软件收藏');
+    else if (pl.special) tags.push('我喜欢的音乐');
     else if (pl.mine) tags.push('我创建');
     if (pl.count) tags.push(`${pl.count} 首`);
     const songCovers = plPreviewDisplayCovers(pl);
     const stackCovers = plRowDisplayCovers(pl, songCovers);
     const stack = plRowStackHTML(pl, stackCovers, false);
-    return `<div class="pl-row${stack ? ' has-row-stack' : ''}" role="button" tabindex="0" data-act="pl-open" data-platform="${pl.platform}" data-id="${U.esc(pl.id)}" data-fav="${pl.isFav ? '1' : '0'}" data-pl-cover="${U.esc(pl.cover || '')}" title="${U.esc(pl.name)}">
+    const act = pl.local ? 'lp-open' : 'pl-open';
+    return `<div class="pl-row${stack ? ' has-row-stack' : ''}" role="button" tabindex="0" data-act="${act}" data-platform="${U.esc(pl.platform || 'local')}" data-id="${U.esc(pl.id)}" data-fav="${pl.isFav ? '1' : '0'}" data-pl-cover="${U.esc(pl.cover || '')}" title="${U.esc(pl.name)}">
       <span class="pl-row-cover">${cover}<span class="pl-row-play">${icon('play')}</span></span>
       <span class="pl-row-main"><span class="pl-row-name">${U.esc(pl.name)}</span><span class="pl-row-meta">${U.esc(tags.join(' · ') || '歌单')}</span></span>
       <span class="pl-row-stack hd-stack${stack ? '' : ' is-empty'}" aria-hidden="true">${stack}</span>
@@ -13561,6 +14143,14 @@
     }
     const fav = isFav(song.uid);
     items.push({ icon: fav ? 'heart-fill' : 'heart', label: fav ? '取消「我的歌」（黄心）' : '添加到「我的歌」（黄心）', fn: () => toggleFavorite(song, { silent: true }) });
+    // v5.59.3：加入自建歌单（单选入口，与多选栏「加入歌单」一致）
+    items.push({ icon: 'list', label: '加入自建歌单…', fn: () => openAddToPlaylistDialog([song]) });
+    if (state.route === 'favorites' && favDetailIsCustom()) {
+      const curPl = localPlayObj(state.favDetailId);
+      if (curPl && (curPl.songs || []).some((s) => s && s.uid === song.uid)) {
+        items.push({ icon: 'trash', label: `从「${curPl.name}」移出`, fn: () => removeSongsFromLocalPlaylist(curPl.id, [song.uid]) });
+      }
+    }
     if (likePlatform(song)) {
       const pf = likePlatform(song);
       const likedOnPf = platformLiked(song);
@@ -13820,6 +14410,25 @@
       }
       const rs = $('#setAccentReset');
       if (rs) rs.addEventListener('click', resetAccentColors);
+      // v5.59.3：保存 / 套用 / 删除主题配色
+      const tcSave = $('#setThemeColorSave');
+      if (tcSave) tcSave.addEventListener('click', openSaveThemeColorDialog);
+      const tcList = $('#setSavedThemeColors');
+      if (tcList) {
+        tcList.addEventListener('click', (e) => {
+          const del = e.target.closest('[data-del-theme-color]');
+          if (del) { e.stopPropagation(); deleteSavedThemeColor(del.dataset.delThemeColor); return; }
+          const chip = e.target.closest('[data-saved-theme]');
+          if (chip) applySavedThemeColor(chip.dataset.savedTheme);
+        });
+        tcList.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          const chip = e.target.closest('[data-saved-theme]');
+          if (!chip || e.target.closest('button')) return;
+          e.preventDefault();
+          applySavedThemeColor(chip.dataset.savedTheme);
+        });
+      }
     }
     const setLvlEl = $('#setLyricViewLines');
     if (setLvlEl) setLvlEl.addEventListener('click', (e) => {
@@ -13961,6 +14570,25 @@
         // 点击色块时如果当前是「跟随封面」，顺手切到自定义
         if (dlColorMode() !== 'custom' && e.target !== ci) setDlColor('custom', dlColorValue(), { save: false });
       });
+      // v5.59.3：保存 / 套用 / 删除歌词配色
+      const lcSave = $('#setLyricColorSave');
+      if (lcSave) lcSave.addEventListener('click', openSaveLyricColorDialog);
+      const lcList = $('#setSavedLyricColors');
+      if (lcList) {
+        lcList.addEventListener('click', (e) => {
+          const del = e.target.closest('[data-del-lyric-color]');
+          if (del) { e.stopPropagation(); deleteSavedLyricColor(del.dataset.delLyricColor); return; }
+          const chip = e.target.closest('[data-saved-lyric]');
+          if (chip) applySavedLyricColor(chip.dataset.savedLyric);
+        });
+        lcList.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          const chip = e.target.closest('[data-saved-lyric]');
+          if (!chip || e.target.closest('button')) return;
+          e.preventDefault();
+          applySavedLyricColor(chip.dataset.savedLyric);
+        });
+      }
     }
     // v5.36：热补丁 / 在线更新
     {
@@ -14417,13 +15045,60 @@
         }
       });
     }
-    $('#favPlayAll').addEventListener('click', () => playSongAt(state.favorites, 0));
+    $('#favPlayAll').addEventListener('click', () => {
+      const songs = currentFavDetailSongs();
+      if (!songs.length) return;
+      if (favDetailIsCustom()) playSongAt(songs, 0, { src: { type: 'playlist', id: 'local:' + state.favDetailId, name: currentFavDetailName(), platform: '' } });
+      else playSongAt(songs, 0);
+    });
     $('#favShufflePlay').addEventListener('click', () => {
-      const songs = state.favorites;
+      const songs = currentFavDetailSongs();
       if (!songs.length) return;
       if (!state.shuffle) toggleShuffle();
-      playSongAt(songs, Math.floor(Math.random() * songs.length));
+      if (favDetailIsCustom()) playSongAt(songs, Math.floor(Math.random() * songs.length), { src: { type: 'playlist', id: 'local:' + state.favDetailId, name: currentFavDetailName(), platform: '' } });
+      else playSongAt(songs, Math.floor(Math.random() * songs.length));
     });
+    // v5.59.3：我的歌 —— 新建歌单 / 返回 / 重命名 / 删除 / 网格列表切换
+    {
+      const newBtn = $('#favNewPl');
+      if (newBtn) newBtn.addEventListener('click', () => openPlaylistEditor({}));
+      const backBtn = $('#favBack');
+      if (backBtn) backBtn.addEventListener('click', closeFavDetail);
+      const renameBtn = $('#favRename');
+      if (renameBtn) renameBtn.addEventListener('click', () => {
+        const pl = localPlayObj(state.favDetailId);
+        if (pl) openPlaylistEditor({ pl });
+      });
+      const delBtn = $('#favDelete');
+      if (delBtn) delBtn.addEventListener('click', () => {
+        const pl = localPlayObj(state.favDetailId);
+        if (!pl) return;
+        openConfirmDialog({
+          title: '删除歌单',
+          icon: 'trash',
+          desc: `确定删除「${pl.name}」吗？歌单里的 ${((pl.songs || []).length)} 首歌会从歌单移除，但不会影响软件收藏和平台原歌单。`,
+          confirmText: '删除歌单',
+          onConfirm: () => deleteLocalPlaylist(pl.id),
+        });
+      });
+      const viewToggle = $('#favViewToggle');
+      if (viewToggle) viewToggle.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-favview]');
+        if (!b) return;
+        const v = b.dataset.favview === 'list' ? 'list' : 'grid';
+        if (state.favView === v) return;
+        state.favView = v;
+        renderFavoritesIndex();
+      });
+      const layer = $('#lpLayer');
+      if (layer) {
+        layer.addEventListener('mousedown', (e) => {
+          if (e.target === layer || e.target.id === 'lpBackdrop') closeLpDialog();
+        });
+        const x = $('#lpX');
+        if (x) x.addEventListener('click', closeLpDialog);
+      }
+    }
     // v5.36：历史听歌页面操作
     {
       const hp = $('#histPlayAll');
@@ -14522,7 +15197,10 @@
       };
       bindSel('#libSelect', 'library');
       bindSel('#localSelect', 'local');
-      bindSel('#favSelect', 'favorites');
+      {
+        const fb = $('#favSelect');
+        if (fb) fb.addEventListener('click', () => enter(favDetailIsCustom() ? 'localpl' : 'favorites', fb));
+      }
       bindSel('#histSelect', 'history');
       bindSel('#plSelectBtn', 'playlist');
       const on = (id, fn) => {
@@ -14533,6 +15211,11 @@
       on('#msPlay', msBatchPlay);
       on('#msDownload', msBatchDownload);
       on('#msFav', msBatchFav);
+      on('#msAddPl', () => {
+        const songs = msSelectedSongs();
+        if (!songs.length) { toast('请先选择歌曲', 'info', null, 1800); return; }
+        openAddToPlaylistDialog(songs);
+      });
       on('#msRemove', msBatchRemove);
       on('#msCancel', msExit);
     }
@@ -14726,6 +15409,11 @@
         return;
       }
       if (e.key === 'Escape') {
+        const lpL = $('#lpLayer');
+        if (lpL && lpL.classList.contains('open')) {
+          closeLpDialog();
+          return;
+        }
         const cmtL = $('#cmtLayer');
         if (cmtL && cmtL.classList.contains('open')) {
           closeComments();
@@ -15137,6 +15825,12 @@
       case 'pl-open':
         openPlaylist(actEl.dataset.platform, actEl.dataset.id, { origin: actEl.dataset.origin || 'mymusic' });
         return;
+      case 'lp-open':
+        openFavDetail(actEl.dataset.id || '__favorites__');
+        return;
+      case 'lp-new':
+        openPlaylistEditor({});
+        return;
       case 'ext-playlist': {
         const plMeta = state.extMeta.playlist.get(actEl.dataset.ext);
         if (!plMeta) return;
@@ -15297,6 +15991,7 @@
         state.settings = { ...state.settings, ...(db.settings || {}) };
         if (!['auto', 'stereo', 'quad', 'surround51', 'surround71'].includes(state.settings.channelLayout)) state.settings.channelLayout = 'auto';
         state.favorites = db.favorites || [];
+        state.localPlaylists = Array.isArray(db.localPlaylists) ? db.localPlaylists : [];
         state.recent = db.recent || [];
         state.history = Array.isArray(db.history) ? db.history : [];
       }

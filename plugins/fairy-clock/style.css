@@ -1,4 +1,5 @@
 .fp-clock {
+  flex: none;
   margin: 10px 6px 6px;
   padding: 11px 14px 10px;
   border-radius: 16px;
@@ -6,6 +7,12 @@
   background: var(--surface-1, rgba(255, 255, 255, 0.055));
   text-align: left;
   user-select: none;
+  overflow: hidden;
+  transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* v5.59.3：侧栏收纳（只显示图标）时隐藏时间卡片，避免被 68px 宽度挤压成竖排乱码；展开后恢复完整时间卡 */
+#sidebar:not(.side-open):not(.nav-editing) .fp-clock {
+  display: none !important;
 }
 .fp-clock-time {
   font-size: 24px;
@@ -14,6 +21,7 @@
   letter-spacing: 0.01em;
   color: var(--text);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .fp-clock-date {
   margin-top: 4px;
@@ -21,4 +29,7 @@
   color: var(--text-2);
   opacity: 0.88;
   letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

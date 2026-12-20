@@ -1072,3 +1072,82 @@ html[data-fairy-theme-kind="poweramp"] #view-settings .set-row {
 html[data-fairy-theme-kind="poweramp"] #view-settings .set-label {
   padding-top: 9px !important;
 }
+
+/* ==========================================================================
+   v5.59.3：扁平风下的保存配色 / 我的歌多列歌单 / 通用弹窗（实心可读，与皮肤统一）
+   ========================================================================== */
+html[data-fairy-theme-kind="poweramp"] #lpLayer .lp-dialog {
+  background: var(--pa-card) !important;
+  border: 1px solid var(--pa-border) !important;
+  border-radius: var(--pa-radius) !important;
+  color: var(--pa-text) !important;
+  box-shadow: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #lpLayer .tg-head {
+  border-bottom: 1px solid var(--pa-border) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #lpLayer .tg-head-ic {
+  background: var(--pa-accent) !important;
+  color: var(--pa-on-accent) !important;
+  border-radius: calc(var(--pa-radius) * 0.45) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #lpLayer .lp-input {
+  background: var(--pa-bg2) !important;
+  border: 1px solid var(--pa-border) !important;
+  border-radius: calc(var(--pa-radius) * 0.45) !important;
+  color: var(--pa-text) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #lpLayer .lp-input:focus {
+  border-color: var(--pa-accent) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #lpLayer .lp-pick {
+  background: var(--pa-bg2) !important;
+  border: 1px solid var(--pa-border) !important;
+  border-radius: calc(var(--pa-radius) * 0.45) !important;
+  color: var(--pa-text) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #lpLayer .lp-pick:hover {
+  border-color: var(--pa-accent) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #lpLayer .lp-pick-ic {
+  background: color-mix(in srgb, var(--pa-accent) 18%, transparent) !important;
+  color: var(--pa-accent) !important;
+  border-radius: calc(var(--pa-radius) * 0.35) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #lpLayer .lp-danger {
+  background: #d43a3a !important;
+  color: #fff !important;
+  border-radius: calc(var(--pa-radius) * 0.45) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #view-favorites .lp-create-cover {
+  border: 1.5px dashed var(--pa-border) !important;
+  background: var(--pa-bg2) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #view-favorites .lp-create-card:hover .lp-create-cover {
+  border-color: var(--pa-accent) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #view-favorites .lp-create-ic {
+  background: color-mix(in srgb, var(--pa-accent) 18%, transparent) !important;
+  color: var(--pa-accent) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #view-settings .color-save-block {
+  border-top: 1px solid var(--pa-border) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #view-settings .color-chip {
+  background: var(--pa-bg2) !important;
+  border: 1px solid var(--pa-border) !important;
+  border-radius: 999px !important;
+  color: var(--pa-text) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #view-settings .color-chip:hover,
+html[data-fairy-theme-kind="poweramp"] #view-settings .color-chip.is-active {
+  border-color: var(--pa-accent) !important;
+  background: color-mix(in srgb, var(--pa-accent) 14%, var(--pa-bg2)) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #view-settings .color-chip-on {
+  color: var(--pa-accent) !important;
+  background: color-mix(in srgb, var(--pa-accent) 16%, transparent) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #view-settings .color-save-tx .set-label {
+  padding-top: 0 !important;
+}

@@ -23,6 +23,7 @@
 <link rel="stylesheet" href="v557.css">
   <link rel="stylesheet" href="v559.css">
   <link rel="stylesheet" href="v5592.css">
+  <link rel="stylesheet" href="v5593.css">
   <link rel="stylesheet" href="flat-theme.css">
 </head>
 <body>
@@ -316,23 +317,47 @@
           <div id="localList"></div>
         </section>
 
-        <!-- ---------- 我的歌（v5.59.2：与平台歌单详情一致的单页歌单排列） ---------- -->
+        <!-- ---------- 我的歌（v5.59.3：模仿平台歌单的多列歌单视图 + 自建歌单 + 歌单详情） ---------- -->
         <section class="view" id="view-favorites">
-          <div class="pl-hero fav-hero" id="favHero">
-            <div class="pl-cover-wrap is-ph" id="favCoverWrap"><img id="favCover" alt="" draggable="false"><span class="pl-ph-glyph" id="favCoverGlyph"></span></div>
-            <div class="pl-hero-main">
-              <div class="pl-kind" id="favKind"><span class="res-dot" style="background:var(--accent)"></span>软件收藏 · 我的歌</div>
-              <h1 id="favTitle">我的歌</h1>
-              <div class="pl-meta" id="favMeta">—</div>
-              <div class="pl-desc" id="favDesc">短按心形收藏（黄）· 双击喜欢到平台（红）· 长按两者都有（绿）。</div>
-              <div class="pl-actions">
-                <button class="btn btn-accent" id="favPlayAll" data-icon="play">播放全部</button>
-                <button class="btn" id="favShufflePlay" data-icon="shuffle">随机播放</button>
-                <button class="btn" id="favSelect" data-icon="check">多选</button>
+          <div class="page-head fav-index-head" id="favIndexHead">
+            <div class="fav-head-main">
+              <div class="page-kicker">资料库</div>
+              <h1>我的歌</h1>
+              <div class="page-sub" id="favIndexSub">收藏与自建歌单都在这里</div>
+            </div>
+            <div class="page-actions fav-head-actions">
+              <button class="btn btn-accent" id="favNewPl" type="button" data-icon="plus">新建歌单</button>
+              <div class="my-viewtoggle" id="favViewToggle" role="group" aria-label="切换显示方式">
+                <button type="button" data-favview="grid" class="active" title="网格显示" data-icon="grid"></button>
+                <button type="button" data-favview="list" title="列表显示" data-icon="list"></button>
               </div>
             </div>
           </div>
-          <div id="favList"></div>
+          <div id="favIndex" class="fav-index pl-grid-wrap"></div>
+          <div id="favDetail" hidden>
+            <div class="pl-top fav-detail-top">
+              <button class="btn pl-back" id="favBack" type="button"><span class="btn-ic" data-icon="chevron-down"></span><span>返回我的歌</span></button>
+              <div class="fav-detail-actions">
+                <button class="btn" id="favRename" type="button" data-icon="edit" hidden>重命名</button>
+                <button class="btn" id="favDelete" type="button" data-icon="trash" hidden>删除歌单</button>
+              </div>
+            </div>
+            <div class="pl-hero fav-hero" id="favHero">
+              <div class="pl-cover-wrap is-ph" id="favCoverWrap"><img id="favCover" alt="" draggable="false"><span class="pl-ph-glyph" id="favCoverGlyph"></span></div>
+              <div class="pl-hero-main">
+                <div class="pl-kind" id="favKind"><span class="res-dot" style="background:var(--accent)"></span>软件收藏 · 我的歌</div>
+                <h1 id="favTitle">我的歌</h1>
+                <div class="pl-meta" id="favMeta">—</div>
+                <div class="pl-desc" id="favDesc">短按心形收藏（黄）· 双击喜欢到平台（红）· 长按两者都有（绿）。</div>
+                <div class="pl-actions">
+                  <button class="btn btn-accent" id="favPlayAll" data-icon="play">播放全部</button>
+                  <button class="btn" id="favShufflePlay" data-icon="shuffle">随机播放</button>
+                  <button class="btn" id="favSelect" data-icon="check">多选</button>
+                </div>
+              </div>
+            </div>
+            <div id="favList"></div>
+          </div>
         </section>
 
         <!-- ---------- 历史听歌（v5.36） ---------- -->
@@ -485,6 +510,17 @@
                       <code id="setAccentSecondaryHex">#FF5F73</code>
                     </label>
                     <button class="btn btn-sm accent-reset" id="setAccentReset" type="button" data-icon="retry">恢复默认</button>
+                  </div>
+                  <!-- v5.59.3：保存 / 一键套用主题配色 -->
+                  <div class="color-save-block" id="setThemeColorSaved">
+                    <div class="color-save-head">
+                      <div class="color-save-tx">
+                        <div class="set-label">保存的主题配色</div>
+                        <div class="set-desc">把当前主色与副色调成喜欢的组合后保存，之后点一下即可套用。</div>
+                      </div>
+                      <button class="btn btn-sm" id="setThemeColorSave" type="button" data-icon="plus">保存当前配色</button>
+                    </div>
+                    <div class="color-save-list" id="setSavedThemeColors"></div>
                   </div>
                 </div>
                 <!-- v5.58：主题风格（正式主题：液态玻璃 / 扁平风；另有主题插件注册的外观） -->
@@ -830,6 +866,17 @@
                       </label>
                     </div>
                   </div>
+                  <!-- v5.59.3：保存 / 一键套用歌词颜色 -->
+                  <div class="color-save-block color-save-lyric" id="setLyricColorSaved">
+                    <div class="color-save-head">
+                      <div class="color-save-tx">
+                        <div class="set-label">保存的歌词配色</div>
+                        <div class="set-desc">把调好的歌词颜色存下来，下次点一下色卡就能恢复。</div>
+                      </div>
+                      <button class="btn btn-sm" id="setLyricColorSave" type="button" data-icon="plus">保存当前歌词色</button>
+                    </div>
+                    <div class="color-save-list" id="setSavedLyricColors"></div>
+                  </div>
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">桌面歌词字体</div>
@@ -1001,7 +1048,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">更新内容</div>
-                      <div class="set-desc">v5.59.2：「我的歌」改为与平台歌单详情一致的单页歌单排列（大封面、标题信息、播放全部 / 随机播放 / 多选与歌曲列表）；平台「我的音乐」只保留平台歌单，不再混入「我的歌」；设置页精简体积，「后台与托盘」更名为「后台与性能」。v5.59.0：歌单列表改为横向重叠封面；歌曲界面收起新增五种布局与四种封面形状；悬浮小组件支持播放时间、自由缩放与弹性拖动动画；首页心动电波改为圆环弧线波浪；新增超级性能模式。</div>
+                      <div class="set-desc">v5.59.3：「我的歌」改为多列歌单首页，支持新建、重命名、删除本地自建歌单，并可多选加入或移出歌曲；修复左侧栏收纳时时间插件错乱与悬停抽搐；设置中可保存并一键套用主题配色与桌面歌词配色。v5.59.2：「我的歌」改为单页歌单排列，平台「我的音乐」只保留平台歌单，设置精简并更名「后台与性能」。</div>
                     </div>
                   </div>
                   <div class="set-row about-repo-row">
@@ -1405,8 +1452,21 @@
       <button class="ms-btn" id="msPlay" type="button" data-icon="play">播放</button>
       <button class="ms-btn" id="msDownload" type="button" data-icon="download">下载</button>
       <button class="ms-btn" id="msFav" type="button" data-icon="heart">收藏</button>
+      <button class="ms-btn" id="msAddPl" type="button" data-icon="plus">加入歌单</button>
       <button class="ms-btn" id="msRemove" type="button" data-icon="trash">移除</button>
       <button class="ms-btn ms-btn-cancel" id="msCancel" type="button">取消</button>
+    </div>
+  </div>
+
+  <!-- v5.59.3：我的歌 / 本地歌单弹窗（新建、重命名、加入歌单、命名保存配色） -->
+  <div id="lpLayer" aria-hidden="true">
+    <div class="tg-backdrop" id="lpBackdrop"></div>
+    <div class="tg-dialog lp-dialog" id="lpDialog" role="dialog" aria-modal="true" aria-labelledby="lpTitle">
+      <div class="tg-head">
+        <div class="tg-head-title"><span class="tg-head-ic" id="lpIcon"></span><span id="lpTitle">新建歌单</span></div>
+        <button class="tg-x" id="lpX" type="button" title="关闭" data-icon="close"></button>
+      </div>
+      <div class="tg-body" id="lpBody"></div>
     </div>
   </div>
 

@@ -512,7 +512,6 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus[data-focus-l
     box-shadow 0.32s ease, border-color 0.24s ease, background 0.24s ease;
   will-change: width;
 }
-#sidebar:hover,
 #sidebar.side-open,
 #sidebar.nav-editing {
   width: 238px;
@@ -671,7 +670,6 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus[data-focus-l
 }
 
 /* 展开态：还原全部组件（仅用 :hover / .side-open / .nav-editing，不用 :focus-within，点击后焦点不会锁住展开） */
-#sidebar:hover .brand-tx,
 #sidebar.side-open .brand-tx,
 #sidebar.nav-editing .brand-tx {
   display: flex !important;
@@ -680,7 +678,6 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus[data-focus-l
   pointer-events: auto;
   animation: sideTextIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-#sidebar:hover .brand-edit,
 #sidebar.side-open .brand-edit {
   display: grid !important;
   opacity: 1;
@@ -688,7 +685,6 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus[data-focus-l
   pointer-events: auto;
   animation: sideTextIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-#sidebar:hover .nav-label,
 #sidebar.side-open .nav-label,
 #sidebar.nav-editing .nav-label {
   display: block !important;
@@ -699,7 +695,6 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus[data-focus-l
   pointer-events: auto;
   animation: sideTextIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-#sidebar:hover .nav-item .nav-text,
 #sidebar.side-open .nav-item .nav-text,
 #sidebar.nav-editing .nav-item .nav-text {
   display: block !important;
@@ -712,7 +707,6 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus[data-focus-l
   pointer-events: auto;
   animation: sideTextIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-#sidebar:hover .sidebar-foot .nav-item > span:not(.nav-ic),
 #sidebar.side-open .sidebar-foot .nav-item > span:not(.nav-ic),
 #sidebar.nav-editing .sidebar-foot .nav-item > span:not(.nav-ic) {
   display: inline !important;
@@ -728,14 +722,12 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus[data-focus-l
 #sidebar .nav-item .nav-badge[hidden] {
   display: none !important;
 }
-#sidebar:hover .brand,
 #sidebar.side-open .brand,
 #sidebar.nav-editing .brand {
   justify-content: flex-start;
   gap: 10px;
   padding: 0 8px;
 }
-#sidebar:hover .nav-item,
 #sidebar.side-open .nav-item,
 #sidebar.nav-editing .nav-item {
   justify-content: flex-start;
@@ -746,7 +738,6 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus[data-focus-l
 #sidebar.nav-editing .nav-edit-remove {
   display: inline-flex !important;
 }
-#sidebar:hover .nav-edit-bar,
 #sidebar.side-open .nav-edit-bar,
 #sidebar.nav-editing .nav-edit-bar {
   display: flex !important;
@@ -758,7 +749,6 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus[data-focus-l
 #sidebar .nav-edit-bar[hidden] {
   display: none !important;
 }
-#sidebar:hover .brand-mark-user,
 #sidebar.side-open .brand-mark-user,
 #sidebar.nav-editing .brand-mark-user {
   opacity: 0;
@@ -769,22 +759,17 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus[data-focus-l
   to { opacity: 1; transform: translateX(0); }
 }
 /* 扁平风皮肤展开时保持同一宽度；背景由 flat-theme.css 接管 */
-html[data-fairy-theme-kind="poweramp"] #sidebar:hover,
 html[data-fairy-theme-kind="poweramp"] #sidebar.side-open,
 html[data-fairy-theme-kind="poweramp"] #sidebar.nav-editing {
   width: 238px;
 }
 @media (prefers-reduced-motion: reduce) {
   #sidebar,
-  #sidebar:hover .brand-tx,
   #sidebar.side-open .brand-tx,
   #sidebar.nav-editing .brand-tx,
-  #sidebar:hover .brand-edit,
   #sidebar.side-open .brand-edit,
-  #sidebar:hover .nav-label,
   #sidebar.side-open .nav-label,
   #sidebar.nav-editing .nav-label,
-  #sidebar:hover .nav-item .nav-text,
   #sidebar.side-open .nav-item .nav-text,
   #sidebar.nav-editing .nav-item .nav-text {
     animation: none !important;
