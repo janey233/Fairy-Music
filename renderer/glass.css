@@ -1632,16 +1632,16 @@ html[data-theme] #nowplaying.np.open.np-focus.np-chrome-idle .np-restore {
   transition: width 0.26s ease, opacity 0.3s ease, transform 0.55s var(--ease-out), background 0.26s ease, box-shadow 0.26s ease;
   pointer-events: none;
 }
-#nowplaying.np.open.np-chrome-idle .np-edge-strip {
+#nowplaying.np.open.np-side-idle .np-edge-strip {
   opacity: 1;
   pointer-events: auto;
   cursor: pointer;
 }
-#nowplaying.np.open.np-chrome-idle .np-edge-strip i {
+#nowplaying.np.open.np-side-idle .np-edge-strip i {
   transform: scaleY(1) translateX(0);
 }
-#nowplaying.np.open.np-chrome-idle .np-edge-strip:hover i,
-#nowplaying.np.open.np-chrome-idle .np-edge-strip:active i {
+#nowplaying.np.open.np-side-idle .np-edge-strip:hover i,
+#nowplaying.np.open.np-side-idle .np-edge-strip:active i {
   width: 6px;
   background: linear-gradient(
     180deg,
@@ -1656,6 +1656,7 @@ html[data-theme] #nowplaying.np.open.np-focus.np-chrome-idle .np-restore {
 
 /* 减弱动态 / 减少动画 */
 html[data-motion="reduced"][data-theme] #nowplaying.np.open.np-chrome-idle :is(.np-top-actions, .np-dock, .np-top .np-collapse, .np-restore),
+html[data-motion="reduced"] #nowplaying.np.open.np-side-idle .np-side-dock,
 html[data-motion="reduced"] #nowplaying .np-edge-strip i,
 html[data-motion="reduced"] #nowplaying .np-top-actions,
 html[data-motion="reduced"] #nowplaying .np-dock,

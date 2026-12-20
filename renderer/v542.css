@@ -65,7 +65,7 @@ html[data-theme] #nowplaying .np-top-actions .np-focus-fab:active {
   pointer-events: none !important;
   translate: 28px 0 !important;
 }
-html[data-theme] #nowplaying.np.open.np-chrome-idle .np-side-dock {
+html[data-theme] #nowplaying.np.open.np-side-idle .np-side-dock {
   opacity: 0 !important;
   translate: calc(100% + 72px) 0 !important;
   pointer-events: none !important;
@@ -192,7 +192,7 @@ html[data-theme] #nowplaying.np.open.np-chrome-idle .np-side-dock {
   pointer-events: auto;
   transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.3s var(--ease-spring), color 0.2s ease;
 }
-html[data-theme] #nowplaying.np.open.np-chrome-idle .np-side-dock .np-side-float {
+html[data-theme] #nowplaying.np.open.np-side-idle .np-side-dock .np-side-float {
   opacity: 1 !important;
   translate: 0 0 !important;
   visibility: visible;

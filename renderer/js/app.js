@@ -60,11 +60,13 @@
   ];
   const NAV_DEFAULT_ORDER = NAV_DEFS.map((d) => d.key);
   const NAV_DEF_MAP = Object.fromEntries(NAV_DEFS.map((d) => [d.key, d]));
-  /* 全局搜索结果类型：综合 / 歌曲 / 歌手 / 歌单 / 专辑 */
-  // v5.33：搜索不再展示专辑（专辑只在歌曲信息面板里显示）
-  const SEARCH_TYPES = ['all', 'song', 'artist', 'playlist'];
+  /* 全局搜索结果类型：综合 / 歌曲 / 歌手 / 专辑 / 歌单 */
+  // v5.63：恢复专辑搜索，并把专辑排序延伸到平台与「我的歌」收藏
+  const SEARCH_TYPES = ['all', 'song', 'artist', 'album', 'playlist'];
   /* v5.20：歌词页悬浮按钮 / 音量条无操作 15s 后自动淡出到界面外 */
   const NP_IDLE_MS = 15000;
+  /* v5.63：右侧「列表 + 音量」控件独立计时——进入歌词页后固定 5s 自动吸附；之后只有触碰右缘热区才唤回 */
+  const NP_SIDE_IDLE_MS = 5000;
   /* v5.24：歌单 / 已下载 / 我喜欢的长列表分块渲染令牌，切换页面或重新渲染时让旧队列自动作废 */
   let rowFeedToken = 0;
   /* v5.25：后台低内存 / 托盘联动状态 */
@@ -114,6 +116,16 @@
     myArtistExtLoading: false,
     myArtistExtError: '',
     myArtistSeq: 0,
+    // v5.63：我的音乐 → 专辑搜索与专辑排序；我的歌收藏里的专辑视图
+    myAlbumKw: '',
+    myAlbumExt: null,
+    myAlbumExtLoading: false,
+    myAlbumExtError: '',
+    myAlbumSeq: 0,
+    myAlbumSort: 'count-desc',
+    favView: 'grid',
+    favAlbumKw: '',
+    favAlbumSort: 'count-desc',
     searchSeq: 0,
     searchPage: 1,
     searchHasMore: false,
@@ -141,7 +153,6 @@
     // v5.59.3：本地自建歌单与「我的歌」多列歌单视图状态
     localPlaylists: [],
     favDetailId: '',
-    favView: 'grid',
     platformLikes: { netease: new Map(), qq: new Map(), kugou: new Map(), bilibili: new Map(), qishui: new Map(), youtube: new Map(), spotify: new Map(), apple: new Map() },
     likeBusy: new Set(),
     waveReady: false,
@@ -203,6 +214,7 @@
       platformBackground: { netease: true, qq: true, kugou: true, bilibili: true, qishui: true, youtube: true, spotify: true, apple: true },
       trayHintShown: false,
       myView: 'grid',
+      myAlbumSort: 'count-desc',
       // v5.32
       lyricViewLines: 'one',
       desktopLyricLines: 'three',
@@ -2458,11 +2470,15 @@
     else renderSearchBody();
   }
 
-  /* v5.21：歌单搜索；v5.32：加歌手搜索（与歌曲搜索并行，互不阻塞）；v5.33：移除专辑搜索 */
+  /* v5.21：歌单搜索；v5.32：加歌手搜索（与歌曲搜索并行，互不阻塞）；v5.63：恢复专辑搜索 */
   function startSearchExt(kw, scope, seq) {
-    state.searchExt = { playlists: { loading: true, results: null }, artists: { loading: true, results: null } };
+    state.searchExt = {
+      playlists: { loading: true, results: null },
+      albums: { loading: true, results: null },
+      artists: { loading: true, results: null },
+    };
     state.extMeta = { playlist: new Map(), album: new Map(), artist: new Map() };
-    const kinds = [['playlists', 'playlist'], ['artists', 'artist']];
+    const kinds = [['playlists', 'playlist'], ['albums', 'album'], ['artists', 'artist']];
     for (const [slot, type] of kinds) {
       const ck = `${scope}|${kw}|${type}`;
       if (state.extCache.has(ck)) {
@@ -2473,7 +2489,7 @@
         let results = {};
         try {
           if (scope === 'all') {
-            const lim = type === 'artist' ? 8 : 12;
+            const lim = type === 'artist' ? 8 : type === 'album' ? 10 : 12;
             const r = await api.aggregateSearchExt(kw, type, lim);
             if (r && r.ok && r.results) results = r.results;
           } else {
@@ -2579,12 +2595,12 @@
     }).catch(() => {});
   }
 
-  /* v5.21：从歌词页的歌曲名 / 歌手名发起全局搜索 */
-  function searchFromNowPlaying(kw) {
+  /* v5.21：从歌词页的歌曲名 / 歌手名 / 专辑名发起全局搜索；v5.63：点击专辑名直接进入专辑搜索结果 */
+  function searchFromNowPlaying(kw, type) {
     const q = String(kw || '').trim();
     if (!q) return;
     state.keyword = q;
-    state.searchType = 'all';
+    state.searchType = type === 'album' ? 'album' : 'all';
     state.scope = 'all';
     const input = $('#searchInput');
     if (input) input.value = q;
@@ -2594,7 +2610,7 @@
     closeSuggest();
     sug.ignoreFocus = true;
     if (state.route !== 'search') routeTo('search', 'all');
-    else runSearch(q);
+    else { syncSearchTypeTabs(); runSearch(q); }
     const inp = $('#searchInput');
     if (inp) setTimeout(() => {
       try { inp.focus({ preventScroll: true }); } catch { /* ignore */ }
@@ -2616,8 +2632,8 @@
       }
       return;
     }
-    // 歌单 / 歌手单独页：只依赖对应分类结果，不被歌曲搜索阻塞
-    if (state.searchType === 'playlist' || state.searchType === 'artist') {
+    // 歌单 / 歌手 / 专辑单独页：只依赖对应分类结果，不被歌曲搜索阻塞
+    if (state.searchType === 'playlist' || state.searchType === 'artist' || state.searchType === 'album') {
       body.innerHTML = extSectionsHTML(state.searchType, { combined: false });
       refreshAllRowStates();
       return;
@@ -2634,11 +2650,15 @@
       body.innerHTML = '';
       return;
     }
-    const extAny = state.searchType === 'all' && (extHasAny('playlist') || extHasAny('artist') || extIsLoading('playlist') || extIsLoading('artist'));
+    const extAny = state.searchType === 'all' && (
+      extHasAny('playlist') || extHasAny('album') || extHasAny('artist') ||
+      extIsLoading('playlist') || extIsLoading('album') || extIsLoading('artist')
+    );
     if (state.scope === 'all') {
       let html = aggregateHTML(state.results, { allowEmpty: extAny });
       if (state.searchType === 'all') {
         html += extSectionsHTML('artist', { combined: true });
+        html += extSectionsHTML('album', { combined: true });
         html += extSectionsHTML('playlist', { combined: true });
       }
       body.innerHTML = html;
@@ -2649,6 +2669,7 @@
     } else {
       let html = singleHTML(state.results || [], { allowEmpty: extAny });
       html += extSectionsHTML('artist', { combined: true });
+      html += extSectionsHTML('album', { combined: true });
       html += extSectionsHTML('playlist', { combined: true });
       body.innerHTML = html;
       wireLists(body);
@@ -2807,7 +2828,7 @@
       html += '</section>';
     });
     if (okCount > 0 && total === 0) {
-      return emptyState('没有找到相关内容', state.searchType === 'all' ? '没有搜到相关歌曲、歌手或歌单，换个关键词试试。' : '换个关键词试试，或者切换到其他平台单独搜索。', 'search');
+      return emptyState('没有找到相关内容', state.searchType === 'all' ? '没有搜到相关歌曲、歌手、专辑或歌单，换个关键词试试。' : '换个关键词试试，或者切换到其他平台单独搜索。', 'search');
     }
     return html;
   }
@@ -4100,17 +4121,17 @@
     } catch { /* ignore */ }
   }
 
-  /* ------------------------------------------------------------------ 收起态：竖向波浪进度线（Material 风格） */
+  /* ------------------------------------------------------------------ v5.63 收起态：液态玻璃流体播放条（玻璃胶囊 + 柔和音流 + 发光液面） */
   const WAVE_VB = { w: 44, h: 640 };
 
   function waveAmplitudeAt(y) {
     const u = y / WAVE_VB.h;
-    const env = 0.32 + 0.68 * Math.pow(Math.max(0, Math.sin(Math.PI * u)), 0.55);
-    return 9.6 * env;
+    const env = 0.34 + 0.66 * Math.pow(Math.max(0, Math.sin(Math.PI * u)), 0.6);
+    return 2.6 * env;
   }
   function waveXAt(y) {
     const u = y / WAVE_VB.h;
-    return WAVE_VB.w / 2 + waveAmplitudeAt(y) * Math.sin(u * Math.PI * 2 * 5.1 + 0.5);
+    return WAVE_VB.w / 2 + waveAmplitudeAt(y) * Math.sin(u * Math.PI * 2 * 1.65 + 0.35);
   }
   function buildNpWave() {
     const base = $('#npWaveBase');
@@ -4458,14 +4479,20 @@
     }
     setNpBackdrop(s);
     const albumParts = [];
+    const albumKw = s && s.album && s.album !== '哔哩哔哩视频' ? String(s.album).trim() : '';
     if (s) {
-      if (s.album && s.album !== '哔哩哔哩视频') albumParts.push(s.album);
+      if (albumKw) albumParts.push(albumKw);
       // v5.28：播放栏不再显示来源平台（专辑行只留专辑名；本地文件保留标记）
       if (s.local) albumParts.push('本地文件');
     }
     const albumEl = $('#npAlbum');
     albumEl.textContent = albumParts.join(' · ');
     albumEl.style.display = albumParts.length ? '' : 'none';
+    // v5.63：专辑名也可点击，直接搜索这张专辑
+    albumEl.dataset.kw = albumKw;
+    albumEl.classList.toggle('is-searchable', !!albumKw);
+    if (albumKw) albumEl.title = '点击搜索这张专辑';
+    else albumEl.removeAttribute('title');
 
     const srcBtn = $('#npSource');
     if (srcBtn) {
@@ -4616,7 +4643,9 @@
       if (pl.kind === 'daily') return { type: 'daily', id: `${platform}:daily`, name: `${U.platformName(platform)}每日推荐`, platform };
       if (pl.kind === 'radar') return { type: 'radar', id: `${platform}:radar`, name: '私人雷达', platform };
       if (pl.kind === 'radio') return { type: 'radio', id: `${platform}:radio`, name: '心动电波', platform };
-      if (pl.kind === 'album') return { type: 'album', id: `${platform}:${pl.id}`, name: `专辑《${name}》`, platform };
+      if (pl.kind === 'album') return pl.origin === 'favorites'
+        ? { type: 'favorites', id: 'favorites', name: `专辑《${name}》`, platform: '' }
+        : { type: 'album', id: `${platform}:${pl.id}`, name: `专辑《${name}》`, platform };
       if (pl.kind === 'artist') return { type: 'artist', id: `${platform}:${pl.id}`, name: `歌手 ${name}`, platform };
       return { type: 'playlist', id: `${platform}:${pl.id}`, name, platform };
     }
@@ -5538,6 +5567,49 @@
     if (el) el.classList.remove('np-chrome-idle');
   }
 
+  /* v5.63：右侧控件（播放列表 + 音量）独立吸附状态，不再随全局鼠标移动唤醒，也不影响右上角收起控件 */
+  let npSideIdleTimer = 0;
+  function npSideDockPinned() {
+    if (!state.npOpen || state.npFocus) return true;
+    if (state.queueOpen || state.npToolsPanelOpen) return true;
+    const dock = $('#npSideDock');
+    if (dock && dock.matches(':hover')) return true;
+    const vol = $('#npVolume');
+    if (vol && vol.matches(':active')) return true;
+    const ae = document.activeElement;
+    if (ae && dock && dock.contains(ae)) return true;
+    return false;
+  }
+  function stopNpSideDockTimer() {
+    clearTimeout(npSideIdleTimer);
+    npSideIdleTimer = 0;
+  }
+  function scheduleNpSideDock(delay = NP_SIDE_IDLE_MS) {
+    clearTimeout(npSideIdleTimer);
+    npSideIdleTimer = setTimeout(() => {
+      npSideIdleTimer = 0;
+      const el = $('#nowplaying');
+      if (!el || !state.npOpen || !el.classList.contains('open') || state.npFocus) return;
+      if (npSideDockPinned()) {
+        scheduleNpSideDock(1600);
+        return;
+      }
+      el.classList.add('np-side-idle');
+    }, Math.max(0, delay));
+  }
+  function resetNpSideDock(delay = NP_SIDE_IDLE_MS) {
+    const el = $('#nowplaying');
+    if (el) el.classList.remove('np-side-idle');
+    stopNpSideDockTimer();
+    if (state.npOpen) scheduleNpSideDock(delay);
+  }
+  function wakeNpSideDock() {
+    const el = $('#nowplaying');
+    if (!el || !state.npOpen || state.npFocus) return;
+    el.classList.remove('np-side-idle');
+    scheduleNpSideDock(NP_SIDE_IDLE_MS);
+  }
+
   /* v5.17：沉浸歌词界面的「收起界面」模式——只留「左歌词 + 右封面」：
      隐藏顶栏、右上角悬浮按钮（桌面歌词 / 收起界面 / 工具面板）、竖排快捷条，以及封面下的歌曲信息 / 播放键 / 进度条；
      歌词沿用原版左侧排列留在左栏，封面放大移到右栏；右上角保留一个小恢复按钮，Esc 先恢复界面再关闭 */
@@ -5604,7 +5676,15 @@
       setTimeout(realign, 220);
       setTimeout(realign, 660);
     }
-    if (state.npOpen) wakeNpChrome();
+    if (state.npOpen) {
+      if (on) {
+        stopNpSideDockTimer();
+        el.classList.remove('np-side-idle');
+      } else {
+        resetNpSideDock();
+      }
+      wakeNpChrome();
+    }
   }
 
   /* v5.16：右上角歌词与界面浮动面板开合（悬浮按钮点开后才显示翻译 / 注音 / 逐字 / 字号滑块） */
@@ -5646,6 +5726,7 @@
     document.body.classList.add('np-open');
     npLastActivity = performance.now();
     scheduleNpChromeHide();
+    resetNpSideDock();
     syncNpLyricTools();
     updateExclusiveBadge();
     if (window.Visual) { window.Visual.setOpen(true); window.Visual.pulse(); }
@@ -5695,6 +5776,8 @@
     el.setAttribute('aria-hidden', 'true');
     state.npOpen = false;
     stopNpChromeIdle();
+    stopNpSideDockTimer();
+    el.classList.remove('np-side-idle');
     document.body.classList.remove('np-open');
     stopLyricTick();
     if (state.queueOpen) toggleQueuePanel(false);
@@ -5757,7 +5840,12 @@
     }
     if (state.npOpen) {
       syncNpSidePanels();
-      if (open) renderQueuePanel(fromNp ? '#npQpList' : null);
+      if (open) {
+        renderQueuePanel(fromNp ? '#npQpList' : null);
+        wakeNpSideDock();
+      } else {
+        scheduleNpSideDock(NP_SIDE_IDLE_MS);
+      }
       wakeNpChrome();
     }
   }
@@ -5794,6 +5882,7 @@
     }
     if (state.npOpen) {
       if (!silent) syncNpSidePanels();
+      if (!open) scheduleNpSideDock(NP_SIDE_IDLE_MS);
       wakeNpChrome();
     }
   }
@@ -6004,7 +6093,7 @@
       if (v === undefined || v === null) return;
       const text = String(v);
       if (!text.trim()) return;
-      rows.push({ group, k, v: text, accent: !!opts.accent, mono: !!opts.mono });
+      rows.push({ group, k, v: text, accent: !!opts.accent, mono: !!opts.mono, searchAlbum: opts.searchAlbum || '' });
     };
     const platformName = isLocal ? '本地音乐' : (info ? info.name : (p || '未知'));
     const dur = isCur && state.duration > 0 ? state.duration : Number(s.duration) || 0;
@@ -6029,7 +6118,7 @@
     const playCount = Number(s.playCount || (s.extra && s.extra.playCount) || 0);
 
     // —— 基本信息
-    push('基本信息', '专辑', album || '暂无专辑信息', { accent: !!album });
+    push('基本信息', '专辑', album || '暂无专辑信息', { accent: !!album, searchAlbum: album || '' });
     push('基本信息', '歌手', s.artist || '未知歌手');
     if (s.albumArtist && s.albumArtist !== s.artist) push('基本信息', '专辑艺人', s.albumArtist);
     push('基本信息', '来源平台', platformName);
@@ -6173,7 +6262,10 @@
           head = `<div class="si-group-title">${U.esc(group)}</div>`;
           lastGroup = group;
         }
-        return `${head}<div class="si-row${r.accent ? ' is-accent' : ''}${r.mono ? ' is-mono' : ''}"><span class="si-k">${U.esc(r.k)}</span><span class="si-v" title="${U.esc(r.v)}">${U.esc(r.v)}</span></div>`;
+        const valHtml = r.searchAlbum
+          ? `<button class="si-search-link" type="button" data-si-album="${U.esc(r.searchAlbum)}" title="搜索这张专辑"><span>${U.esc(r.v)}</span>${icon('search')}</button>`
+          : U.esc(r.v);
+        return `${head}<div class="si-row${r.accent ? ' is-accent' : ''}${r.mono ? ' is-mono' : ''}"><span class="si-k">${U.esc(r.k)}</span><span class="si-v" title="${U.esc(r.v)}">${valHtml}</span></div>`;
       }).join('');
     }
   }
@@ -7476,21 +7568,102 @@
     else renderFavoritesDetailCustom();
   }
 
+  /* v5.63：汇总「我的歌」收藏与自建歌单里的所有歌曲（按 uid 去重），供专辑集合搜索与排序使用 */
+  function allFavoriteCollectionSongs() {
+    const seen = new Set();
+    const out = [];
+    const push = (arr) => {
+      for (const s of arr || []) {
+        if (!s || !s.uid) continue;
+        const k = String(s.uid);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push(s);
+      }
+    };
+    push(state.favorites);
+    for (const p of state.localPlaylists || []) push(p && p.songs);
+    return out;
+  }
+
+  function favAlbumList() {
+    const kw = String(state.favAlbumKw || '').trim().toLowerCase();
+    let albums = aggregateAlbums(allFavoriteCollectionSongs(), state.favAlbumSort);
+    if (kw) albums = albums.filter((a) => `${a.name || ''} ${a.artist || ''}`.toLowerCase().includes(kw));
+    return albums;
+  }
+
+  function openFavAlbum(name) {
+    const n = String(name || '').trim();
+    if (!n) return;
+    const songs = allFavoriteCollectionSongs().filter((s) => String(s.album || '').trim() === n);
+    if (!songs.length) { toast('这张专辑里的歌曲已不在收藏中', 'info', null, 2000); return; }
+    rememberSongs(songs);
+    resetPlaylistView();
+    state.playlist = {
+      platform: 'local',
+      id: `favalbum:${n}`,
+      kind: 'album',
+      origin: 'favorites',
+      name: n,
+      cover: firstSongCover(songs),
+      desc: '',
+      creator: songs[0].artist || '',
+      count: songs.length,
+      songs: songs.slice(),
+      total: songs.length,
+      loading: false,
+      fetching: false,
+      error: '',
+      more: false,
+      page: 1,
+    };
+    routeTo('playlist');
+  }
+
   function renderFavoritesIndex() {
     if (prefetchBlocked()) return;
     const box = $('#favIndex');
     if (!box) return;
     const cards = localPlaylistCards();
-    const view = state.favView === 'list' ? 'list' : 'grid';
+    const view = state.favView === 'list' ? 'list' : state.favView === 'albums' ? 'albums' : 'grid';
     const customCount = (state.localPlaylists || []).length;
     const favCount = (state.favorites || []).length;
-    const sub = $('#favIndexSub');
-    if (sub) sub.textContent = `${customCount + 1} 个歌单 · 收藏 ${favCount} 首 · 自建 ${customCount} 个`;
     $$('#favViewToggle button').forEach((b) => {
       const on = b.dataset.favview === view;
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', String(on));
     });
+    const albumTools = $('#favAlbumTools');
+    if (albumTools) albumTools.hidden = view !== 'albums';
+    if (view === 'albums') {
+      const albums = favAlbumList();
+      const sub = $('#favIndexSub');
+      if (sub) sub.textContent = `${albums.length} 张专辑 · 来自我的歌收藏与自建歌单 · ${albumSortLabel(state.favAlbumSort)}`;
+      const sortBtn = $('#favAlbumSortBtn');
+      if (sortBtn) {
+        const lbl = sortBtn.querySelector('.mal-sort-label');
+        if (lbl) lbl.textContent = albumSortLabel(state.favAlbumSort);
+        sortBtn.classList.toggle('is-on', (state.favAlbumSort || 'count-desc') !== 'count-desc');
+      }
+      const inp = $('#favAlbumSearch');
+      if (inp && document.activeElement !== inp && inp.value !== (state.favAlbumKw || '')) inp.value = state.favAlbumKw || '';
+      const clr = $('#favAlbumSearchClear');
+      if (clr) clr.hidden = !(state.favAlbumKw || '');
+      box.classList.remove('is-list');
+      if (!albums.length) {
+        box.innerHTML = state.favAlbumKw && state.favAlbumKw.trim()
+          ? emptyState('没有找到相关专辑', `收藏与自建歌单里没有匹配「${state.favAlbumKw.trim()}」的专辑，换个关键词试试。`, 'album')
+          : emptyState('还没有可归类的专辑', '收藏几首歌，或把歌曲加入自建歌单后，这里会按专辑自动整理。', 'album', '去搜索歌曲');
+        hydrateIcons(box);
+        return;
+      }
+      box.innerHTML = `<div class="pl-grid album-grid">${albums.map((a) => albumCardHTML(a, { act: 'fav-album' })).join('')}</div>`;
+      hydrateIcons(box);
+      return;
+    }
+    const sub = $('#favIndexSub');
+    if (sub) sub.textContent = `${customCount + 1} 个歌单 · 收藏 ${favCount} 首 · 自建 ${customCount} 个`;
     box.classList.toggle('is-list', view === 'list');
     if (view === 'list') {
       box.innerHTML = `<div class="pl-list">${cards.map((pl) => plRowHTML(pl)).join('')}</div>`;
@@ -11327,13 +11500,30 @@
     if (toggle) toggle.hidden = state.myTab !== 'playlists';
     const head = $('#myListHead');
     if (head) head.textContent = state.myTab === 'artists' ? '歌手' : state.myTab === 'albums' ? '专辑' : '歌单';
-    // v5.32：歌手分类下显示歌手搜索框
+    // v5.32：歌手分类下显示歌手搜索框；v5.63：专辑分类下显示专辑搜索框与专辑排序
+    const isAlbums = state.myTab === 'albums';
+    const searchable = state.myTab === 'artists' || isAlbums;
     const sw = $('#myArtistSearchWrap');
-    if (sw) sw.hidden = state.myTab !== 'artists';
+    if (sw) sw.hidden = !searchable;
     const inp = $('#myArtistSearch');
-    if (inp && document.activeElement !== inp && inp.value !== (state.myArtistKw || '')) inp.value = state.myArtistKw || '';
+    const activeKw = isAlbums ? (state.myAlbumKw || '') : (state.myArtistKw || '');
+    if (inp) {
+      inp.placeholder = isAlbums
+        ? '搜索专辑：先在当前歌单里找，同时搜索平台专辑…'
+        : '搜索歌手：先在当前歌单里找，同时搜索各平台歌手…';
+      inp.setAttribute('aria-label', isAlbums ? '搜索专辑' : '搜索歌手');
+      if (document.activeElement !== inp && inp.value !== activeKw) inp.value = activeKw;
+    }
     const clr = $('#myArtistSearchClear');
-    if (clr) clr.hidden = !(state.myArtistKw || '');
+    if (clr) clr.hidden = !activeKw;
+    const sortBtn = $('#myAlbumSortBtn');
+    if (sortBtn) {
+      sortBtn.hidden = !isAlbums;
+      const lbl = sortBtn.querySelector('.mal-sort-label');
+      if (lbl) lbl.textContent = albumSortLabel(state.myAlbumSort);
+      sortBtn.classList.toggle('is-on', (state.myAlbumSort || 'count-desc') !== 'count-desc');
+      sortBtn.title = isAlbums ? `专辑排序：${albumSortLabel(state.myAlbumSort)}` : '';
+    }
   }
 
   /* v5.21：侧栏平台入口进入的是单个平台的「我的音乐」——账号卡、推荐、歌单 / 歌手 / 专辑都只看这个平台 */
@@ -11351,6 +11541,11 @@
       state.myArtistExtLoading = false;
       state.myArtistExtError = '';
       state.myArtistSeq++;
+      state.myAlbumKw = '';
+      state.myAlbumExt = null;
+      state.myAlbumExtLoading = false;
+      state.myAlbumExtError = '';
+      state.myAlbumSeq++;
       const mInp = $('#myArtistSearch');
       if (mInp) mInp.value = '';
     }
@@ -11810,24 +12005,56 @@
     return Array.from(map.values()).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-Hans-CN'));
   }
 
-  function aggregateAlbums(songs) {
+  /* v5.63：专辑排序（平台「我的音乐」、专辑搜索结果与「我的歌」收藏通用） */
+  const ALBUM_SORTS = [
+    { id: 'count-desc', label: '歌曲最多' },
+    { id: 'name-asc', label: '专辑名 A–Z' },
+    { id: 'name-desc', label: '专辑名 Z–A' },
+    { id: 'artist-asc', label: '歌手 A–Z' },
+  ];
+  function albumSortId(id) {
+    return ALBUM_SORTS.some((s) => s.id === id) ? id : 'count-desc';
+  }
+  function albumSortLabel(id) {
+    const hit = ALBUM_SORTS.find((s) => s.id === id);
+    return hit ? hit.label : ALBUM_SORTS[0].label;
+  }
+  function sortAlbumItems(items, sort) {
+    const mode = albumSortId(sort);
+    const nameOf = (a) => String(a && a.name || '');
+    const artistOf = (a) => String((a && (a.artist || a.creator)) || '');
+    const countOf = (a) => Number(a && (a.count != null ? a.count : a.songCount)) || 0;
+    const list = Array.isArray(items) ? items.slice() : [];
+    const byName = (a, b) => nameOf(a).localeCompare(nameOf(b), 'zh-Hans-CN');
+    list.sort((a, b) => {
+      if (mode === 'name-asc') return byName(a, b);
+      if (mode === 'name-desc') return byName(b, a);
+      if (mode === 'artist-asc') return artistOf(a).localeCompare(artistOf(b), 'zh-Hans-CN') || byName(a, b);
+      return countOf(b) - countOf(a) || byName(a, b);
+    });
+    return list;
+  }
+  function aggregateAlbums(songs, sort) {
     const map = new Map();
     for (const s of songs) {
       const name = String(s.album || '').trim();
       if (!name || name === '哔哩哔哩视频') continue;
       let a = map.get(name);
       if (!a) {
-        a = { name, count: 0, cover: '', artist: '', songUids: new Set() };
+        a = { name, count: 0, cover: '', artist: '', platform: s.platform || 'local', songUids: new Set() };
         map.set(name, a);
       }
-      if (s.cover && s.cover !== U.PLACEHOLDER && (!a.cover || (s.artist && !a.artist))) a.cover = s.cover;
+      if (s.cover && s.cover !== U.PLACEHOLDER && (!a.cover || (s.artist && !a.artist))) {
+        a.cover = s.cover;
+        a.platform = s.platform || a.platform;
+      }
       if (!a.artist && s.artist) a.artist = s.artist;
       if (s.uid && !a.songUids.has(s.uid)) {
         a.songUids.add(s.uid);
         a.count++;
       }
     }
-    return Array.from(map.values()).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-Hans-CN'));
+    return sortAlbumItems(Array.from(map.values()), sort || 'count-desc');
   }
 
   function artistCardHTML(a) {
@@ -11841,12 +12068,14 @@
     </button>`;
   }
 
-  function albumCardHTML(a) {
-    const coverSrc = a.cover ? U.imgProxy(a.cover, state.myPlatform) : '';
+  function albumCardHTML(a, opts = {}) {
+    const platform = opts.platform || a.platform || state.myPlatform;
+    const coverSrc = a.cover ? U.imgProxy(a.cover, platform) : '';
     const cover = coverSrc
       ? `<img src="${U.esc(coverSrc)}" alt="" loading="lazy" data-fallback="1" draggable="false">`
-      : `<span class="pl-ph" style="background:${U.gradientFor(state.myPlatform + a.name)}">${icon('album')}</span>`;
-    return `<button class="pl-card album-card" type="button" data-act="my-album" data-name="${U.esc(a.name)}" title="${U.esc(a.name)}">
+      : `<span class="pl-ph" style="background:${U.gradientFor(platform + a.name)}">${icon('album')}</span>`;
+    const act = opts.act || 'my-album';
+    return `<button class="pl-card album-card" type="button" data-act="${act}" data-name="${U.esc(a.name)}" data-platform="${U.esc(platform)}" title="${U.esc(a.name)}">
       <div class="pl-card-cover">${cover}<span class="pl-card-play">${icon('play')}</span></div>
       <div class="pl-card-name">${U.esc(a.name)}</div>
       <div class="pl-card-meta">${U.esc([a.artist, `${a.count} 首`].filter(Boolean).join(' · '))}</div>
@@ -11914,6 +12143,13 @@
       hydrateIcons(box);
       return;
     }
+    // v5.63：专辑搜索 —— 歌单聚合出的专辑 + 当前平台专辑搜索结果
+    const albumKw = state.myTab === 'albums' ? (state.myAlbumKw || '').trim() : '';
+    if (albumKw) {
+      renderMyAlbumSearch(box, countEl, p, info, entry, albumKw);
+      hydrateIcons(box);
+      return;
+    }
     if (entry.loading) {
       if (countEl) countEl.textContent = '整理歌曲中…';
       box.innerHTML = `<div class="my-agg-loading"><span class="pl-spinner">${icon('loader', 'spin')}</span><span>正在读取${U.esc(info.name)}歌单里的歌曲，整理${state.myTab === 'artists' ? '歌手' : '专辑'}…</span></div><div class="pl-grid">${skelCard.repeat(8)}</div>`;
@@ -11941,8 +12177,8 @@
       const rest = artists.length - shown.length;
       box.innerHTML = `<div class="artist-grid">${shown.map(artistCardHTML).join('')}</div>${rest > 0 ? `<div class="my-more"><button class="btn" data-act="my-agg-more" data-icon="chevron-down">显示更多 · 还有 ${rest} 位歌手</button></div>` : ''}`;
     } else {
-      const albums = aggregateAlbums(entry.songs);
-      if (countEl) countEl.textContent = `${albums.length} 张专辑`;
+      const albums = aggregateAlbums(entry.songs, state.myAlbumSort);
+      if (countEl) countEl.textContent = `${albums.length} 张专辑 · ${albumSortLabel(state.myAlbumSort)}`;
       const shown = albums.slice(0, state.myAggShown.albums);
       const rest = albums.length - shown.length;
       box.innerHTML = `<div class="pl-grid album-grid">${shown.map(albumCardHTML).join('')}</div>${rest > 0 ? `<div class="my-more"><button class="btn" data-act="my-agg-more" data-icon="chevron-down">显示更多 · 还有 ${rest} 张专辑</button></div>` : ''}`;
@@ -12036,6 +12272,120 @@
     if (seq !== state.myArtistSeq) return;
     state.myArtistExtLoading = false;
     if (state.route === 'mymusic' && state.myTab === 'artists') renderMyPlaylists();
+  }
+
+  /* v5.63：我的音乐 → 专辑搜索（歌单聚合 + 当前平台专辑库）与专辑排序 */
+  function renderMyAlbumSearch(box, countEl, p, info, entry, kw) {
+    const k = String(kw || '').toLowerCase();
+    let localAll = [];
+    if (entry && Array.isArray(entry.songs) && entry.songs.length) localAll = aggregateAlbums(entry.songs, state.myAlbumSort);
+    const localHits = localAll.filter((a) => `${a.name || ''} ${a.artist || ''}`.toLowerCase().includes(k));
+    let extList = Array.isArray(state.myAlbumExt) ? state.myAlbumExt.filter((x) => x && x.id) : [];
+    extList = sortAlbumItems(extList, state.myAlbumSort);
+    const extLoading = !!state.myAlbumExtLoading;
+    const extErr = state.myAlbumExtError || '';
+    const seen = new Set();
+    const platCards = extList.filter((it) => {
+      const key = String(it.id);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    if (countEl) countEl.textContent = `${extLoading ? '搜索中…' : `${localHits.length + platCards.length} 张专辑`} · ${albumSortLabel(state.myAlbumSort)}`;
+    let html = '';
+    // 1) 歌单聚合里的专辑
+    if (entry && entry.loading && !localAll.length) {
+      html += `<div class="my-as-sec"><div class="my-as-head"><b>歌单里的专辑</b><span>正在读取歌单歌曲，同时搜索平台专辑…</span></div></div>`;
+    } else if (localHits.length) {
+      html += `<div class="my-as-sec"><div class="my-as-head"><b>歌单里的专辑</b><span>当前${U.esc(info.name)}歌单中匹配「${U.esc(kw)}」的 ${localHits.length} 张</span></div><div class="pl-grid album-grid">${localHits.slice(0, 60).map((a) => albumCardHTML(a, { platform: p, act: 'my-album' })).join('')}</div></div>`;
+    } else if (!entry || (!entry.loading && !entry.error)) {
+      html += `<div class="my-as-sec"><div class="my-as-head"><b>歌单里的专辑</b><span>歌单里没有匹配「${U.esc(kw)}」的专辑</span></div></div>`;
+    }
+    // 2) 平台专辑搜索
+    const platHead = `<div class="my-as-head"><b>${U.esc(info.name)} · 平台专辑</b><span>${extLoading ? '正在搜索…' : extErr ? '搜索失败' : `${platCards.length} 张`}</span></div>`;
+    if (extLoading) {
+      const sk = '<div class="pl-card ext-card is-skel"><div class="pl-card-cover skel"></div><div class="pl-card-name skel-line"></div><div class="pl-card-meta skel-line short"></div></div>'.repeat(8);
+      html += `<div class="my-as-sec">${platHead}<div class="pl-grid ext-grid">${sk}</div></div>`;
+    } else if (extErr) {
+      html += `<div class="my-as-sec">${platHead}<div class="res-error">${icon('info')}<span>${U.esc(extErr)}</span></div><div class="my-more"><button class="btn" type="button" data-act="my-album-ext-retry" data-icon="retry">重试</button></div></div>`;
+    } else if (platCards.length) {
+      html += `<div class="my-as-sec">${platHead}<div class="pl-grid ext-grid">${platCards.map((it) => extCardHTML('album', { ...it, platform: p })).join('')}</div></div>`;
+    } else {
+      html += `<div class="my-as-sec">${platHead}<div class="my-empty is-inline"><div class="my-empty-title">没有找到相关专辑</div><div class="my-empty-desc">换个关键词试试，或者去首页搜索里跨平台找。</div><button class="btn" type="button" data-act="my-album-go-global" data-icon="search">在首页搜索中查找「${U.esc(kw)}」</button></div></div>`;
+    }
+    box.innerHTML = html;
+  }
+
+  let myAlbumTimer = null;
+  function onMyAlbumInput(val) {
+    state.myAlbumKw = String(val || '');
+    state.myAlbumExtError = '';
+    if (myAlbumTimer) clearTimeout(myAlbumTimer);
+    updateMyToolbar();
+    if (!state.myAlbumKw.trim()) {
+      state.myAlbumSeq++;
+      state.myAlbumExtLoading = false;
+      state.myAlbumExt = null;
+      renderMyPlaylists();
+      return;
+    }
+    state.myAlbumSeq++;
+    state.myAlbumExt = null;
+    state.myAlbumExtLoading = true;
+    renderMyPlaylists();
+    myAlbumTimer = setTimeout(() => { runMyAlbumSearch(state.myAlbumKw.trim()); }, 260);
+  }
+
+  async function runMyAlbumSearch(kw) {
+    const seq = ++state.myAlbumSeq;
+    const p = state.myPlatform;
+    state.myAlbumExtLoading = true;
+    state.myAlbumExtError = '';
+    try {
+      const r = await api.searchExt(p, 'album', kw, 1, 24);
+      if (seq !== state.myAlbumSeq) return;
+      if (!r || !r.ok) {
+        const e = new Error((r && r.error && r.error.message) || '搜索专辑失败');
+        e.code = r && r.error && r.error.code;
+        throw e;
+      }
+      if (r.unsupported) {
+        state.myAlbumExt = [];
+        state.myAlbumExtError = `${U.platformName(p)}暂不支持专辑搜索`;
+      } else {
+        state.myAlbumExt = (r.list || []).filter((x) => x && x.id).map((x) => ({ ...x, platform: p }));
+        state.myAlbumExtError = '';
+      }
+    } catch (err) {
+      if (seq !== state.myAlbumSeq) return;
+      state.myAlbumExt = null;
+      state.myAlbumExtError = (err && err.message) || '搜索专辑失败';
+    }
+    if (seq !== state.myAlbumSeq) return;
+    state.myAlbumExtLoading = false;
+    if (state.route === 'mymusic' && state.myTab === 'albums') renderMyPlaylists();
+  }
+
+  function changeMyAlbumSort(id) {
+    const next = albumSortId(id);
+    if ((state.myAlbumSort || 'count-desc') === next) return;
+    state.myAlbumSort = next;
+    if (state.settings) state.settings.myAlbumSort = next;
+    api.settings.set({ myAlbumSort: next }).catch(() => {});
+    renderMyPlaylists();
+  }
+
+  function openMyAlbumSortMenu() {
+    const btn = $('#myAlbumSortBtn');
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const items = ALBUM_SORTS.map((s) => ({
+      icon: s.id === 'count-desc' ? 'sliders' : s.id.startsWith('name') ? 'album' : 'user',
+      label: s.label,
+      checked: albumSortId(state.myAlbumSort) === s.id,
+      fn: () => { changeMyAlbumSort(s.id); },
+    }));
+    openMenu(Math.max(8, Math.min(rect.left, window.innerWidth - 220)), rect.bottom + 6, items);
   }
 
   async function loadMyPlaylists(force = false, opts = {}) {
@@ -12313,13 +12663,13 @@
     fetchPlaylistSongs(false, true);
   }
 
-  function openAlbum(platform, id, meta = {}) {
+  function openAlbum(platform, id, meta = {}, opts = {}) {
     resetPlaylistView();
     state.playlist = {
       platform,
       id,
       kind: 'album',
-      origin: 'search',
+      origin: opts.origin === 'mymusic' ? 'mymusic' : 'search',
       meta,
       name: meta.name || '专辑',
       cover: meta.cover || '',
@@ -12700,9 +13050,10 @@
       hero.style.setProperty('--pc', info.color);
     }
     const kindEl = $('#plKind');
-    const origin = pl.origin === 'search' ? 'search' : pl.origin === 'home' ? 'home' : 'mymusic';
+    const origin = pl.origin === 'search' ? 'search' : pl.origin === 'home' ? 'home' : pl.origin === 'favorites' ? 'favorites' : 'mymusic';
     const kindName =
-      kind === 'daily' ? '每日推荐'
+      origin === 'favorites' ? '我的歌 · 专辑'
+        : kind === 'daily' ? '每日推荐'
         : kind === 'radar' ? '私人雷达'
           : kind === 'radio' ? '心动电波'
             : kind === 'album' ? '专辑'
@@ -12712,7 +13063,7 @@
     // v5.21：返回按钮跟着来源走（搜索结果 → 搜索页；首页推荐 → 首页；平台我的音乐 → 对应分类）
     const backBtn = $('#plBack');
     if (backBtn) {
-      const backLabel = origin === 'search' ? '返回搜索' : origin === 'home' ? '返回首页' : `返回${info.name}`;
+      const backLabel = origin === 'search' ? '返回搜索' : origin === 'home' ? '返回首页' : origin === 'favorites' ? '返回我的歌' : `返回${info.name}`;
       if (backBtn.dataset.label !== backLabel) {
         backBtn.dataset.label = backLabel;
         backBtn.removeAttribute('data-icon');
@@ -12758,7 +13109,7 @@
       if (pl.creator) metaParts.push(pl.creator);
       metaParts.push(`${pl.songs.length || pl.total || 0} 首`);
       if (durText) metaParts.push(durText);
-      metaParts.push(origin === 'search' ? `${info.name}专辑` : `来自${info.name}歌单`);
+      metaParts.push(origin === 'search' ? `${info.name}专辑` : origin === 'favorites' ? '来自我的歌收藏与自建歌单' : `来自${info.name}歌单`);
     } else if (kind === 'artist') {
       if (pl.artistSource === 'platform') {
         metaParts.push(`${pl.songs.length || 0} 首歌曲`);
@@ -15681,6 +16032,13 @@
       const siLayer = $('#songInfoLayer');
       if (siLayer) {
         siLayer.addEventListener('click', (e) => {
+          const alBtn = e.target.closest('[data-si-album]');
+          if (alBtn) {
+            const kw = alBtn.dataset.siAlbum || '';
+            closeSongInfo();
+            if (kw) searchFromNowPlaying(kw, 'album');
+            return;
+          }
           if (e.target.closest('#siClose') || e.target.closest('#siX') || e.target.id === 'siBackdrop' || e.target.id === 'siDialog') { closeSongInfo(); return; }
           if (e.target.closest('#siCopy')) { copySongInfo(); return; }
         });
@@ -15709,6 +16067,12 @@
     // 我的音乐 / 歌单（歌单在登录后自动同步，不再有手动刷新按钮）
     $('#plBack').addEventListener('click', () => {
       const pl = state.playlist;
+      if (pl && pl.origin === 'favorites') {
+        state.favDetailId = '';
+        state.favView = 'albums';
+        routeTo('favorites');
+        return;
+      }
       if (pl && pl.origin === 'search') {
         routeTo('search', state.scope || 'all');
         return;
@@ -15740,19 +16104,28 @@
         if (box && state.myTab !== 'playlists') box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       });
     }
-    // v5.32：我的音乐 → 歌手分类里的歌手搜索
+    // v5.32：我的音乐 → 歌手分类里的歌手搜索；v5.63：同一搜索框在专辑分类下搜索专辑
+    const mySearchInput = (val) => {
+      if (state.myTab === 'albums') onMyAlbumInput(val);
+      else onMyArtistInput(val);
+    };
+    const mySearchSubmit = (kw) => {
+      if (state.myTab === 'albums') runMyAlbumSearch(kw);
+      else runMyArtistSearch(kw);
+    };
     const myArtistInp = $('#myArtistSearch');
     if (myArtistInp) {
-      myArtistInp.addEventListener('input', () => onMyArtistInput(myArtistInp.value));
+      myArtistInp.addEventListener('input', () => mySearchInput(myArtistInp.value));
       myArtistInp.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
           const kw = myArtistInp.value.trim();
-          state.myArtistKw = myArtistInp.value;
-          if (kw) runMyArtistSearch(kw);
+          if (state.myTab === 'albums') state.myAlbumKw = myArtistInp.value;
+          else state.myArtistKw = myArtistInp.value;
+          if (kw) mySearchSubmit(kw);
         } else if (e.key === 'Escape') {
           myArtistInp.value = '';
-          onMyArtistInput('');
+          mySearchInput('');
           myArtistInp.blur();
         }
       });
@@ -15761,9 +16134,11 @@
     if (myArtistClr) {
       myArtistClr.addEventListener('click', () => {
         if (myArtistInp) { myArtistInp.value = ''; myArtistInp.focus(); }
-        onMyArtistInput('');
+        mySearchInput('');
       });
     }
+    const myAlbumSortBtn = $('#myAlbumSortBtn');
+    if (myAlbumSortBtn) myAlbumSortBtn.addEventListener('click', openMyAlbumSortMenu);
     const myViewEl = $('#myViewToggle');
     if (myViewEl) {
       myViewEl.addEventListener('click', (e) => {
@@ -15792,13 +16167,14 @@
         if (viewEl) viewEl.scrollTo({ top: 0, behavior: 'smooth' });
       });
     }
-    // v5.21：歌词页歌曲名 / 歌手名点击直接搜索
-    for (const id of ['#npTitle', '#npArtist']) {
+    // v5.21：歌词页歌曲名 / 歌手名点击直接搜索；v5.63：专辑名点击进入专辑搜索结果
+    for (const id of ['#npTitle', '#npArtist', '#npAlbum']) {
       const el = $(id);
       if (el) {
         el.addEventListener('click', () => {
+          if (!el.classList.contains('is-searchable')) return;
           const kw = (el.dataset.kw || '').trim();
-          if (kw) searchFromNowPlaying(kw);
+          if (kw) searchFromNowPlaying(kw, id === '#npAlbum' ? 'album' : 'all');
         });
       }
     }
@@ -15966,11 +16342,53 @@
       if (viewToggle) viewToggle.addEventListener('click', (e) => {
         const b = e.target.closest('button[data-favview]');
         if (!b) return;
-        const v = b.dataset.favview === 'list' ? 'list' : 'grid';
+        const v = b.dataset.favview === 'list' ? 'list' : b.dataset.favview === 'albums' ? 'albums' : 'grid';
         if (state.favView === v) return;
         state.favView = v;
         renderFavoritesIndex();
       });
+      // v5.63：我的歌 · 专辑集合的搜索与排序
+      const favAlbumInp = $('#favAlbumSearch');
+      if (favAlbumInp) {
+        favAlbumInp.addEventListener('input', () => {
+          state.favAlbumKw = favAlbumInp.value;
+          renderFavoritesIndex();
+        });
+        favAlbumInp.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            favAlbumInp.value = '';
+            state.favAlbumKw = '';
+            renderFavoritesIndex();
+            favAlbumInp.blur();
+          }
+        });
+      }
+      const favAlbumClr = $('#favAlbumSearchClear');
+      if (favAlbumClr) {
+        favAlbumClr.addEventListener('click', () => {
+          if (favAlbumInp) { favAlbumInp.value = ''; favAlbumInp.focus(); }
+          state.favAlbumKw = '';
+          renderFavoritesIndex();
+        });
+      }
+      const favAlbumSortBtn = $('#favAlbumSortBtn');
+      if (favAlbumSortBtn) {
+        favAlbumSortBtn.addEventListener('click', () => {
+          const rect = favAlbumSortBtn.getBoundingClientRect();
+          const items = ALBUM_SORTS.map((s) => ({
+            icon: s.id === 'count-desc' ? 'sliders' : s.id.startsWith('name') ? 'album' : 'user',
+            label: s.label,
+            checked: albumSortId(state.favAlbumSort) === s.id,
+            fn: () => {
+              const next = albumSortId(s.id);
+              if (state.favAlbumSort === next) return;
+              state.favAlbumSort = next;
+              renderFavoritesIndex();
+            },
+          }));
+          openMenu(Math.max(8, Math.min(rect.left, window.innerWidth - 220)), rect.bottom + 6, items);
+        });
+      }
       const layer = $('#lpLayer');
       if (layer) {
         layer.addEventListener('mousedown', (e) => {
@@ -16141,8 +16559,28 @@
       }
       const strip = $('#npEdgeStrip');
       if (strip) {
-        strip.addEventListener('pointerenter', () => { if (state.npOpen) wakeNpChrome(); });
-        strip.addEventListener('click', () => { if (state.npOpen) wakeNpChrome(); });
+        const wakeFromStrip = () => {
+          if (!state.npOpen) return;
+          wakeNpChrome();
+          const np = $('#nowplaying');
+          if (np && np.classList.contains('np-side-idle')) wakeNpSideDock();
+        };
+        strip.addEventListener('pointerenter', wakeFromStrip);
+        strip.addEventListener('click', wakeFromStrip);
+      }
+      // v5.63：右侧控件保持可见时，鼠标停在控件上 / 键盘聚焦会延后吸附，离开后重新计 5s
+      const sideDock = $('#npSideDock');
+      if (sideDock) {
+        const hold = () => {
+          if (!state.npOpen) return;
+          const np = $('#nowplaying');
+          if (np && np.classList.contains('np-side-idle')) return;
+          scheduleNpSideDock(NP_SIDE_IDLE_MS);
+        };
+        sideDock.addEventListener('pointerenter', hold);
+        sideDock.addEventListener('pointerleave', hold);
+        sideDock.addEventListener('focusin', hold);
+        sideDock.addEventListener('focusout', hold);
       }
     }
 
@@ -16750,7 +17188,8 @@
       case 'ext-album': {
         const alMeta = state.extMeta.album.get(actEl.dataset.ext);
         if (!alMeta) return;
-        openAlbum(alMeta.platform, alMeta.id, alMeta);
+        if (state.route === 'mymusic') { state.myTab = 'albums'; openAlbum(alMeta.platform, alMeta.id, alMeta, { origin: 'mymusic' }); }
+        else openAlbum(alMeta.platform, alMeta.id, alMeta);
         return;
       }
       case 'ext-artist': {
@@ -16778,11 +17217,33 @@
         }
         return;
       }
+      case 'my-album-ext-retry':
+        if (state.myAlbumKw && state.myAlbumKw.trim()) runMyAlbumSearch(state.myAlbumKw.trim());
+        return;
+      case 'my-album-go-global': {
+        const kw = (state.myAlbumKw || '').trim();
+        if (!kw) return;
+        const inp = $('#searchInput');
+        if (inp) inp.value = kw;
+        state.keyword = kw;
+        state.searchType = 'album';
+        state.scope = 'all';
+        if (state.route !== 'search') {
+          routeTo('search', 'all');
+        } else {
+          syncSearchTypeTabs();
+          runSearch(kw);
+        }
+        return;
+      }
       case 'my-artist':
         openVirtualDetail('artist', actEl.dataset.name);
         return;
       case 'my-album':
         openVirtualDetail('album', actEl.dataset.name);
+        return;
+      case 'fav-album':
+        openFavAlbum(actEl.dataset.name);
         return;
       case 'my-agg-retry':
         delete state.platformSongs[state.myPlatform];
@@ -16925,6 +17386,7 @@
 
     // v5.21：平台「我的音乐」歌单视图（网格 / 列表）持久化
     state.myView = state.settings && state.settings.myView === 'list' ? 'list' : 'grid';
+    state.myAlbumSort = albumSortId(state.settings && state.settings.myAlbumSort);
 
     // v5.20：按保存的自定义顺序渲染侧边栏（缺失字段会自动补齐默认顺序）
     {

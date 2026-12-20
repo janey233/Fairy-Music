@@ -28,6 +28,7 @@
   <link rel="stylesheet" href="v561.css">
   <link rel="stylesheet" href="flat-theme.css">
 <link rel="stylesheet" href="v562.css">
+<link rel="stylesheet" href="v563.css">
 </head>
 <body>
   <!-- 手绘笔触滤镜：给图标加一点铅笔抖动的边缘 -->
@@ -165,6 +166,7 @@
                 <button data-stype="all" class="active">综合</button>
                 <button data-stype="song">歌曲</button>
                 <button data-stype="artist">歌手</button>
+                <button data-stype="album">专辑</button>
                 <button data-stype="playlist">歌单</button>
               </div>
             </div>
@@ -207,7 +209,10 @@
           </div>
           <div class="my-section-head my-list-head">
             <h2 id="myListHead">歌单</h2>
-            <span class="my-section-count" id="myPlaylistCount"></span>
+            <div class="my-list-tools">
+              <button class="chip-btn my-album-sort" id="myAlbumSortBtn" type="button" data-icon="sort" hidden><span class="mal-sort-label">歌曲最多</span></button>
+              <span class="my-section-count" id="myPlaylistCount"></span>
+            </div>
           </div>
           <div id="myPlaylists" class="pl-grid-wrap"></div>
         </section>
@@ -331,10 +336,19 @@
             <div class="page-actions fav-head-actions">
               <button class="btn btn-accent" id="favNewPl" type="button" data-icon="plus">新建歌单</button>
               <div class="my-viewtoggle" id="favViewToggle" role="group" aria-label="切换显示方式">
-                <button type="button" data-favview="grid" class="active" title="网格显示" data-icon="grid"></button>
-                <button type="button" data-favview="list" title="列表显示" data-icon="list"></button>
+                <button type="button" data-favview="grid" class="active" title="歌单网格" data-icon="grid"></button>
+                <button type="button" data-favview="list" title="歌单列表" data-icon="list"></button>
+                <button type="button" data-favview="albums" title="专辑集合" data-icon="album"></button>
               </div>
             </div>
+          </div>
+          <div class="fav-album-tools" id="favAlbumTools" hidden>
+            <div class="my-artist-search fav-album-search">
+              <span class="my-as-ic" data-icon="search"></span>
+              <input id="favAlbumSearch" type="text" placeholder="搜索我的歌与自建歌单里的专辑…" autocomplete="off" spellcheck="false" maxlength="60" aria-label="搜索我的专辑">
+              <button id="favAlbumSearchClear" class="my-as-clear" title="清空" hidden data-icon="x"></button>
+            </div>
+            <button class="chip-btn my-album-sort" id="favAlbumSortBtn" type="button" data-icon="sort"><span class="mal-sort-label">歌曲最多</span></button>
           </div>
           <div id="favIndex" class="fav-index pl-grid-wrap"></div>
           <div id="favDetail" hidden>
@@ -1320,6 +1334,7 @@
       <div class="np-wave" id="npWave" aria-hidden="true">
         <div class="np-wave-rail" id="npWaveRail" role="slider" aria-label="播放进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="-1">
           <span class="np-wave-time np-wave-time-dur" id="npWaveDur">0:00</span>
+          <span class="np-wave-glass" aria-hidden="true"><i class="np-wave-fluid"></i><b class="np-wave-sheen"></b></span>
           <svg class="np-wave-svg" viewBox="0 0 44 640" preserveAspectRatio="none" aria-hidden="true">
             <defs>
               <linearGradient id="npWaveGrad" gradientUnits="userSpaceOnUse" x1="0" y1="640" x2="0" y2="0">

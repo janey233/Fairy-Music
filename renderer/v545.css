@@ -118,7 +118,7 @@
 
 /* v5.47：15s 闲置后整只胶囊完整收出窗口；右缘改为与 v5.43「收起界面」按钮一致的吸附细线（4×64px 渐隐短线），
    鼠标靠近细线区域才把胶囊滑回来 */
-html[data-theme] #nowplaying.np.open.np-chrome-idle .np-side-dock {
+html[data-theme] #nowplaying.np.open.np-side-idle .np-side-dock {
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;
@@ -126,12 +126,12 @@ html[data-theme] #nowplaying.np.open.np-chrome-idle .np-side-dock {
   transition: opacity 0.34s ease, translate 0.56s var(--ease-out), visibility 0s linear 0.56s !important;
 }
 
-html[data-theme] #nowplaying.np.open.np-chrome-idle .np-side-dock > * {
+html[data-theme] #nowplaying.np.open.np-side-idle .np-side-dock > * {
   pointer-events: none !important;
 }
 
 /* 唤回热区：与收起按钮的 dock 同尺寸（96×132），细线本身完全复用 .np-focus-dock-line 规格 */
-#nowplaying.np.open.np-chrome-idle .np-edge-strip {
+#nowplaying.np.open.np-side-idle .np-edge-strip {
   top: 50%;
   right: 0;
   width: 96px;
@@ -141,7 +141,7 @@ html[data-theme] #nowplaying.np.open.np-chrome-idle .np-side-dock > * {
 }
 
 #nowplaying .np-edge-strip i,
-html[data-theme] #nowplaying.np.open.np-chrome-idle .np-edge-strip i {
+html[data-theme] #nowplaying.np.open.np-side-idle .np-edge-strip i {
   width: 4px !important;
   height: 64px;
   border-radius: 999px 0 0 999px;
@@ -160,8 +160,8 @@ html[data-theme] #nowplaying.np.open.np-chrome-idle .np-edge-strip i {
   transition: opacity 0.24s ease 0.14s, transform 0.44s var(--ease-out) 0.14s !important;
 }
 
-#nowplaying.np.open.np-chrome-idle .np-edge-strip i,
-html[data-theme] #nowplaying.np.open.np-chrome-idle .np-edge-strip i {
+#nowplaying.np.open.np-side-idle .np-edge-strip i,
+html[data-theme] #nowplaying.np.open.np-side-idle .np-edge-strip i {
   opacity: 1;
   transform: scaleY(1) translateX(0);
 }
@@ -425,7 +425,7 @@ html[data-theme] #nowplaying.np.open.np-chrome-idle .np-edge-strip i {
 html[data-motion="reduced"] #nowplaying .np-tools-backdrop,
 html[data-motion="reduced"] #nowplaying .np-tools-panel.np-side-panel,
 html[data-motion="reduced"] #nowplaying .np-edge-strip i,
-html[data-motion="reduced"] #nowplaying.np.open.np-chrome-idle .np-edge-strip i {
+html[data-motion="reduced"] #nowplaying.np.open.np-side-idle .np-edge-strip i {
   transition-duration: 0.01s !important;
   transition-delay: 0s !important;
 }
