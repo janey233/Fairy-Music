@@ -26,8 +26,25 @@ const powerampSkin = require('./poweramp-skin');
 const { suggest } = require('./suggest');
 
 app.setAppUserModelId('com.sona.music');
+/* v5.59：超级性能模式在最早阶段读取设置；开启后关闭硬件加速并收紧 V8 堆 */
+let superPerfBoot = false;
+try {
+  if (process.env.SONA_USER_DATA) app.setPath('userData', path.resolve(process.env.SONA_USER_DATA));
+  if (process.env.FAIRY_SUPER_PERF === '1') superPerfBoot = true;
+  else {
+    const raw = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'sona-db.json'), 'utf8'));
+    superPerfBoot = !!(raw && raw.settings && raw.settings.superPerf);
+  }
+} catch { superPerfBoot = false; }
 // v5.25：允许渲染层在后台低内存模式主动触发 V8 垃圾回收（window.gc）
-try { app.commandLine.appendSwitch('js-flags', '--expose-gc'); } catch { /* ignore */ }
+try { app.commandLine.appendSwitch('js-flags', superPerfBoot ? '--expose-gc --max-old-space-size=96' : '--expose-gc'); } catch { /* ignore */ }
+if (superPerfBoot) {
+  try { app.disableHardwareAcceleration(); } catch { /* ignore */ }
+  try { app.commandLine.appendSwitch('disable-gpu'); } catch { /* ignore */ }
+  try { app.commandLine.appendSwitch('disable-gpu-compositing'); } catch { /* ignore */ }
+  try { app.commandLine.appendSwitch('disable-software-rasterizer'); } catch { /* ignore */ }
+  try { app.commandLine.appendSwitch('renderer-process-limit', '1'); } catch { /* ignore */ }
+}
 // v5.50：共享输出按 Windows「扬声器配置」使用多声道布局（4.0 / 5.1 / 7.1）；立体声设备不受影响
 try { app.commandLine.appendSwitch('try-supported-channel-layouts'); } catch { /* ignore */ }
 
@@ -66,7 +83,11 @@ let trayPlayback = {
   cover: '',
   volume: 85,
   muted: false,
+  currentTime: 0,
+  duration: 0,
 };
+let widgetDrag = null;
+let widgetResize = null;
 /* v5.56：主界面当前主题风格 / 明暗 / 主题色的解析快照，用于同步托盘迷你播放器 */
 let trayThemeInfo = null;
 const TRAY_THEME_VAR_KEYS = new Set([
@@ -293,12 +314,42 @@ function pushTrayPanelState() {
 }
 
 /* ---------------- v5.39：桌面悬浮小组件（v5.58 起正式内置，不再作为插件） ---------------- */
-const WIDGET_W = 360;
-const WIDGET_H = 138;
+const WIDGET_W = 364;
+const WIDGET_H = 174;
+const WIDGET_MIN_W = 220;
+const WIDGET_MAX_W = 520;
+const WIDGET_MIN_H = 70;
+const WIDGET_MAX_H = 320;
+const WIDGET_PRESETS = { min: [236, 78], mid: [364, 174], large: [456, 218] };
 
 function widgetEnabled() {
   const s = (store && store.get('settings')) || {};
   return s.desktopWidget === true;
+}
+
+function clampWidgetSize(w, h) {
+  const width = Math.max(WIDGET_MIN_W, Math.min(WIDGET_MAX_W, Math.round(Number(w) || WIDGET_W)));
+  const height = Math.max(WIDGET_MIN_H, Math.min(WIDGET_MAX_H, Math.round(Number(h) || WIDGET_H)));
+  return { width, height };
+}
+
+function widgetSize() {
+  const s = (store && store.get('settings')) || {};
+  return clampWidgetSize(s.widgetW, s.widgetH);
+}
+
+function setWidgetBoundsClamped(b) {
+  if (!widgetWin || widgetWin.isDestroyed()) return;
+  const size = clampWidgetSize(b.width, b.height);
+  let x = Math.round(Number(b.x) || 0);
+  let y = Math.round(Number(b.y) || 0);
+  try {
+    const d = screen.getDisplayNearestPoint({ x: x + size.width / 2, y: y + size.height / 2 });
+    const a = d.workArea;
+    x = Math.max(a.x, Math.min(x, a.x + a.width - size.width));
+    y = Math.max(a.y, Math.min(y, a.y + a.height - size.height));
+  } catch { /* ignore */ }
+  try { widgetWin.setBounds({ x, y, width: size.width, height: size.height }); } catch { /* ignore */ }
 }
 
 function buildWidgetState() {
@@ -310,6 +361,8 @@ function buildWidgetState() {
       ...base.playback,
       volume: Math.max(0, Math.min(100, Math.round(Number(trayPlayback.volume) || 0))),
       muted: !!trayPlayback.muted,
+      currentTime: Math.max(0, Number(trayPlayback.currentTime) || 0),
+      duration: Math.max(0, Number(trayPlayback.duration) || 0),
     },
     theme: base.theme,
     // v5.58：主题风格 / 扁平风皮肤变量与托盘迷你播放器走同一份快照
@@ -317,6 +370,7 @@ function buildWidgetState() {
     font: base.font,
     accent: base.accent,
     opacity: Number.isFinite(op) ? Math.max(0.55, Math.min(1, op)) : 1,
+    size: widgetSize(),
   };
 }
 
@@ -343,10 +397,27 @@ function saveWidgetBounds() {
   } catch { /* ignore */ }
 }
 
+function saveWidgetSize() {
+  if (!widgetWin || widgetWin.isDestroyed() || !store) return;
+  try {
+    const b = widgetWin.getBounds();
+    const size = clampWidgetSize(b.width, b.height);
+    const s = store.get('settings');
+    s.widgetW = size.width;
+    s.widgetH = size.height;
+    s.widgetBounds = { x: b.x, y: b.y };
+    store.set('settings', s);
+    try { sendToWin('widget:size', size); } catch { /* ignore */ }
+  } catch { /* ignore */ }
+}
+
 function ensureWidget() {
   if (widgetWin && !widgetWin.isDestroyed()) return widgetWin;
   const disp = screen.getPrimaryDisplay();
   const wa = disp.workArea;
+  const size = widgetSize();
+  const WIDGET_W = size.width;
+  const WIDGET_H = size.height;
   const saved = widgetSavedPos();
   let x = saved ? saved.x : wa.x + wa.width - WIDGET_W - 24;
   let y = saved ? saved.y : wa.y + wa.height - WIDGET_H - 24;
@@ -407,7 +478,7 @@ function showWidget() {
   const w = ensureWidget();
   const reveal = () => {
     if (!widgetWin || widgetWin.isDestroyed() || appQuitting) return;
-    if (!widgetEnabled() || !inBackground || widgetDismissed) return;
+    if (!widgetEnabled() || widgetDismissed) return;
     try {
       widgetWin.showInactive();
       widgetWin.setAlwaysOnTop(true, 'floating');
@@ -814,7 +885,8 @@ function exitBackground(reason) {
   if (!inBackground) return;
   inBackground = false;
   bgReason = '';
-  hideWidget();
+  // v5.59：桌面悬浮小组件不再绑定后台状态，回到主界面时保持显示
+  if (widgetEnabled() && !widgetDismissed) showWidget();
   clearTimeout(bgTrimTimer);
   clearTimeout(bgTrimTimer2);
   bgTrimTimer = 0;
@@ -1378,6 +1450,8 @@ function createWindow() {
     if (!win) return;
     if (!win.isVisible()) win.show();
     win.focus();
+    // v5.59：悬浮小组件开启时随软件启动即显示，不依赖收进托盘
+    setTimeout(() => { try { if (widgetEnabled() && !widgetDismissed) showWidget(); } catch { /* ignore */ } }, 700);
   });
   win.on('maximize', () => win.webContents.send('win:maximized', true));
   win.on('unmaximize', () => win.webContents.send('win:maximized', false));
@@ -2093,6 +2167,7 @@ function registerIpc() {
   h('home:feed', async (_e, opts) => ok(await accounts.homeFeed(opts || {})));
   h('home:maybe', async (_e, opts) => ok(await accounts.maybeLike(opts || {})));
   h('account:likeStatus', async (_e, platform, song) => ok(await accounts.likeStatus(platform, song)));
+  h('account:likeStatusBatch', async (_e, platform, songs) => ok(await accounts.likeStatusBatch(platform, songs)));
   h('account:likeToggle', async (_e, platform, song, like) => ok(await accounts.toggleLike(platform, song, like)));
 
   // ---------- 本地音乐（v5.38） ----------
@@ -2451,14 +2526,16 @@ function registerIpc() {
     if (!on) { widgetDismissed = false; hideWidget(); }
     else {
       widgetDismissed = false;
-      if (inBackground) showWidget();
-      else if (!win || win.isDestroyed() || !win.isVisible()) { inBackground = true; showWidget(); }
+      // v5.59：开启后立即可见，不再要求先收进后台
+      showWidget();
     }
     return ok({
       enabled: !!on,
       settings: {
         desktopWidget: s.desktopWidget === true,
         widgetOpacity: Number.isFinite(Number(s.widgetOpacity)) ? Math.max(0.55, Math.min(1, Number(s.widgetOpacity))) : 1,
+        widgetW: widgetSize().width,
+        widgetH: widgetSize().height,
       },
     });
   });
@@ -2473,15 +2550,40 @@ function registerIpc() {
         if (widgetWin && !widgetWin.isDestroyed()) { try { widgetWin.setOpacity(op); } catch { /* ignore */ } }
       }
     }
-    if (o.resetPos) {
-      delete s.widgetBounds;
+    if (o.preset && WIDGET_PRESETS[o.preset]) {
+      const [w, h] = WIDGET_PRESETS[o.preset];
+      s.widgetW = w; s.widgetH = h;
       store.set('settings', s);
       if (widgetWin && !widgetWin.isDestroyed()) {
-        try { widgetWin.setBounds({ width: WIDGET_W, height: WIDGET_H, x: screen.getPrimaryDisplay().workArea.x + screen.getPrimaryDisplay().workArea.width - WIDGET_W - 24, y: screen.getPrimaryDisplay().workArea.y + screen.getPrimaryDisplay().workArea.height - WIDGET_H - 24 }); } catch { /* ignore */ }
+        const b = widgetWin.getBounds();
+        setWidgetBoundsClamped({ x: b.x, y: b.y, width: w, height: h });
       }
+      sendToWin('widget:size', { width: s.widgetW, height: s.widgetH });
+    } else if (o.width != null) {
+      const cur = widgetSize();
+      const size = clampWidgetSize(o.width, o.height != null ? o.height : cur.height);
+      s.widgetW = size.width; s.widgetH = size.height;
+      store.set('settings', s);
+      if (widgetWin && !widgetWin.isDestroyed()) {
+        const b = widgetWin.getBounds();
+        setWidgetBoundsClamped({ x: b.x, y: b.y, width: size.width, height: size.height });
+      }
+      sendToWin('widget:size', size);
+    }
+    if (o.resetPos) {
+      delete s.widgetBounds;
+      s.widgetW = WIDGET_W; s.widgetH = WIDGET_H;
+      store.set('settings', s);
+      if (widgetWin && !widgetWin.isDestroyed()) {
+        try {
+          const wa = screen.getPrimaryDisplay().workArea;
+          setWidgetBoundsClamped({ width: WIDGET_W, height: WIDGET_H, x: wa.x + wa.width - WIDGET_W - 24, y: wa.y + wa.height - WIDGET_H - 24 });
+        } catch { /* ignore */ }
+      }
+      sendToWin('widget:size', { width: WIDGET_W, height: WIDGET_H });
     }
     pushWidgetState();
-    return ok({ settings: { desktopWidget: s.desktopWidget === true, widgetOpacity: Number.isFinite(Number(s.widgetOpacity)) ? Number(s.widgetOpacity) : 1 } });
+    return ok({ settings: { desktopWidget: s.desktopWidget === true, widgetOpacity: Number.isFinite(Number(s.widgetOpacity)) ? Number(s.widgetOpacity) : 1, widgetW: widgetSize().width, widgetH: widgetSize().height } });
   });
   h('widget:getState', (e) => {
     if (!widgetWin || widgetWin.isDestroyed() || e.sender !== widgetWin.webContents) return ok({});
@@ -2493,6 +2595,19 @@ function registerIpc() {
     if (act === 'open-main') { widgetDismissed = false; showMainWindow(); }
     else if (act === 'quit') { quitApp(); }
     else if (act === 'hide-widget') { widgetDismissed = true; hideWidget(); }
+    else if (act === 'open-main' || act === 'toggle-open-main') { widgetDismissed = false; showMainWindow(); }
+    else if (act === 'preset-size' && WIDGET_PRESETS[value]) {
+      const [w, h] = WIDGET_PRESETS[value];
+      const s = store.get('settings');
+      s.widgetW = w; s.widgetH = h;
+      store.set('settings', s);
+      if (widgetWin && !widgetWin.isDestroyed()) {
+        const b = widgetWin.getBounds();
+        setWidgetBoundsClamped({ x: b.x, y: b.y, width: w, height: h });
+      }
+      sendToWin('widget:size', { width: w, height: h });
+      pushWidgetState();
+    }
     else if (act === 'prev' || act === 'next' || act === 'play-pause' || act === 'fav-current' || act === 'mute-toggle' || act === 'set-volume') {
       if (win && !win.isDestroyed() && win.webContents) {
         const payload = { type: act };
@@ -2502,8 +2617,55 @@ function registerIpc() {
     }
     return ok();
   });
+  /* v5.59：自绘拖动（无系统边框方框）与自由调整大小 */
+  ipcMain.on('widget:drag', (e, phase) => {
+    if (!widgetWin || widgetWin.isDestroyed() || e.sender !== widgetWin.webContents) return;
+    const now = Date.now();
+    if (phase === 'start') {
+      try { widgetDrag = { cx: screen.getCursorScreenPoint().x, cy: screen.getCursorScreenPoint().y, bounds: widgetWin.getBounds(), at: now }; } catch { widgetDrag = null; }
+    } else if (now - (widgetMoveTimer || 0) < 16) {
+      // 16ms 节流
+    } else if (widgetDrag) {
+      widgetMoveTimer = now;
+      try {
+        const p = screen.getCursorScreenPoint();
+        const nx = widgetDrag.bounds.x + (p.x - widgetDrag.cx);
+        const ny = widgetDrag.bounds.y + (p.y - widgetDrag.cy);
+        widgetWin.setBounds({ x: Math.round(nx), y: Math.round(ny), width: widgetDrag.bounds.width, height: widgetDrag.bounds.height });
+      } catch { /* ignore */ }
+    }
+  });
+  ipcMain.on('widget:dragEnd', (e) => {
+    if (!widgetWin || widgetWin.isDestroyed() || e.sender !== widgetWin.webContents) return;
+    // 放置后吸附到当前显示器工作区并保存位置
+    try {
+      const b = widgetWin.getBounds();
+      setWidgetBoundsClamped(b);
+    } catch { /* ignore */ }
+    widgetDrag = null;
+    saveWidgetBounds();
+  });
+  ipcMain.on('widget:resize', (e, phase) => {
+    if (!widgetWin || widgetWin.isDestroyed() || e.sender !== widgetWin.webContents) return;
+    const now = Date.now();
+    if (phase === 'start') {
+      try { widgetResize = { cx: screen.getCursorScreenPoint().x, cy: screen.getCursorScreenPoint().y, bounds: widgetWin.getBounds(), at: now }; } catch { widgetResize = null; }
+    } else if (phase === 'move') {
+      if (!widgetResize || now - widgetResize.at < 16) return;
+      widgetResize.at = now;
+      try {
+        const p = screen.getCursorScreenPoint();
+        const size = clampWidgetSize(widgetResize.bounds.width + (p.x - widgetResize.cx), widgetResize.bounds.height + (p.y - widgetResize.cy));
+        setWidgetBoundsClamped({ x: widgetResize.bounds.x, y: widgetResize.bounds.y, width: size.width, height: size.height });
+      } catch { /* ignore */ }
+    } else if (phase === 'end') {
+      widgetResize = null;
+      saveWidgetSize();
+      pushWidgetState();
+    }
+  });
 
-  /* v5.56：渲染层上报当前主题风格 / 明暗 / 主题色解析快照，立即同步托盘迷你播放器 */
+  /* v5.59：渲染层上报当前主题风格 / 明暗 / 主题色解析快照，立即同步托盘迷你播放器 */
   ipcMain.on('tray:theme', (e, payload) => {
     if (!win || win.isDestroyed() || e.sender !== win.webContents) return;
     const info = normalizeTrayThemeInfo(payload);
@@ -2530,9 +2692,36 @@ function registerIpc() {
       cover: String(payload.cover || '').slice(0, 800),
       volume: Math.max(0, Math.min(100, Math.round(Number(payload.volume) || 0))),
       muted: !!payload.muted,
+      currentTime: Math.max(0, Number(payload.currentTime) || 0),
+      duration: Math.max(0, Number(payload.duration) || 0),
     };
     refreshTrayMenu();
     pushWidgetState();
+  });
+
+  /* v5.59：超级性能模式 —— 进程资源读数与应用重启 */
+  h('perf:metrics', async (e) => {
+    let memoryMB = 0, rendererMB = 0, mainMB = 0, cpu = 0;
+    const procs = [];
+    try {
+      for (const m of app.getAppMetrics()) {
+        const mem = Math.round(((m.memory && (m.memory.workingSetSize || m.memory.privateBytes)) || 0) / 1024);
+        const c = Number((m.cpu && m.cpu.percentCPUUsage) || 0);
+        memoryMB += mem;
+        cpu += c;
+        if (m.type === 'Tab' || m.type === 'renderer') rendererMB += mem;
+        if (m.type === 'Browser') mainMB += mem;
+        procs.push({ type: m.type || m.serviceName || 'process', pid: m.pid, memoryMB: mem, cpu: Math.round(c * 10) / 10 });
+      }
+    } catch { /* ignore */ }
+    let heapMB = 0;
+    try { heapMB = (e && e.sender) ? await e.sender.executeJavaScript('(performance && performance.memory) ? Math.round(performance.memory.usedJSHeapSize/1048576) : 0', true).catch(() => 0) : 0; } catch { heapMB = 0; }
+    return ok({ memoryMB, rendererMB, mainMB, heapMB, cpu: Math.round(cpu * 10) / 10, processes: procs, superPerfBoot, totalMB: Math.round((process.memoryUsage().rss || 0) / 1048576) });
+  });
+  h('perf:relaunch', () => {
+    try { app.relaunch(); } catch { /* ignore */ }
+    setTimeout(() => { try { app.exit(0); } catch { /* ignore */ } }, 120);
+    return ok();
   });
 }
 

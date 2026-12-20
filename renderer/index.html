@@ -21,6 +21,7 @@
 <link rel="stylesheet" href="v554.css">
 <link rel="stylesheet" href="v555.css">
 <link rel="stylesheet" href="v557.css">
+  <link rel="stylesheet" href="v559.css">
   <link rel="stylesheet" href="flat-theme.css">
 </head>
 <body>
@@ -77,8 +78,12 @@
     <!-- ======================= 侧边栏 ======================= -->
     <aside id="sidebar">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true"><img class="tm-logo-img" src="assets/app-icon.png" alt="" draggable="false"><span class="tm-logo-glyph"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.1 15.1v-2.3a7.9 7.9 0 0 1 15.8 0v2.3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><rect x="2.3" y="12.7" width="5.3" height="7.7" rx="2.5" fill="currentColor"/><rect x="16.4" y="12.7" width="5.3" height="7.7" rx="2.5" fill="currentColor"/><circle cx="12" cy="13.1" r="1.75" fill="currentColor"/></svg></span></div>
-        <span class="brand-name">Fairy Music</span>
+        <div class="brand-mark" aria-hidden="true"><img class="tm-logo-img" src="assets/app-icon.png" alt="" draggable="false"><span class="tm-logo-glyph"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.1 15.1v-2.3a7.9 7.9 0 0 1 15.8 0v2.3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><rect x="2.3" y="12.7" width="5.3" height="7.7" rx="2.5" fill="currentColor"/><rect x="16.4" y="12.7" width="5.3" height="7.7" rx="2.5" fill="currentColor"/><circle cx="12" cy="13.1" r="1.75" fill="currentColor"/></svg></span><span class="brand-mark-user" id="brandUserMini" aria-hidden="true"></span></div>
+        <div class="brand-tx">
+          <span class="brand-name">Fairy Music</span>
+          <!-- v5.59：一起听昵称移植到左上角图标处，点击即可修改 -->
+          <button class="brand-user" id="brandUser" type="button" title="修改一起听昵称"><span class="brand-user-av" id="brandUserAv" aria-hidden="true"></span><span class="brand-user-name" id="brandUserName">未命名</span><span class="brand-user-edit" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4.5 19.5l.9-3.6L15.8 5.5a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.6 19.1l-4.1.4z"/><path d="M13.9 7.4l2.8 2.8"/></svg></span></button>
+        </div>
         <button class="brand-edit" id="navEditBtn" type="button" title="自定义侧边栏" aria-label="自定义侧边栏" aria-pressed="false" data-icon="list"></button>
       </div>
 
@@ -310,11 +315,11 @@
           <div id="localList"></div>
         </section>
 
-        <!-- ---------- 我收藏 ---------- -->
+        <!-- ---------- 我的歌 ---------- -->
         <section class="view" id="view-favorites">
           <div class="page-head">
             <div>
-              <h1>我收藏</h1>
+              <h1>我的歌</h1>
               <div class="page-sub" id="favSub">—</div>
             </div>
             <div class="page-actions">
@@ -482,7 +487,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">主题风格 <span class="set-state" id="setThemeStyleState">液态玻璃</span></div>
-                      <div class="set-desc">液态玻璃为默认外观；扁平风主题内置四套配色，并兼容 Poweramp 皮肤文件（APK / ZIP / JSON / XML 自动解析配色、排版、图标与背景图）。</div>
+                      <div class="set-desc">液态玻璃为默认外观；扁平风内置四套配色，支持导入第三方皮肤文件。</div>
                     </div>
                   </div>
                   <div class="theme-style-list" id="setThemeStyles" role="radiogroup" aria-label="主题风格"></div>
@@ -492,7 +497,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">毛玻璃效果 <span class="set-state" id="setGlassState">完整</span></div>
-                      <div class="set-desc">液态折射与背景模糊的强度；低性能设备可选「轻量」或「关闭」。</div>
+                      <div class="set-desc">液态折射与背景模糊强度。</div>
                     </div>
                   </div>
                   <div class="glass-picker" id="setGlass" role="radiogroup" aria-label="毛玻璃效果">
@@ -502,11 +507,26 @@
                     <button type="button" data-glass="off"><span class="gp-ic gp-off" aria-hidden="true"></span><b>关闭</b><i>纯色面板，最省性能</i></button>
                   </div>
                 </div>
+                <!-- v5.59：歌曲界面封面形状 -->
+                <div class="set-group set-group-cover-shape">
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">歌曲界面封面形状 <span class="set-state" id="setCoverShapeState">方形</span></div>
+                      <div class="set-desc">只影响歌曲播放界面的大封面。</div>
+                    </div>
+                  </div>
+                  <div class="segmented cover-shape-seg" id="setCoverShape" role="radiogroup" aria-label="封面形状">
+                    <button type="button" data-cover-shape="square">方形</button>
+                    <button type="button" data-cover-shape="circle">圆形</button>
+                    <button type="button" data-cover-shape="vinyl">唱片</button>
+                    <button type="button" data-cover-shape="bg">全屏封面</button>
+                  </div>
+                </div>
                 <div class="set-group">
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">启动后打开 <span class="set-state" id="setStartRouteState">上次离开的页面</span></div>
-                      <div class="set-desc">选择每次打开 Fairy Music 时最先显示的页面。</div>
+                      <div class="set-desc">每次启动最先显示的页面。</div>
                     </div>
                   </div>
                   <div class="start-route-list" id="setStartRoute" role="radiogroup" aria-label="启动后打开的页面">
@@ -516,7 +536,7 @@
                     <button type="button" data-start="downloads">下载管理</button>
                     <button type="button" data-start="library">已下载</button>
                     <button type="button" data-start="local">本地音乐</button>
-                    <button type="button" data-start="favorites">我收藏</button>
+                    <button type="button" data-start="favorites">我的歌</button>
                   </div>
                 </div>
                 <div class="set-group">
@@ -534,7 +554,7 @@
               <div class="st-panel" data-panel="quality" role="tabpanel">
                 <div class="st-panel-head">
                   <h2>音质与下载</h2>
-                  <p>按平台选择音质，默认自动识别每首歌的最高可用档位。</p>
+                  <p>按平台选择音质，默认自动识别最高可用档位。</p>
                 </div>
                 <div class="set-group">
                   <div class="st-label-row">
@@ -581,7 +601,7 @@
               <div class="st-panel" data-panel="sound" role="tabpanel">
                 <div class="st-panel-head">
                   <h2>音效</h2>
-                  <p>Poweramp 风格调音台：旋钮调音色与声场，推子调十段均衡，支持前级增益与防削波限幅；与歌词页「音效调整」实时同步，独占直通输出时不参与。</p>
+                  <p>旋钮调音色与声场，推子调十段均衡；与歌词页「音效调整」实时同步。</p>
                 </div>
                 <div class="set-group set-fx-group">
                   <div class="set-row">
@@ -823,7 +843,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">关闭窗口时最小化到托盘 <span class="set-state" id="setCloseToTrayState">已开启</span></div>
-                      <div class="set-desc">点 × 收进托盘；右键托盘可退出。</div>
+                      <div class="set-desc">点 × 收进托盘，右键托盘可退出。</div>
                     </div>
                     <button class="switch" id="setCloseToTray" role="switch" aria-checked="true" title="开启 / 关闭关闭到托盘"><span class="switch-knob"></span></button>
                   </div>
@@ -854,10 +874,21 @@
                   <div class="set-label">桌面悬浮小组件</div>
                   <div class="set-row">
                     <div class="set-grow">
-                      <div class="set-title">收进托盘时在桌面悬浮 <span class="set-state" id="setDesktopWidgetState">已关闭</span></div>
-                      <div class="set-desc">主窗口隐藏到托盘后，桌面角落保留一条可拖动的播放控制条：切歌、播放暂停、收藏、调音量与返回主界面。</div>
+                      <div class="set-title">桌面悬浮小组件 <span class="set-state" id="setDesktopWidgetState">已关闭</span></div>
+                      <div class="set-desc">开启后桌面常驻，无需收进后台：切歌、播放暂停、收藏、音量、播放时间与返回主界面。</div>
                     </div>
                     <button class="switch" id="setDesktopWidget" role="switch" aria-checked="false" title="开启 / 关闭桌面悬浮小组件"><span class="switch-knob"></span></button>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">小组件宽度</div>
+                      <div class="set-desc">220–520 px；最小形态只显示歌名与播放时间，也可拖右下角手柄缩放、双击切换三档。</div>
+                    </div>
+                    <div class="lyr-size-ctl">
+                      <button class="lyr-step" id="setWidgetSizeDown" title="减小小组件宽度" aria-label="减小小组件宽度">−</button>
+                      <label class="num-step-wrap"><input type="text" class="num-step-input" id="setWidgetSizeInput" min="220" max="520" step="20" value="364" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" aria-label="小组件宽度（220–520 像素）"><span>px</span></label>
+                      <button class="lyr-step" id="setWidgetSizeUp" title="增大小组件宽度" aria-label="增大小组件宽度">+</button>
+                    </div>
                   </div>
                   <div class="set-row">
                     <div class="set-grow">
@@ -873,9 +904,25 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">悬浮窗位置</div>
-                      <div class="set-desc">拖到任意位置会自动记住；换了显示器找不到时可以复位到右下角。</div>
+                      <div class="set-desc">拖动位置自动记住；找不到时可复位。</div>
                     </div>
-                    <button class="btn btn-sm" id="setWidgetResetPos" type="button" data-icon="retry">复位到右下角</button>
+                    <button class="btn btn-sm" id="setWidgetResetPos" type="button" data-icon="retry">复位位置与大小</button>
+                  </div>
+                </div>
+                <div class="set-group set-group-superperf">
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">超级性能模式 <span class="set-state" id="setSuperPerfState">已关闭</span></div>
+                      <div class="set-desc">前台保持极低 CPU 与内存占用：关闭模糊、折射、阴影和动效，停用预取与多余缓存；重启后进一步关闭硬件加速。</div>
+                    </div>
+                    <button class="switch" id="setSuperPerf" role="switch" aria-checked="false" title="开启 / 关闭超级性能模式"><span class="switch-knob"></span></button>
+                  </div>
+                  <div class="set-row perf-metrics-row">
+                    <div class="set-grow">
+                      <div class="set-title">当前占用</div>
+                      <div class="set-desc" id="perfMetrics">内存 — · CPU —</div>
+                    </div>
+                    <button class="btn btn-sm" id="perfRelaunch" type="button" data-icon="refresh" hidden>重启并应用</button>
                   </div>
                 </div>
                 <div class="set-group">
@@ -888,7 +935,7 @@
               <div class="st-panel" data-panel="plugins" role="tabpanel">
                 <div class="st-panel-head">
                   <h2>插件</h2>
-                  <p>内置插件开箱即用；也可以安装自己写的插件（zip 压缩包或文件夹）。</p>
+                  <p>内置插件开箱即用，也可安装自制插件。</p>
                 </div>
                 <div class="set-group">
                   <div class="plg-actions">
@@ -912,20 +959,21 @@
                   </div>
                   <div class="set-note">插件运行在本机界面进程，请只安装可信来源的插件。</div>
                 </div>
+                </div>
               </div>
 
               <!-- 关于 -->
               <div class="st-panel" data-panel="about" role="tabpanel">
                 <div class="st-panel-head">
                   <h2>关于</h2>
-                  <p>Apple Music 风格的多平台音乐客户端。</p>
+                  <p>多平台音乐客户端。</p>
                 </div>
                 <div class="set-group">
                   <div class="st-about">
                     <div class="st-about-mark" aria-hidden="true"><img class="tm-logo-img" src="assets/app-icon.png" alt="" draggable="false"><span class="tm-logo-glyph"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.1 15.1v-2.3a7.9 7.9 0 0 1 15.8 0v2.3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><rect x="2.3" y="12.7" width="5.3" height="7.7" rx="2.5" fill="currentColor"/><rect x="16.4" y="12.7" width="5.3" height="7.7" rx="2.5" fill="currentColor"/><circle cx="12" cy="13.1" r="1.75" fill="currentColor"/></svg></span></div>
                     <div class="st-about-main">
                       <div class="st-about-name">Fairy Music <span class="ver" id="setVersion"></span></div>
-                      <div class="set-desc">聚合网易云音乐、QQ 音乐、酷狗音乐、哔哩哔哩、汽水音乐、YouTube Music、Spotify 与 Apple Music。</div>
+                      <div class="set-desc">聚合多个音乐平台。</div>
                     </div>
                   </div>
                 </div>
@@ -933,15 +981,15 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">更新内容</div>
-                      <div class="set-desc">v5.50.0：首页「心动电波」改为一枚扁平「心动线」ECG 入口；音频输出新增声道布局（自动 / 2.0 / 4.0 / 5.1 / 7.1），WASAPI 独占可按布局直通声卡并对立体声源矩阵上混；平台账号「我的音乐」歌单网格改为黑胶唱片式歌曲封面透视堆叠（前层歌单封面 + 后层其他歌曲封面，自动去重，至少露出下一首约 40%）。</div>
+                      <div class="set-desc">v5.59.0：我的歌成为置顶歌单，批量同步三态心形；歌单列表改为横向重叠封面；歌曲界面收起新增五种布局与四种封面形状；悬浮小组件支持播放时间、自由缩放与弹性拖动动画；首页心动电波改为圆环弧线波浪；全局字体与设置文案整理；歌单全选完整加载；新增超级性能模式。</div>
                     </div>
                   </div>
                   <div class="set-row about-repo-row">
                     <div class="set-grow">
-                      <div class="set-title">GitHub 仓库</div>
-                      <div class="set-desc">源码、更新日志与全部版本安装包：<span class="about-repo-url">https://github.com/janey233/Fairy-Music</span></div>
+                      <div class="set-title">项目地址</div>
+                      <div class="set-desc"><span class="about-repo-url">https://github.com/janey233/Fairy-Music</span></div>
                     </div>
-                    <button class="btn btn-sm" type="button" data-act="open-repo" data-icon="external">打开仓库</button>
+                    <button class="btn btn-sm" type="button" data-act="open-repo" data-icon="external">打开地址</button>
                   </div>
                 </div>
                 <div class="set-group">
@@ -959,7 +1007,7 @@
                     <span class="set-label">一键自动更新</span>
                     <span class="st-current" id="upPatchState">未安装热补丁</span>
                   </div>
-                  <div class="set-note">点击一次即可自动检索 GitHub 最新版本：优先下载并应用界面热补丁并自动重启；若需要完整版本，会自动下载安装包并静默覆盖安装，全程无需手动输入或点击其他步骤。</div>
+                  <div class="set-note">点击一次自动检索最新版本：优先应用界面热补丁并重启；需要完整版本时自动下载并静默覆盖安装，无需手动操作。</div>
                   <div class="up-row">
                     <button class="btn btn-accent" id="upAuto" type="button" data-icon="refresh">一键检查并更新</button>
                     <button class="btn" id="upRollback" type="button" data-icon="retry" hidden>移除热补丁</button>
@@ -1128,6 +1176,15 @@
       <span class="np-focus-dock-line" aria-hidden="true"></span>
       <button class="np-focus-fab" id="npFocusBtn" type="button" title="收起界面（仅保留封面与歌词）" aria-label="收起界面，仅保留封面与歌词" aria-pressed="false" data-icon="chevron-up"></button>
     </div>
+    <!-- v5.59：收起布局切换（经典 / 封左词右 / 中轴 / 角落沉浸 / 舞台） -->
+    <div class="np-layout-switch" id="npLayoutSwitch" role="radiogroup" aria-label="收起布局">
+      <button type="button" data-focus-layout="classic" title="经典：歌词在左，封面在右" aria-label="经典布局"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="10" height="14" rx="2"/><rect x="15.5" y="6.5" width="5.5" height="11" rx="1.6"/></svg></button>
+      <button type="button" data-focus-layout="left" title="封面在左，歌词在右" aria-label="封左词右布局"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6.5" width="5.5" height="11" rx="1.6"/><rect x="11" y="5" width="10" height="14" rx="2"/></svg></button>
+      <button type="button" data-focus-layout="axis" title="中轴：封面在上，单行歌词在下，播放线跟随" aria-label="中轴布局"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="8" rx="2"/><path d="M7 14.5h10M5 18.5c2.3-2 4.7-2 7 0s4.7 2 7 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <button type="button" data-focus-layout="corner" title="角落沉浸：封面吸附左上角，悬停展开" aria-label="角落沉浸布局"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="5.5" height="5.5" rx="1.4"/><path d="M6 12.5h12M4.5 16.5h15M8 20.5h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      <button type="button" data-focus-layout="stage" title="舞台：大封面居中，多行歌词在玻璃底板上" aria-label="舞台布局"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="3" width="11" height="9" rx="2"/><rect x="3" y="14.5" width="18" height="6.5" rx="2" fill="currentColor" fill-opacity=".28"/><path d="M6.5 17.2h11M8.5 19h7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>
+    </div>
+
     <!-- v5.17：收起界面后只保留「左歌词 + 右封面」，右上角保留唯一的恢复按钮 -->
     <button class="np-restore" id="npRestoreBtn" type="button" title="显示界面组件 (Esc)" aria-label="显示界面组件" aria-hidden="true" data-icon="expand-full"></button>
 

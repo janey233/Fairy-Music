@@ -9,7 +9,7 @@
 <body>
   <div class="stage">
     <div class="card" id="card">
-      <div class="row">
+      <div class="row main">
         <div class="cover" id="coverWrap">
           <img id="cover" alt="" draggable="false">
           <span class="cover-ph" aria-hidden="true">
@@ -21,16 +21,21 @@
           <div class="artist" id="artist">还没有播放歌曲</div>
         </div>
         <div class="acts">
-          <button class="ico heart" id="fav" type="button" title="收藏（黄心）" aria-pressed="false">
+          <button class="ico heart" id="fav" type="button" title="收藏" aria-pressed="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2c-.3-.25-7.2-5.2-7.72-10.4-.35-3.1 1.78-5.55 4.4-5.35 1.5.1 2.8.95 3.32 2.15.6-1.3 2-2.25 3.7-2.16 2.63.14 4.58 2.44 4.2 5.46-.58 5.05-7.38 9.98-7.64 10.2-.08.08-.18.08-.26 0z"/></svg>
           </button>
           <button class="ico" id="openMain" type="button" title="打开主界面" aria-label="打开主界面">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.4 5.2c-.5.1-.9.55-.88 1.1v11.4c0 .64.52 1.2 1.18 1.2h15.2c.62 0 1.1-.5 1.1-1.1V6.4c0-.68-.52-1.2-1.2-1.2H4.8"/><path d="M12 7.6v8.7M9.2 10.4L12 7.5l2.8 2.9"/></svg>
           </button>
-          <button class="ico close" id="closeWidget" type="button" title="收起小组件（下次收进托盘再出现）" aria-label="收起小组件">
+          <button class="ico close" id="closeWidget" type="button" title="收起小组件（可在设置或播放栏重新打开）" aria-label="收起小组件">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>
           </button>
         </div>
+      </div>
+      <div class="timebar" id="timebar">
+        <span class="t-cur" id="curTime">00:00</span>
+        <div class="prog" id="prog"><span class="prog-fill" id="progFill"></span><span class="prog-dot" id="progDot"></span></div>
+        <span class="t-dur" id="durTime">00:00</span>
       </div>
       <div class="row bottom">
         <div class="controls">
@@ -52,6 +57,9 @@
           <span class="vol-val" id="volVal">85%</span>
         </div>
       </div>
+      <button class="resize-grip" id="resizeGrip" type="button" title="拖动调整大小 · 双击切换 最小 / 标准 / 大号" aria-label="调整大小">
+        <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M11 5L5 11M11 9l-2 2"/></svg>
+      </button>
     </div>
   </div>
   <script src="theme-sync.js"></script>

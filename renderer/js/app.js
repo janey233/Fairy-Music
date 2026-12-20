@@ -13,7 +13,7 @@
 
   /* v5.40：新增 汽水音乐 / YouTube Music / Spotify / Apple Music */
   const PLATFORM_ORDER = ['netease', 'qq', 'kugou', 'bilibili', 'qishui', 'youtube', 'spotify', 'apple'];
-  const ROUTE_TITLES = { home: '首页', mymusic: '我的音乐', playlist: '歌单', downloads: '下载管理', library: '已下载', local: '本地音乐', favorites: '我收藏', history: '历史听歌', settings: '设置' };
+  const ROUTE_TITLES = { home: '首页', mymusic: '我的音乐', playlist: '歌单', downloads: '下载管理', library: '已下载', local: '本地音乐', favorites: '我的歌', history: '历史听歌', settings: '设置' };
   const HOT_SEARCHES = ['周杰伦', '林俊杰', '晴天', '起风了', '邓紫棋', '陈奕迅', '稻香', '薛之谦', '五月天', '孤勇者', '告白气球', '夜曲', '海阔天空', '富士山下', '后来', '演员'];
   const TASK_ACTIVE = ['queued', 'downloading', 'paused'];
   /* 各平台单页可返回的最大条数（搜索「加载更多」时逐页翻，直到平台返回空） */
@@ -52,7 +52,7 @@
     { key: 'library', cat: '资料库', label: '已下载', route: 'library', icon: 'headset' },
     // v5.38：本地音乐（扫描本机文件夹，软件内播放，自动跨平台匹配封面与歌词）
     { key: 'local', cat: '资料库', label: '本地音乐', route: 'local', icon: 'folder' },
-    { key: 'favorites', cat: '资料库', label: '我收藏', route: 'favorites', icon: 'heart' },
+    { key: 'favorites', cat: '资料库', label: '我的歌', route: 'favorites', icon: 'heart' },
     // v5.36：历史听歌（参考网易云「最近播放」，可按来源歌单 / 每日推荐等筛选）
     { key: 'history', cat: '资料库', label: '历史听歌', route: 'history', icon: 'history' },
   ];
@@ -198,6 +198,14 @@
       profileId: '',
       profileName: '',
       togetherFriends: [],
+      // v5.59：悬浮小组件尺寸 / 歌曲界面封面形状 / 收起布局 / 超级性能模式
+      desktopWidget: false,
+      widgetOpacity: 1,
+      widgetW: 364,
+      widgetH: 174,
+      coverShape: 'square',
+      npFocusLayout: 'classic',
+      superPerf: false,
     },
     // v5.38：本地音乐（主进程 LocalLibrary 的镜像）
     local: { loaded: false, folders: [], songs: [], scanning: false, matching: false, progress: null, filter: '', folder: 'all', byUid: new Map() },
@@ -1830,21 +1838,23 @@
     for (const p of PICK_RADIO_PLATFORMS) if (logged.includes(p)) return p;
     return '';
   }
-  /* v5.50：首页心动电波改为一条「心动线」——扁平的 ECG 脉冲线入口，点击接收今日电波 */
+  /* v5.59：首页心动电波改为「圆环弧线 + 弧线波浪」——不再是直角 ECG 心电折线 */
   function homeRadioHTML() {
     const p = homeRadioPlatform();
     if (!p) return '';
     const info = PLATFORM_ACCOUNT_INFO[p] || { name: U.platformName(p), color: U.platformColor(p) };
-    const ecg = 'M0 14 H62 L70 14 L76 9 L83 20 L90 4 L98 22 L106 14 H150 L158 14 L164 10 L171 18 L178 5 L186 21 L194 14 H240 L248 14 L254 9 L261 20 L268 4 L276 22 L284 14 H330 L338 14 L344 10 L351 18 L358 5 L366 21 L374 14 H420 L428 14 L434 9 L441 20 L448 4 L456 22 L464 14 H510 L518 14 L524 10 L531 18 L538 5 L546 21 L554 14 H600';
-    return `<button class="hw-line" type="button" data-act="home-radio-open" data-platform="${p}" style="--pc:${info.color}" title="心动电波 · ${U.esc(info.name)}｜点击接收今日电波" aria-label="心动电波：${U.esc(info.name)}，点击接收今日电波">
+    // 平滑弧线波浪（每个波段都是圆弧过渡，无尖角）
+    const wave = 'M0 17 C 12 3 28 3 40 17 S 68 31 80 17 S 108 3 120 17 S 148 31 160 17 S 188 3 200 17 S 228 31 240 17 S 268 3 280 17 S 308 31 320 17 S 348 3 360 17 S 388 31 400 17 S 428 3 440 17 S 468 31 480 17 S 508 3 520 17 S 548 31 560 17 S 588 3 600 17';
+    const ring = '<svg class="hw-ring-svg" viewBox="0 0 24 24" aria-hidden="true"><circle class="hw-ring-track" cx="12" cy="12" r="8.2"/><circle class="hw-ring-arc" cx="12" cy="12" r="8.2" pathLength="100"/><circle class="hw-ring-core" cx="12" cy="12" r="2.1"/></svg>';
+    return `<button class="hw-line hw-arc-line" type="button" data-act="home-radio-open" data-platform="${p}" style="--pc:${info.color}" title="心动电波 · ${U.esc(info.name)}｜点击接收今日电波" aria-label="心动电波：${U.esc(info.name)}，点击接收今日电波">
       <span class="hw-line-head">
-        <span class="hw-line-ic">${icon('wave')}</span>
+        <span class="hw-line-ic hw-arc-ic">${ring}</span>
         <span class="hw-line-tx"><b>心动电波</b><i>${U.esc(info.name)} · 点击接收</i></span>
       </span>
       <span class="hw-line-wave" aria-hidden="true">
-        <svg class="hw-ecg" viewBox="0 0 600 24" preserveAspectRatio="none">
-          <path class="hw-ecg-base" pathLength="600" d="${ecg}"/>
-          <path class="hw-ecg-live" pathLength="600" d="${ecg}"/>
+        <svg class="hw-ecg hw-arc-wave" viewBox="0 0 600 34" preserveAspectRatio="none">
+          <path class="hw-ecg-base" pathLength="600" d="${wave}"/>
+          <path class="hw-ecg-live" pathLength="600" d="${wave}"/>
         </svg>
       </span>
       <span class="hw-line-go">${icon('chevron-right')}</span>
@@ -2906,7 +2916,7 @@
     return '';
   }
   function msLabelFor(key) {
-    return { library: '已下载', local: '本地音乐', favorites: '我收藏', history: '历史听歌', playlist: '歌单' }[key] || '当前列表';
+    return { library: '已下载', local: '本地音乐', favorites: '我的歌', history: '历史听歌', playlist: '歌单' }[key] || '当前列表';
   }
   function msEnter(key, listEl) {
     if (msActive()) msExit();
@@ -2933,7 +2943,38 @@
     $$('.song-row.ms-sel').forEach((r) => r.classList.remove('ms-sel'));
     renderMsBar();
   }
+  function msSourceSongs(src) {
+    // v5.59：多选全选以「数据源」为准，不再受列表分批渲染到 DOM 的数量限制（之前大歌单只能选到已渲染的前 100 首）
+    const uniq = (arr) => {
+      const out = [];
+      const seen = new Set();
+      for (const s of arr || []) {
+        if (s && s.uid && !seen.has(s.uid)) { seen.add(s.uid); out.push(s); }
+      }
+      return out;
+    };
+    if (src === 'playlist') {
+      const pl = state.playlist;
+      if (pl && Array.isArray(pl.songs)) return uniq(pl.songs);
+      return [];
+    }
+    if (src === 'favorites') return uniq(state.favorites || []);
+    if (src === 'history' || src === 'history-filtered') { try { return uniq(historyFilteredSongs()); } catch { return []; } }
+    if (src === 'library') {
+      return uniq((state.library || []).filter((s) => s && (!(s.taskId) || (state.tasks || []).some((t) => t.id === s.taskId && t.status === 'done'))));
+    }
+    return null;
+  }
   function msListSongs() {
+    const src = state.ms && state.ms.src;
+    // 当多选 DOM 与当前数据源对应时，直接返回数据源的完整歌曲列表
+    if (src && src !== 'local') {
+      const direct = msSourceSongs(src);
+      if (direct && direct.length) {
+        const els = $$('.song-list.ms-on').filter((el) => el.offsetParent !== null);
+        if (els.some((el) => el.dataset.src === src)) return direct;
+      }
+    }
     const els = $$('.song-list.ms-on').filter((el) => el.offsetParent !== null);
     const out = [];
     const seen = new Set();
@@ -2974,7 +3015,8 @@
   async function msSelectAll() {
     // v5.39：歌单还没拉完时先拉全再全选，避免「全选」只选中已加载的前 100 首
     const pl = state.playlist;
-    if (state.ms.src === 'playlist' && pl && pl.kind === 'playlist' && pl.more) {
+    const needFull = !!(pl && pl.kind === 'playlist' && (pl.more || (Number(pl.total) || Number(pl.count) || 0) > (pl.songs || []).length));
+    if (state.ms.src === 'playlist' && needFull) {
       const btn = $('#msAll');
       if (btn) { btn.disabled = true; btn.textContent = '正在加载全部歌曲…'; }
       try { await ensurePlaylistFullyLoaded(pl); } catch { /* ignore */ }
@@ -3018,7 +3060,7 @@
       const b = $(id);
       if (b) b.disabled = n === 0;
     }
-    // 「移除」仅对可移除来源显示：我收藏 / 已下载 / 历史听歌 / 自建歌单
+    // 「移除」仅对可移除来源显示：我的歌 / 已下载 / 历史听歌 / 自建歌单
     const rm = $('#msRemove');
     if (rm) {
       const key = state.ms.src;
@@ -3053,7 +3095,7 @@
     refreshAllRowStates();
     if (state.route === 'favorites') renderFavorites();
     msRefreshRows();
-    toast(added ? `已收藏 ${added} 首到「我收藏」` : '所选歌曲已全部收藏', 'ok', null, 2200);
+    toast(added ? `已收藏 ${added} 首到「我的歌」` : '所选歌曲已全部收藏', 'ok', null, 2200);
   }
   async function msBatchDownload() {
     const songs = msSelectedSongs();
@@ -3088,7 +3130,7 @@
       updateFavoriteUI();
       refreshAllRowStates();
       if (state.route === 'favorites') renderFavorites();
-      toast(`已从「我收藏」移除 ${songs.length} 首`, 'ok', null, 2200);
+      toast(`已从「我的歌」移除 ${songs.length} 首`, 'ok', null, 2200);
       msExit();
     } else if (key === 'library') {
       for (const s of songs) {
@@ -3255,8 +3297,20 @@
     if (!listEl) return;
     wireLists(box);
     hydrateIcons(box);
+    const applyMsSel = (listEl, listSrc, row) => {
+      if (!row || !listEl || listSrc !== 'playlist' || !msActive() || state.ms.src !== 'playlist') return;
+      const on = state.ms.sel.has(row.dataset.uid);
+      if (!on) return;
+      row.classList.add('ms-sel');
+      const c = row.querySelector('.ms-check');
+      if (c) c.setAttribute('aria-pressed', 'true');
+    };
     const kids = listEl.children;
-    for (let i = 0; i < first; i++) refreshRow(kids[i]);
+    for (let i = 0; i < first; i++) { refreshRow(kids[i]); applyMsSel(listEl, listSrc, kids[i]); }
+    if (listSrc === 'favorites') {
+      // v5.59：「我的歌」同样批量读取平台喜欢状态，三态心形一次到位
+      ensurePlatformLikesBatch(songs).catch(() => {});
+    }
     if (prevScroll > 0 && scroller) scroller.scrollTop = prevScroll;
     if (first >= total) return;
     let idx = first;
@@ -3272,7 +3326,7 @@
         const end = Math.min(total, idx + 30);
         listEl.insertAdjacentHTML('beforeend', rowsHTML(idx, end));
         const c = listEl.children;
-        for (let i = idx; i < end; i++) refreshRow(c[i]);
+        for (let i = idx; i < end; i++) { refreshRow(c[i]); applyMsSel(listEl, listSrc, c[i]); }
         idx = end;
         guard++;
         if (idx >= total) return;
@@ -3368,7 +3422,7 @@
       refreshAllRowStates();
       if (state.route === 'favorites') renderFavorites();
       if (!opts.silent) {
-        toast(want ? '已收藏到「我收藏」' : '已取消「我收藏」', 'ok', null, 1500);
+        toast(want ? '已收藏到「我的歌」' : '已取消「我的歌」', 'ok', null, 1500);
         playHeartFxOnSong(song, heartStateOf(song), want);
       }
       return true;
@@ -3443,7 +3497,62 @@
     }
   }
 
-  /** v5.39：软件「我收藏」——只切换软件收藏（黄心），不再自动同步平台 */
+  /** v5.59：批量同步平台喜欢状态（「我的歌」/ 歌单列表一次性查询，三态心形不再只显示黄心） */
+  const likeBatchCache = new Map();
+  async function ensurePlatformLikesBatch(songs, opts = {}) {
+    const groups = new Map();
+    for (const song of Array.isArray(songs) ? songs : []) {
+      const pf = likePlatform(song);
+      const id = likeSongId(song);
+      if (!pf || !id) continue;
+      if (!state.platformLikes[pf]) state.platformLikes[pf] = new Map();
+      const m = state.platformLikes[pf];
+      if (!opts.force && m.get(String(id)) !== undefined) continue;
+      if (state._likeUnknown && state._likeUnknown.has(`${pf}:${id}`)) continue;
+      if (state._likeUnsupported && state._likeUnsupported.has(pf)) continue;
+      if (!acctOf(pf).loggedIn) continue;
+      if (!groups.has(pf)) groups.set(pf, []);
+      groups.get(pf).push(song);
+    }
+    let changed = false;
+    for (const [pf, list] of groups) {
+      // 同一平台同一批只跑一次（短时间内的重复渲染复用同一个 Promise）
+      const key = pf + '|' + list.map((s) => likeSongId(s)).sort().join(',');
+      let p = likeBatchCache.get(key);
+      if (!p || opts.force) {
+        p = (async () => {
+          try {
+            if (!api.accounts || typeof api.accounts.likeStatusBatch !== 'function') return { ok: false };
+            const r = await api.accounts.likeStatusBatch(pf, list.map(cleanSong));
+            return r || { ok: false };
+          } catch (err) {
+            return { ok: false, error: (err && err.message) || '读取喜欢状态失败' };
+          }
+        })();
+        likeBatchCache.set(key, p);
+        setTimeout(() => { if (likeBatchCache.get(key) === p) likeBatchCache.delete(key); }, 12000);
+      }
+      const r = await p;
+      if (!r || !r.ok || !Array.isArray(r.items)) continue;
+      if (r.unsupported) { if (!state._likeUnsupported) state._likeUnsupported = new Set(); state._likeUnsupported.add(pf); continue; }
+      if (r.loggedIn === false) continue;
+      if (!state.platformLikes[pf]) state.platformLikes[pf] = new Map();
+      const m = state.platformLikes[pf];
+      for (const it of r.items) {
+        if (!it || it.unknown) { if (!state._likeUnknown) state._likeUnknown = new Set(); state._likeUnknown.add(`${pf}:${it && it.id}`); continue; }
+        if (m.get(String(it.id)) !== !!it.liked) changed = true;
+        m.set(String(it.id), !!it.liked);
+      }
+    }
+    if (changed) {
+      updatePlatformLikeUI();
+      refreshAllRowStates();
+      syncPlaybarHeartUI();
+    }
+    return changed;
+  }
+
+  /** v5.39：软件「我的歌」——只切换软件收藏（黄心），不再自动同步平台。v5.59：「我的歌」 */
   async function toggleFavorite(song, opts = {}) {
     if (!song) return undefined;
     let r;
@@ -3464,8 +3573,8 @@
     if (state.route === 'favorites') renderFavorites();
     if (!opts.silent) playHeartFxOnSong(song, heartStateOf(song), nowFav);
     if (!opts.silent) {
-      if (nowFav) toast('已收藏到「我收藏」（黄心）', 'ok', null, 1500);
-      else toast('已取消「我收藏」', 'ok', null, 1500);
+      if (nowFav) toast('已收藏到「我的歌」（黄心）', 'ok', null, 1500);
+      else toast('已取消「我的歌」', 'ok', null, 1500);
     }
     return nowFav;
   }
@@ -3536,7 +3645,7 @@
         updateFavoriteUI();
         refreshRowsByUid(song.uid);
         playHeartFxOnSong(song, heartStateOf(song), true);
-        toast(`已收藏到「我收藏」（黄心）· 关联${U.platformName(pf)}账号后可长按同时喜欢`, 'info', null, 2800);
+        toast(`已收藏到「我的歌」（黄心）· 关联${U.platformName(pf)}账号后可长按同时喜欢`, 'info', null, 2800);
         openAccountModal(pf);
         return;
       }
@@ -3548,7 +3657,7 @@
     if (state.route === 'favorites') renderFavorites();
     playHeartFxOnSong(song, st, true);
     if (st === 'both') toast(`已收藏并喜欢（${U.platformName(pf)} · 绿心）`, 'ok', null, 1900);
-    else toast('已收藏到「我收藏」（黄心）', 'ok', null, 1600);
+    else toast('已收藏到「我的歌」（黄心）', 'ok', null, 1600);
   }
 
   function updateFavoriteUI() {
@@ -3558,7 +3667,7 @@
   }
 
   /* v5.39：播放栏 / 歌词页 / 收起态 HUD 共用同一颗心，三态显示：
-   - 黄色 = 软件「我收藏」（短按一次）
+   - 黄色 = 软件「我的歌」（短按一次）
    - 红色 = 平台「我喜欢」（短按两次 / 双击）
    - 绿色 = 两者都有（长按） */
   let rowFavLongAt = 0;
@@ -3797,6 +3906,7 @@
   }
 
   let lastPosStateAt = 0;
+  let lastTrayProgAt = 0;
   function updateProgressUI() {
     const d = state.duration || 0;
     const t = state.currentTime || 0;
@@ -3821,6 +3931,11 @@
       if ('mediaSession' in navigator && 'setPositionState' in navigator.mediaSession && d > 0 && (now - lastPosStateAt >= 1000 || !state.isPlaying)) {
         lastPosStateAt = now;
         navigator.mediaSession.setPositionState({ duration: d, playbackRate: 1, position: Math.min(t, d) });
+      }
+      // v5.59：播放时每秒向主进程同步一次进度，驱动悬浮小组件的时间与进度条
+      if (now - lastTrayProgAt >= 900 && (state.isPlaying || (d > 0 && Math.abs(d - t) < 1.5))) {
+        lastTrayProgAt = now;
+        pushTrayState();
       }
     } catch { /* ignore */ }
   }
@@ -3883,6 +3998,8 @@
     wave.classList.remove('hud-below', 'hud-above');
     wave.style.removeProperty('--hud-cx');
     if (!el.classList.contains('np-focus') || !el.classList.contains('open')) return;
+    // v5.59：轴心 / 舞台 / 角落布局由 v559.css 固定 HUD 位置，不再走左侧竖排的避让计算
+    if (['axis', 'stage', 'corner'].includes(el.dataset.focusLayout || 'classic')) return;
     const rr = rail.getBoundingClientRect();
     if (rr.width < 4 || rr.height < 4) return;
     const col = el.querySelector('.np-right');
@@ -3945,6 +4062,12 @@
     const svg = $('#npWaveRail .np-wave-svg');
     if (!svg) return 0;
     const r = svg.getBoundingClientRect();
+    const el = $('#nowplaying');
+    // v5.59：轴心 / 舞台布局下波浪线横置（顺时针旋转 90°，左端为 0、右端为 1）
+    if (el && el.classList.contains('np-focus') && (el.dataset.focusLayout === 'axis' || el.dataset.focusLayout === 'stage')) {
+      if (r.width <= 0) return 0;
+      return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    }
     if (r.height <= 0) return 0;
     return Math.max(0, Math.min(1, 1 - (e.clientY - r.top) / r.height));
   }
@@ -4337,7 +4460,7 @@
       if (pl.kind === 'artist') return { type: 'artist', id: `${platform}:${pl.id}`, name: `歌手 ${name}`, platform };
       return { type: 'playlist', id: `${platform}:${pl.id}`, name, platform };
     }
-    if (route === 'favorites') return { type: 'favorites', id: 'favorites', name: '我收藏', platform: '' };
+    if (route === 'favorites') return { type: 'favorites', id: 'favorites', name: '我的歌', platform: '' };
     if (route === 'library') return { type: 'library', id: 'library', name: '已下载', platform: '' };
     if (route === 'local') return { type: 'local', id: 'local', name: '本地音乐', platform: 'local' };
     if (route === 'history') return { type: 'history', id: 'history', name: '历史听歌', platform: '' };
@@ -6112,7 +6235,7 @@
     </div>`;
   }
 
-  /* ------------------------------------------------------------------ 已下载 / 我收藏 */
+  /* ------------------------------------------------------------------ 已下载 / 我的歌 */
   async function refreshLibrary() {
     try {
       const r = await api.library.list();
@@ -6226,7 +6349,7 @@
         }
       }
     } catch { /* ignore */ }
-    // v5.38.1：正在播放、播放队列、我收藏、历史听歌里的同一首歌一起换成最新元数据
+    // v5.38.1：正在播放、播放队列、我的歌、历史听歌里的同一首歌一起换成最新元数据
     reconcileLocalRefs({ lyricChanged: !!(song.hasLyric) });
   }
   /* v5.38.1：把本地曲库里的最新元数据（匹配后的歌名 / 歌手 / 封面 / 歌词标记）同步到所有引用处。
@@ -6575,13 +6698,17 @@
     const box = $('#favList');
     const songs = state.favorites;
     rememberSongs(songs);
-    $('#favSub').textContent = songs.length ? `${songs.length} 首歌曲` : '短按心形收藏（黄）· 双击平台喜欢（红）· 长按两者（绿）';
+    const favTitle = document.querySelector('#view-favorites h1');
+    if (favTitle) favTitle.textContent = '我的歌';
+    $('#favSub').textContent = songs.length ? `歌单 · ${songs.length} 首歌曲${totalDurationText(songs) ? ' · ' + totalDurationText(songs) : ''}` : '软件收藏的歌都在这里；短按心形收藏（黄）· 双击平台喜欢（红）· 长按两者（绿）';
     $('#favPlayAll').disabled = !songs.length;
     if (!songs.length) {
-      box.innerHTML = emptyState('还没有收藏的歌曲', '短按心形收藏（黄心）· 双击喜欢到平台（红心）· 长按两者都有（绿心）。', 'heart', '去搜索歌曲');
+      box.innerHTML = emptyState('我的歌里还没有歌曲', '短按心形收藏（黄心）· 双击喜欢到平台（红心）· 长按两者都有（绿心）。', 'heart', '去搜索歌曲');
       return;
     }
     renderSongRowsChunked(box, songs, { showPill: true, local: false }, 'favorites');
+    // v5.59：批量读取平台喜欢状态，三态心形（黄/红/绿）一次同步到位
+    ensurePlatformLikesBatch(songs).catch(() => {});
   }
 
   /* ------------------------------------------------------------------ v5.36：历史听歌 */
@@ -6771,7 +6898,7 @@
 
   /* ----- v5.32：启动后打开的页面 ----- */
   const START_ROUTES = ['last', 'home', 'mymusic', 'downloads', 'library', 'local', 'favorites'];
-  const START_ROUTE_LABEL = { last: '上次离开的页面', home: '首页（含搜索）', mymusic: '我的音乐', downloads: '下载管理', library: '已下载', local: '本地音乐', favorites: '我收藏' };
+  const START_ROUTE_LABEL = { last: '上次离开的页面', home: '首页（含搜索）', mymusic: '我的音乐', downloads: '下载管理', library: '已下载', local: '本地音乐', favorites: '我的歌' };
   function startRouteValue() {
     const v = state.settings.startRoute;
     if (v === 'search') return 'home'; // v5.41：旧「搜索」启动项合并到首页
@@ -6800,6 +6927,7 @@
     renderThemeStyles();
     renderGlassSetting();
     renderStartRouteSetting();
+    renderCoverShapeSetting();
   }
   /* v5.36：热补丁 / 在线更新面板 */
   const upState = { info: null, busy: false };
@@ -7053,6 +7181,8 @@
     const wOp = Math.round(Math.max(0.55, Math.min(1, Number(s.widgetOpacity) || 1)) * 100);
     const wInput = $('#setWidgetOpacityInput');
     if (wInput && document.activeElement !== wInput) wInput.value = String(wOp);
+    renderWidgetSizeSetting();
+    setSwitch('#setSuperPerf', s.superPerf === true, '#setSuperPerfState', '已开启', '已关闭');
     syncWidgetBarButton();
     const box = $('#setBgPlatforms');
     if (box) {
@@ -7103,8 +7233,8 @@
       else state.settings.desktopWidget = want;
       renderBackgroundSettings();
       toast(want
-        ? '已开启桌面悬浮小组件：收进托盘后会在桌面显示播放控制条'
-        : '已关闭桌面悬浮小组件', 'ok', null, 2400);
+        ? '已开启桌面悬浮小组件：桌面会立即显示播放控制条，无需收进后台'
+        : '已关闭桌面悬浮小组件', 'ok', null, 2600);
     } catch (e) {
       toast('无法切换桌面悬浮小组件', 'err');
     }
@@ -7135,6 +7265,155 @@
       if (api.widget && typeof api.widget.setOptions === 'function') await api.widget.setOptions({ resetPos: true });
       toast('悬浮小组件已复位到主屏右下角', 'ok', null, 2000);
     } catch (e) { toast('复位失败', 'err'); }
+  }
+
+  let widgetSizeTimer = 0;
+  function clampWidgetWidth(px) {
+    return Math.max(220, Math.min(520, Math.round(Number(px) || 364)));
+  }
+  function previewWidgetSize(px) {
+    const n = clampWidgetWidth(px);
+    state.settings.widgetW = n;
+    const inp = $('#setWidgetSizeInput');
+    if (inp && document.activeElement !== inp) inp.value = String(n);
+    clearTimeout(widgetSizeTimer);
+    widgetSizeTimer = setTimeout(() => {
+      if (api.widget && typeof api.widget.setOptions === 'function') api.widget.setOptions({ width: n }).catch(() => {});
+    }, 90);
+  }
+  function commitWidgetSizeInput() {
+    const inp = $('#setWidgetSizeInput');
+    if (!inp) return;
+    const raw = String(inp.value || '').replace(/[^\d]/g, '');
+    const cur = Math.round(Number(state.settings.widgetW) || 364);
+    const n = raw === '' ? cur : clampWidgetWidth(parseInt(raw, 10));
+    inp.value = String(n);
+    previewWidgetSize(n);
+  }
+  function renderWidgetSizeSetting() {
+    const inp = $('#setWidgetSizeInput');
+    if (inp && document.activeElement !== inp) inp.value = String(clampWidgetWidth(state.settings.widgetW));
+  }
+
+  /* v5.59：封面形状（方形 / 圆形 / 唱片 / 全屏封面） */
+  const COVER_SHAPE_LABEL = { square: '方形', circle: '圆形', vinyl: '唱片', bg: '全屏封面' };
+  function applyCoverShape() {
+    const shape = COVER_SHAPE_LABEL[state.settings.coverShape] ? state.settings.coverShape : 'square';
+    document.documentElement.dataset.coverShape = shape;
+  }
+  function renderCoverShapeSetting() {
+    const shape = COVER_SHAPE_LABEL[state.settings.coverShape] ? state.settings.coverShape : 'square';
+    const st = $('#setCoverShapeState');
+    if (st) st.textContent = COVER_SHAPE_LABEL[shape];
+    $$('#setCoverShape button').forEach((b) => {
+      const on = b.dataset.coverShape === shape;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-checked', String(on));
+    });
+  }
+  function setCoverShape(shape) {
+    if (!COVER_SHAPE_LABEL[shape]) return;
+    state.settings.coverShape = shape;
+    applyCoverShape();
+    renderCoverShapeSetting();
+    persistSettings({ coverShape: shape }).catch(() => {});
+  }
+
+  /* v5.59：歌曲界面收起布局（classic / left / axis / corner / stage） */
+  const FOCUS_LAYOUT_KEYS = ['classic', 'left', 'axis', 'corner', 'stage'];
+  const FOCUS_LAYOUT_LABEL = { classic: '经典', left: '封左词右', axis: '中轴', corner: '角落沉浸', stage: '舞台' };
+  function applyNpFocusLayout(layout, opts = {}) {
+    const key = FOCUS_LAYOUT_KEYS.includes(layout) ? layout : 'classic';
+    state.settings.npFocusLayout = key;
+    const np = $('#nowplaying');
+    if (np) {
+      np.dataset.focusLayout = key;
+      np.classList.remove('corner-cover-hover');
+    }
+    $$('#npLayoutSwitch button').forEach((b) => {
+      const on = b.dataset.focusLayout === key;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-checked', String(on));
+    });
+    syncFocusLyricMode();
+    if (!opts.silent) {
+      persistSettings({ npFocusLayout: key }).catch(() => {});
+      if (np && np.classList.contains('np-focus')) {
+        // 切换布局后重新对齐歌词与波浪控件
+        requestAnimationFrame(() => {
+          try { updateProgressUI(); } catch { /* ignore */ }
+          schedulePlaceWaveHud();
+          try { state.lyricView && state.lyricView.realign && state.lyricView.realign(); } catch { /* ignore */ }
+        });
+        setTimeout(() => { schedulePlaceWaveHud(); try { state.lyricView && state.lyricView.realign && state.lyricView.realign(); } catch { /* ignore */ } }, 420);
+      }
+    }
+  }
+
+  /* v5.59：中轴 / 角落沉浸布局固定为单行歌词；其余布局遵循用户的歌词行数设置 */
+  function syncFocusLyricMode() {
+    if (!state.lyricView || typeof state.lyricView.setMode !== 'function') return;
+    const key = (state.settings.npFocusLayout || 'classic');
+    if (key === 'axis' || key === 'corner') state.lyricView.setMode('one');
+    else if (key === 'stage') state.lyricView.setMode('multi');
+    else state.lyricView.setMode(lyricViewLines());
+  }
+
+  /* v5.59：角落沉浸布局 —— 鼠标移到左上角小封面时展开为「左封面 + 右歌词」 */
+  function wireNpLayoutHover() {
+    const np = $('#nowplaying');
+    const col = document.querySelector('#nowplaying .np-art-col');
+    if (!np || !col || col.dataset.hoverWired === '1') return;
+    col.dataset.hoverWired = '1';
+    col.addEventListener('pointerenter', () => { if (np.dataset.focusLayout === 'corner') np.classList.add('corner-cover-hover'); });
+    col.addEventListener('pointerleave', () => np.classList.remove('corner-cover-hover'));
+  }
+
+  /* v5.59：超级性能模式 —— 运行时关闭特效与预取；重启后主进程关闭硬件加速 */
+  let perfMetricsTimer = 0;
+  function applySuperPerfRuntime() {
+    const on = state.settings.superPerf === true;
+    document.documentElement.dataset.perf = on ? 'super' : 'off';
+    if (on) {
+      document.documentElement.dataset.motion = 'reduced';
+      try { if (state.plPreviewCache && state.plPreviewCache.clear) state.plPreviewCache.clear(); } catch { /* ignore */ }
+      try { if (state.plCache && state.plCache.clear) state.plCache.clear(); } catch { /* ignore */ }
+      try { window.gc && window.gc(); } catch { /* ignore */ }
+    } else {
+      applyMotion();
+    }
+  }
+  async function refreshPerfMetrics() {
+    const el = $('#perfMetrics');
+    const btn = $('#perfRelaunch');
+    if (!el || !api.perf || typeof api.perf.metrics !== 'function') return;
+    try {
+      const r = await api.perf.metrics();
+      if (!r || !r.ok) return;
+      const cpu = Number(r.cpu) || 0;
+      el.textContent = `内存 ${r.memoryMB || 0} MB（界面 ${r.rendererMB || 0} MB） · CPU ${cpu.toFixed(1)}%${r.superPerfBoot ? ' · 硬件加速已关闭' : ''}`;
+      const want = state.settings.superPerf === true;
+      if (btn) btn.hidden = (!!r.superPerfBoot === want);
+    } catch { /* ignore */ }
+  }
+  function startPerfMetricsPolling() {
+    clearInterval(perfMetricsTimer);
+    perfMetricsTimer = 0;
+    if (state.settingsTab !== 'background' || !state.route || state.route !== 'settings') return;
+    refreshPerfMetrics();
+    perfMetricsTimer = setInterval(refreshPerfMetrics, 2000);
+  }
+  async function toggleSuperPerf(on) {
+    const want = !!on;
+    state.settings.superPerf = want;
+    applySuperPerfRuntime();
+    const st = $('#setSuperPerfState');
+    if (st) st.textContent = want ? '已开启' : '已关闭';
+    const sw = $('#setSuperPerf');
+    if (sw) { sw.classList.toggle('on', want); sw.setAttribute('aria-checked', String(want)); }
+    try { await persistSettings({ superPerf: want }); } catch { /* ignore */ }
+    refreshPerfMetrics();
+    toast(want ? '已开启超级性能模式：界面特效与预取已停用，重启软件可进一步关闭硬件加速' : '已关闭超级性能模式', 'ok', null, 2800);
   }
 
   async function toggleBackgroundOption(key, on) {
@@ -7169,6 +7448,7 @@
       b.setAttribute('aria-selected', String(on));
     });
     $$('#stPanels .st-panel').forEach((p) => p.classList.toggle('active', p.dataset.panel === tab));
+    startPerfMetricsPolling();
   }
 
   function setSettingsTab(tab) {
@@ -7228,7 +7508,7 @@
     // v5.32：歌词界面一段 / 三段；v5.36：新增 multi 多段（整屏滚动）
     const lv = lyricViewLines();
     document.documentElement.dataset.lyricViewLines = lv;
-    if (state.lyricView && typeof state.lyricView.setMode === 'function') state.lyricView.setMode(lv);
+    if (state.lyricView && typeof state.lyricView.setMode === 'function') syncFocusLyricMode();
     if (state.npOpen && state.lyricView && typeof state.lyricView.refresh === 'function') state.lyricView.refresh();
     pushDesktopLyric(false);
   }
@@ -7933,6 +8213,8 @@
       cover: s && (s.cover || s.coverFile) ? U.coverSrc(s) : '',
       volume: Math.round((state.muted ? 0 : clamp01(state.settings.volume)) * 100),
       muted: !!state.muted,
+      currentTime: Number(state.currentTime) || 0,
+      duration: Number(state.duration) || 0,
     };
   }
 
@@ -9669,8 +9951,8 @@
   let plPreviewActive = 0;
   const PL_PREVIEW_TTL = 10 * 60 * 1000;
   const PL_PREVIEW_CONCURRENCY = 3;
-  const PL_PREVIEW_FETCH = 8; // 主进程会先做 URL + 感知去重，多取几张保证后层有足够不同的封面
-  const PL_PREVIEW_KEEP = 4;
+  const PL_PREVIEW_FETCH = 12; // 主进程会先做 URL + 感知去重，多取几张保证后层与列表横向排列有足够不同的封面
+  const PL_PREVIEW_KEEP = 8;
 
   function plPreviewKey(platform, id) {
     const uid = (acctOf(platform) && acctOf(platform).uid) || '';
@@ -9710,7 +9992,10 @@
 
   /** 当前可立即显示的歌曲封面：优先预览缓存，其次已打开 / 预热的歌单快照 */
   function plPreviewDisplayCovers(pl) {
-    if (!pl || !pl.platform || !pl.id) return [];
+    if (!pl) return [];
+    // v5.59：「我的歌」虚拟歌单直接取软件收藏里的歌曲封面
+    if (pl.isFav) return plPreviewCoversFromSongs(state.favorites || [], PL_PREVIEW_KEEP);
+    if (!pl.platform || !pl.id) return [];
     const hit = state.plPreviewCache.get(plPreviewKey(pl.platform, pl.id));
     if (hit) return hit.covers || [];
     const snap = state.plCache && state.plCache.get(plCacheKeyOf(pl.platform, pl.id, 'mymusic'));
@@ -9790,6 +10075,14 @@
     setSheet(card.querySelector('.pl-card-sheet.sheet-a'), layers.near);
     setSheet(card.querySelector('.pl-card-sheet.sheet-b'), layers.far);
     card.classList.toggle('has-song-covers', !!(layers.songDriven || layers.near || layers.far));
+    // v5.59：列表形式（横向重叠封面）同步替换封面
+    const stack = card.querySelector('.pl-row-stack');
+    if (stack) {
+      const ev = document.createElement('div');
+      ev.innerHTML = plRowStackHTML(pl, plRowDisplayCovers(pl, Array.isArray(covers) ? covers : []), true);
+      stack.innerHTML = ev.innerHTML;
+      stack.classList.toggle('is-empty', !stack.firstElementChild);
+    }
   }
 
   function pumpPlPreview() {
@@ -9811,7 +10104,7 @@
         if (acctOf(item.platform).loggedIn) {
           state.plPreviewCache.set(item.key, { ts: Date.now(), covers });
           while (state.plPreviewCache.size > 200) state.plPreviewCache.delete(state.plPreviewCache.keys().next().value);
-          const sel = `.pl-card[data-act="pl-open"][data-platform="${CSS.escape(item.platform)}"][data-id="${CSS.escape(String(item.id))}"]`;
+          const sel = `[data-act="pl-open"][data-platform="${CSS.escape(item.platform)}"][data-id="${CSS.escape(String(item.id))}"]`;
           document.querySelectorAll(`#myPlaylists ${sel}`).forEach((card) => applyPlPreview(card, covers, item.platform));
         }
         plPreviewActive--;
@@ -9827,13 +10120,13 @@
       plPreviewObserver = null;
     }
     if (!container) return;
-    const cards = Array.from(container.querySelectorAll('.pl-card[data-act="pl-open"]'));
+    const cards = Array.from(container.querySelectorAll('[data-act="pl-open"]'));
     if (!cards.length) return;
     const seen = new Set();
     const schedule = (card) => {
       const platform = card.dataset.platform || '';
       const id = card.dataset.id || '';
-      if (!platform || !id) return;
+      if (!platform || !id || platform === 'local') return;
       const key = plPreviewKey(platform, id);
       if (seen.has(key)) return;
       seen.add(key);
@@ -9882,22 +10175,63 @@
     </button>`;
   }
 
-  /* v5.21：列表视图的单行歌单 */
+  /* v5.59：列表形式歌单的横向重叠封面 —— 每日推荐同款排列
+   * 有独立歌单封面：歌单封面在前 + 后面按顺序逐首去重歌曲封面；没有歌单封面或封面即歌曲封面：按歌曲一一排序去重 */
+  function plRowDisplayCovers(pl, songCovers) {
+    const out = [];
+    const seen = new Set();
+    const add = (c) => {
+      if (!c || typeof c !== 'string' || /placeholder/i.test(c)) return;
+      const k = plCoverKey(c) || c;
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push(c);
+    };
+    const plCover = (pl && pl.cover) || '';
+    const pkey = plCoverKey(plCover);
+    if (plCover) add(plCover);
+    for (const c of songCovers || []) {
+      if (pkey && plCoverKey(c) === pkey) continue;
+      add(c);
+    }
+    return out.slice(0, 8);
+  }
+
+  function plRowStackHTML(pl, covers, isLive) {
+    const list = Array.isArray(covers) ? covers : [];
+    if (!list.length) return '';
+    const platform = pl.platform || 'netease';
+    return list.map((c, i) => `<span class="pl-row-stk hd-stk is-live${isLive ? ' is-new' : ''}" style="--i:${i};z-index:${i + 1}" aria-hidden="true">${plPreviewImgHTML(c, platform)}</span>`).join('');
+  }
+
+  /* v5.59：「我的歌」虚拟歌单（软件收藏收纳为一个歌单，不依赖平台登录） */
+  function favPlaylistObj() {
+    const songs = state.favorites || [];
+    const cover = plPreviewCoversFromSongs(songs, 1)[0] || '';
+    return { platform: 'local', id: '__favorites__', name: '我的歌', special: false, mine: false, isFav: true, count: songs.length, cover };
+  }
+
+  /* v5.21 / v5.59：列表视图的单行歌单（右侧改为每日推荐同款横向重叠封面） */
   function plRowHTML(pl) {
     const hasCover = !!pl.cover;
-    const coverSrc = hasCover ? U.imgProxy(pl.cover, pl.platform) : '';
+    const coverSrc = hasCover ? (pl.isFav ? U.coverSrc({ cover: pl.cover, platform: 'netease' }) : U.imgProxy(pl.cover, pl.platform)) : '';
     const cover = hasCover
       ? `<img src="${U.esc(coverSrc)}" alt="" loading="lazy" data-fallback="1" draggable="false">`
-      : `<span class="pl-ph" style="background:${U.gradientFor(pl.platform + pl.id)}">${icon(pl.special ? 'heart-fill' : 'note')}</span>`;
+      : `<span class="pl-ph" style="background:${U.gradientFor(pl.platform + pl.id)}">${icon(pl.special ? 'heart-fill' : (pl.isFav ? 'heart' : 'note'))}</span>`;
     const tags = [];
+    if (pl.isFav) tags.push('软件收藏');
     if (pl.special) tags.push('我喜欢的音乐');
     else if (pl.mine) tags.push('我创建');
     if (pl.count) tags.push(`${pl.count} 首`);
-    return `<button class="pl-row" type="button" data-act="pl-open" data-platform="${pl.platform}" data-id="${U.esc(pl.id)}" title="${U.esc(pl.name)}">
+    const songCovers = plPreviewDisplayCovers(pl);
+    const stackCovers = plRowDisplayCovers(pl, songCovers);
+    const stack = plRowStackHTML(pl, stackCovers, false);
+    return `<div class="pl-row${stack ? ' has-row-stack' : ''}" role="button" tabindex="0" data-act="pl-open" data-platform="${pl.platform}" data-id="${U.esc(pl.id)}" data-fav="${pl.isFav ? '1' : '0'}" data-pl-cover="${U.esc(pl.cover || '')}" title="${U.esc(pl.name)}">
       <span class="pl-row-cover">${cover}<span class="pl-row-play">${icon('play')}</span></span>
       <span class="pl-row-main"><span class="pl-row-name">${U.esc(pl.name)}</span><span class="pl-row-meta">${U.esc(tags.join(' · ') || '歌单')}</span></span>
+      <span class="pl-row-stack hd-stack${stack ? '' : ' is-empty'}" aria-hidden="true">${stack}</span>
       <span class="pl-row-go">${icon('chevron-right')}</span>
-    </button>`;
+    </div>`;
   }
 
   /* v5.21：切换歌单 / 歌手 / 专辑分类时，读取该平台歌单里的全部歌曲并聚合成歌手与专辑 */
@@ -10054,14 +10388,13 @@
     const all = state.myPlaylists || [];
     const list = all.filter((pl) => pl.platform === p);
     if (state.myTab === 'playlists') {
-      if (countEl) countEl.textContent = state.myRefreshing ? '自动同步中…' : list.length ? `${list.length} 个` : '';
-      if (!list.length) {
-        box.innerHTML = `<div class="my-empty"><div class="my-empty-ic">${icon('list')}</div><div class="my-empty-title">还没有读到${U.esc(info.name)}歌单</div><div class="my-empty-desc">${U.esc(infoFull.emptyNote || '这个账号下暂时没有公开歌单，或者平台的歌单接口暂时不可用。重新进入这个页面时会自动再试一次。')}</div></div>`;
-        return;
-      }
-      box.innerHTML = state.myView === 'list' ? `<div class="pl-list">${list.map(plRowHTML).join('')}</div>` : `<div class="pl-grid pl-stack-grid">${list.map(plCardHTML).join('')}</div>`;
+      // v5.59：「我的歌」收纳为一个置顶歌单（软件收藏），与平台歌单使用同一套网格/列表排版
+      const favPl = favPlaylistObj();
+      const shownList = [favPl, ...list];
+      if (countEl) countEl.textContent = state.myRefreshing ? '自动同步中…' : `${shownList.length} 个`;
+      box.innerHTML = state.myView === 'list' ? `<div class="pl-list">${shownList.map(plRowHTML).join('')}</div>` : `<div class="pl-grid pl-stack-grid">${shownList.map(plCardHTML).join('')}</div>`;
       hydrateIcons(box);
-      if (state.myView !== 'list') hydratePlaylistPreviews(box);
+      hydratePlaylistPreviews(box);
       return;
     }
     // 歌手 / 专辑分类：由该平台歌单里的歌曲聚合
@@ -10445,7 +10778,7 @@
       };
       rememberSongs(cached.songs);
       routeTo('playlist');
-      if (state.playlist.more) autoLoadRestOfPlaylist(state.playlist);
+      if (state.playlist.more || state.playlist.total > cached.songs.length) autoLoadRestOfPlaylist(state.playlist);
       if (origin === 'mymusic' && Date.now() - (cached.ts || 0) > 5 * 60 * 1000 && api.accounts && typeof api.accounts.prefetchPlaylist === 'function') {
         cached.ts = Date.now();
         try {
@@ -10691,7 +11024,9 @@
     const run = (async () => {
       let guard = 0;
       let pages = 0;
-      while (state.playlist === pl && pl.more && guard < 400) {
+      const targetCount = () => Math.max(Number(pl.total) || 0, Number(pl.count) || 0);
+      const stillMore = () => pl.more || (pl.songs || []).length < targetCount();
+      while (state.playlist === pl && stillMore() && guard < 400) {
         guard++;
         if (pl.fetching) {
           await new Promise((r) => setTimeout(r, 100));
@@ -10703,7 +11038,7 @@
         if (pl.error) break;
         // 连续两页没有任何新增（接口异常 / 空页）就停止，防止死循环
         if ((pl.songs || []).length === before) {
-          if (guard > 2) break;
+          if (pages >= 2) break;
         }
         // 每拉 2 页让出主线程，避免大歌单拉取时界面卡顿
         if (pages % 2 === 0) await new Promise((r) => setTimeout(r, 20));
@@ -10723,10 +11058,13 @@
   }
 
   function autoLoadRestOfPlaylist(pl) {
-    if (!pl || pl.kind !== 'playlist' || !pl.more) return;
+    if (!pl || pl.kind !== 'playlist') return;
+    const need = pl.more || (Number(pl.total) || Number(pl.count) || 0) > (pl.songs || []).length;
+    if (!need) return;
     // 后台静默拉完剩余分页，不阻塞首屏渲染（大歌单首屏先显示前 100 首）
     setTimeout(() => {
-      if (state.playlist !== pl || !pl.more || pl._loadAllPromise) return;
+      if (state.playlist !== pl || pl._loadAllPromise) return;
+      if (!pl.more && (pl.songs || []).length >= Math.max(Number(pl.total) || 0, Number(pl.count) || 0)) return;
       ensurePlaylistFullyLoaded(pl).catch(() => {});
     }, 60);
   }
@@ -11091,10 +11429,23 @@
     state.profile.name = name;
     state.settings.profileName = name;
     persistSettings({ profileId: state.profile.id, profileName: name }).catch(() => {});
+    syncBrandUser();
     const dlg = $('#tgDialog');
     if (dlg) dlg.dataset.sig = '';
     if (isTogetherModalOpen()) renderTogetherModal();
     return name;
+  }
+  /* v5.59：左上角图标处的用户昵称（与一起听昵称同步，所有主题共用同一套变量） */
+  function syncBrandUser() {
+    const name = sanitizeProfileName(state.profile.name) || '未命名';
+    const tx = $('#brandUserName');
+    if (tx) tx.textContent = name;
+    const av = $('#brandUserAv');
+    if (av) av.textContent = profileInitial(name);
+    const mini = $('#brandUserMini');
+    if (mini) mini.textContent = profileInitial(name);
+    const btn = $('#brandUser');
+    if (btn) btn.title = `一起听昵称：${name} · 点击修改`;
   }
   function closeProfileDialog() {
     const layer = $('#profileLayer');
@@ -13160,7 +13511,7 @@
       });
     }
     const fav = isFav(song.uid);
-    items.push({ icon: fav ? 'heart-fill' : 'heart', label: fav ? '取消「我收藏」（黄心）' : '添加到「我收藏」（黄心）', fn: () => toggleFavorite(song, { silent: true }) });
+    items.push({ icon: fav ? 'heart-fill' : 'heart', label: fav ? '取消「我的歌」（黄心）' : '添加到「我的歌」（黄心）', fn: () => toggleFavorite(song, { silent: true }) });
     if (likePlatform(song)) {
       const pf = likePlatform(song);
       const likedOnPf = platformLiked(song);
@@ -13457,6 +13808,51 @@
       if (wu) wu.addEventListener('click', () => stepW(5));
       const wb = $('#setWidgetResetPos');
       if (wb) wb.addEventListener('click', resetWidgetPosition);
+      // v5.59：小组件宽度可直接输入或加减，与悬浮窗拖动缩放双向同步
+      const wsInput = $('#setWidgetSizeInput');
+      if (wsInput) {
+        wsInput.addEventListener('input', () => { wsInput.value = wsInput.value.replace(/[^\d]/g, '').slice(0, 3); });
+        wsInput.addEventListener('change', commitWidgetSizeInput);
+        wsInput.addEventListener('blur', commitWidgetSizeInput);
+        wsInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') { e.preventDefault(); commitWidgetSizeInput(); wsInput.select(); }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); commitWidgetSizeInput(); previewWidgetSize(Number(state.settings.widgetW) + 20); }
+          else if (e.key === 'ArrowDown') { e.preventDefault(); commitWidgetSizeInput(); previewWidgetSize(Number(state.settings.widgetW) - 20); }
+        });
+      }
+      const stepWs = (d) => { commitWidgetSizeInput(); previewWidgetSize(Number(state.settings.widgetW) + d); };
+      const wsd = $('#setWidgetSizeDown');
+      if (wsd) wsd.addEventListener('click', () => stepWs(-20));
+      const wsu = $('#setWidgetSizeUp');
+      if (wsu) wsu.addEventListener('click', () => stepWs(20));
+      if (api.widget && typeof api.widget.onSize === 'function') {
+        api.widget.onSize((sz) => {
+          if (!sz || !Number.isFinite(Number(sz.width))) return;
+          state.settings.widgetW = clampWidgetWidth(sz.width);
+          if (Number.isFinite(Number(sz.height))) state.settings.widgetH = Math.round(Number(sz.height));
+          renderWidgetSizeSetting();
+        });
+      }
+      // v5.59：超级性能模式
+      const sp = $('#setSuperPerf');
+      if (sp) sp.addEventListener('click', () => toggleSuperPerf(!(state.settings.superPerf === true)));
+      const pr = $('#perfRelaunch');
+      if (pr) pr.addEventListener('click', async () => {
+        try { if (api.perf && api.perf.relaunch) await api.perf.relaunch(); } catch { /* ignore */ }
+      });
+    }
+    // v5.59：封面形状
+    {
+      const cs = $('#setCoverShape');
+      if (cs) cs.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-cover-shape]');
+        if (b) setCoverShape(b.dataset.coverShape);
+      });
+      const sw = $('#npLayoutSwitch');
+      if (sw) sw.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-focus-layout]');
+        if (b) applyNpFocusLayout(b.dataset.focusLayout);
+      });
     }
     $('#setBgPlatforms').addEventListener('click', (e) => {
       const b = e.target.closest('[data-bgpf]');
@@ -14246,6 +14642,8 @@
 
     const npRestoreBtn = $('#npRestoreBtn');
     if (npRestoreBtn) npRestoreBtn.addEventListener('click', () => setNpFocus(false));
+    const brandUserBtn = $('#brandUser');
+    if (brandUserBtn) brandUserBtn.addEventListener('click', (e) => { e.stopPropagation(); openProfileDialog({}); });
 
     $('#menuLayer').addEventListener('click', closeMenu);
 
@@ -14682,6 +15080,7 @@
         loadMyPlaylists(true);
         return;
       case 'pl-open':
+        if (actEl.dataset.platform === 'local' && actEl.dataset.id === '__favorites__') { routeTo('favorites'); return; }
         openPlaylist(actEl.dataset.platform, actEl.dataset.id, { origin: actEl.dataset.origin || 'mymusic' });
         return;
       case 'ext-playlist': {
@@ -14878,6 +15277,11 @@
     initThemeManager();
     applyTheme();
     applyMotion();
+    applySuperPerfRuntime();
+    applyCoverShape();
+    applyNpFocusLayout(state.settings.npFocusLayout || 'classic', { silent: true });
+    wireNpLayoutHover();
+    syncBrandUser();
     applyGlassLevel();
     renderAppearanceSettings();
     applyLyricSettings();
@@ -15047,7 +15451,7 @@
     const steps = [
       { ico: 'note', title: '欢迎使用 Fairy Music', desc: '把网易云音乐、QQ 音乐、酷狗音乐、哔哩哔哩和你的本地音乐，放进一个干净、统一的播放器里。', tips: ['左侧栏切换首页、平台音乐与本地音乐，首页顶部可直接搜索全平台歌曲与联想词', '底部播放栏常驻控制播放、收藏与音量'] },
       { ico: 'heart', title: '登录平台，听你的专属内容', desc: '关联平台账号后，可以直接在软件内收听每日推荐、私人雷达（心动模式）、我喜欢的音乐与自己的歌单。', tips: ['登录后左侧会出现对应平台入口', '歌单自动加载完整曲目，可列表 / 网格查看，也支持歌手与专辑分类'] },
-      { ico: 'heart-fill', title: '一颗心形，三种收藏方式', desc: '播放栏与列表里的心形支持单键三态操作，并会同步显示对应颜色。', tips: ['短按一次：收藏到软件「我收藏」（黄色）', '短按两次：喜欢到平台「我喜欢的音乐」（红色）', '长按：同时收藏并喜欢（绿色）'] },
+      { ico: 'heart-fill', title: '一颗心形，三种收藏方式', desc: '播放栏与列表里的心形支持单键三态操作，并会同步显示对应颜色。', tips: ['短按一次：收藏到软件「我的歌」（黄色）', '短按两次：喜欢到平台「我喜欢的音乐」（红色）', '长按：同时收藏并喜欢（绿色）'] },
       { ico: 'lyrics', title: '沉浸歌词页', desc: '点开封面进入沉浸播放：背景随封面配色渲染并保持朦胧，当前歌词放大，其余歌词缩小，支持逐字歌词、罗马音注音与翻译。', tips: ['展开右侧工具栏可调节字号、翻译、注音与单行 / 多行', '「通用与外观」可更换全局字体（界面、弹窗与歌词页同步）；桌面歌词可在「歌词」里单独指定字体、颜色与透明度'] },
       { ico: 'folder', title: '本地音乐与母带格式', desc: '扫描本地音乐文件夹，自动匹配缺失的封面和歌词；除 MP3 / FLAC / WAV 外，还支持 DSD、APE、WV、AIFF 等母带格式播放。', tips: ['母带格式首次播放会自动解码为无损缓存，之后秒播', '支持扫描封面、匹配歌词，以及哔哩哔哩 AI 歌词回退'] },
       { ico: 'widget', title: '桌面悬浮小组件与插件', desc: '桌面悬浮小组件已正式内置：在底部播放栏音质右侧的悬浮卡片按钮即可开关，也可在「设置 → 后台与托盘」调整不透明度与位置。「设置 → 插件」仍可自由启用黑胶唱盘、歌词呼吸等扩展。', tips: ['开启后收进托盘，桌面会出现可拖动的播放控制条', '可在小组件上切歌、播放/暂停、收藏、调音量与返回主界面'] },

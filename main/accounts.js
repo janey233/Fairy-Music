@@ -1486,6 +1486,63 @@ class Accounts {
     }
   }
 
+  /** v5.59：批量读取喜欢状态（「我的歌」/ 列表三态心形一次同步，网易云按 id 批量校验） */
+  async likeStatusBatch(platform, songs) {
+    const list = Array.isArray(songs) ? songs.filter(Boolean) : [];
+    const items = list.map((s) => ({ id: songPlatformId(s), liked: false }));
+    const a = this._all()[platform];
+    if (!a || !a.loggedIn) return { platform, items, loggedIn: false };
+    try {
+      const ids = Array.from(new Set(items.map((x) => String(x.id || '')).filter(Boolean)));
+      const liked = new Set();
+      const unknown = new Set();
+      if (platform === 'netease') {
+        for (let i = 0; i < ids.length; i += 400) {
+          const chunk = ids.slice(i, i + 400);
+          const trackIds = JSON.stringify(chunk.map((x) => Number(x) || x));
+          const j = await weapi('/song/like/check', { trackIds }, this._nePcCookie(a));
+          if (!j || j.code !== 200 || !Array.isArray(j.ids)) {
+            if (j && (j.code === 301 || j.code === 302)) throw new Error('网易云登录已过期，请重新关联账号');
+            throw new Error((j && (j.message || j.msg)) || '读取网易云红心状态失败');
+          }
+          for (const x of j.ids) liked.add(String(x));
+        }
+      } else if (platform === 'qq') {
+        const set = await this._qqLikedSet(a);
+        for (const id of ids) if (set.has(String(id))) liked.add(id);
+      } else if (platform === 'kugou') {
+        const info = await this._kugouHeartInfo(a);
+        for (const id of ids) if (info.hashes.has(String(id).toUpperCase())) liked.add(id);
+      } else if (platform === 'qishui') {
+        const set = await this._qishuiLikedSet(a);
+        for (const id of ids) if (set.has(String(id))) liked.add(id);
+      } else if (platform === 'bilibili') {
+        let ptr = 0;
+        const worker = async () => {
+          while (ptr < ids.length) {
+            const id = ids[ptr++];
+            let v = null;
+            try { v = await this._biliLiked(id, a); } catch { v = null; }
+            if (v === true) liked.add(id);
+            else if (v === null) unknown.add(id);
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(4, ids.length || 1) }, worker));
+      } else if (platform === 'youtube' || platform === 'spotify' || platform === 'apple') {
+        return { platform, items, loggedIn: true, unsupported: true };
+      } else {
+        throw new Error('不支持的平台');
+      }
+      return {
+        platform,
+        items: items.map((x) => ({ id: x.id, liked: liked.has(String(x.id)), unknown: unknown.has(String(x.id)) })),
+        loggedIn: true,
+      };
+    } catch (e) {
+      return { platform, items, loggedIn: true, error: (e && e.message) || '读取喜欢状态失败' };
+    }
+  }
+
   async toggleLike(platform, song, like) {
     const id = songPlatformId(song);
     if (!id) throw new Error('这首歌没有可同步的平台编号');

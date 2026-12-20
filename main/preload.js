@@ -117,6 +117,7 @@ contextBridge.exposeInMainWorld('sona', {
     dailyRecommend: (platform, opts) => invoke('account:dailyRecommend', platform, opts),
     radio: (platform, opts) => invoke('account:radio', platform, opts),
     likeStatus: (platform, song) => invoke('account:likeStatus', platform, song),
+    likeStatusBatch: (platform, songs) => invoke('account:likeStatusBatch', platform, songs),
     likeToggle: (platform, song, like) => invoke('account:likeToggle', platform, song, like),
     onUpdate: (cb) => on('accounts:update', cb),
     onWebLogin: (cb) => on('account:web-login', cb),
@@ -161,9 +162,14 @@ contextBridge.exposeInMainWorld('sona', {
   widget: {
     setEnabled: (on) => invoke('widget:setEnabled', !!on),
     setOptions: (opts) => invoke('widget:setOptions', opts || {}),
+      onSize: (cb) => on('widget:size', cb),
   },
 
   // v5.25：系统托盘 ↔ 主界面
+  perf: {
+    metrics: () => invoke('perf:metrics'),
+    relaunch: () => invoke('perf:relaunch'),
+  },
   tray: {
     setState: (payload) => ipcRenderer.send('tray:state', payload),
     // v5.56：主题风格 / 明暗 / 主题色解析结果同步到托盘迷你播放器

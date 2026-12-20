@@ -136,6 +136,13 @@ const DEFAULTS = {
     desktopWidget: false,
     widgetOpacity: 1,
     widgetBounds: null,
+    widgetW: 364,
+    widgetH: 174,
+    // v5.59：歌曲界面封面形状（square / circle / vinyl / bg）与收起布局
+    coverShape: 'square',
+    npFocusLayout: 'classic',
+    // v5.59：超级性能模式（低 CPU / 低内存，重启后关闭硬件加速）
+    superPerf: false,
   },
   favorites: [],
   recent: [],
@@ -295,6 +302,12 @@ function normalizeSettings(raw, base) {
     out.widgetOpacity = Number.isFinite(op) ? Math.max(0.55, Math.min(1, op)) : 1;
     const b = out.widgetBounds;
     out.widgetBounds = b && Number.isFinite(b.x) && Number.isFinite(b.y) ? { x: Math.round(b.x), y: Math.round(b.y) } : null;
+    if (!['square', 'circle', 'vinyl', 'bg'].includes(out.coverShape)) out.coverShape = 'square';
+    if (!['classic', 'left', 'axis', 'corner', 'side'].includes(out.npFocusLayout)) out.npFocusLayout = 'classic';
+    if (typeof out.superPerf !== 'boolean') out.superPerf = out.superPerf === true;
+    const ww = Number(out.widgetW), wh = Number(out.widgetH);
+    out.widgetW = Number.isFinite(ww) && ww ? Math.max(220, Math.min(520, Math.round(ww))) : 364;
+    out.widgetH = Number.isFinite(wh) && wh ? Math.max(70, Math.min(320, Math.round(wh))) : 174;
   }
   out.pluginsEnabled = out.pluginsEnabled && typeof out.pluginsEnabled === 'object' && !Array.isArray(out.pluginsEnabled) ? out.pluginsEnabled : {};
   // v5.33：主题色（非法值回落到官方默认「绯红」）
