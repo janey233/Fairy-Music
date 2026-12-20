@@ -274,6 +274,8 @@ const DEFAULTS = {
     widgetBounds: null,
     widgetW: 364,
     widgetH: 174,
+    // v5.64：悬浮小组件显示形式（card 卡片 / immersive 沉浸无背景）
+    widgetStyle: 'card',
     // v5.59：歌曲界面封面形状（square / circle / vinyl / bg）与收起布局
     coverShape: 'square',
     npFocusLayout: 'classic',
@@ -456,6 +458,7 @@ function normalizeSettings(raw, base) {
     const ww = Number(out.widgetW), wh = Number(out.widgetH);
     out.widgetW = Number.isFinite(ww) && ww ? Math.max(220, Math.min(520, Math.round(ww))) : 364;
     out.widgetH = Number.isFinite(wh) && wh ? Math.max(70, Math.min(320, Math.round(wh))) : 174;
+    out.widgetStyle = out.widgetStyle === 'immersive' ? 'immersive' : 'card';
   }
   out.pluginsEnabled = out.pluginsEnabled && typeof out.pluginsEnabled === 'object' && !Array.isArray(out.pluginsEnabled) ? out.pluginsEnabled : {};
   // v5.33：主题色（非法值回落到官方默认「绯红」）

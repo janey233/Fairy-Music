@@ -1,0 +1,138 @@
+/* ==========================================================================
+   Fairy Music v5.64
+   1) 歌词界面歌曲信息排版：封面下方歌手 / 专辑 / 独占直通 / 一起听互不挤压
+   2) 全局搜索逐平台流式渲染的占位与到达动画
+   3) 设置页小组件显示形式分段控件
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. 歌词页歌曲信息（可点击搜索的歌手 / 专辑保持独立一行居中）
+   -------------------------------------------------------------------------- */
+#nowplaying .np-titles {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+#nowplaying .np-titles > * {
+  max-width: 100%;
+}
+#nowplaying #npTitle {
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+}
+#nowplaying #npArtist.is-searchable,
+#nowplaying .np-album.is-searchable {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  -webkit-app-region: no-drag;
+}
+#nowplaying #npArtist.is-searchable {
+  margin-top: 5px;
+  padding: 0 8px;
+  border-radius: 999px;
+  line-height: 1.32;
+  transition: color 0.2s ease, background-color 0.2s ease;
+}
+#nowplaying #npArtist.is-searchable:hover {
+  background: rgba(255, 255, 255, 0.09);
+  text-decoration: none;
+}
+#nowplaying .np-album.is-searchable {
+  margin-top: 4px;
+  padding: 1px 9px;
+  border-radius: 999px;
+  line-height: 1.4;
+  transition: color 0.2s ease, background-color 0.2s ease;
+}
+#nowplaying .np-album.is-searchable:hover {
+  text-decoration: none;
+}
+#nowplaying .np-titles .np-exclusive {
+  flex: none;
+  align-self: center;
+  margin-top: 9px;
+  max-width: 100%;
+  white-space: nowrap;
+}
+#nowplaying .np-titles .np-exclusive[hidden] {
+  display: none !important;
+}
+#nowplaying .np-titles #npTogetherChip {
+  align-self: center;
+  margin-top: 8px;
+}
+#nowplaying .np-titles #npTogetherChip[hidden] {
+  display: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying #npArtist.is-searchable,
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-album.is-searchable {
+  border-radius: 4px;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying #npArtist.is-searchable:hover,
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-album.is-searchable:hover {
+  background: var(--pa-accent-soft, rgba(127, 127, 134, 0.16));
+}
+
+/* --------------------------------------------------------------------------
+   2. 搜索结果：逐平台到达的过渡
+   -------------------------------------------------------------------------- */
+.search-live-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-3);
+  opacity: 0.82;
+}
+.search-live-note::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: v564-live-pulse 1s ease-in-out infinite;
+}
+@keyframes v564-live-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.1); }
+}
+.res-streaming-tip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 0 10px;
+}
+.res-streaming-tip .search-live-note {
+  margin-left: 0;
+  font-size: 12px;
+}
+.search-stream-enter {
+  animation: v564-stream-enter 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes v564-stream-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* --------------------------------------------------------------------------
+   3. 设置页 · 小组件显示形式
+   -------------------------------------------------------------------------- */
+.set-group-widget #setWidgetStyleSeg {
+  margin: 2px 0 4px;
+  align-self: flex-start;
+  width: min(100%, 360px);
+}
+.set-group-widget #setWidgetStyleSeg button {
+  flex: 1 1 0;
+  min-width: 0;
+}

@@ -1,8 +1,8 @@
 {
   "name": "fairy-music",
   "productName": "Fairy Music",
-  "version": "5.63.0",
-  "description": "Apple Music 风格的聚合音乐桌面客户端",
+  "version": "5.64.0",
+  "description": "玻璃风格的多平台聚合音乐桌面客户端",
   "main": "main/main.js",
   "author": "Fairy",
   "license": "MIT",

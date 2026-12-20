@@ -29,6 +29,7 @@
   <link rel="stylesheet" href="flat-theme.css">
 <link rel="stylesheet" href="v562.css">
 <link rel="stylesheet" href="v563.css">
+  <link rel="stylesheet" href="v564.css">
 </head>
 <body>
   <!-- 手绘笔触滤镜：给图标加一点铅笔抖动的边缘 -->
@@ -559,12 +560,12 @@
                     <div class="color-save-list" id="setSavedThemeColors"></div>
                   </div>
                 </div>
-                <!-- v5.58：主题风格（正式主题：液态玻璃 / 扁平风；另有主题插件注册的外观） -->
+                <!-- v5.64：主题风格（正式主题：玻璃风格 / 扁平风；另有主题插件注册的外观） -->
                 <div class="set-group set-group-theme-style">
                   <div class="set-row">
                     <div class="set-grow">
-                      <div class="set-title">主题风格 <span class="set-state" id="setThemeStyleState">液态玻璃</span></div>
-                      <div class="set-desc">液态玻璃为默认外观；扁平风内置四套配色，支持导入第三方皮肤文件。</div>
+                      <div class="set-title">主题风格 <span class="set-state" id="setThemeStyleState">玻璃风格</span></div>
+                      <div class="set-desc">玻璃风格为默认外观；扁平风内置四套配色，支持导入第三方皮肤文件。</div>
                     </div>
                   </div>
                   <div class="theme-style-list" id="setThemeStyles" role="radiogroup" aria-label="主题风格"></div>
@@ -982,6 +983,16 @@
                       <div class="set-desc">开启后桌面常驻，无需收进后台：切歌、播放暂停、收藏、音量、播放时间与返回主界面。</div>
                     </div>
                     <button class="switch" id="setDesktopWidget" role="switch" aria-checked="false" title="开启 / 关闭桌面悬浮小组件"><span class="switch-knob"></span></button>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">显示形式 <span class="set-state" id="setWidgetStyleState">卡片</span></div>
+                      <div class="set-desc">卡片带背景；沉浸无背景，控件直接浮在桌面上。</div>
+                    </div>
+                  </div>
+                  <div class="segmented cover-shape-seg" id="setWidgetStyleSeg" role="radiogroup" aria-label="小组件显示形式">
+                    <button type="button" data-widget-style="card">卡片</button>
+                    <button type="button" data-widget-style="immersive">沉浸</button>
                   </div>
                   <div class="set-row">
                     <div class="set-grow">

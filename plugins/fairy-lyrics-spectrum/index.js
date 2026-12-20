@@ -1,12 +1,11 @@
-/* 歌词频谱：跟随歌曲实时频谱在歌词栏底部绘制对称声波频谱带 */
+/* v5.64 沉浸式歌词频谱：在窗口底部整幅铺开、从底边向上起伏的无背景声波 */
 define({
   onEnable(api) {
     var host = this;
     var np = document.getElementById('nowplaying');
-    var right = np && np.querySelector('.np-right');
-    if (!np || !right) return;
+    if (!np) return;
 
-    var old = right.querySelector('.np-spec[data-fp-owner="' + api.id + '"]');
+    var old = np.querySelector('.np-spec[data-fp-owner="' + api.id + '"]');
     if (old) old.remove();
 
     var box = document.createElement('div');
@@ -16,22 +15,23 @@ define({
     var canvas = document.createElement('canvas');
     canvas.className = 'np-spec-canvas';
     box.appendChild(canvas);
-    right.appendChild(box);
+    np.appendChild(box);
     var ctx = canvas.getContext('2d');
 
-    var BARS = 56;
+    var BARS = 96;
     var levels = new Float32Array(BARS);
     var targets = new Float32Array(BARS);
     var raf = 0;
     var running = false;
     var lastTs = 0;
-    var lastSlowDraw = 0;
     var cssW = 0;
     var cssH = 0;
     var dpr = 1;
     var palette = { accent: [250, 45, 72], accent2: [255, 95, 115], glass: true };
     var gradFill = null;
     var gradIdle = null;
+    var gradGlow = null;
+    var gradLine = null;
     var playing = !!(api.player.get() && api.player.get().playing);
 
     /* 临时元素用于把任意 CSS 颜色（hex / rgb / hsl / 变量）解析成 rgb 数组 */
@@ -89,17 +89,19 @@ define({
         accent = parseRgbText(npCS.getPropertyValue('--np-c1-rgb')) ||
           parseRgbText(rootCS.getPropertyValue('--np-c1-rgb')) ||
           resolveColor(rootCS.getPropertyValue('--accent')) || [250, 45, 72];
-        accent2 = mix(accent, [255, 255, 255], 0.55);
+        accent2 = mix(accent, [255, 255, 255], 0.5);
       }
       palette = { accent: accent, accent2: accent2, glass: glass };
       gradFill = null;
       gradIdle = null;
+      gradGlow = null;
+      gradLine = null;
     }
 
     function resize() {
       var r = box.getBoundingClientRect();
-      var w = Math.max(1, Math.round(canvas.clientWidth || r.width || 420));
-      var h = Math.max(1, Math.round(canvas.clientHeight || r.height || 52));
+      var w = Math.max(1, Math.round(canvas.clientWidth || r.width || 1280));
+      var h = Math.max(1, Math.round(canvas.clientHeight || r.height || 140));
       dpr = Math.min(2, window.devicePixelRatio || 1);
       if (w === cssW && h === cssH && canvas.width === Math.round(w * dpr)) return;
       cssW = w;
@@ -109,24 +111,41 @@ define({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       gradFill = null;
       gradIdle = null;
+      gradGlow = null;
+      gradLine = null;
     }
 
     function ensureGradients() {
       if (gradFill) return;
+      var hot = mix(palette.accent, [255, 255, 255], 0.22);
+      /* 柱体从底向上淡出：底部最亮、顶部融进背景，看不见盒子的边界 */
       gradFill = ctx.createLinearGradient(0, 0, 0, cssH);
       if (palette.glass) {
-        gradFill.addColorStop(0, rgba(mix(palette.accent2, [255, 255, 255], 0.28), 0.72));
-        gradFill.addColorStop(0.5, rgba(palette.accent, 0.96));
-        gradFill.addColorStop(1, rgba(mix(palette.accent2, [255, 255, 255], 0.28), 0.72));
+        gradFill.addColorStop(0, rgba(palette.accent2, 0.0));
+        gradFill.addColorStop(0.26, rgba(palette.accent2, 0.34));
+        gradFill.addColorStop(0.62, rgba(palette.accent, 0.84));
+        gradFill.addColorStop(1, rgba(hot, 0.98));
       } else {
-        gradFill.addColorStop(0, rgba(palette.accent2, 0.88));
-        gradFill.addColorStop(0.5, rgba(palette.accent, 1));
-        gradFill.addColorStop(1, rgba(palette.accent2, 0.88));
+        gradFill.addColorStop(0, rgba(palette.accent2, 0.0));
+        gradFill.addColorStop(0.22, rgba(palette.accent2, 0.48));
+        gradFill.addColorStop(0.66, rgba(palette.accent, 0.92));
+        gradFill.addColorStop(1, rgba(hot, 1));
       }
       gradIdle = ctx.createLinearGradient(0, 0, 0, cssH);
-      gradIdle.addColorStop(0, rgba(palette.accent, palette.glass ? 0.34 : 0.42));
-      gradIdle.addColorStop(0.5, rgba(palette.accent, palette.glass ? 0.6 : 0.78));
-      gradIdle.addColorStop(1, rgba(palette.accent, palette.glass ? 0.34 : 0.42));
+      gradIdle.addColorStop(0, rgba(palette.accent, 0.0));
+      gradIdle.addColorStop(0.5, rgba(palette.accent, palette.glass ? 0.28 : 0.38));
+      gradIdle.addColorStop(1, rgba(palette.accent2, palette.glass ? 0.5 : 0.62));
+      /* 底部贴着地平线的一层极淡泛光，像屏幕边缘被声音点亮，而不是一个容器 */
+      gradGlow = ctx.createLinearGradient(0, cssH, 0, cssH - 78);
+      gradGlow.addColorStop(0, rgba(palette.accent, playing ? 0.2 : 0.09));
+      gradGlow.addColorStop(0.45, rgba(palette.accent2, playing ? 0.075 : 0.035));
+      gradGlow.addColorStop(1, rgba(palette.accent2, 0));
+      gradLine = ctx.createLinearGradient(0, 0, cssW, 0);
+      gradLine.addColorStop(0, rgba(palette.accent2, 0.12));
+      gradLine.addColorStop(0.28, rgba(palette.accent, 0.62));
+      gradLine.addColorStop(0.5, rgba(mix(palette.accent2, [255, 255, 255], 0.35), 0.92));
+      gradLine.addColorStop(0.72, rgba(palette.accent, 0.62));
+      gradLine.addColorStop(1, rgba(palette.accent2, 0.12));
     }
 
     function isActive() {
@@ -141,41 +160,43 @@ define({
         spec = (eng && typeof eng.spectrum === 'function') ? eng.spectrum() : null;
       } catch (err) { spec = null; }
       if (playing && spec && spec.length > 8) {
-        var maxBin = Math.min(spec.length - 1, 300);
-        for (var i = 0; i < BARS; i++) {
-          var frac = BARS > 1 ? i / (BARS - 1) : 0;
-          var bin = 1 + Math.floor(Math.pow(frac, 1.65) * (maxBin - 1));
-          var v = (spec[bin] * 1.0 + (spec[bin + 1] || 0) * 0.55 + (spec[bin - 1] || 0) * 0.55) / 2.1;
-          // 去掉分析器的底噪并拉开动态范围，低频更饱满、高频随音乐细节起伏
-          var raw = Math.max(0, v / 255 - 0.16) / 0.84;
-          v = Math.min(1, Math.pow(raw, 1.55) * (1.08 - frac * 0.16) * 1.12);
-          targets[i] = v;
+        var maxBin = Math.min(spec.length - 1, 320);
+        var peak = 0;
+        for (var p = 1; p <= maxBin; p += 4) { if (spec[p] > peak) peak = spec[p]; }
+        if (peak > 3) {
+          for (var i = 0; i < BARS; i++) {
+            var d = BARS > 1 ? Math.abs(i - (BARS - 1) / 2) / ((BARS - 1) / 2) : 0;
+            /* 低频在中心、高频向两侧铺开，形成左右对称的声浪 */
+            var bin = 1 + Math.floor(Math.pow(d, 1.5) * (maxBin - 1));
+            var v = (spec[bin] * 1.0 + (spec[bin + 1] || 0) * 0.5 + (spec[bin - 1] || 0) * 0.5) / 2;
+            var raw = Math.max(0, v / 255 - 0.11) / 0.89;
+            var shaped = Math.min(1, Math.pow(raw, 1.5) * (1.06 - d * 0.3) * 1.2);
+            targets[i] = shaped;
+          }
+          return;
         }
-        return;
       }
       if (playing) {
-        /* 独占输出 / DSD / 一起听接收等拿不到音频图时，用柔和律动模拟频谱 */
-        var beat = 0.5 + 0.5 * Math.sin(t * 4.6);
-        var beat2 = 0.5 + 0.5 * Math.sin(t * 2.15 + 1.3);
-        var bass = Math.pow(beat, 2.6) * (0.55 + 0.3 * beat2);
+        /* 独占输出 / DSD / 一起听接收等拿不到音频图时，用对称的柔和律动模拟频谱 */
+        var beat = 0.5 + 0.5 * Math.sin(t * 4.4);
+        var beat2 = 0.5 + 0.5 * Math.sin(t * 2.1 + 1.3);
+        var bass = Math.pow(beat, 2.5) * (0.58 + 0.26 * beat2);
         for (var j = 0; j < BARS; j++) {
-          var f = j / (BARS - 1);
-          var env = Math.exp(-Math.pow((f - 0.18) / 0.36, 2));
-          var w1 = 0.5 + 0.5 * Math.sin(t * (2.2 + f * 1.6) + j * 0.52);
-          var w2 = 0.5 + 0.5 * Math.sin(t * (3.7 + f * 2.1) - j * 0.33 + 1.1);
-          var val = 0.08 + (bass * envelopePeak(env, f) * 0.72) + w1 * 0.2 * (1 - f * 0.35) + w2 * 0.12;
+          var dj = BARS > 1 ? Math.abs(j - (BARS - 1) / 2) / ((BARS - 1) / 2) : 0;
+          var center = Math.exp(-Math.pow(dj / 0.52, 2));
+          var w1 = 0.5 + 0.5 * Math.sin(t * (2.25 + dj * 2.0) + dj * 5.4);
+          var w2 = 0.5 + 0.5 * Math.sin(t * (3.7 + dj * 2.4) - dj * 4.1 + 1.1);
+          var val = 0.07 + bass * center * 0.7 + w1 * 0.19 * (1 - dj * 0.34) + w2 * 0.1 * (1 - dj * 0.2);
           targets[j] = Math.max(0.05, Math.min(0.96, val));
         }
         return;
       }
-      /* 暂停：轻微呼吸的静止基线 */
+      /* 暂停：贴着底边轻微呼吸的一条低浪 */
       for (var k = 0; k < BARS; k++) {
-        var g = 0.5 + 0.5 * Math.sin(t * 1.35 + k * 0.24);
-        targets[k] = 0.035 + g * 0.03;
+        var dk = BARS > 1 ? Math.abs(k - (BARS - 1) / 2) / ((BARS - 1) / 2) : 0;
+        var g = 0.5 + 0.5 * Math.sin(t * 1.25 + dk * 4.2);
+        targets[k] = (0.032 + g * 0.03) * (0.55 + 0.45 * (1 - dk * 0.7));
       }
-    }
-    function envelopePeak(env, f) {
-      return Math.max(0.25, env) * (1 - Math.pow(f, 1.45) * 0.72);
     }
 
     function draw(now) {
@@ -184,27 +205,62 @@ define({
       ensureGradients();
       var w = cssW, h = cssH;
       ctx.clearRect(0, 0, w, h);
-      var padX = Math.max(14, w * 0.055);
-      var gap = w < 340 ? 2 : 2.8;
-      var bw = Math.max(1.6, (w - padX * 2 - gap * (BARS - 1)) / BARS);
-      var maxH = h * 0.34;
-      var minH = 1.1;
-      var cy = h / 2;
-      var radius = Math.min(bw / 2, 1.9);
-      var rise = playing ? 0.36 : 0.12;
-      var fall = playing ? 0.13 : 0.08;
+      var gap = w > 920 ? 2.6 : w > 520 ? 2 : 1.5;
+      var bw = Math.max(1.4, (w - gap * (BARS - 1)) / BARS);
+      var radius = Math.min(bw * 0.46, 3.4);
+      var maxH = h * 0.88;
+      var minH = 1.6;
+      var rise = playing ? 0.4 : 0.13;
+      var fall = playing ? 0.14 : 0.09;
+      var grad = playing ? gradFill : gradIdle;
+
+      /* 贴着窗口底边的柔和泛光 + 一条地平线光带：都没有边框和容器 */
+      if (gradGlow) {
+        ctx.fillStyle = gradGlow;
+        ctx.fillRect(0, h - 78, w, 78);
+      }
+
+      ctx.globalAlpha = playing ? 1 : 0.78;
+      if (!playing) {
+        /* 暂停 / 空曲：不画一根根柱体，改为贴着底边轻轻呼吸的一条连续细浪 */
+        for (var q = 0; q < BARS; q++) {
+          levels[q] += (targets[q] - levels[q]) * 0.12;
+        }
+        ctx.beginPath();
+        for (var s = 0; s < BARS; s++) {
+          var sx = s * (bw + gap) + bw / 2;
+          var sy = h - 3 - levels[s] * h * 0.34;
+          if (s === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        }
+        ctx.strokeStyle = gradIdle;
+        ctx.lineWidth = Math.max(1.4, Math.min(2.6, bw * 0.36));
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        return;
+      }
+      ctx.fillStyle = grad;
+      ctx.beginPath();
       for (var i = 0; i < BARS; i++) {
         var cur = levels[i];
         var tar = targets[i];
         cur += (tar - cur) * (tar > cur ? rise : fall);
         levels[i] = cur;
-        var half = minH + cur * (maxH - minH);
-        var x = padX + i * (bw + gap);
-        ctx.fillStyle = playing ? gradFill : gradIdle;
-        ctx.beginPath();
-        if (ctx.roundRect) ctx.roundRect(x, cy - half, bw, half * 2, radius);
-        else ctx.rect(x, cy - half, bw, half * 2);
-        ctx.fill();
+        var bh = minH + cur * (maxH - minH);
+        var x = i * (bw + gap);
+        var y = h - bh;
+        if (ctx.roundRect) ctx.roundRect(x, y, bw, bh, [radius, radius, 0, 0]);
+        else ctx.rect(x, y, bw, bh);
+      }
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      if (gradLine) {
+        ctx.fillStyle = gradLine;
+        ctx.globalAlpha = playing ? 0.9 : 0.5;
+        ctx.fillRect(0, h - 1.5, w, 1.5);
+        ctx.globalAlpha = 1;
       }
     }
 
@@ -215,7 +271,7 @@ define({
         running = false;
         return;
       }
-      // 暂停时降到约 20fps，减少空闲占用；播放时保持 60fps 流畅律动
+      /* 暂停时降到约 20fps，减少空闲占用；播放时保持 60fps 流畅律动 */
       if (!playing && lastTs && ts - lastTs < 46) {
         raf = requestAnimationFrame(loop);
         return;
@@ -239,7 +295,6 @@ define({
       if (isActive()) startLoop();
       else {
         stopLoop();
-        // 离开歌词界面时清一次画布，避免再次进入闪出旧帧
         try { ctx.clearRect(0, 0, cssW, cssH); } catch (err) { /* ignore */ }
       }
     }

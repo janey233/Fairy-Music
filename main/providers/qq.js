@@ -53,10 +53,37 @@ function mapSong(s) {
   };
 }
 
+/** v5.64：musicu 统一搜索接口（单曲 type=0 / 专辑 type=2），响应约 200–300ms，替代长期超时的旧 soso 接口 */
+async function musicuSearch(keyword, searchType, { limit = 60, page = 1 } = {}) {
+  const per = Math.max(1, Math.min(60, Number(limit) || 60));
+  const pn = Math.max(1, Number(page) || 1);
+  const payload = {
+    comm: { g_tk: 5381, uin: '0', format: 'json', inCharset: 'utf-8', outCharset: 'utf-8', notice: 0, platform: 'h5', needNewCode: 1, ct: 23, cv: 0 },
+    req_0: {
+      module: 'music.search.SearchCgiService',
+      method: 'DoSearchForQQMusicDesktop',
+      param: { remoteplace: 'txt.mqq.all', searchid: '64237725668973550', search_type: searchType, query: keyword, page_num: pn, num_per_page: per },
+    },
+  };
+  const data = await json('https://u.y.qq.com/cgi-bin/musicu.fcg', {
+    method: 'POST',
+    headers: { ...HEADERS, 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    timeout: 5000,
+  });
+  const body = data?.req_0?.data?.body || {};
+  return searchType === 2 ? (body.album?.list || []) : (body.song?.list || []);
+}
+
 async function search(keyword, { limit = 60, page = 1 } = {}) {
   const size = Math.max(1, Math.min(60, Number(limit) || 60));
+  const pn = Math.max(1, Number(page) || 1);
+  try {
+    const fast = await musicuSearch(keyword, 0, { limit: size, page: pn });
+    if (fast.length) return fast.map(mapSong).filter((s) => s.id);
+  } catch { /* musicu 偶发失败时回落到旧接口 */ }
   const data = await json(
-    `https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=${encodeURIComponent(keyword)}&format=json&n=${size}&p=${Math.max(1, Number(page) || 1)}&cr=1&new_json=1&catZhida=0`,
+    `https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=${encodeURIComponent(keyword)}&format=json&n=${size}&p=${pn}&cr=1&new_json=1&catZhida=0`,
     { headers: HEADERS }
   );
   const list = data?.data?.song?.list || [];
@@ -268,11 +295,20 @@ function mapListSong(s) {
 async function searchExt(keyword, type, { limit = 10, page = 1 } = {}) {
   if (type === 'artist') return { list: await searchArtists(keyword, { limit, page }) };
   if (type === 'playlist') return { list: [], unsupported: true };
-  // 旧版接口：t=8 且 new_json=0 才会返回专辑列表（一页最多 10 条）
-  const n = Math.max(1, Math.min(10, Number(limit) || 10));
+  // v5.64：优先走 musicu 专辑搜索（约 200ms），失败或为空再回落旧版接口
+  const n = Math.max(1, Math.min(60, Number(limit) || 10));
   const p = Math.max(1, Number(page) || 1);
   let list = [];
-  for (const size of [n, 5]) {
+  try {
+    list = await musicuSearch(keyword, 2, { limit: n, page: p });
+  } catch { list = []; }
+  if (list.length) {
+    const out = list.map(mapOldAlbum).filter((a) => a.id);
+    if (out.length) return { list: out };
+  }
+  // 旧版接口：t=8 且 new_json=0 才会返回专辑列表（一页最多 10 条）
+  const oldN = Math.max(1, Math.min(10, n));
+  for (const size of [oldN, 5]) {
     try {
       const data = await json(
         `https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=${encodeURIComponent(keyword)}&format=json&n=${size}&p=${p}&t=8&new_json=0`,

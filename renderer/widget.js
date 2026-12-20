@@ -128,6 +128,7 @@
     const prevFav = !!pb.favorited;
     pb = { ...pb, ...next };
     syncTheme(state);
+    document.body.dataset.widgetStyle = state.widgetStyle === 'immersive' ? 'immersive' : 'card';
     const has = !!next.hasSong;
     document.body.classList.toggle('is-empty', !has);
     el.title.textContent = has ? (next.title || '未知歌曲') : 'Fairy Music';

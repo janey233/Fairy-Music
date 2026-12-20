@@ -1,7 +1,7 @@
 /* ======================================================================
  * v5.38 Fairy Music 主题风格管理器
  *
- * 默认主题：glass（液态玻璃，原有外观）。
+ * 默认主题：glass（玻璃风格，原有外观）。
  * 插件通过 api.theme.register({ id, name, author, description, kind, swatch, css, vars })
  * 注册新的界面风格；激活后 html[data-fairy-theme="<id>"] 生效，
  * 同时注入主题 CSS 与行内 CSS 变量。停用插件或主题时会自动回退到 glass。
@@ -161,9 +161,9 @@
   function list() {
     var out = [{
       id: DEFAULT_ID,
-      name: '液态玻璃',
+      name: '玻璃风格',
       author: 'Fairy Music',
-      description: '默认的液态玻璃外观：通透、光泽与背景折射。',
+      description: '默认的玻璃风格外观：通透、光泽与背景折射。',
       kind: 'glass',
       swatch: ['#15161a', '#8e8e93', '#ffffff'],
       builtin: true,

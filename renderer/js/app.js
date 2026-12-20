@@ -99,6 +99,9 @@
     resultsKey: '',
     searching: false,
     searchingScope: '',
+    // v5.64：聚合搜索逐平台流式到达
+    searchStreaming: false,
+    searchPending: 0,
     results: null,
     searchError: '',
     searchType: 'all',
@@ -239,6 +242,7 @@
       widgetOpacity: 1,
       widgetW: 364,
       widgetH: 174,
+      widgetStyle: 'card',
       coverShape: 'square',
       npFocusLayout: 'classic',
       superPerf: false,
@@ -821,7 +825,7 @@
     hydrateIcons(box);
     const active = list.find((t) => t.active) || list[0];
     const st = $('#setThemeStyleState');
-    if (st) st.textContent = active ? active.name : '液态玻璃';
+    if (st) st.textContent = active ? active.name : '玻璃风格';
     syncThemeDependentSettings();
   }
   function renderFlatSkinPanel() {
@@ -867,7 +871,7 @@
     const modeDesc = $('#setThemeModeDesc');
     if (modeDesc) {
       modeDesc.textContent = isFlat
-        ? '扁平风皮肤自带明暗基调，切换皮肤即可改变明暗；换回液态玻璃后可自由选择浅色、深色或自动。'
+        ? '扁平风皮肤自带明暗基调，切换皮肤即可改变明暗；换回玻璃风格后可自由选择浅色、深色或自动。'
         : '浅色、深色或跟随系统。';
     }
     renderFlatSkinPanel();
@@ -2470,7 +2474,15 @@
     else renderSearchBody();
   }
 
-  /* v5.21：歌单搜索；v5.32：加歌手搜索（与歌曲搜索并行，互不阻塞）；v5.63：恢复专辑搜索 */
+  /* v5.21：歌单搜索；v5.32：加歌手搜索（与歌曲搜索并行，互不阻塞）；v5.63：恢复专辑搜索；v5.64：逐平台流式到达 */
+  let searchBodyRaf = 0;
+  function scheduleSearchBodyRender() {
+    if (searchBodyRaf) return;
+    searchBodyRaf = requestAnimationFrame(() => {
+      searchBodyRaf = 0;
+      if (state.route === 'search') renderSearchBody();
+    });
+  }
   function startSearchExt(kw, scope, seq) {
     state.searchExt = {
       playlists: { loading: true, results: null },
@@ -2485,27 +2497,51 @@
         state.searchExt[slot] = { loading: false, results: state.extCache.get(ck) };
         continue;
       }
+      if (scope === 'all') {
+        // v5.64：不再等最慢平台，每个平台返回后立即补进对应分类
+        const lim = type === 'artist' ? 8 : type === 'album' ? 10 : 12;
+        const cur = { loading: true, results: {}, pending: PLATFORM_ORDER.length };
+        state.searchExt[slot] = cur;
+        const alive = () => seq === state.searchSeq && state.keyword.trim() === kw && state.scope === scope && state.searchExt && state.searchExt[slot] === cur;
+        const settle = (id, entry) => {
+          if (!alive()) return;
+          cur.results[id] = entry;
+          cur.pending = Math.max(0, (cur.pending || 1) - 1);
+          if (cur.pending === 0) {
+            cur.loading = false;
+            state.extCache.set(ck, cur.results);
+            if (state.extCache.size > 48) state.extCache.delete(state.extCache.keys().next().value);
+          }
+          scheduleSearchBodyRender();
+        };
+        for (const id of PLATFORM_ORDER) {
+          let task;
+          try { task = api.searchExt(id, type, kw, 1, lim); } catch (err) { task = Promise.reject(err); }
+          Promise.resolve(task).then((r) => {
+            if (r && r.ok) settle(id, { ok: true, list: r.list || [], unsupported: !!r.unsupported });
+            else settle(id, { ok: false, list: [], error: (r && r.error && r.error.message) || '该平台暂时无法连接' });
+          }).catch((err) => {
+            settle(id, { ok: false, list: [], error: (err && err.message) || '该平台暂时无法连接' });
+          });
+        }
+        continue;
+      }
+      state.searchExt[slot] = { loading: true, results: null };
       (async () => {
         let results = {};
         try {
-          if (scope === 'all') {
-            const lim = type === 'artist' ? 8 : type === 'album' ? 10 : 12;
-            const r = await api.aggregateSearchExt(kw, type, lim);
-            if (r && r.ok && r.results) results = r.results;
-          } else {
-            const r = await api.searchExt(scope, type, kw, 1, 30);
-            if (r && r.ok) results = { [scope]: { ok: true, list: r.list || [], unsupported: !!r.unsupported } };
-            else results = { [scope]: { ok: false, list: [], error: (r && r.error && r.error.message) || '该平台暂时无法连接' } };
-          }
+          const r = await api.searchExt(scope, type, kw, 1, 30);
+          if (r && r.ok) results = { [scope]: { ok: true, list: r.list || [], unsupported: !!r.unsupported } };
+          else results = { [scope]: { ok: false, list: [], error: (r && r.error && r.error.message) || '该平台暂时无法连接' } };
         } catch (err) {
-          results = scope === 'all' ? {} : { [scope]: { ok: false, list: [], error: (err && err.message) || '搜索失败' } };
+          results = { [scope]: { ok: false, list: [], error: (err && err.message) || '搜索失败' } };
         }
         state.extCache.set(ck, results);
         if (state.extCache.size > 48) state.extCache.delete(state.extCache.keys().next().value);
         if (seq !== state.searchSeq || state.keyword.trim() !== kw || state.scope !== scope) return;
         if (!state.searchExt || !state.searchExt[slot]) return;
         state.searchExt[slot] = { loading: false, results };
-        if (state.route === 'search') renderSearchBody();
+        if (state.route === 'search') scheduleSearchBodyRender();
       })();
     }
   }
@@ -2514,6 +2550,8 @@
     const kw = String(keyword == null ? '' : keyword).trim();
     state.keyword = kw;
     const seq = ++state.searchSeq;
+    state.searchStreaming = false;
+    state.searchPending = 0;
     if (!kw) {
       state.lastQuery = '';
       state.searching = false;
@@ -2553,24 +2591,59 @@
     const view = $('#view-home');
     if (view) view.scrollTop = 0;
 
+    // v5.64：聚合搜索不再等全部平台，逐个平台返回就逐个补进结果；首个平台成功即撤下整页骨架
+    if (scope === 'all') {
+      state.searchStreaming = true;
+      state.searchPending = PLATFORM_ORDER.length;
+      let okCount = 0;
+      let gotFirst = false;
+      const alive = () => seq === state.searchSeq && state.scope === scope && state.keyword.trim() === kw;
+      const settle = (id, entry) => {
+        if (!alive()) return;
+        if (!state.results) state.results = {};
+        state.results[id] = entry;
+        state.searchPending = Math.max(0, state.searchPending - 1);
+        if (entry.ok) {
+          okCount += 1;
+          rememberSongs(entry.list);
+          if (!gotFirst) { gotFirst = true; state.searching = false; }
+        }
+        if (state.searchPending === 0) {
+          state.searching = false;
+          state.searchStreaming = false;
+          if (okCount === 0) {
+            state.searchError = '各平台暂时都无法连接，请检查网络后重试';
+          } else {
+            state.cache.set(key, state.results);
+            if (state.cache.size > 24) state.cache.delete(state.cache.keys().next().value);
+          }
+        }
+        scheduleSearchBodyRender();
+      };
+      for (const id of PLATFORM_ORDER) {
+        let task;
+        try { task = api.search(id, kw, 1, PAGE_SIZE.all); } catch (err) { task = Promise.reject(err); }
+        Promise.resolve(task).then((r) => {
+          if (r && r.ok) settle(id, { ok: true, list: r.list || [] });
+          else settle(id, { ok: false, list: [], error: (r && r.error && r.error.message) || '该平台暂时无法连接' });
+        }).catch((err) => {
+          settle(id, { ok: false, list: [], error: (err && err.message) || '搜索失败，请稍后重试' });
+        });
+      }
+      recordRecentSearch(kw);
+      return;
+    }
+
     let result = null;
     let error = '';
     let hasMore = false;
     try {
-      if (scope === 'all') {
-        const r = await api.aggregateSearch(kw, PAGE_SIZE.all);
-        if (r.ok) {
-          result = r.results;
-          rememberAggregate(result);
-        } else error = (r.error && r.error.message) || '搜索失败，请稍后重试';
-      } else {
-        const r = await api.search(scope, kw, 1, PAGE_SIZE[scope]);
-        if (r.ok) {
-          result = r.list;
-          hasMore = result.length >= PAGE_SIZE[scope];
-          rememberSongs(result);
-        } else error = (r.error && r.error.message) || '搜索失败，请稍后重试';
-      }
+      const r = await api.search(scope, kw, 1, PAGE_SIZE[scope]);
+      if (r && r.ok) {
+        result = r.list;
+        hasMore = result.length >= PAGE_SIZE[scope];
+        rememberSongs(result);
+      } else error = (r && r.error && r.error.message) || '搜索失败，请稍后重试';
     } catch (err) {
       error = (err && err.message) || '搜索失败，请稍后重试';
     }
@@ -2655,7 +2728,7 @@
       extIsLoading('playlist') || extIsLoading('album') || extIsLoading('artist')
     );
     if (state.scope === 'all') {
-      let html = aggregateHTML(state.results, { allowEmpty: extAny });
+      let html = aggregateHTML(state.results, { allowEmpty: extAny, streaming: state.searchStreaming && state.searchPending > 0 });
       if (state.searchType === 'all') {
         html += extSectionsHTML('artist', { combined: true });
         html += extSectionsHTML('album', { combined: true });
@@ -2809,8 +2882,12 @@
   }
 
   function aggregateHTML(results, opts = {}) {
+    const streaming = !!opts.streaming;
     const okCount = PLATFORM_ORDER.filter((id) => results[id] && results[id].ok).length;
-    if (okCount === 0) return errorStateHTML('四个平台暂时都无法连接，请检查网络后重试');
+    if (okCount === 0) {
+      if (streaming) return `<div class="res-streaming-tip"><span class="search-live-note">正在从各平台搜索…</span></div>`;
+      return errorStateHTML('各平台暂时都无法连接，请检查网络后重试');
+    }
     if (opts.allowEmpty && !PLATFORM_ORDER.some((id) => results[id] && results[id].ok && (results[id].list || []).length)) return '';
     let html = '';
     let total = 0;
@@ -2820,14 +2897,15 @@
       const meta = U.PLATFORMS[id];
       const count = r.ok ? r.list.length : 0;
       total += count;
-      html += `<section class="res-section" style="animation-delay:${idx * 55}ms">`;
+      html += `<section class="res-section" style="animation-delay:${streaming ? Math.min(idx * 30, 120) : idx * 55}ms">`;
       html += `<div class="res-head"><span class="res-dot" style="background:${meta.color}"></span><h2>${meta.name}</h2><span class="res-count">${r.ok ? count + ' 条' : ''}</span>${r.ok && count ? `<button class="res-more" data-act="scope-more" data-platform="${id}">查看全部${icon('chevron-right')}</button>` : ''}</div>`;
       if (!r.ok) html += `<div class="res-error">${icon('info')}<span>${U.esc(r.error || '该平台暂时无法连接')}</span></div>`;
       else if (!count) html += `<div class="res-error">${icon('info')}<span>这个平台没有找到相关结果</span></div>`;
       else html += `<div class="song-list" data-src="${id}">${r.list.map((s, i) => songRowHTML(s, i, { showPill: false, local: false })).join('')}</div>`;
       html += '</section>';
     });
-    if (okCount > 0 && total === 0) {
+    if (streaming) html += `<div class="res-streaming-tip"><span class="search-live-note">正在搜索其余平台…</span></div>`;
+    if (okCount > 0 && total === 0 && !streaming) {
       return emptyState('没有找到相关内容', state.searchType === 'all' ? '没有搜到相关歌曲、歌手、专辑或歌单，换个关键词试试。' : '换个关键词试试，或者切换到其他平台单独搜索。', 'search');
     }
     return html;
@@ -2925,7 +3003,7 @@
     const st = extSlot(type);
     const scope = state.scope;
     const wrap = (inner) => `<div class="ext-zone${combined ? '' : ' ext-page'}${type === 'artist' ? ' is-artist' : ''}" data-ext-type="${type}">${inner}</div>`;
-    if (!st || st.loading) {
+    if (!st || (st.loading && !(st.results && Object.keys(st.results).length))) {
       const cards = Array.from({ length: combined ? 4 : 6 }, () => `<div class="pl-card ext-card${type === 'artist' ? ' is-artist' : ''} is-skel"><div class="pl-card-cover skel"></div><div class="pl-card-name skel-line"></div><div class="pl-card-meta skel-line short"></div></div>`).join('');
       return wrap(`<section class="res-section ext-section is-loading"><div class="res-head"><span class="res-dot"></span><h2>${title}</h2><span class="res-count">正在搜索${title}…</span></div><div class="pl-grid ext-grid${type === 'artist' ? ' is-artist' : ''}">${cards}</div></section>`);
     }
@@ -2943,6 +3021,12 @@
       if (!list.length) return;
       secs += `<section class="res-section ext-section" style="animation-delay:${idx * 55}ms">${extPlatformBlock(type, id, { ...r, list })}</section>`;
     });
+    // v5.64：还有平台没返回时保留轻量占位，已到达的结果先展示
+    if (st.loading) {
+      const cards = Array.from({ length: combined ? 3 : 4 }, () => `<div class="pl-card ext-card${type === 'artist' ? ' is-artist' : ''} is-skel"><div class="pl-card-cover skel"></div><div class="pl-card-name skel-line"></div><div class="pl-card-meta skel-line short"></div></div>`).join('');
+      secs += `<section class="res-section ext-section is-loading"><div class="res-head"><h2>${title}</h2><span class="res-count search-live-note">正在搜索其余平台…</span></div><div class="pl-grid ext-grid${type === 'artist' ? ' is-artist' : ''}">${cards}</div></section>`;
+      return wrap(secs);
+    }
     if (!secs) {
       if (combined) return wrap('');
       return wrap(emptyState(`没有找到相关${title}`, '换个关键词试试，或者切换到其他平台 / 搜索歌曲。', type === 'album' ? 'album' : 'list'));
@@ -8699,6 +8783,7 @@
     const wInput = $('#setWidgetOpacityInput');
     if (wInput && document.activeElement !== wInput) wInput.value = String(wOp);
     renderWidgetSizeSetting();
+    renderWidgetStyleSetting();
     setSwitch('#setSmartResource', s.smartResource !== false, '#setSmartResourceState', '已开启', '已关闭');
     setSwitch('#setSuperPerf', s.superPerf === true, '#setSuperPerfState', '已开启', '已关闭');
     syncWidgetBarButton();
@@ -8811,6 +8896,27 @@
   function renderWidgetSizeSetting() {
     const inp = $('#setWidgetSizeInput');
     if (inp && document.activeElement !== inp) inp.value = String(clampWidgetWidth(state.settings.widgetW));
+  }
+  /* v5.64：小组件显示形式（卡片 / 沉浸无背景） */
+  function renderWidgetStyleSetting() {
+    const style = state.settings.widgetStyle === 'immersive' ? 'immersive' : 'card';
+    const st = $('#setWidgetStyleState');
+    if (st) st.textContent = style === 'immersive' ? '沉浸' : '卡片';
+    $$('#setWidgetStyleSeg button').forEach((b) => {
+      const on = b.dataset.widgetStyle === style;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-checked', String(on));
+    });
+  }
+  async function setWidgetStyle(style) {
+    const next = style === 'immersive' ? 'immersive' : 'card';
+    state.settings.widgetStyle = next;
+    renderWidgetStyleSetting();
+    try {
+      const r = api.widget && typeof api.widget.setOptions === 'function' ? await api.widget.setOptions({ style: next }) : null;
+      if (r && r.ok && r.settings) state.settings = { ...state.settings, ...r.settings };
+    } catch (e) { /* ignore */ }
+    renderWidgetStyleSetting();
   }
 
   /* v5.59：封面形状（方形 / 圆形 / 唱片 / 全屏封面） */
@@ -15697,6 +15803,11 @@
       const wb = $('#setWidgetResetPos');
       if (wb) wb.addEventListener('click', resetWidgetPosition);
       // v5.59：小组件宽度可直接输入或加减，与悬浮窗拖动缩放双向同步
+      const ws = $('#setWidgetStyleSeg');
+      if (ws) ws.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-widget-style]');
+        if (b) setWidgetStyle(b.dataset.widgetStyle);
+      });
       const wsInput = $('#setWidgetSizeInput');
       if (wsInput) {
         wsInput.addEventListener('input', () => { wsInput.value = wsInput.value.replace(/[^\d]/g, '').slice(0, 3); });

@@ -370,3 +370,85 @@ html[data-fairy-theme-kind="poweramp"] .range::-webkit-slider-thumb {
 html[data-fairy-theme-kind="poweramp"] .prog-fill { background: var(--pa-accent, #ff9f1c); }
 html[data-fairy-theme-kind="poweramp"] .prog-dot { background: var(--pa-accent, #ff9f1c); box-shadow: none; }
 html[data-fairy-theme-kind="poweramp"] .resize-grip { color: var(--pa-text2, #b3a68f); }
+
+/* ======================================================================
+ * v5.64：沉浸形式（无背景，控件直接浮在桌面上）
+ * ====================================================================== */
+body[data-widget-style="immersive"] {
+  --text: #ffffff;
+  --text-2: rgba(255, 255, 255, 0.8);
+  --hover: rgba(255, 255, 255, 0.18);
+  --cover-bg: rgba(255, 255, 255, 0.14);
+  --card-line: rgba(255, 255, 255, 0.22);
+  --card-hi: rgba(255, 255, 255, 0.2);
+}
+body[data-widget-style="immersive"] .stage { padding: 4px; }
+body[data-widget-style="immersive"] .card,
+html[data-fairy-theme-kind="poweramp"] body[data-widget-style="immersive"] .card {
+  background: transparent !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border-radius: 0 !important;
+  padding: 8px 10px 6px;
+}
+body[data-widget-style="immersive"] .card::before { display: none !important; }
+body[data-widget-style="immersive"] .title {
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.82), 0 2px 10px rgba(0, 0, 0, 0.6);
+}
+body[data-widget-style="immersive"] .artist {
+  color: rgba(255, 255, 255, 0.84);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.78), 0 2px 8px rgba(0, 0, 0, 0.52);
+}
+body[data-widget-style="immersive"] .cover,
+html[data-fairy-theme-kind="poweramp"] body[data-widget-style="immersive"] .cover {
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.46), 0 1px 4px rgba(0, 0, 0, 0.34), inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+body[data-widget-style="immersive"] .ico,
+body[data-widget-style="immersive"] .ctl,
+body[data-widget-style="immersive"] .vol-btn,
+body[data-widget-style="immersive"] .ico.close {
+  color: #fff;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.62));
+}
+body[data-widget-style="immersive"] .ico:hover,
+body[data-widget-style="immersive"] .ctl:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+body[data-widget-style="immersive"] .ico.close { opacity: 0.86; color: #fff; }
+body[data-widget-style="immersive"] .ctl.play,
+html[data-fairy-theme-kind="poweramp"] body[data-widget-style="immersive"] .ctl.play {
+  color: #fff;
+  background: linear-gradient(140deg, var(--accent-hi), var(--accent));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4), 0 2px 10px rgba(var(--accent-rgb), 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  filter: none;
+}
+body[data-widget-style="immersive"] .timebar {
+  color: rgba(255, 255, 255, 0.82);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8), 0 1px 8px rgba(0, 0, 0, 0.5);
+}
+body[data-widget-style="immersive"] .t-cur { color: #fff; }
+body[data-widget-style="immersive"] .prog::before { background: rgba(255, 255, 255, 0.3); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.42); }
+body[data-widget-style="immersive"] .prog-fill { box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.55); }
+body[data-widget-style="immersive"] .range::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--accent) 0%, var(--accent-hi) var(--p), rgba(255, 255, 255, 0.32) var(--p), rgba(255, 255, 255, 0.32) 100%);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+body[data-widget-style="immersive"] .vol-val {
+  color: rgba(255, 255, 255, 0.86);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.78);
+}
+body[data-widget-style="immersive"] .resize-grip {
+  color: rgba(255, 255, 255, 0.9);
+  opacity: 0.55;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7));
+}
+body[data-widget-style="immersive"] .resize-grip:hover { background: rgba(255, 255, 255, 0.16); opacity: 1; }
+body[data-widget-style="immersive"].is-dragging .card {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+body[data-widget-style="immersive"] .cover-ph { color: rgba(255, 255, 255, 0.82); }

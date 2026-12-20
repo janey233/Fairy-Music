@@ -388,6 +388,7 @@ function buildWidgetState() {
     font: base.font,
     accent: base.accent,
     opacity: Number.isFinite(op) ? Math.max(0.55, Math.min(1, op)) : 1,
+    widgetStyle: s.widgetStyle === 'immersive' ? 'immersive' : 'card',
     size: widgetSize(),
   };
 }
@@ -1815,22 +1816,62 @@ function registerIpc() {
   });
 
   // ---------- 搜索 ----------
-  // v5.40：YouTube / Spotify 在无网络或被墙时可能长时间挂起，聚合搜索里给它们 4.5 秒上限，超时按“该平台暂时无法连接”处理
-  const AGG_CAP_IDS = new Set(['youtube', 'spotify']);
-  const aggCap = (id, pr, ms = 4500) => {
-    if (!AGG_CAP_IDS.has(id)) return pr;
+  // v5.40：YouTube / Spotify 在无网络或被墙时可能长时间挂起，聚合搜索里给它们上限，超时按“该平台暂时无法连接”处理
+  // v5.64：所有平台统一 4.6s 上限；单平台搜索与扩展搜索加入内存缓存 + 同请求去重，配合渲染层逐平台流式展示
+  const AGG_CAP_MS = 4600;
+  const aggCap = (id, pr, ms = AGG_CAP_MS) => {
+    let timer = null;
     return Promise.race([
       pr,
-      new Promise((_, rej) => setTimeout(() => rej(new Error('连接超时')), ms)),
-    ]);
+      new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('连接超时')), ms); }),
+    ]).finally(() => { if (timer) clearTimeout(timer); });
   };
+  const SEARCH_CACHE_TTL = 90000;
+  const SEARCH_ERROR_TTL = 15000;
+  const searchCache = new Map();
+  const searchInflight = new Map();
+  function trimSearchCache() {
+    if (searchCache.size <= 360) return;
+    const now = Date.now();
+    for (const [k, it] of searchCache) {
+      if (now - it.t >= (it.err ? SEARCH_ERROR_TTL : SEARCH_CACHE_TTL)) searchCache.delete(k);
+    }
+    while (searchCache.size > 360) searchCache.delete(searchCache.keys().next().value);
+  }
+  function searchCached(key, run) {
+    const hit = searchCache.get(key);
+    if (hit) {
+      const ttl = hit.err ? SEARCH_ERROR_TTL : SEARCH_CACHE_TTL;
+      if (Date.now() - hit.t < ttl) return hit.err ? Promise.reject(new Error(hit.err)) : Promise.resolve(hit.v);
+      searchCache.delete(key);
+    }
+    if (searchInflight.has(key)) return searchInflight.get(key);
+    const p = Promise.resolve().then(run).then((v) => {
+      searchCache.set(key, { t: Date.now(), v });
+      trimSearchCache();
+      return v;
+    }, (err) => {
+      // 失败 / 超时也短暂记下，避免短时间内每次搜索都重复等待同一个不可达平台
+      searchCache.set(key, { t: Date.now(), err: (err && err.message) || '该平台暂时无法连接' });
+      trimSearchCache();
+      throw err;
+    }).finally(() => { searchInflight.delete(key); });
+    searchInflight.set(key, p);
+    return p;
+  }
+  const searchErr = (err) => ({ ok: false, error: { message: (err && err.message) || '该平台暂时无法连接' } });
   h('search', async (_e, { platform, keyword, page = 1, limit } = {}) => {
     const p = providers[platform];
-    if (!p) throw Object.assign(new Error('未知平台'), { code: 'FAIL' });
+    if (!p) return searchErr(new Error('未知平台'));
     const kw = String(keyword || '').trim();
     if (!kw) return ok({ list: [] });
-    const list = await p.search(kw, { page, limit });
-    return ok({ list });
+    try {
+      const key = `s|${platform}|${kw.toLowerCase()}|${page}|${limit || ''}`;
+      const list = await searchCached(key, () => aggCap(platform, p.search(kw, { page, limit })));
+      return ok({ list });
+    } catch (err) {
+      return searchErr(err);
+    }
   });
 
   // v5.41：搜索词联想（首页搜索框下拉）
@@ -1861,13 +1902,18 @@ function registerIpc() {
   // ---------- v5.21：歌单 / 专辑搜索与公开详情 ----------
   h('search:ext', async (_e, { platform, type, keyword, limit = 10, page = 1 } = {}) => {
     const p = providers[platform];
-    if (!p) throw Object.assign(new Error('未知平台'), { code: 'FAIL' });
+    if (!p) return searchErr(new Error('未知平台'));
     const kw = String(keyword || '').trim();
     if (!kw) return ok({ list: [], unsupported: false });
     const kind = type === 'album' ? 'album' : type === 'artist' ? 'artist' : 'playlist';
     if (typeof p.searchExt !== 'function') return ok({ list: [], unsupported: true });
-    const r = await p.searchExt(kw, kind, { limit, page });
-    return ok({ list: r?.list || [], unsupported: !!r?.unsupported });
+    try {
+      const key = `e|${platform}|${kind}|${kw.toLowerCase()}|${page}|${limit}`;
+      const r = await searchCached(key, () => aggCap(platform, p.searchExt(kw, kind, { limit, page })));
+      return ok({ list: r?.list || [], unsupported: !!r?.unsupported });
+    } catch (err) {
+      return searchErr(err);
+    }
   });
 
   h('search:aggregateExt', async (_e, { keyword, type, limit } = {}) => {
@@ -2680,12 +2726,17 @@ function registerIpc() {
         widgetOpacity: Number.isFinite(Number(s.widgetOpacity)) ? Math.max(0.55, Math.min(1, Number(s.widgetOpacity))) : 1,
         widgetW: widgetSize().width,
         widgetH: widgetSize().height,
+        widgetStyle: s.widgetStyle === 'immersive' ? 'immersive' : 'card',
       },
     });
   });
   h('widget:setOptions', (e, opts) => {
     const s = store.get('settings');
     const o = opts && typeof opts === 'object' ? opts : {};
+    if (o.style === 'card' || o.style === 'immersive') {
+      s.widgetStyle = o.style;
+      store.set('settings', s);
+    }
     if (o.opacity != null) {
       const op = Math.max(0.55, Math.min(1, Number(o.opacity)));
       if (Number.isFinite(op)) {
@@ -2727,7 +2778,7 @@ function registerIpc() {
       sendToWin('widget:size', { width: WIDGET_W, height: WIDGET_H });
     }
     pushWidgetState();
-    return ok({ settings: { desktopWidget: s.desktopWidget === true, widgetOpacity: Number.isFinite(Number(s.widgetOpacity)) ? Number(s.widgetOpacity) : 1, widgetW: widgetSize().width, widgetH: widgetSize().height } });
+    return ok({ settings: { desktopWidget: s.desktopWidget === true, widgetOpacity: Number.isFinite(Number(s.widgetOpacity)) ? Number(s.widgetOpacity) : 1, widgetW: widgetSize().width, widgetH: widgetSize().height, widgetStyle: s.widgetStyle === 'immersive' ? 'immersive' : 'card' } });
   });
   h('widget:getState', (e) => {
     if (!widgetWin || widgetWin.isDestroyed() || e.sender !== widgetWin.webContents) return ok({});
