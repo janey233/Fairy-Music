@@ -27,6 +27,7 @@
   <link rel="stylesheet" href="v560.css">
   <link rel="stylesheet" href="v561.css">
   <link rel="stylesheet" href="flat-theme.css">
+<link rel="stylesheet" href="v562.css">
 </head>
 <body>
   <!-- 手绘笔触滤镜：给图标加一点铅笔抖动的边缘 -->
@@ -1193,10 +1194,89 @@
       <div class="np-left">
         <div class="np-art-col">
           <button class="np-artwrap" id="npArt" type="button" title="点击查看 / 下载封面" aria-label="查看歌曲封面">
-            <img id="npCover" alt="" draggable="false">
-            <div class="np-art-rim" aria-hidden="true"></div>
+            <span class="np-disc" aria-hidden="true">
+              <img id="npCover" alt="" draggable="false">
+              <div class="np-art-rim" aria-hidden="true"></div>
+            </span>
             <span class="np-art-open" aria-hidden="true"></span>
           </button>
+          <!-- v5.62：拟物唱臂（仅唱片封面显示；播放时落到黑胶上，暂停时回到右侧支架） -->
+          <div class="np-tonearm" aria-hidden="true">
+            <svg viewBox="0 0 100 100" focusable="false">
+              <defs>
+                <radialGradient id="npArmBaseG" cx="36%" cy="30%" r="78%">
+                  <stop offset="0" stop-color="#fbfcfe"/>
+                  <stop offset=".3" stop-color="#b9bec8"/>
+                  <stop offset=".62" stop-color="#585d67"/>
+                  <stop offset=".86" stop-color="#2a2d33"/>
+                  <stop offset="1" stop-color="#111317"/>
+                </radialGradient>
+                <radialGradient id="npArmHubG" cx="35%" cy="30%" r="75%">
+                  <stop offset="0" stop-color="#ffffff"/>
+                  <stop offset=".42" stop-color="#c3c8d1"/>
+                  <stop offset=".78" stop-color="#5f646e"/>
+                  <stop offset="1" stop-color="#202329"/>
+                </radialGradient>
+                <linearGradient id="npArmTubeG" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0" stop-color="#3c4048"/>
+                  <stop offset=".24" stop-color="#a4aab5"/>
+                  <stop offset=".44" stop-color="#ffffff"/>
+                  <stop offset=".62" stop-color="#9da3ae"/>
+                  <stop offset=".84" stop-color="#4a4f58"/>
+                  <stop offset="1" stop-color="#22252a"/>
+                </linearGradient>
+                <linearGradient id="npArmWeightG" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0" stop-color="#1e2024"/>
+                  <stop offset=".26" stop-color="#6f747d"/>
+                  <stop offset=".48" stop-color="#e9ebef"/>
+                  <stop offset=".7" stop-color="#5b6069"/>
+                  <stop offset="1" stop-color="#1a1c20"/>
+                </linearGradient>
+                <linearGradient id="npArmHeadG" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#555a64"/>
+                  <stop offset=".35" stop-color="#25282f"/>
+                  <stop offset=".75" stop-color="#13151a"/>
+                  <stop offset="1" stop-color="#2c3038"/>
+                </linearGradient>
+              </defs>
+              <!-- 唱臂支架：暂停时停放唱头 -->
+              <g class="np-tonearm-rest">
+                <ellipse cx="101.9" cy="69.2" rx="3.3" ry="1" fill="#000" opacity=".34"/>
+                <rect x="101.15" y="66" width="1.5" height="3.2" rx=".65" fill="url(#npArmWeightG)"/>
+                <path d="M99.9 65.2 Q99.9 67.2 101.9 67.2 Q103.9 67.2 103.9 65.2" fill="none" stroke="#9aa0aa" stroke-width="1" stroke-linecap="round"/>
+              </g>
+              <!-- 底座 -->
+              <circle cx="88" cy="11" r="6.5" fill="url(#npArmBaseG)" stroke="rgba(0,0,0,.55)" stroke-width=".5"/>
+              <circle cx="88" cy="11" r="5.1" fill="none" stroke="rgba(255,255,255,.22)" stroke-width=".45"/>
+              <g class="np-tonearm-swing">
+                <!-- 唱臂在唱片上的投影：落针后淡入 -->
+                <g class="np-tonearm-shadow" transform="translate(1.1 1.6)">
+                  <rect x="86.5" y="8" width="3" height="49" rx="1.5" fill="#000"/>
+                  <circle cx="88" cy="61.5" r="5.2" fill="#000"/>
+                </g>
+                <g class="np-tonearm-arm">
+                  <!-- 配重锤 -->
+                  <rect x="85.2" y="0.8" width="5.6" height="9.6" rx="2.6" fill="url(#npArmWeightG)"/>
+                  <path d="M86.4 2.8 H89.6 M86.2 4.6 H89.8 M86.2 6.4 H89.8 M86.4 8.2 H89.6" stroke="rgba(255,255,255,.20)" stroke-width=".35" stroke-linecap="round"/>
+                  <rect x="86.6" y="9.3" width="2.8" height="2.1" rx=".65" fill="#3b3f47" stroke="rgba(255,255,255,.18)" stroke-width=".25"/>
+                  <!-- 金属臂管 -->
+                  <rect x="86.82" y="7" width="2.36" height="50.5" rx="1.18" fill="url(#npArmTubeG)" stroke="rgba(0,0,0,.5)" stroke-width=".28"/>
+                  <!-- 唱头壳、唱头与唱针 -->
+                  <g transform="rotate(20 88 57)">
+                    <rect x="84.3" y="54.6" width="7.4" height="8.9" rx="1.7" fill="url(#npArmHeadG)" stroke="rgba(255,255,255,.22)" stroke-width=".3"/>
+                    <line x1="85.8" y1="56" x2="90.2" y2="56" stroke="rgba(255,255,255,.4)" stroke-width=".45" stroke-linecap="round"/>
+                    <rect x="85.5" y="58" width="5" height="1.05" rx=".52" fill="var(--np-arm-accent, #d8b36a)"/>
+                    <rect x="86.35" y="61.7" width="3.3" height="3.2" rx=".65" fill="#16181d" stroke="rgba(255,255,255,.32)" stroke-width=".26"/>
+                    <path d="M88 64.9 L88 67" stroke="#f4dca0" stroke-width=".55" stroke-linecap="round"/>
+                    <circle cx="88" cy="67" r=".6" fill="#fff7dc"/>
+                  </g>
+                </g>
+              </g>
+              <!-- 轴承盖 -->
+              <circle cx="88" cy="11" r="3.2" fill="url(#npArmHubG)" stroke="rgba(0,0,0,.45)" stroke-width=".35"/>
+              <circle cx="88" cy="11" r="1.05" fill="#262930" stroke="rgba(255,255,255,.28)" stroke-width=".22"/>
+            </svg>
+          </div>
           <div class="np-art-shadow" aria-hidden="true"></div>
         </div>
         <div class="np-info">
