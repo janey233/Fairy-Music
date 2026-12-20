@@ -49,7 +49,6 @@ define({
     var palette = { accent: [250, 45, 72], accent2: [255, 95, 115], glass: true };
     var gradFill = null;
     var gradIdle = null;
-    var gradGlow = null;
     var gradLine = null;
     var playing = !!(api.player.get() && api.player.get().playing);
     var panelSync = null;
@@ -114,7 +113,6 @@ define({
       palette = { accent: accent, accent2: accent2, glass: glass };
       gradFill = null;
       gradIdle = null;
-      gradGlow = null;
       gradLine = null;
     }
 
@@ -173,7 +171,6 @@ define({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       gradFill = null;
       gradIdle = null;
-      gradGlow = null;
       gradLine = null;
       return true;
     }
@@ -199,12 +196,7 @@ define({
       gradIdle.addColorStop(0, rgba(palette.accent, 0));
       gradIdle.addColorStop(0.5, rgba(palette.accent, (palette.glass ? 0.28 : 0.38) * k));
       gradIdle.addColorStop(1, rgba(palette.accent2, (palette.glass ? 0.5 : 0.62) * k));
-      /* 底部贴着地平线的一层极淡泛光，像屏幕边缘被声音点亮，而不是一个容器 */
-      var glowH = Math.min(78, Math.max(24, cssH * 0.9));
-      gradGlow = ctx.createLinearGradient(0, cssH, 0, cssH - glowH);
-      gradGlow.addColorStop(0, rgba(palette.accent, (playing ? 0.2 : 0.09) * k));
-      gradGlow.addColorStop(0.45, rgba(palette.accent2, (playing ? 0.075 : 0.035) * k));
-      gradGlow.addColorStop(1, rgba(palette.accent2, 0));
+      /* v5.66：去掉整块矩形底光——柱体本身就是透明画布，任何全宽 fillRect 都会在播放条 / 封面内露出泛光方框 */
       gradLine = ctx.createLinearGradient(0, 0, cssW, 0);
       gradLine.addColorStop(0, rgba(palette.accent2, 0.12 * k));
       gradLine.addColorStop(0.28, rgba(palette.accent, 0.62 * k));
@@ -282,13 +274,7 @@ define({
       var fall = playing ? 0.14 : 0.09;
       var grad = playing ? gradFill : gradIdle;
 
-      /* 贴着底边的柔和泛光 + 一条地平线光带：都没有边框和容器 */
-      if (gradGlow) {
-        var gh = Math.min(78, Math.max(24, h * 0.9));
-        ctx.fillStyle = gradGlow;
-        ctx.fillRect(0, h - gh, w, gh);
-      }
-
+      /* v5.66：只画柱体与地平线，不再铺整块矩形泛光，避免任何形态下出现方框边界 */
       ctx.globalAlpha = playing ? 1 : 0.78;
       if (!playing) {
         /* 暂停 / 空曲：不画一根根柱体，改为贴着底边轻轻呼吸的一条连续细浪 */

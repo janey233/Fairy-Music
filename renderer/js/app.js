@@ -2141,6 +2141,9 @@
     box.innerHTML = html;
     wireLists(box);
     refreshAllRowStates();
+    // v5.66：首页「为你推荐」直接拼行，不走 renderSongRowsChunked，单独补一次平台喜欢状态同步
+    const forYouSongs = state.customSongs.get('home-foryou');
+    if (forYouSongs && forYouSongs.length) ensurePlatformLikesBatch(forYouSongs).catch(() => {});
   }
   function renderHomeView() {
     renderHomeHead();
@@ -2747,6 +2750,14 @@
       wireLists(body);
     }
     refreshAllRowStates();
+    // v5.66：搜索结果同样对齐平台喜欢状态，收藏过的平台喜欢歌显示绿心而不是黄心
+    const sr = state.results;
+    const songResults = Array.isArray(sr)
+      ? sr
+      : (sr && typeof sr === 'object'
+        ? PLATFORM_ORDER.flatMap((p) => (sr[p] && sr[p].ok && Array.isArray(sr[p].list) ? sr[p].list : (Array.isArray(sr[p]) ? sr[p] : [])))
+        : []);
+    if (songResults.length) ensurePlatformLikesBatch(songResults).catch(() => {});
   }
 
   function idleHTML() {
@@ -2826,6 +2837,8 @@
     if (!box) return;
     wireLists(box);
     refreshAllRowStates();
+    const songs = state.customSongs.get('maybe-songs') || (state.maybeLike && state.maybeLike.songs) || [];
+    if (songs.length) ensurePlatformLikesBatch(songs).catch(() => {});
   }
   function renderMaybeLikeBox() {
     if (state.route !== 'search' || state.keyword.trim()) return;
@@ -3091,6 +3104,7 @@
         songList.insertAdjacentHTML('beforeend', fresh.map((s, i) => songRowHTML(s, base + i, { showPill: false, local: false })).join(''));
         wireLists($('#searchBody'));
         refreshAllRowStates();
+        ensurePlatformLikesBatch(fresh).catch(() => {});
       } else {
         renderSearchBody();
       }
@@ -3571,10 +3585,9 @@
     };
     const kids = listEl.children;
     for (let i = 0; i < first; i++) { refreshRow(kids[i]); applyMsSel(listEl, listSrc, kids[i]); }
-    if (listSrc === 'favorites') {
-      // v5.59：「我的歌」同样批量读取平台喜欢状态，三态心形一次到位
-      ensurePlatformLikesBatch(songs).catch(() => {});
-    }
+    // v5.66：所有歌曲列表统一对齐平台喜欢状态（缓存优先、只补查未知项），
+    // 避免「平台与软件都收藏」在首页 / 歌单 / 搜索 / 本地自建歌单里停在黄心
+    ensurePlatformLikesBatch(songs).catch(() => {});
     if (prevScroll > 0 && scroller) scroller.scrollTop = prevScroll;
     if (first >= total) return;
     let idx = first;
@@ -3993,6 +4006,8 @@
       b.setAttribute('aria-pressed', String(active));
       b.setAttribute('aria-label', title);
     }
+    // v5.66：心形三态随平台喜欢状态异步解析 / 切换而变化，托盘迷你面板与悬浮组件共用同一份状态
+    pushTrayState();
   }
 
   function bindPlaybarHeart() {
@@ -7806,8 +7821,6 @@
     }
     const footHtml = `<div class="pl-foot"><span>共 ${songs.length} 首</span>${durText ? `<i></i><span>${U.esc(durText)}</span>` : ''}</div>`;
     renderSongRowsChunked(box, songs, { showPill: true, local: false, dlBadge: true }, 'favorites', footHtml);
-    // v5.59：批量读取平台喜欢状态，三态心形（黄/红/绿）一次同步到位
-    ensurePlatformLikesBatch(songs).catch(() => {});
   }
 
   function renderFavoritesDetailCustom() {
@@ -7847,7 +7860,6 @@
     }
     const footHtml = `<div class="pl-foot"><span>共 ${songs.length} 首</span>${durText ? `<i></i><span>${U.esc(durText)}</span>` : ''}</div>`;
     renderSongRowsChunked(box, songs, { showPill: true, local: false, dlBadge: true }, 'localpl', footHtml);
-    ensurePlatformLikesBatch(songs).catch(() => {});
   }
 
   /* ------------------------------------------------------------------ v5.36：历史听歌 */
@@ -9916,6 +9928,8 @@
       isPlaying: !!state.isPlaying,
       loading: !!state.loading,
       favorited: !!(s && isFav(s.uid)),
+      // v5.66：悬浮组件 / 托盘面板三态心形（黄=我的歌 / 红=平台喜欢 / 绿=两者都有）
+      heart: s ? heartStateOf(s) : 'none',
       desktopLyric: !!state.settings.desktopLyric,
       cover: s && (s.cover || s.coverFile) ? U.coverSrc(s) : '',
       volume: Math.round((state.muted ? 0 : clamp01(state.settings.volume)) * 100),
@@ -13335,6 +13349,24 @@
     const footHtml = viewSongs.length
       ? `<div class="pl-foot"><span>${footText}</span>${footDur ? `<i></i><span>${U.esc(footDur)}</span>` : ''}</div>`
       : '';
+    // v5.66：歌单内的心形也走三态。平台「我喜欢的音乐」里的歌天然是平台已喜欢，
+    // 直接写入缓存（收藏过的立刻显示绿心，不再停留在黄心）；其他歌单 / 专辑 / 歌手批量对齐平台喜欢状态
+    const specialLiked = kind === 'playlist' && !!pl.special && !!likePlatform({ platform: pl.platform }) && !!acctOf(pl.platform).loggedIn;
+    let likedMarked = false;
+    if (specialLiked) {
+      const pf = likePlatform({ platform: pl.platform });
+      if (!state.platformLikes[pf]) state.platformLikes[pf] = new Map();
+      const lm = state.platformLikes[pf];
+      for (const s of viewSongs) {
+        const lid = likeSongId(s);
+        if (!lid) continue;
+        if (lm.get(String(lid)) !== true) {
+          lm.set(String(lid), true);
+          likedMarked = true;
+        }
+      }
+      if (likedMarked && state.current) syncPlaybarHeartUI();
+    }
     renderSongRowsChunked(box, viewSongs, { showPill: false, local: false, dlBadge: true }, 'playlist', moreHtml + footHtml);
   }
 

@@ -211,7 +211,7 @@ html[data-theme="light"] .cover {
   text-overflow: ellipsis;
 }
 
-/* 喜爱：扁平纯图形，无圆框 / 无玻璃底珠，激活染成玫红并带弹跳 */
+/* 喜爱：扁平纯图形，无圆框 / 无玻璃底珠；激活色跟随三态心形（黄=我的歌 / 红=平台喜欢 / 绿=两者都有） */
 .fav {
   flex: none;
   width: 28px;
@@ -235,7 +235,7 @@ html[data-theme="light"] .cover {
   transition: fill 0.16s ease, stroke 0.16s ease;
 }
 .fav:hover:not(:disabled) { color: var(--fav); }
-.fav.is-on { color: var(--fav); }
+.fav.is-on { color: var(--like-color, var(--fav)); }
 .fav.is-on svg { fill: currentColor; }
 .fav:active:not(:disabled) { transform: scale(0.86); }
 .fav.is-bump svg { animation: favPop 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.25); }
@@ -415,4 +415,4 @@ html[data-fairy-theme-kind="poweramp"] .ctl.play:hover:not(:disabled) {
 }
 html[data-fairy-theme-kind="poweramp"] .ctl.play:active:not(:disabled) { box-shadow: none; }
 html[data-fairy-theme-kind="poweramp"] .foot { border-top-color: var(--pa-border, #3a332a); }
-html[data-fairy-theme-kind="poweramp"] .fav.is-on { color: var(--pa-accent, #ff9f1c); }
+html[data-fairy-theme-kind="poweramp"] .fav.is-on { color: var(--like-color, var(--pa-accent, #ff9f1c)); }

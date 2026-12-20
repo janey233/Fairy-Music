@@ -95,6 +95,7 @@ let trayPlayback = {
   isPlaying: false,
   loading: false,
   favorited: false,
+  heart: 'none',
   desktopLyric: false,
   cover: '',
   volume: 85,
@@ -318,6 +319,7 @@ function buildTrayPanelState() {
       isPlaying: !!pb.isPlaying,
       loading: !!pb.loading,
       favorited: !!pb.favorited,
+      heart: pb.heart || (pb.favorited ? 'local' : 'none'),
       cover: pb.cover || '',
       // v5.65：随机 / 循环状态同步到悬浮小组件沉浸式控制
       shuffle: !!pb.shuffle,
@@ -2977,6 +2979,9 @@ function registerIpc() {
       isPlaying: !!payload.isPlaying,
       loading: !!payload.loading,
       favorited: !!payload.favorited,
+      heart: (payload.heart === 'both' || payload.heart === 'platform' || payload.heart === 'local' || payload.heart === 'none')
+        ? payload.heart
+        : (payload.favorited ? 'local' : 'none'),
       desktopLyric: !!payload.desktopLyric,
       cover: String(payload.cover || '').slice(0, 800),
       volume: Math.max(0, Math.min(100, Math.round(Number(payload.volume) || 0))),

@@ -33,8 +33,40 @@
     isPlaying: false,
     loading: false,
     favorited: false,
+    heart: 'none',
     cover: '',
   };
+  /* v5.66：与主界面 / 悬浮组件共用三态心形（黄=我的歌 / 红=平台喜欢 / 绿=两者都有） */
+  const HEART_COLOR = { local: '#ffcf3f', platform: '#ff4d6d', both: '#35d07f' };
+  const HEART_TIP = {
+    none: '收藏（黄心）',
+    local: '已收藏（黄心）· 点击取消收藏',
+    platform: '平台已喜欢（红心）· 点击收藏（绿心）',
+    both: '已收藏并喜欢（绿心）· 点击取消收藏',
+  };
+  function heartOf(state) {
+    const h = state && state.heart;
+    if (h === 'both' || h === 'platform' || h === 'local' || h === 'none') return h;
+    return state && state.favorited ? 'local' : 'none';
+  }
+  function nextHeartAfterFav(st) {
+    if (st === 'both') return 'platform';
+    if (st === 'local') return 'none';
+    if (st === 'platform') return 'both';
+    return 'local';
+  }
+  function paintFav(heart, has) {
+    const st = has ? heart : 'none';
+    const on = st !== 'none';
+    el.fav.classList.toggle('is-on', on);
+    el.fav.classList.toggle('is-platform', st === 'platform' || st === 'both');
+    el.fav.classList.toggle('is-both', st === 'both');
+    el.fav.style.setProperty('--like-color', HEART_COLOR[st] || HEART_COLOR.local);
+    el.fav.setAttribute('aria-pressed', String(on));
+    el.fav.title = HEART_TIP[st] || HEART_TIP.none;
+    el.fav.setAttribute('aria-label', el.fav.title);
+    return st;
+  }
   let coverUrl = '';
   /* v5.58：主题同步统一走 FairyThemeSync（与桌面悬浮小组件共用一套逻辑） */
   function applyPanelTheme(state) {
@@ -87,7 +119,7 @@
   function render(state) {
     if (!state || !state.playback) return;
     const next = state.playback;
-    const prevFav = !!pb.favorited;
+    const prevHeart = heartOf(pb);
     pb = next;
 
     applyPanelTheme(state);
@@ -113,12 +145,11 @@
     el.next.disabled = !has;
     el.fav.disabled = !has;
 
-    const favOn = !!next.favorited && has;
-    el.fav.classList.toggle('is-on', favOn);
-    el.fav.setAttribute('aria-pressed', String(favOn));
-    el.fav.title = favOn ? '取消喜爱' : '喜爱';
-    // 只有用户点击后状态从关到开才弹跳，避免切歌自动点亮时乱跳
-    if (prevFav !== favOn && favOn && el.fav.dataset.userClick === '1') {
+    const heart = paintFav(heartOf(next), has);
+    const hasLocal = heart === 'local' || heart === 'both';
+    const prevHasLocal = prevHeart === 'local' || prevHeart === 'both';
+    // 只有用户点击后从「未收藏」到「已收藏」才弹跳，避免切歌自动点亮 / 异步校正时乱跳
+    if (has && hasLocal && !prevHasLocal && el.fav.dataset.userClick === '1') {
       animate(el.fav, 'is-bump', 460);
     }
     el.fav.dataset.userClick = '0';
@@ -135,13 +166,16 @@
   el.next.addEventListener('click', () => control('next'));
   el.play.addEventListener('click', () => control('play-pause'));
   el.fav.addEventListener('click', () => {
-    if (el.fav.disabled) return;
-    const nextOn = !el.fav.classList.contains('is-on');
+    if (el.fav.disabled || !pb.hasSong) return;
+    const cur = heartOf(pb);
+    const nextHeart = nextHeartAfterFav(cur);
+    const addLocal = nextHeart === 'local' || nextHeart === 'both';
+    pb.heart = nextHeart;
+    pb.favorited = addLocal;
     // 乐观切换，主界面随后推送真实状态校正
-    el.fav.classList.toggle('is-on', nextOn);
-    el.fav.setAttribute('aria-pressed', String(nextOn));
-    el.fav.dataset.userClick = nextOn ? '1' : '0';
-    if (nextOn) animate(el.fav, 'is-bump', 460);
+    paintFav(nextHeart, true);
+    el.fav.dataset.userClick = addLocal ? '1' : '0';
+    if (addLocal) animate(el.fav, 'is-bump', 460);
     control('fav-current');
   });
   el.openMain.addEventListener('click', () => control('open-main'));

@@ -70,9 +70,14 @@
             <div class="imm-title" id="immTitle">Fairy Music</div>
             <div class="imm-artist" id="immArtist">还没有播放歌曲</div>
           </div>
-          <button class="imm-heart" id="immFav" type="button" title="收藏" aria-pressed="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2c-.3-.25-7.2-5.2-7.72-10.4-.35-3.1 1.78-5.55 4.4-5.35 1.5.1 2.8.95 3.32 2.15.6-1.3 2-2.25 3.7-2.16 2.63.14 4.58 2.44 4.2 5.46-.58 5.05-7.38 9.98-7.64 10.2-.08.08-.18.08-.26 0z"/></svg>
-          </button>
+          <div class="imm-acts">
+            <button class="imm-heart" id="immFav" type="button" title="收藏" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2c-.3-.25-7.2-5.2-7.72-10.4-.35-3.1 1.78-5.55 4.4-5.35 1.5.1 2.8.95 3.32 2.15.6-1.3 2-2.25 3.7-2.16 2.63.14 4.58 2.44 4.2 5.46-.58 5.05-7.38 9.98-7.64 10.2-.08.08-.18.08-.26 0z"/></svg>
+            </button>
+            <button class="imm-close" id="immClose" type="button" title="关闭悬浮组件（可在设置或播放栏重新开启）" aria-label="关闭悬浮组件">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>
+            </button>
+          </div>
         </div>
         <div class="imm-prog">
           <span class="imm-t" id="immCur">00:00</span>

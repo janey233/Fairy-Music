@@ -19,12 +19,31 @@
     curTime: $('curTime'), durTime: $('durTime'), progFill: $('progFill'), progDot: $('progDot'),
     resizeGrip: $('resizeGrip'),
     imm: $('imm'), immCover: $('immCover'), immTitle: $('immTitle'), immArtist: $('immArtist'),
-    immFav: $('immFav'), immCur: $('immCur'), immDur: $('immDur'),
+    immFav: $('immFav'), immClose: $('immClose'), immCur: $('immCur'), immDur: $('immDur'),
     immProgFill: $('immProgFill'), immProgDot: $('immProgDot'),
     immShuffle: $('immShuffle'), immPrev: $('immPrev'), immPlay: $('immPlay'), immPlayIco: $('immPlayIco'),
     immNext: $('immNext'), immRepeat: $('immRepeat'), immRepeatIco: $('immRepeatIco'),
   };
-  let pb = { hasSong: false, title: '', artist: '', isPlaying: false, loading: false, favorited: false, cover: '', volume: 85, muted: false, currentTime: 0, duration: 0, shuffle: false, repeat: 'off' };
+  let pb = { hasSong: false, title: '', artist: '', isPlaying: false, loading: false, favorited: false, heart: 'none', cover: '', volume: 85, muted: false, currentTime: 0, duration: 0, shuffle: false, repeat: 'off' };
+  /* v5.66：与主界面一致的三态心形（黄=我的歌 / 红=平台喜欢 / 绿=两者都有） */
+  const HEART_COLOR = { local: '#ffcf3f', platform: '#ff4d6d', both: '#35d07f' };
+  const HEART_TIP = {
+    none: '收藏（黄心）',
+    local: '已收藏（黄心）· 点击取消收藏',
+    platform: '平台已喜欢（红心）· 点击收藏（绿心）',
+    both: '已收藏并喜欢（绿心）· 点击取消收藏',
+  };
+  function heartOf(state) {
+    const h = state && state.heart;
+    if (h === 'both' || h === 'platform' || h === 'local' || h === 'none') return h;
+    return state && state.favorited ? 'local' : 'none';
+  }
+  function nextHeartAfterFav(st) {
+    if (st === 'both') return 'platform';
+    if (st === 'local') return 'none';
+    if (st === 'platform') return 'both';
+    return 'local';
+  }
   let coverUrl = '';
   let draggingVol = false;
   /* 本地走时：主界面每秒同步一次，中间由小组件平滑补间 */
@@ -155,12 +174,18 @@
     el.muteBtn.title = muted || val === 0 ? '取消静音' : '静音';
     if (el.volWave) el.volWave.style.display = (muted || val === 0) ? 'none' : '';
   }
-  function setFavUI(on) {
+  function setFavUI(st) {
+    const heart = (st === 'both' || st === 'platform' || st === 'local') ? st : 'none';
     for (const b of [el.fav, el.immFav]) {
       if (!b) continue;
-      b.classList.toggle('is-on', !!on);
-      b.setAttribute('aria-pressed', String(!!on));
-      b.title = on ? '取消收藏（黄心）' : '收藏（黄心）';
+      const on = heart !== 'none';
+      b.classList.toggle('is-on', on);
+      b.classList.toggle('is-platform', heart === 'platform' || heart === 'both');
+      b.classList.toggle('is-both', heart === 'both');
+      b.style.setProperty('--like-color', HEART_COLOR[heart] || HEART_COLOR.local);
+      b.setAttribute('aria-pressed', String(on));
+      b.title = HEART_TIP[heart] || HEART_TIP.none;
+      b.setAttribute('aria-label', b.title);
     }
   }
   function renderModeUI() {
@@ -182,7 +207,7 @@
   function render(state) {
     if (!state || !state.playback) return;
     const next = state.playback;
-    const prevFav = !!pb.favorited;
+    const prevHeart = heartOf(pb);
     pb = { ...pb, ...next };
     syncTheme(state);
     setTextMode(state.textMode);
@@ -214,9 +239,11 @@
     if (el.immFav) el.immFav.disabled = !has;
     if (el.immShuffle) el.immShuffle.disabled = !has;
     if (el.immRepeat) el.immRepeat.disabled = !has;
-    const favOn = !!next.favorited && has;
-    setFavUI(favOn);
-    if (prevFav !== favOn && favOn && (el.fav.dataset.userClick === '1' || el.immFav.dataset.userClick === '1')) {
+    const heart = has ? heartOf(next) : 'none';
+    setFavUI(heart);
+    const hasLocal = heart === 'local' || heart === 'both';
+    const prevHasLocal = prevHeart === 'local' || prevHeart === 'both';
+    if (has && hasLocal && !prevHasLocal && (el.fav.dataset.userClick === '1' || (el.immFav && el.immFav.dataset.userClick === '1'))) {
       animate(el.fav.dataset.userClick === '1' ? el.fav : el.immFav, 'is-bump', 420);
     }
     el.fav.dataset.userClick = '0';
@@ -242,19 +269,24 @@
   if (el.immShuffle) el.immShuffle.addEventListener('click', () => control('shuffle-toggle'));
   if (el.immRepeat) el.immRepeat.addEventListener('click', () => control('repeat-cycle'));
   function onFavClick(btn) {
-    if (!btn || btn.disabled) return;
-    const nextOn = !btn.classList.contains('is-on');
-    setFavUI(nextOn);
-    const mark = nextOn ? '1' : '0';
+    if (!btn || btn.disabled || !pb.hasSong) return;
+    const cur = heartOf(pb);
+    const nextHeart = nextHeartAfterFav(cur);
+    const addLocal = nextHeart === 'local' || nextHeart === 'both';
+    pb.heart = nextHeart;
+    pb.favorited = addLocal;
+    setFavUI(nextHeart);
+    const mark = addLocal ? '1' : '0';
     el.fav.dataset.userClick = mark;
     if (el.immFav) el.immFav.dataset.userClick = mark;
-    if (nextOn) animate(btn, 'is-bump', 420);
+    if (addLocal) animate(btn, 'is-bump', 420);
     control('fav-current');
   }
   el.fav.addEventListener('click', () => onFavClick(el.fav));
   if (el.immFav) el.immFav.addEventListener('click', () => onFavClick(el.immFav));
   el.openMain.addEventListener('click', () => control('open-main'));
   el.closeWidget.addEventListener('click', () => control('hide-widget'));
+  if (el.immClose) el.immClose.addEventListener('click', () => control('hide-widget'));
   el.muteBtn.addEventListener('click', () => control('mute-toggle'));
   el.volume.addEventListener('pointerdown', (e) => { draggingVol = true; e.stopPropagation(); });
   window.addEventListener('pointerup', () => { draggingVol = false; });

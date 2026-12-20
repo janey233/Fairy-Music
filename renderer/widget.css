@@ -154,7 +154,7 @@ html[data-theme="light"] .card::before {
 .ico:active { transform: scale(.92); }
 .ico svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .ico.heart svg { transition: fill .2s ease, transform .25s cubic-bezier(.34,1.56,.64,1); }
-.ico.heart.is-on { color: var(--fav); }
+.ico.heart.is-on { color: var(--like-color, var(--fav)); }
 .ico.heart.is-on svg { fill: currentColor; }
 .ico.heart.is-bump svg { transform: scale(1.25); }
 .ico.close { width: 24px; height: 24px; color: var(--text-2); opacity: .75; }
@@ -357,7 +357,7 @@ html[data-fairy-theme-kind="poweramp"] .ctl.play {
   box-shadow: none;
 }
 html[data-fairy-theme-kind="poweramp"] .ctl.play:hover { filter: brightness(1.06); }
-html[data-fairy-theme-kind="poweramp"] .ico.heart.is-on { color: var(--pa-accent, #ff9f1c); }
+html[data-fairy-theme-kind="poweramp"] .ico.heart.is-on { color: var(--like-color, var(--pa-accent, #ff9f1c)); }
 html[data-fairy-theme-kind="poweramp"] .range::-webkit-slider-runnable-track {
   height: 3px;
   background: linear-gradient(to right, var(--pa-accent, #ff9f1c) 0%, var(--pa-accent, #ff9f1c) var(--p), var(--pa-border, #3a332a) var(--p), var(--pa-border, #3a332a) 100%);
@@ -604,7 +604,14 @@ body[data-widget-style="immersive"][data-form="large"] .imm-cover { width: 54px;
 body[data-widget-style="immersive"][data-form="large"] .imm-title { font-size: 17px; }
 body[data-widget-style="immersive"][data-form="large"] .imm-artist { font-size: 12.5px; }
 
-.imm-heart {
+.imm-acts {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.imm-heart,
+.imm-close {
   flex: 0 0 auto;
   width: 34px;
   height: 34px;
@@ -620,10 +627,32 @@ body[data-widget-style="immersive"][data-form="large"] .imm-artist { font-size: 
   backdrop-filter: blur(16px) saturate(170%);
   transition: background 0.2s ease, color 0.2s ease, transform 0.24s var(--w-spring), border-color 0.2s ease;
 }
-.imm-heart:hover { transform: translateY(-1px) scale(1.06); }
-.imm-heart:active { transform: scale(0.92); }
-.imm-heart svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: fill 0.2s ease, transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1); }
-.imm-heart.is-on { color: var(--fav); border-color: color-mix(in srgb, var(--fav) 48%, var(--imm-glass-line)); background: linear-gradient(150deg, color-mix(in srgb, var(--fav) 28%, var(--imm-glass-a)), var(--imm-glass-b)); }
+.imm-heart:hover,
+.imm-close:hover { transform: translateY(-1px) scale(1.06); }
+.imm-heart:active,
+.imm-close:active { transform: scale(0.92); }
+.imm-heart svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: fill 0.2s ease, transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.imm-close svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.imm-close { opacity: 0.86; }
+.imm-close:hover { opacity: 1; }
+.imm-heart.is-on { color: var(--like-color, var(--fav)); border-color: color-mix(in srgb, var(--like-color, var(--fav)) 48%, var(--imm-glass-line)); background: linear-gradient(150deg, color-mix(in srgb, var(--like-color, var(--fav)) 28%, var(--imm-glass-a)), var(--imm-glass-b)); }
 .imm-heart.is-on svg { fill: currentColor; }
 .imm-heart.is-bump svg { transform: scale(1.28); }
 
@@ -739,5 +768,7 @@ body[data-widget-style="immersive"] .resize-grip:hover {
   body[data-widget-style="immersive"] .imm-artist { font-size: 10.5px; }
   body[data-widget-style="immersive"] .imm-btn { width: 29px; height: 29px; }
   body[data-widget-style="immersive"] .imm-btn.play { width: 34px; height: 34px; }
-  body[data-widget-style="immersive"] .imm-heart { width: 29px; height: 29px; }
+  body[data-widget-style="immersive"] .imm-heart,
+  body[data-widget-style="immersive"] .imm-close { width: 29px; height: 29px; }
+  body[data-widget-style="immersive"] .imm-acts { gap: 4px; }
 }
