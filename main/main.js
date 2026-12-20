@@ -1814,6 +1814,57 @@ function openPlatformWebLogin(platform) {
   return { started: true };
 }
 
+/* v5.69：一起听跨网络中继 —— 向 Cloudflare 获取临时 TURN 凭据，主进程统一缓存与刷新 */
+let turnCredsCache = { at: 0, data: null, inflight: null };
+function fetchTurnCredsFromCloudflare() {
+  return new Promise((resolve, reject) => {
+    const https = require('node:https');
+    const req = https.request('https://speed.cloudflare.com/turn-creds', {
+      method: 'GET',
+      headers: {
+        'Origin': 'https://speed.cloudflare.com',
+        'Referer': 'https://speed.cloudflare.com/',
+        'Accept': 'application/json',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      },
+    }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { body += c; if (body.length > 32768) req.destroy(new Error('响应过大')); });
+      res.on('end', () => {
+        try {
+          if (res.statusCode !== 200) throw new Error(`HTTP ${res.statusCode}`);
+          const data = JSON.parse(body || '{}');
+          const urls = Array.isArray(data.urls) ? data.urls.filter((u) => /^(turn|turns|stun):/i.test(String(u || ''))) : (data.urls ? [data.urls] : []);
+          if (!urls.length || !data.username || !data.credential) throw new Error('TURN 凭据格式异常');
+          resolve({
+            at: Date.now(),
+            iceServers: [{ urls, username: String(data.username), credential: String(data.credential) }],
+          });
+        } catch (err) { reject(err); }
+      });
+    });
+    req.on('error', reject);
+    req.setTimeout(6500, () => req.destroy(new Error('TURN 凭据请求超时')));
+    req.end();
+  });
+}
+function getTurnCreds(force = false) {
+  const TTL = 45 * 60 * 1000;
+  if (!force && turnCredsCache.data && Date.now() - turnCredsCache.at < TTL) return Promise.resolve(turnCredsCache.data);
+  if (turnCredsCache.inflight) return turnCredsCache.inflight;
+  turnCredsCache.inflight = fetchTurnCredsFromCloudflare()
+    .then((data) => {
+      turnCredsCache = { at: data.at || Date.now(), data, inflight: null };
+      return data;
+    })
+    .catch((err) => {
+      turnCredsCache.inflight = null;
+      throw err;
+    });
+  return turnCredsCache.inflight;
+}
+
 function registerIpc() {
   const h = (channel, fn) => {
     ipcMain.handle(channel, async (event, ...args) => {
@@ -1843,6 +1894,16 @@ function registerIpc() {
     // v5.38：本地音乐
     local: localLib ? localLib.list() : null,
   }));
+
+  // ---------- v5.69：一起听跨网络中继（临时 TURN 凭据） ----------
+  h('turn:creds', async (_e, opts = {}) => {
+    try {
+      const data = await getTurnCreds(!!(opts && opts.force));
+      return ok({ iceServers: data.iceServers, expiresAt: (data.at || Date.now()) + 45 * 60 * 1000 });
+    } catch (err) {
+      return ok({ iceServers: [], error: String((err && err.message) || '获取中继服务失败') });
+    }
+  });
 
   // ---------- v5.36：热补丁 / 在线更新 ----------
   h('update:info', () => ok({ update: updater.info() }));

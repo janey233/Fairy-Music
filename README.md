@@ -1,6 +1,6 @@
 # Fairy Music
 
-玻璃风格的聚合音乐桌面客户端（Windows，Electron）。把网易云音乐、QQ 音乐、酷狗音乐、哔哩哔哩、汽水音乐、YouTube Music、Spotify 等多个平台的音乐放进一个播放器里：登录自己的账号，听自己的歌单、每日推荐、私人雷达与心动电波，支持平台高音质、独占输出、多声道、桌面歌词、本地音乐、一起听与插件扩展。
+玻璃风格的聚合音乐客户端（Windows 桌面端 Electron + Android 手机端 WebView / 原生播放服务）。把网易云音乐、QQ 音乐、酷狗音乐、哔哩哔哩、汽水音乐、YouTube Music、Spotify 等多个平台的音乐放进一个播放器里：登录自己的账号，听自己的歌单、每日推荐、私人雷达与心动电波，支持平台高音质、独占输出、多声道、桌面歌词、本地音乐、一起听与插件扩展。
 
 > 仅供个人学习、技术研究与体验，音乐版权归各平台及版权方所有；账号凭证只保存在本机。
 
@@ -107,11 +107,21 @@
 main/            Electron 主进程（窗口、托盘、IPC、平台账号、本地服务、更新器）
 renderer/        渲染层（index.html、styles.css、v5xx.css、js/*、桌面歌词、托盘面板）
 plugins/         内置插件
+android/         安卓手机端工程（WebView 界面 + 原生 Java 播放服务 + 手动构建脚本）
+dist/android/    安卓安装包输出目录（FairyMusic-Android-<版本>.apk）
 installer/       Inno Setup 脚本与品牌图
 tools/           打包、清单生成、发布脚本、音频宿主
 release/         更新说明 notes/ 与 manifest.json
 docs/            文档与截图
 ```
+
+## 安卓手机端
+
+以桌面端 v5.69 为模板的 Android 版位于 `android/`，安装包输出到 `dist/android/FairyMusic-Android-<版本>.apk`（约 0.7 MB，支持 Android 8.0 及以上）。手机端采用 Android WebView 承载界面，原生 Java 宿主提供网络请求、本地音乐扫描、MediaPlayer 播放、MediaSession 与后台通知。
+
+- 已包含：玻璃风格 / 扁平风 × 深浅色、6 套主题色、拟物黑胶与唱针及圆角 / 圆形封面、首页每日推荐 / 心动电波 / 精选榜单 / 最近播放、单曲与专辑搜索（专辑排序、专辑详情）、我的歌与自建歌单、本地音乐、歌词高亮与翻译、底部频谱、迷你播放栏、播放队列、后台播放通知（含网易云封面与进度）与锁屏 / 耳机控制、系统音效均衡器与预设、睡眠定时、状态栏留白与返回键处理。
+- 当前仅接入网易云公开曲库与本地音乐；多平台账号登录、一起听、插件、桌面歌词、桌面悬浮组件、下载管理、超级性能模式等桌面端扩展功能尚未移植。
+- 构建：`pwsh -File .\android\build-apk.ps1 -VersionName 1.1.0 -VersionCode 2`（需要 JDK 与 Android build-tools / platform 35，详见 [android/README.md](android/README.md)）。
 
 ## 本地开发
 

@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="glass" data-mode="dark" data-cover="vinyl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b10">
+<title>Fairy Music</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <!-- 顶部栏 -->
+  <header class="topbar">
+    <button class="brand" id="brandBtn" aria-label="回到首页">
+      <span class="brand-avatar"><img src="app-icon.png" alt=""></span>
+      <span class="brand-text">
+        <b>Fairy Music</b>
+        <small id="topNick">Fairy</small>
+      </span>
+    </button>
+    <div class="top-actions">
+      <button class="icon-btn" id="btnMode" aria-label="切换深浅色" data-icon="moon"></button>
+      <button class="icon-btn" id="btnSettings" aria-label="设置" data-icon="settings"></button>
+    </div>
+  </header>
+
+  <!-- 页面容器 -->
+  <main id="views">
+    <!-- 首页 -->
+    <section class="view active" id="view-home">
+      <div class="home-head">
+        <div class="eyebrow"><i class="dot"></i><span id="dateText">—</span></div>
+        <h1 id="greeting">你好</h1>
+        <p class="home-sub">每日推荐、榜单和最近播放都在这里。</p>
+      </div>
+
+      <button class="search-entry" id="homeSearch" aria-label="搜索歌曲">
+        <span data-icon="search" data-size="19"></span>
+        <span class="search-entry-text">搜索歌曲、歌手、专辑</span>
+        <span class="search-entry-tag">网易云</span>
+      </button>
+
+      <div class="section-head">
+        <div><h2>每日推荐</h2><span class="sub" id="dailySub">每天 6:00 更新</span></div>
+        <button class="link-btn" id="playDaily"><span data-icon="play" data-size="13"></span>播放全部</button>
+      </div>
+      <div class="daily-scroll" id="dailyScroll">
+        <div class="daily-card sk-card"><div class="sk sk-cover"></div><div class="sk sk-line w70"></div><div class="sk sk-line w45"></div></div>
+        <div class="daily-card sk-card"><div class="sk sk-cover"></div><div class="sk sk-line w70"></div><div class="sk sk-line w45"></div></div>
+        <div class="daily-card sk-card"><div class="sk sk-cover"></div><div class="sk sk-line w70"></div><div class="sk sk-line w45"></div></div>
+        <div class="daily-card sk-card"><div class="sk sk-cover"></div><div class="sk sk-line w70"></div><div class="sk sk-line w45"></div></div>
+      </div>
+
+      <div class="section-head">
+        <div><h2>心动电波</h2><span class="sub">在每日推荐里随机漫游</span></div>
+      </div>
+      <div class="radio-card" id="radioCard">
+        <div class="radio-visual" aria-hidden="true">
+          <svg viewBox="0 0 120 120">
+            <circle class="rv rv1" cx="60" cy="60" r="52"/>
+            <circle class="rv rv2" cx="60" cy="60" r="39"/>
+            <circle class="rv rv3" cx="60" cy="60" r="26"/>
+            <circle class="rv-dot" cx="60" cy="8" r="3.2"/>
+            <circle class="rv-dot d2" cx="19" cy="60" r="2.4"/>
+          </svg>
+          <div class="radio-cover" id="radioCover"><span data-icon="music" data-size="24"></span></div>
+        </div>
+        <div class="radio-info">
+          <b>心动电波</b>
+          <p id="radioText">从每日推荐里随机播放一首。</p>
+        </div>
+        <button class="radio-play" id="radioPlay" aria-label="播放心动电波" data-icon="play"></button>
+      </div>
+
+      <div class="section-head">
+        <div><h2>精选榜单</h2><span class="sub">网易云实时榜单</span></div>
+      </div>
+      <div class="charts" id="chartList">
+        <div class="chart-card sk-card"><div class="sk chart-art"></div><div class="chart-info"><div class="sk sk-line w60"></div><div class="sk sk-line w85"></div><div class="sk sk-line w75"></div></div></div>
+        <div class="chart-card sk-card"><div class="sk chart-art"></div><div class="chart-info"><div class="sk sk-line w60"></div><div class="sk sk-line w85"></div><div class="sk sk-line w75"></div></div></div>
+      </div>
+
+      <div class="section-head">
+        <div><h2>最近播放</h2><span class="sub">最近听过的歌曲</span></div>
+        <button class="link-btn" id="clearRecent">清空</button>
+      </div>
+      <div class="recent-row" id="recentRow"></div>
+    </section>
+
+    <!-- 搜索 -->
+    <section class="view" id="view-search">
+      <div class="page-head">
+        <div class="eyebrow"><i class="dot"></i><span>网易云公开曲库</span></div>
+        <h1>搜索</h1>
+        <p class="home-sub">搜索歌曲，在线曲库来自网易云。</p>
+      </div>
+      <form class="search-form" id="searchForm" autocomplete="off">
+        <span data-icon="search" data-size="19"></span>
+        <input id="searchInput" type="search" placeholder="搜索歌曲、歌手、专辑" enterkeyhint="search" autocomplete="off" spellcheck="false">
+        <button type="button" class="input-clear" id="searchClear" aria-label="清空搜索" data-icon="close"></button>
+      </form>
+      <div class="search-mode-row">
+        <div class="seg search-tabs" id="searchTabs">
+          <button data-stype="song" class="active">单曲</button>
+          <button data-stype="album">专辑</button>
+        </div>
+        <div class="sort-chips" id="albumSort" hidden>
+          <button class="sort-chip active" data-sort="default">综合</button>
+          <button class="sort-chip" data-sort="new">最新</button>
+          <button class="sort-chip" data-sort="size">曲目多</button>
+        </div>
+      </div>
+      <div id="searchSuggest" class="hint-block">
+        <div class="hint-title">热门搜索</div>
+        <div class="chips" id="searchHot"></div>
+        <div class="hint-title" id="historyTitle" style="display:none">最近搜索</div>
+        <div class="chips" id="searchHistory"></div>
+      </div>
+      <div id="searchMeta" class="list-meta"></div>
+      <div id="searchResults" class="song-list"></div>
+      <div id="searchEmpty" class="empty-block" hidden></div>
+    </section>
+
+    <!-- 我的 -->
+    <section class="view" id="view-mine">
+      <div class="page-head mine-head">
+        <div class="eyebrow"><i class="dot"></i><span>我的音乐</span></div>
+        <h1>我的歌</h1>
+      </div>
+
+      <div class="profile-card">
+        <div class="profile-top">
+          <span class="profile-avatar"><img src="app-icon.png" alt=""></span>
+          <div class="profile-text">
+            <b id="profileName">Fairy</b>
+            <span>昵称与听歌记录保存在本机</span>
+          </div>
+          <button class="icon-btn soft" id="editName" aria-label="修改昵称" data-icon="edit"></button>
+        </div>
+        <div class="stat-row">
+          <div><b id="statPlays">0</b><span>累计播放</span></div>
+          <div><b id="statMins">0</b><span>听歌分钟</span></div>
+          <div><b id="statLiked">0</b><span>我喜欢</span></div>
+          <div><b id="statLocal">0</b><span>本地音乐</span></div>
+        </div>
+      </div>
+
+      <div class="section-head">
+        <div><h2>我的歌单</h2><span class="sub">收藏、最近播放和自建歌单</span></div>
+        <button class="link-btn" id="btnNewPlaylist"><span data-icon="plus" data-size="14"></span>新建</button>
+      </div>
+      <div class="playlist-grid" id="playlistGrid"></div>
+
+      <div class="section-head">
+        <div><h2>本地音乐</h2><span class="sub">直接读取手机里的音频文件</span></div>
+        <button class="link-btn" id="btnScanLocal"><span data-icon="refresh" data-size="14"></span>扫描</button>
+      </div>
+      <div class="local-card" id="localCard"></div>
+
+      <div class="section-head">
+        <div><h2>更多</h2></div>
+      </div>
+      <div class="menu-card">
+        <button class="menu-row" id="mineSettings">
+          <span class="menu-ico" data-icon="settings" data-size="19"></span>
+          <span class="menu-main"><b>外观与播放设置</b><small>主题风格 · 深浅色 · 封面形态 · 音质</small></span>
+          <span data-icon="chevronRight" data-size="18"></span>
+        </button>
+        <button class="menu-row" id="mineAbout">
+          <span class="menu-ico" data-icon="info" data-size="19"></span>
+          <span class="menu-main"><b>关于 Fairy Music</b><small>Android 1.1.0 · 以桌面端 v5.69 为模板</small></span>
+          <span data-icon="chevronRight" data-size="18"></span>
+        </button>
+      </div>
+      <p class="footnote">音乐版权归各平台及版权方所有，在线歌曲来自网易云公开曲库，仅供个人学习与体验。</p>
+    </section>
+  </main>
+
+  <!-- 迷你播放栏 -->
+  <div id="miniPlayer" class="mini">
+    <div class="mini-hit" id="miniOpen" role="button" aria-label="打开播放页">
+      <span class="mini-cover"><img id="miniCover" alt=""><span class="mini-eq" id="miniEq"><i></i><i></i><i></i></span></span>
+      <span class="mini-text"><b id="miniTitle">Fairy Music</b><small id="miniArtist">选择一首歌开始</small></span>
+    </div>
+    <div class="mini-actions">
+      <button class="mini-btn" id="miniPlay" aria-label="播放或暂停" data-icon="play"></button>
+      <button class="mini-btn" id="miniNext" aria-label="下一首" data-icon="next"></button>
+    </div>
+    <div class="mini-progress"><i id="miniProgress"></i></div>
+  </div>
+
+  <!-- 底部导航 -->
+  <nav class="tabbar" aria-label="主导航">
+    <button class="tab active" data-tab="home"><span data-icon="home" data-size="22"></span><b>首页</b></button>
+    <button class="tab" data-tab="search"><span data-icon="search" data-size="22"></span><b>搜索</b></button>
+    <button class="tab" data-tab="mine"><span data-icon="user" data-size="22"></span><b>我的</b></button>
+  </nav>
+
+  <!-- 全屏播放页 -->
+  <div id="nowPlaying" class="np" data-page="cover" aria-hidden="true">
+    <div class="np-bg"><img id="npBg" alt=""><div class="np-shade"></div></div>
+
+    <div class="np-top">
+      <button class="np-icon-btn" id="npClose" aria-label="收起播放页" data-icon="chevronDown"></button>
+      <div class="np-tabs" role="tablist">
+        <button class="active" data-page="cover">封面</button>
+        <button data-page="lyrics">歌词</button>
+      </div>
+      <button class="np-icon-btn" id="npQueue" aria-label="播放队列" data-icon="list"></button>
+    </div>
+
+    <div class="np-stage">
+      <!-- 封面页 -->
+      <section class="np-cover-panel" id="npCoverPanel">
+        <div class="np-cover-area">
+          <div class="vinyl-scene" id="vinylScene">
+            <div class="vinyl" id="vinylDisc">
+              <div class="vinyl-grooves"></div>
+              <img id="npDiscCover" alt="">
+            </div>
+            <div class="tonearm" id="tonearm" aria-hidden="true">
+              <svg viewBox="0 0 96 152">
+                <circle cx="72" cy="22" r="15" class="ta-base"/>
+                <circle cx="72" cy="22" r="9" class="ta-pivot"/>
+                <circle cx="72" cy="22" r="3.2" class="ta-pin"/>
+                <path d="M72 24 L52 118" class="ta-arm"/>
+                <path d="M47 118 L60 121 L57 137 L43 133 Z" class="ta-head"/>
+                <path d="M45 136 L56 139" class="ta-needle"/>
+              </svg>
+            </div>
+          </div>
+          <div class="plain-cover" id="plainCover">
+            <img id="npPlainImg" alt="">
+          </div>
+        </div>
+
+        <div class="np-meta">
+          <h2 id="npTitle">选择一首歌开始</h2>
+          <p id="npArtist">Fairy Music</p>
+          <div class="np-tags">
+            <span class="chip" id="npAlbum">—</span>
+            <span class="chip accent" id="npSource">网易云</span>
+          </div>
+        </div>
+        <button class="np-lyric-preview" id="npLyricPreview">在歌词页查看完整歌词</button>
+      </section>
+
+      <!-- 歌词页 -->
+      <section class="np-lyrics-panel" id="npLyricsPanel">
+        <div class="np-lyrics-scroll" id="npLyricsScroll">
+          <div class="np-lyrics-inner" id="npLyrics"></div>
+        </div>
+        <div class="np-spectrum" id="npSpectrum" aria-hidden="true"></div>
+      </section>
+    </div>
+
+    <div class="np-bottom">
+      <div class="np-progress">
+        <span id="npCur">0:00</span>
+        <input type="range" id="npSeek" min="0" max="1000" value="0" step="1" aria-label="播放进度">
+        <span id="npDur">0:00</span>
+      </div>
+      <div class="np-controls">
+        <button class="np-ctrl small" id="npMode" aria-label="播放模式" data-icon="repeat"></button>
+        <button class="np-ctrl" id="npPrev" aria-label="上一首" data-icon="prev"></button>
+        <button class="np-play" id="npPlay" aria-label="播放或暂停" data-icon="play"></button>
+        <button class="np-ctrl" id="npNext" aria-label="下一首" data-icon="next"></button>
+        <button class="np-ctrl small" id="npQueue2" aria-label="播放队列" data-icon="list"></button>
+      </div>
+      <div class="np-actions">
+        <button class="np-act" id="npFav" aria-label="收藏" data-icon="heart"></button>
+        <button class="np-act" id="npAdd" aria-label="加入歌单" data-icon="plusCircle"></button>
+        <button class="np-act" id="npVolume" aria-label="音量" data-icon="volume"></button>
+        <button class="np-act" id="npMore" aria-label="更多" data-icon="more"></button>
+      </div>
+    </div>
+
+    <div class="volume-pop" id="volumePop">
+      <span data-icon="volume" data-size="16"></span>
+      <input type="range" id="volSlider" min="0" max="100" value="80" aria-label="媒体音量">
+      <b id="volPct">80%</b>
+    </div>
+  </div>
+
+  <!-- 浮层遮罩 -->
+  <div class="backdrop" id="backdrop"></div>
+
+  <!-- 通用列表弹层：歌单详情 / 本地音乐 / 播放队列 -->
+  <section class="sheet" id="sheetList" aria-hidden="true">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head">
+      <div class="sheet-head-main">
+        <h2 id="listSheetTitle">歌单</h2>
+        <span id="listSheetSub"></span>
+      </div>
+      <div class="sheet-head-actions">
+        <button class="pill-btn accent hidden" id="listSheetAction"></button>
+        <button class="icon-btn soft" id="listSheetMore" aria-label="更多操作" data-icon="more" hidden></button>
+        <button class="icon-btn soft" id="listSheetClose" aria-label="关闭" data-icon="close"></button>
+      </div>
+    </div>
+    <div class="sheet-extra" id="listSheetExtra"></div>
+    <div class="sheet-body" id="listSheetBody"></div>
+  </section>
+
+  <!-- 加入歌单 -->
+  <section class="sheet small-sheet" id="sheetPick" aria-hidden="true">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head">
+      <div class="sheet-head-main"><h2>加入歌单</h2><span id="pickSub">选择要加入的歌单</span></div>
+      <button class="icon-btn soft" id="pickClose" aria-label="关闭" data-icon="close"></button>
+    </div>
+    <div class="sheet-body" id="pickBody"></div>
+  </section>
+
+  <!-- 设置 -->
+  <section class="sheet" id="sheetSettings" aria-hidden="true">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head">
+      <div class="sheet-head-main"><h2>设置</h2><span>外观、播放与歌词</span></div>
+      <button class="icon-btn soft" id="setClose" aria-label="关闭" data-icon="close"></button>
+    </div>
+    <div class="sheet-body settings-body">
+      <div class="set-group">
+        <div class="set-label">主题风格</div>
+        <div class="seg" id="setTheme">
+          <button data-v="glass">玻璃风格</button>
+          <button data-v="flat">扁平风</button>
+        </div>
+      </div>
+      <div class="set-group">
+        <div class="set-label">深浅色</div>
+        <div class="seg three" id="setMode">
+          <button data-v="dark">深色</button>
+          <button data-v="light">浅色</button>
+          <button data-v="auto">跟随系统</button>
+        </div>
+      </div>
+      <div class="set-group">
+        <div class="set-label">主题色</div>
+        <div class="swatches" id="setAccent"></div>
+      </div>
+      <div class="set-group">
+        <div class="set-label">封面形态</div>
+        <div class="seg three" id="setCoverShape">
+          <button data-v="vinyl">黑胶唱片</button>
+          <button data-v="rounded">圆角封面</button>
+          <button data-v="circle">圆形封面</button>
+        </div>
+        <p class="set-hint">黑胶形态带旋转唱片与落针动画；歌词页始终保留底部频谱。</p>
+      </div>
+      <div class="set-group">
+        <div class="set-label">在线音质 <span class="set-value" id="qualityHint">极高 320k</span></div>
+        <div class="seg three" id="setQuality">
+          <button data-v="standard">标准</button>
+          <button data-v="higher">较高</button>
+          <button data-v="exhigh">极高</button>
+        </div>
+      </div>
+      <div class="set-group">
+        <div class="set-label">歌词字号 <span class="set-value" id="lyricSizeHint">100%</span></div>
+        <input class="range" type="range" id="setLyricSize" min="0.85" max="1.3" step="0.05" value="1">
+      </div>
+      <div class="set-row">
+        <div><b>显示歌词翻译</b><span>自动合并在线歌词的中文翻译</span></div>
+        <button class="switch" id="setTrans" role="switch" aria-checked="true"></button>
+      </div>
+      <div class="set-row">
+        <div><b>后台播放</b><span>切到后台或锁屏后继续播放，通知栏可控制</span></div>
+        <span class="pill-on">已开启</span>
+      </div>
+      <div class="set-tools">
+        <button class="set-link" id="setFxLink">
+          <span class="menu-ico" data-icon="equalizer" data-size="18"></span>
+          <span class="set-link-main"><b>音效均衡器</b><small id="setFxSub">未开启</small></span>
+          <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
+        </button>
+        <button class="set-link" id="setSleepLink">
+          <span class="menu-ico" data-icon="clock" data-size="18"></span>
+          <span class="set-link-main"><b>睡眠定时</b><small id="setSleepSub">未开启</small></span>
+          <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
+        </button>
+      </div>
+      <div class="about-line">Fairy Music · Android 1.1.0 · 桌面端 v5.69 模板</div>
+    </div>
+  </section>
+
+  <!-- 播放页更多 -->
+  <section class="sheet small-sheet" id="sheetMore" aria-hidden="true">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head">
+      <div class="sheet-head-main"><h2>更多</h2><span id="moreSub">播放选项与歌曲信息</span></div>
+      <button class="icon-btn soft" id="moreClose" aria-label="关闭" data-icon="close"></button>
+    </div>
+    <div class="sheet-body" id="moreBody"></div>
+  </section>
+
+  <!-- 音效均衡器 -->
+  <section class="sheet fx-sheet" id="sheetFx" aria-hidden="true">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head">
+      <div class="sheet-head-main"><h2>音效均衡器</h2><span id="fxSub">系统级音效 · 实时生效</span></div>
+      <button class="icon-btn soft" id="fxClose" aria-label="关闭" data-icon="close"></button>
+    </div>
+    <div class="sheet-body fx-body" id="fxBody"></div>
+  </section>
+
+  <!-- 睡眠定时 -->
+  <section class="sheet small-sheet" id="sheetSleep" aria-hidden="true">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head">
+      <div class="sheet-head-main"><h2>睡眠定时</h2><span id="sleepSub">到点自动暂停播放</span></div>
+      <button class="icon-btn soft" id="sleepClose" aria-label="关闭" data-icon="close"></button>
+    </div>
+    <div class="sheet-body" id="sleepBody"></div>
+  </section>
+
+  <!-- 弹窗 -->
+  <div class="dialog-wrap" id="dialog" aria-hidden="true">
+    <div class="dialog-card">
+      <h3 id="dialogTitle">提示</h3>
+      <p id="dialogMsg"></p>
+      <input id="dialogInput" type="text" maxlength="24" autocomplete="off" spellcheck="false">
+      <div class="dialog-actions">
+        <button id="dialogCancel">取消</button>
+        <button id="dialogOk" class="primary">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

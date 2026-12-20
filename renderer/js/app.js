@@ -323,7 +323,7 @@
     /* v5.52：本机昵称身份 / 在线状态 / 历史一起听好友 / 收到的邀请 */
     profile: { id: '', name: '' },
     togetherFriends: [],
-    presence: { peer: null, started: false, ready: false, online: {}, checking: false, checkedAt: 0, inviting: '', retry: 0, retryTimer: 0, pollTimer: 0, conns: new Set(), waiters: new Set(), dialer: null, dialerPromise: null },
+    presence: { peer: null, started: false, ready: false, online: {}, checking: false, checkedAt: 0, inviting: '', retry: 0, retryTimer: 0, pollTimer: 0, conns: new Set(), waiters: new Set(), dialer: null, dialerPromise: null, spawnSeq: 0 },
     togetherInvite: null,
     /* v5.51：封面查看器 */
     coverViewer: { open: false },
@@ -13581,6 +13581,7 @@
     clearTimeout(P.retryTimer);
     clearInterval(P.pollTimer);
     P.pollTimer = 0;
+    P.spawnSeq += 1;
     P.started = false;
     P.ready = false;
     resolvePresenceWaiters(false);
@@ -13592,10 +13593,13 @@
     P.dialer = null;
     P.dialerPromise = null;
   }
-  function spawnPresencePeer() {
+  async function spawnPresencePeer() {
     const P = state.presence;
     clearTimeout(P.retryTimer);
     if (typeof window.Peer !== 'function' || !state.profile.id) return;
+    const seq = ++P.spawnSeq;
+    await ensureIceServers().catch(() => {});
+    if (seq !== P.spawnSeq || !P.started) return;
     P.conns.forEach((c) => { try { c.close(); } catch { /* ignore */ } });
     P.conns.clear();
     try { if (P.peer) P.peer.destroy(); } catch { /* ignore */ }
@@ -13991,16 +13995,41 @@
     }
     return out;
   }
-  function iceOptions() {
-    return {
-      debug: 0,
-      config: {
-        iceServers: [
-          { urls: 'stun:stun.cloudflare.com:3478' },
-          { urls: 'stun:stun.l.google.com:19302' },
-        ],
-      },
-    };
+  /* v5.69：跨网络连接需要 TURN 中继。旧版只配置了 STUN，对称 NAT / 不同运营商之间无法直连；
+     这里由主进程向 Cloudflare 获取临时 TURN 凭据（覆盖 UDP / TCP / TLS），缓存 40 分钟。 */
+  const ICE_STUN_SERVERS = [
+    { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: 'stun:stun.l.google.com:19302' },
+  ];
+  const iceTurnState = { servers: [], at: 0, inflight: null };
+  async function ensureIceServers(force = false) {
+    const TTL = 40 * 60 * 1000;
+    if (!force && iceTurnState.servers.length && Date.now() - iceTurnState.at < TTL) return true;
+    if (iceTurnState.inflight) return iceTurnState.inflight;
+    const host = api || window.sona;
+    const fetcher = host && typeof host.getTurnCreds === 'function' ? host.getTurnCreds : null;
+    if (!fetcher) return false;
+    iceTurnState.inflight = (async () => {
+      try {
+        const r = await fetcher.call(host, force);
+        const list = r && r.ok && Array.isArray(r.iceServers)
+          ? r.iceServers.filter((s) => s && s.urls && (Array.isArray(s.urls) ? s.urls.length : s.urls) && s.username && s.credential)
+          : [];
+        if (list.length) {
+          iceTurnState.servers = list;
+          iceTurnState.at = Date.now();
+          return true;
+        }
+      } catch (e) { /* ignore */ }
+      if (force) { iceTurnState.servers = []; iceTurnState.at = 0; }
+      return false;
+    })();
+    try { return await iceTurnState.inflight; } finally { iceTurnState.inflight = null; }
+  }
+  function iceOptions(policy) {
+    const config = { iceServers: ICE_STUN_SERVERS.concat(iceTurnState.servers || []) };
+    if (policy) config.iceTransportPolicy = policy;
+    return { debug: 0, config };
   }
   function tgSanitizeSong(song) {
     if (!song) return null;
@@ -14401,6 +14430,8 @@
     T.statusType = '';
     renderTogetherModal();
     try {
+      await ensureIceServers().catch(() => {});
+      if (!T.busy) return;
       // 独占直通下无法捕获 WebAudio 引擎输出：自动切回共享输出（保留当前歌曲与进度）
       if (state.exclusiveActive || state.settings.exclusive) {
         const wasPlaying = state.isPlaying;
@@ -14616,6 +14647,8 @@
     T.statusType = '';
     renderTogetherModal();
     try {
+      await ensureIceServers().catch(() => {});
+      if (!T.busy) return;
       // 停止本机播放，避免两路声音叠加
       stopPlayback();
       await stopExclusive();
@@ -14704,7 +14737,7 @@
       T.joinTimer = setTimeout(() => {
         const cur = state.together;
         if (cur.role === 'guest' && cur.peer === peer && !cur.state) togetherGuestEnd('连接超时：没有找到房主，请确认房间码是否正确');
-      }, 22000);
+      }, 26000);
       updateTogetherChrome();
       renderTogetherModal();
     } catch (err) {
@@ -14856,6 +14889,12 @@
       cred.cookie = '';
       return;
     }
+    await ensureIceServers().catch(() => {});
+    if (state.acctPlatform !== platform || state.acctMode !== 'share' || !P.busy) {
+      P.busy = false;
+      cred.cookie = '';
+      return;
+    }
     const C = state.pairing;
     const code = tgRandomCode(6);
     const peer = new window.Peer(`fairypair-v1-${code}`, iceOptions());
@@ -14976,6 +15015,8 @@
     P.status = '正在连接旧设备…';
     P.statusType = '';
     renderAccountModal();
+    await ensureIceServers().catch(() => {});
+    if (!P.busy) return;
     const peer = new window.Peer(undefined, iceOptions());
     const C = state.pairing;
     C.role = 'recv';
@@ -17709,6 +17750,7 @@
     }
     if (window.FairyPlugins && typeof window.FairyPlugins.boot === 'function') window.FairyPlugins.boot();
     // v5.52：注册一起听在线身份（用于好友在线检测与一键邀请）
+    ensureIceServers().catch(() => {});
     startPresence();
     // v5.52：每个账号第一次打开软件时先给自己起名（可随机），再进入功能指引
     if (!sanitizeProfileName(state.profile.name)) {

@@ -1,0 +1,683 @@
+package com.fairy.music;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.media.AudioManager;
+import android.media.MediaMetadataRetriever;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.provider.MediaStore;
+import android.util.Base64;
+import android.util.Log;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.webkit.ConsoleMessage;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Fairy Music Android 主界面：全屏 WebView + 原生桥（HTTP / 本地音乐 / 封面 / 播放服务 / 系统栏）。
+ * 资源从 https://fairy.local/ 通过 shouldInterceptRequest 提供，保证 localStorage 与安全上下文稳定。
+ */
+public class MainActivity extends Activity {
+    private static final String TAG = "FairyMain";
+    private static final String ASSET_HOST = "fairy.local";
+    private static final int REQ_AUDIO = 1001;
+    private static final int REQ_NOTIF = 1002;
+    private static final String UA = "Mozilla/5.0 (Linux; Android 14; Fairy Music) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36";
+
+    private FrameLayout root;
+    private WebView web;
+    private final ExecutorService io = Executors.newFixedThreadPool(4);
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ConcurrentHashMap<String, String> coverCache = new ConcurrentHashMap<>();
+    private volatile String pendingAudioCb = null;
+    private volatile String pendingNotifCb = null;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        Window window = getWindow();
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false);
+        } else {
+            window.getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.parseColor("#0B0B10"));
+        web = new WebView(this);
+        web.setBackgroundColor(Color.parseColor("#0B0B10"));
+        root.addView(web, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int top = 0, bottom = 0, left = 0, right = 0;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
+                top = bars.top;
+                left = bars.left;
+                right = bars.right;
+                bottom = Math.max(bars.bottom, ime.bottom);
+            } else {
+                top = insets.getSystemWindowInsetTop();
+                left = insets.getSystemWindowInsetLeft();
+                right = insets.getSystemWindowInsetRight();
+                bottom = insets.getSystemWindowInsetBottom();
+            }
+            root.setPadding(left, top, right, bottom);
+            return insets;
+        });
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setAllowFileAccess(true);
+        s.setAllowContentAccess(true);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setUserAgentString(s.getUserAgentString() + " FairyMusicAndroid/1.1");
+        s.setTextZoom(100);
+
+        web.addJavascriptInterface(new Bridge(), "FairyNative");
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if (uri == null) return null;
+                if ("https".equals(uri.getScheme()) && ASSET_HOST.equals(uri.getHost())) {
+                    String path = uri.getPath();
+                    if (path == null || path.equals("/") || path.isEmpty()) path = "/index.html";
+                    if (path.startsWith("/")) path = path.substring(1);
+                    if (path.contains("..")) return notFound();
+                    try {
+                        InputStream in = getAssets().open("www/" + path);
+                        String mime = mimeOf(path);
+                        String enc = mime.startsWith("text/") || mime.contains("javascript") || mime.contains("json") || mime.contains("svg") ? "utf-8" : null;
+                        return new WebResourceResponse(mime, enc, in);
+                    } catch (Exception e) {
+                        return notFound();
+                    }
+                }
+                return null;
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if (uri == null) return false;
+                if ("https".equals(uri.getScheme()) && ASSET_HOST.equals(uri.getHost())) return false;
+                if ("http".equals(uri.getScheme()) || "https".equals(uri.getScheme())) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                    } catch (Exception ignored) {
+                    }
+                    return true;
+                }
+                return false;
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage m) {
+                String msg = m.message();
+                if (msg != null && msg.length() > 300) msg = msg.substring(0, 300);
+                Log.d("FairyWeb", msg + " @" + m.lineNumber());
+                return true;
+            }
+        });
+        web.loadUrl("https://" + ASSET_HOST + "/index.html");
+    }
+
+    private static WebResourceResponse notFound() {
+        return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", new HashMap<>(),
+                new ByteArrayInputStream(new byte[0]));
+    }
+
+    private static String mimeOf(String path) {
+        String p = path.toLowerCase();
+        if (p.endsWith(".html")) return "text/html";
+        if (p.endsWith(".css")) return "text/css";
+        if (p.endsWith(".js")) return "application/javascript";
+        if (p.endsWith(".json")) return "application/json";
+        if (p.endsWith(".svg")) return "image/svg+xml";
+        if (p.endsWith(".png")) return "image/png";
+        if (p.endsWith(".jpg") || p.endsWith(".jpeg")) return "image/jpeg";
+        if (p.endsWith(".webp")) return "image/webp";
+        if (p.endsWith(".woff2")) return "font/woff2";
+        return "application/octet-stream";
+    }
+
+    private void applyBarIcons(boolean darkIcons) {
+        Window window = getWindow();
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = window.getInsetsController();
+            if (c != null) {
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                c.setSystemBarsAppearance(darkIcons ? mask : 0, mask);
+            }
+        } else {
+            int flags = window.getDecorView().getSystemUiVisibility();
+            int light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            if (darkIcons) flags |= light;
+            else flags &= ~light;
+            window.getDecorView().setSystemUiVisibility(flags);
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web == null) {
+            moveTaskToBack(true);
+            return;
+        }
+        web.evaluateJavascript("(window.__handleBack && window.__handleBack()) ? '1' : '0'", value -> {
+            if (!"\"1\"".equals(value)) {
+                moveTaskToBack(true);
+            }
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        try {
+            io.shutdownNow();
+        } catch (Exception ignored) {
+        }
+        if (web != null) {
+            try {
+                web.destroy();
+            } catch (Exception ignored) {
+            }
+        }
+        super.onDestroy();
+    }
+
+    private void respond(String cb, boolean ok, String payload) {
+        if (cb == null || cb.isEmpty()) return;
+        String js = "window.__nfResolve && window.__nfResolve(" + jsQuote(cb) + "," + (ok ? "true" : "false") + "," + jsQuote(payload == null ? "" : payload) + ")";
+        ui.post(() -> {
+            if (web != null) web.evaluateJavascript(js, null);
+        });
+    }
+
+    private static String jsQuote(String s) {
+        return JSONObject.quote(s).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
+    }
+
+    private boolean hasAudioPermission() {
+        String perm = Build.VERSION.SDK_INT >= 33 ? Manifest.permission.READ_MEDIA_AUDIO : Manifest.permission.READ_EXTERNAL_STORAGE;
+        return checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        if (requestCode == REQ_AUDIO) {
+            String cb = pendingAudioCb;
+            pendingAudioCb = null;
+            respond(cb, true, "{\"granted\":" + granted + "}");
+        } else if (requestCode == REQ_NOTIF) {
+            String cb = pendingNotifCb;
+            pendingNotifCb = null;
+            respond(cb, true, "{\"granted\":" + granted + "}");
+        }
+    }
+
+    private String httpCall(JSONObject args) throws Exception {
+        String url = args.optString("url", "");
+        String method = args.optString("method", "GET").toUpperCase();
+        int timeout = args.optInt("timeout", 15000);
+        if (timeout < 1000) timeout = 1000;
+        if (timeout > 60000) timeout = 60000;
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        conn.setRequestMethod(method);
+        conn.setConnectTimeout(timeout);
+        conn.setReadTimeout(timeout);
+        conn.setInstanceFollowRedirects(true);
+        conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
+        JSONObject headers = args.optJSONObject("headers");
+        if (headers != null) {
+            Iterator<String> it = headers.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                String v = headers.optString(k, "");
+                if (!k.equalsIgnoreCase("Host") && !k.equalsIgnoreCase("Content-Length")) {
+                    conn.setRequestProperty(k, v);
+                }
+            }
+        }
+        String body = args.has("body") && !args.isNull("body") ? args.optString("body", null) : null;
+        if (body != null && !method.equals("GET") && !method.equals("HEAD")) {
+            conn.setDoOutput(true);
+            byte[] data = body.getBytes(StandardCharsets.UTF_8);
+            if (conn.getRequestProperty("Content-Type") == null) {
+                conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
+            }
+            conn.setFixedLengthStreamingMode(data.length);
+            OutputStream os = conn.getOutputStream();
+            os.write(data);
+            os.flush();
+            os.close();
+        }
+        int status = conn.getResponseCode();
+        InputStream is = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+        String text = "";
+        if (is != null) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int n;
+            int total = 0;
+            while ((n = is.read(buf)) > 0) {
+                total += n;
+                if (total > 6 * 1024 * 1024) break;
+                bos.write(buf, 0, n);
+            }
+            is.close();
+            text = new String(bos.toByteArray(), StandardCharsets.UTF_8);
+        }
+        JSONObject res = new JSONObject();
+        res.put("status", status);
+        res.put("body", text);
+        res.put("url", conn.getURL().toString());
+        conn.disconnect();
+        return res.toString();
+    }
+
+    private String scanLocalSongs() {
+        JSONObject res = new JSONObject();
+        try {
+            res.put("granted", hasAudioPermission());
+            if (!hasAudioPermission()) {
+                res.put("songs", new JSONArray());
+                return res.toString();
+            }
+            ContentResolver cr = getContentResolver();
+            Uri uri = android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+            String[] cols = {
+                    MediaStore.Audio.Media._ID,
+                    MediaStore.Audio.Media.TITLE,
+                    MediaStore.Audio.Media.ARTIST,
+                    MediaStore.Audio.Media.ALBUM,
+                    MediaStore.Audio.Media.ALBUM_ID,
+                    MediaStore.Audio.Media.DURATION,
+                    MediaStore.Audio.Media.DISPLAY_NAME
+            };
+            JSONArray arr = new JSONArray();
+            Cursor c = null;
+            try {
+                c = cr.query(uri, cols, MediaStore.Audio.Media.IS_MUSIC + "!=0 AND " + MediaStore.Audio.Media.DURATION + ">=15000", null, MediaStore.Audio.Media.DEFAULT_SORT_ORDER);
+                if (c != null) {
+                    int iId = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID);
+                    int iTitle = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE);
+                    int iArtist = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST);
+                    int iAlbum = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM);
+                    int iAlbumId = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID);
+                    int iDur = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION);
+                    int iDisp = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME);
+                    int count = 0;
+                    while (c.moveToNext() && count < 2500) {
+                        long id = c.getLong(iId);
+                        String title = c.getString(iTitle);
+                        if (title == null || title.trim().isEmpty()) {
+                            String disp = c.getString(iDisp);
+                            title = disp == null ? "未知歌曲" : disp.replaceAll("\\.[A-Za-z0-9]{2,5}$", "");
+                        }
+                        String artist = c.getString(iArtist);
+                        if (artist == null || artist.trim().isEmpty() || artist.equals("<unknown>")) artist = "未知歌手";
+                        String album = c.getString(iAlbum);
+                        if (album == null || album.trim().isEmpty() || album.equals("<unknown>")) album = "未知专辑";
+                        long dur = c.getLong(iDur);
+                        long albumId = c.getLong(iAlbumId);
+                        Uri contentUri = ContentUris.withAppendedId(uri, id);
+                        JSONObject o = new JSONObject();
+                        o.put("id", "local:" + id);
+                        o.put("source", "local");
+                        o.put("title", title);
+                        o.put("artist", artist);
+                        o.put("album", album);
+                        o.put("cover", "");
+                        o.put("url", contentUri.toString());
+                        o.put("duration", dur);
+                        o.put("albumId", albumId);
+                        arr.put(o);
+                        count++;
+                    }
+                }
+            } finally {
+                if (c != null) c.close();
+            }
+            res.put("songs", arr);
+            res.put("count", arr.length());
+        } catch (Exception e) {
+            Log.w(TAG, "scanLocal failed", e);
+            try {
+                res.put("songs", new JSONArray());
+                res.put("granted", hasAudioPermission());
+                res.put("error", String.valueOf(e.getMessage()));
+            } catch (Exception ignored) {
+            }
+        }
+        return res.toString();
+    }
+
+    private Bitmap decodeScaled(byte[] data, int target) {
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+            int w = bounds.outWidth, h = bounds.outHeight;
+            if (w <= 0 || h <= 0) return null;
+            int sample = 1;
+            while (w / (sample * 2) >= target && h / (sample * 2) >= target) sample *= 2;
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            Bitmap bmp = BitmapFactory.decodeByteArray(data, 0, data.length, opts);
+            if (bmp == null) return null;
+            int bw = bmp.getWidth(), bh = bmp.getHeight();
+            int max = Math.max(bw, bh);
+            if (max > target) {
+                float scale = (float) target / max;
+                Bitmap scaled = Bitmap.createScaledBitmap(bmp, Math.max(1, Math.round(bw * scale)), Math.max(1, Math.round(bh * scale)), true);
+                if (scaled != bmp) bmp.recycle();
+                bmp = scaled;
+            }
+            return bmp;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private String loadLocalCover(JSONObject args) {
+        long albumId = args.optLong("albumId", -1);
+        String songUrl = args.optString("url", "");
+        String key = "a" + albumId + ":" + songUrl;
+        String cached = coverCache.get(key);
+        if (cached != null) return cached;
+        byte[] bytes = null;
+        if (albumId > 0) {
+            try {
+                Uri art = ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId);
+                InputStream in = getContentResolver().openInputStream(art);
+                if (in != null) {
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                    in.close();
+                    bytes = bos.toByteArray();
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        if (bytes == null && songUrl != null && !songUrl.isEmpty()) {
+            MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+            try {
+                mmr.setDataSource(getApplicationContext(), Uri.parse(songUrl));
+                bytes = mmr.getEmbeddedPicture();
+            } catch (Throwable ignored) {
+            } finally {
+                try {
+                    mmr.release();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        String result = "";
+        if (bytes != null && bytes.length > 0) {
+            Bitmap bmp = decodeScaled(bytes, 300);
+            if (bmp != null) {
+                try {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 74, out);
+                    result = "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+                } catch (Exception ignored) {
+                } finally {
+                    bmp.recycle();
+                }
+            }
+        }
+        if (coverCache.size() > 90) coverCache.clear();
+        coverCache.put(key, result);
+        return result;
+    }
+
+    private String getVolumeInfo() {
+        try {
+            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am == null) return "{\"cur\":0,\"max\":15,\"percent\":0}";
+            int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+            int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+            JSONObject o = new JSONObject();
+            o.put("cur", cur);
+            o.put("max", max);
+            o.put("percent", Math.round(cur * 100f / max));
+            return o.toString();
+        } catch (Exception e) {
+            return "{\"cur\":0,\"max\":15,\"percent\":0}";
+        }
+    }
+
+    private class Bridge {
+        @JavascriptInterface
+        public String sync(String method, String argsJson) {
+            try {
+                if ("playerState".equals(method)) {
+                    return PlaybackService.getStateJson();
+                }
+                if ("volume".equals(method)) {
+                    return getVolumeInfo();
+                }
+                if ("hasAudioPermission".equals(method)) {
+                    return "{\"granted\":" + hasAudioPermission() + "}";
+                }
+                if ("device".equals(method)) {
+                    JSONObject o = new JSONObject();
+                    o.put("version", "1.1.0");
+                    o.put("sdk", Build.VERSION.SDK_INT);
+                    o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
+                    int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+                    o.put("night", night == Configuration.UI_MODE_NIGHT_YES);
+                    o.put("width", getResources().getDisplayMetrics().widthPixels);
+                    o.put("height", getResources().getDisplayMetrics().heightPixels);
+                    return o.toString();
+                }
+            } catch (Exception e) {
+                return "{}";
+            }
+            return "{}";
+        }
+
+        @JavascriptInterface
+        public void call(final String method, final String argsJson, final String cb) {
+            JSONObject args;
+            try {
+                args = new JSONObject(argsJson == null || argsJson.isEmpty() ? "{}" : argsJson);
+            } catch (Exception e) {
+                args = new JSONObject();
+            }
+            final JSONObject a = args;
+            switch (method == null ? "" : method) {
+                case "http":
+                    io.execute(() -> {
+                        try {
+                            respond(cb, true, httpCall(a));
+                        } catch (Exception e) {
+                            respond(cb, false, String.valueOf(e.getMessage()));
+                        }
+                    });
+                    break;
+                case "scanLocal":
+                    if (!hasAudioPermission()) {
+                        respond(cb, true, "{\"granted\":false,\"songs\":[]}");
+                    } else {
+                        io.execute(() -> respond(cb, true, scanLocalSongs()));
+                    }
+                    break;
+                case "localCover":
+                    io.execute(() -> respond(cb, true, "{\"cover\":" + jsQuote(loadLocalCover(a)) + "}"));
+                    break;
+                case "requestAudioPermission":
+                    ui.post(() -> {
+                        if (hasAudioPermission()) {
+                            respond(cb, true, "{\"granted\":true}");
+                            return;
+                        }
+                        pendingAudioCb = cb;
+                        String perm = Build.VERSION.SDK_INT >= 33 ? Manifest.permission.READ_MEDIA_AUDIO : Manifest.permission.READ_EXTERNAL_STORAGE;
+                        requestPermissions(new String[]{perm}, REQ_AUDIO);
+                    });
+                    break;
+                case "requestNotifications":
+                    ui.post(() -> {
+                        if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+                            respond(cb, true, "{\"granted\":true}");
+                            return;
+                        }
+                        pendingNotifCb = cb;
+                        requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+                    });
+                    break;
+                case "player":
+                    try {
+                        String action = a.optString("action", "");
+                        if ("playQueue".equals(action)) {
+                            String queue = a.optJSONArray("queue") == null ? "[]" : a.optJSONArray("queue").toString();
+                            int index = a.optInt("index", 0);
+                            int mode = a.optInt("mode", 1);
+                            PlaybackService.playQueue(getApplicationContext(), queue, index, mode);
+                        } else if ("control".equals(action)) {
+                            String cmd = a.optString("cmd", "");
+                            long value = a.optLong("value", 0);
+                            PlaybackService.control(getApplicationContext(), cmd, value);
+                        }
+                        respond(cb, true, PlaybackService.getStateJson());
+                    } catch (Exception e) {
+                        respond(cb, false, String.valueOf(e.getMessage()));
+                    }
+                    break;
+                case "audioFx":
+                    ui.post(() -> {
+                        try {
+                            if ("set".equals(a.optString("action", "get"))) {
+                                JSONObject cfg = a.optJSONObject("config");
+                                respond(cb, true, PlaybackService.setFxConfig(getApplicationContext(), cfg));
+                            } else {
+                                respond(cb, true, PlaybackService.getFxStateJson(getApplicationContext()));
+                            }
+                        } catch (Exception e) {
+                            respond(cb, false, String.valueOf(e.getMessage()));
+                        }
+                    });
+                    break;
+                case "volumeSet":
+                    ui.post(() -> {
+                        try {
+                            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+                            if (am != null) {
+                                int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+                                int pct = Math.max(0, Math.min(100, a.optInt("percent", 50)));
+                                int target = Math.round(pct * max / 100f);
+                                am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
+                            }
+                        } catch (Exception ignored) {
+                        }
+                        respond(cb, true, getVolumeInfo());
+                    });
+                    break;
+                case "setUi":
+                    ui.post(() -> {
+                        try {
+                            String bg = a.optString("bg", "#0B0B10");
+                            root.setBackgroundColor(Color.parseColor(bg));
+                            applyBarIcons(a.optBoolean("darkIcons", false));
+                            if (web != null) web.setBackgroundColor(Color.parseColor(bg));
+                        } catch (Exception ignored) {
+                        }
+                        respond(cb, true, "{}");
+                    });
+                    break;
+                case "toast":
+                    ui.post(() -> Toast.makeText(getApplicationContext(), a.optString("text", ""), Toast.LENGTH_SHORT).show());
+                    respond(cb, true, "{}");
+                    break;
+                case "vibrate":
+                    try {
+                        int ms = Math.max(4, Math.min(60, a.optInt("ms", 8)));
+                        Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+                        if (v != null && v.hasVibrator()) {
+                            v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+                        }
+                    } catch (Exception ignored) {
+                    }
+                    respond(cb, true, "{}");
+                    break;
+                case "openUrl":
+                    ui.post(() -> {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(a.optString("url", ""))));
+                        } catch (Exception ignored) {
+                        }
+                    });
+                    respond(cb, true, "{}");
+                    break;
+                default:
+                    respond(cb, false, "unknown method: " + method);
+                    break;
+            }
+        }
+    }
+}

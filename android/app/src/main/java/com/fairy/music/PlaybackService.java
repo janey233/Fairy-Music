@@ -1,0 +1,1369 @@
+package com.fairy.music;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.media.MediaMetadata;
+import android.media.MediaPlayer;
+import android.media.audiofx.BassBoost;
+import android.media.audiofx.Equalizer;
+import android.media.audiofx.LoudnessEnhancer;
+import android.media.audiofx.Virtualizer;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.util.Log;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Fairy Music Android 后台播放服务。
+ * 使用系统 MediaPlayer + MediaSession + 前台通知，不依赖第三方库。
+ * 队列与播放模式由 WebView 下发；通知栏 / 锁屏 / 耳机按键通过 MediaSession 控制。
+ */
+public class PlaybackService extends Service {
+    private static final String TAG = "FairyPlayback";
+    public static final String CHANNEL_ID = "fairy_playback";
+    private static final int NOTIF_ID = 1001;
+
+    public static final String ACTION_PLAY_QUEUE = "com.fairy.music.PLAY_QUEUE";
+    public static final String ACTION_TOGGLE = "com.fairy.music.TOGGLE";
+    public static final String ACTION_PLAY = "com.fairy.music.PLAY";
+    public static final String ACTION_PAUSE = "com.fairy.music.PAUSE";
+    public static final String ACTION_NEXT = "com.fairy.music.NEXT";
+    public static final String ACTION_PREV = "com.fairy.music.PREV";
+    public static final String ACTION_SEEK = "com.fairy.music.SEEK";
+    public static final String ACTION_MODE = "com.fairy.music.MODE";
+    public static final String ACTION_SLEEP = "com.fairy.music.SLEEP";
+    public static final String ACTION_STOP = "com.fairy.music.STOP";
+
+    private static final String FX_PREFS = "fairy_fx";
+    private static final int FX_MAX_BANDS = 10;
+    private static final short[] FX_BASE_LEVELS_5 = {60, 230, 910, 3600, 14000};
+    private static final String[] FX_PRESET_IDS = {"pop", "rock", "classical", "jazz", "vocal", "bass", "treble"};
+    private static final String[] FX_PRESET_NAMES = {"流行", "摇滚", "古典", "爵士", "人声", "低音", "高音"};
+    private static final int[][] FX_PRESET_LEVELS = {
+            {20, 45, 20, -10, 15},
+            {45, 25, -10, 25, 45},
+            {30, 15, -10, 15, 35},
+            {25, 15, 5, 20, 30},
+            {-15, 0, 35, 45, 20},
+            {45, 30, 10, -5, 0},
+            {-5, 0, 15, 35, 45}
+    };
+
+    private static final String UA = "Mozilla/5.0 (Linux; Android 14; Fairy Music) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36";
+
+    private static volatile PlaybackService instance;
+
+    private static class Track {
+        String id = "";
+        String title = "";
+        String artist = "";
+        String album = "";
+        String cover = "";
+        String url = "";
+        String source = "netease";
+        long duration = 0;
+    }
+
+    private final List<Track> queue = new ArrayList<>();
+    private MediaPlayer player;
+    private MediaSession session;
+    private AudioManager audioManager;
+    private AudioFocusRequest focusRequest;
+    private boolean resumeAfterFocus = false;
+    private boolean isForeground = false;
+    private boolean wantPlaying = false;
+    private int consecutiveErrors = 0;
+    private int tickCount = 0;
+
+    // 媒体元数据 / 通知封面
+    private boolean metadataDirty = true;
+    private String metaTrackId = "";
+    private Bitmap coverBitmap;
+    private String coverKey = "";
+    private String coverLoadingKey = "";
+
+    // 睡眠定时
+    private long sleepAt = 0L;
+    private boolean sleepAfterTrack = false;
+
+    // 系统音效
+    private Equalizer fxEq;
+    private BassBoost fxBass;
+    private Virtualizer fxVirtual;
+    private LoudnessEnhancer fxLoudness;
+    private int fxSessionId = 0;
+
+    private volatile String status = "idle"; // idle / preparing / playing / paused / ended / error
+    private volatile int index = -1;
+    private volatile int mode = 1; // 0 顺序播放 1 列表循环 2 单曲循环 3 随机播放
+    private volatile long positionMs = 0;
+    private volatile long durationMs = 0;
+    private volatile int errorSeq = 0;
+    private volatile String lastError = "";
+    private volatile String trackId = "";
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final NoisyReceiver noisyReceiver = new NoisyReceiver();
+
+    private final Runnable ticker = new Runnable() {
+        @Override
+        public void run() {
+            MediaPlayer mp = player;
+            if (mp != null && "playing".equals(status)) {
+                try {
+                    positionMs = Math.max(0, mp.getCurrentPosition());
+                    int d = mp.getDuration();
+                    if (d > 0) durationMs = d;
+                } catch (Exception ignored) {
+                }
+                tickCount++;
+                if (tickCount % 4 == 0) updateMediaSession();
+                main.postDelayed(this, 250);
+            }
+        }
+    };
+
+    private final Runnable sleepTicker = new Runnable() {
+        @Override
+        public void run() {
+            main.removeCallbacks(this);
+            if (sleepAt <= 0 && !sleepAfterTrack) return;
+            if (sleepAt > 0 && System.currentTimeMillis() >= sleepAt) {
+                sleepAt = 0L;
+                sleepAfterTrack = false;
+                if ("playing".equals(status) || "preparing".equals(status)) {
+                    pausePlayback();
+                } else {
+                    publishState();
+                }
+                return;
+            }
+            main.postDelayed(this, 1000);
+        }
+    };
+
+    private final Runnable errorAdvance = new Runnable() {
+        @Override
+        public void run() {
+            advanceAfterError();
+        }
+    };
+
+    private class NoisyReceiver extends BroadcastReceiver {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) {
+                pausePlayback();
+            }
+        }
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        instance = this;
+        try {
+            audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        } catch (Exception ignored) {
+        }
+        ensureChannel();
+        try {
+            session = new MediaSession(this, "FairyMusic");
+            session.setCallback(new MediaSession.Callback() {
+                @Override
+                public void onPlay() {
+                    resumePlayback();
+                }
+
+                @Override
+                public void onPause() {
+                    pausePlayback();
+                }
+
+                @Override
+                public void onSkipToNext() {
+                    nextTrack(true);
+                }
+
+                @Override
+                public void onSkipToPrevious() {
+                    previousTrack(true);
+                }
+
+                @Override
+                public void onSeekTo(long pos) {
+                    seekTo((int) pos);
+                }
+
+                @Override
+                public void onStop() {
+                    stopPlayback();
+                }
+            });
+            session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+            session.setActive(true);
+        } catch (Exception e) {
+            Log.w(TAG, "MediaSession init failed", e);
+        }
+        IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(noisyReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(noisyReceiver, filter);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null) return START_NOT_STICKY;
+        String action = intent.getAction();
+        if (action == null) return START_NOT_STICKY;
+        try {
+            switch (action) {
+                case ACTION_PLAY_QUEUE:
+                    startAsForeground();
+                    handlePlayQueue(intent);
+                    break;
+                case ACTION_TOGGLE:
+                    togglePlayback();
+                    break;
+                case ACTION_PLAY:
+                    resumePlayback();
+                    break;
+                case ACTION_PAUSE:
+                    pausePlayback();
+                    break;
+                case ACTION_NEXT:
+                    nextTrack(true);
+                    break;
+                case ACTION_PREV:
+                    previousTrack(true);
+                    break;
+                case ACTION_SEEK:
+                    seekTo(intent.getIntExtra("ms", 0));
+                    break;
+                case ACTION_MODE:
+                    mode = clampMode(intent.getIntExtra("mode", mode));
+                    publishState();
+                    break;
+                case ACTION_SLEEP:
+                    applySleepCommand(intent.getLongExtra("value", 0));
+                    break;
+                case ACTION_STOP:
+                    stopPlayback();
+                    break;
+                default:
+                    break;
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "command failed: " + action, e);
+        }
+        return START_NOT_STICKY;
+    }
+
+    private static int clampMode(int m) {
+        if (m < 0 || m > 3) return 1;
+        return m;
+    }
+
+    private void handlePlayQueue(Intent intent) {
+        String json = intent.getStringExtra("queue");
+        int startIndex = intent.getIntExtra("index", 0);
+        mode = clampMode(intent.getIntExtra("mode", mode));
+        main.removeCallbacks(errorAdvance);
+        queue.clear();
+        try {
+            JSONArray arr = new JSONArray(json == null ? "[]" : json);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                Track t = new Track();
+                t.id = o.optString("id", "");
+                t.title = o.optString("title", "未知歌曲");
+                t.artist = o.optString("artist", "未知歌手");
+                t.album = o.optString("album", "");
+                t.cover = o.optString("cover", "");
+                t.url = o.optString("url", "");
+                t.source = o.optString("source", "netease");
+                t.duration = o.optLong("duration", 0);
+                queue.add(t);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "parse queue failed", e);
+        }
+        consecutiveErrors = 0;
+        if (queue.isEmpty()) {
+            status = "idle";
+            index = -1;
+            trackId = "";
+            publishState();
+            stopPlayback();
+            return;
+        }
+        if (startIndex < 0 || startIndex >= queue.size()) startIndex = 0;
+        playIndex(startIndex);
+    }
+
+    private void applySleepCommand(long value) {
+        main.removeCallbacks(sleepTicker);
+        if (value < 0) {
+            sleepAfterTrack = true;
+            sleepAt = 0L;
+        } else if (value == 0) {
+            sleepAfterTrack = false;
+            sleepAt = 0L;
+        } else {
+            long minutes = Math.min(value, 600);
+            sleepAfterTrack = false;
+            sleepAt = System.currentTimeMillis() + minutes * 60_000L;
+            main.postDelayed(sleepTicker, 1000);
+        }
+        publishState();
+    }
+
+    private void playIndex(int i) {
+        if (queue.isEmpty()) return;
+        if (i < 0 || i >= queue.size()) i = 0;
+        main.removeCallbacks(errorAdvance);
+        releasePlayer();
+        index = i;
+        Track t = queue.get(i);
+        trackId = t.id;
+        positionMs = 0;
+        durationMs = Math.max(0, t.duration);
+        lastError = "";
+        wantPlaying = true;
+        status = "preparing";
+        metadataDirty = true;
+        metaTrackId = "";
+        coverBitmap = null;
+        coverKey = "";
+        coverLoadingKey = "";
+        loadCoverForTrack(t);
+        startAsForeground();
+        publishState();
+
+        if (t.url == null || t.url.trim().isEmpty()) {
+            markError("缺少播放地址");
+            return;
+        }
+        try {
+            MediaPlayer mp = new MediaPlayer();
+            AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build();
+            mp.setAudioAttributes(attrs);
+            try {
+                mp.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
+            } catch (Exception ignored) {
+            }
+            Uri uri = Uri.parse(t.url);
+            if (t.url.startsWith("content://") || t.url.startsWith("file://")) {
+                mp.setDataSource(getApplicationContext(), uri);
+            } else {
+                Map<String, String> headers = new HashMap<>();
+                headers.put("User-Agent", UA);
+                headers.put("Referer", "https://music.163.com/");
+                mp.setDataSource(getApplicationContext(), uri, headers);
+            }
+            mp.setOnPreparedListener(p -> {
+                if (player != p) return;
+                try {
+                    int d = p.getDuration();
+                    if (d > 0) durationMs = d;
+                } catch (Exception ignored) {
+                }
+                consecutiveErrors = 0;
+                if (wantPlaying) {
+                    try {
+                        requestAudioFocus();
+                        p.start();
+                        status = "playing";
+                        startTicker();
+                    } catch (Exception e) {
+                        markError("无法开始播放");
+                        return;
+                    }
+                } else {
+                    status = "paused";
+                }
+                publishState();
+            });
+            mp.setOnCompletionListener(p -> {
+                if (player != p) return;
+                onTrackCompleted();
+            });
+            mp.setOnErrorListener((p, what, extra) -> {
+                if (player != p) return true;
+                markError("播放失败（" + what + "-" + extra + "）");
+                return true;
+            });
+            player = mp;
+            setupFxForPlayer(mp.getAudioSessionId());
+            mp.prepareAsync();
+        } catch (Exception e) {
+            markError("无法加载音频");
+        }
+    }
+
+    private void markError(String msg) {
+        lastError = msg == null ? "播放失败" : msg;
+        errorSeq++;
+        status = "error";
+        stopTicker();
+        publishState();
+        consecutiveErrors++;
+        int maxRetry = Math.min(Math.max(queue.size(), 1), 6);
+        if (queue.size() > 1 && consecutiveErrors < maxRetry) {
+            main.removeCallbacks(errorAdvance);
+            main.postDelayed(errorAdvance, 1200);
+        }
+    }
+
+    private void advanceAfterError() {
+        if (!"error".equals(status) || queue.size() <= 1) return;
+        int next = (index + 1) % queue.size();
+        if (next == index) return;
+        playIndex(next);
+    }
+
+    private void replayCurrent() {
+        MediaPlayer mp = player;
+        if (mp == null) {
+            playIndex(Math.max(index, 0));
+            return;
+        }
+        try {
+            mp.seekTo(0);
+            wantPlaying = true;
+            requestAudioFocus();
+            mp.start();
+            positionMs = 0;
+            status = "playing";
+            startTicker();
+            publishState();
+        } catch (Exception e) {
+            playIndex(Math.max(index, 0));
+        }
+    }
+
+    private void onTrackCompleted() {
+        if (sleepAfterTrack) {
+            sleepAfterTrack = false;
+            sleepAt = 0L;
+            main.removeCallbacks(sleepTicker);
+            wantPlaying = false;
+            status = "ended";
+            positionMs = durationMs;
+            stopTicker();
+            publishState();
+            return;
+        }
+        if (mode == 2) {
+            replayCurrent();
+            return;
+        }
+        if (queue.isEmpty()) return;
+        int size = queue.size();
+        if (mode == 3 && size > 1) {
+            int next = index;
+            for (int tries = 0; tries < 8 && next == index; tries++) {
+                next = (int) (Math.random() * size);
+            }
+            playIndex(next);
+            return;
+        }
+        int next = index + 1;
+        if (next >= size) {
+            if (mode == 0) {
+                wantPlaying = false;
+                status = "ended";
+                positionMs = durationMs;
+                stopTicker();
+                publishState();
+                return;
+            }
+            next = 0;
+        }
+        playIndex(next);
+    }
+
+    private void nextTrack(boolean fromUser) {
+        if (queue.isEmpty()) return;
+        int size = queue.size();
+        if (!fromUser && mode == 2) {
+            replayCurrent();
+            return;
+        }
+        if (mode == 3 && size > 1) {
+            int next = index;
+            for (int tries = 0; tries < 8 && next == index; tries++) {
+                next = (int) (Math.random() * size);
+            }
+            playIndex(next);
+            return;
+        }
+        int next = index + 1;
+        if (next >= size) next = 0;
+        playIndex(next);
+    }
+
+    private void previousTrack(boolean fromUser) {
+        if (queue.isEmpty()) return;
+        if (fromUser && positionMs > 3500) {
+            seekTo(0);
+            return;
+        }
+        int size = queue.size();
+        if (mode == 3 && size > 1) {
+            int prev = index;
+            for (int tries = 0; tries < 8 && prev == index; tries++) {
+                prev = (int) (Math.random() * size);
+            }
+            playIndex(prev);
+            return;
+        }
+        int prev = index - 1;
+        if (prev < 0) prev = size - 1;
+        playIndex(prev);
+    }
+
+    private void togglePlayback() {
+        if ("playing".equals(status) || "preparing".equals(status)) {
+            pausePlayback();
+        } else {
+            resumePlayback();
+        }
+    }
+
+    private void resumePlayback() {
+        if (queue.isEmpty()) return;
+        if ("ended".equals(status)) {
+            playIndex(mode == 0 ? 0 : Math.max(index, 0));
+            return;
+        }
+        if ("error".equals(status)) {
+            playIndex(Math.max(index, 0));
+            return;
+        }
+        wantPlaying = true;
+        MediaPlayer mp = player;
+        if (mp == null) {
+            playIndex(Math.max(index, 0));
+            return;
+        }
+        if ("paused".equals(status)) {
+            status = "preparing";
+            publishState();
+            try {
+                // 尚未 prepare 完成时，onPrepared 会自动按 wantPlaying 启动
+                try {
+                    if (mp.getDuration() > 0) {
+                        requestAudioFocus();
+                        mp.start();
+                        status = "playing";
+                        startTicker();
+                    }
+                } catch (IllegalStateException notReady) {
+                    status = "paused";
+                }
+            } catch (Exception e) {
+                markError("无法恢复播放");
+            }
+            publishState();
+        }
+    }
+
+    private void pausePlayback() {
+        wantPlaying = false;
+        MediaPlayer mp = player;
+        if (mp != null && "playing".equals(status)) {
+            try {
+                positionMs = Math.max(0, mp.getCurrentPosition());
+                mp.pause();
+            } catch (Exception ignored) {
+            }
+        }
+        if ("playing".equals(status) || "preparing".equals(status)) {
+            status = "paused";
+            stopTicker();
+            publishState();
+        }
+    }
+
+    private void seekTo(int ms) {
+        if (queue.isEmpty()) return;
+        long d = durationMs;
+        if (ms < 0) ms = 0;
+        if (d > 0 && ms > d) ms = (int) d;
+        positionMs = ms;
+        MediaPlayer mp = player;
+        if (mp != null && ("playing".equals(status) || "paused".equals(status))) {
+            try {
+                mp.seekTo(ms);
+            } catch (Exception ignored) {
+            }
+        }
+        if ("ended".equals(status) && ms < durationMs) {
+            status = "paused";
+        }
+        publishState();
+    }
+
+    private void stopPlayback() {
+        main.removeCallbacks(ticker);
+        main.removeCallbacks(errorAdvance);
+        main.removeCallbacks(sleepTicker);
+        sleepAt = 0L;
+        sleepAfterTrack = false;
+        wantPlaying = false;
+        releasePlayer();
+        queue.clear();
+        index = -1;
+        trackId = "";
+        positionMs = 0;
+        durationMs = 0;
+        status = "idle";
+        lastError = "";
+        metadataDirty = true;
+        metaTrackId = "";
+        coverBitmap = null;
+        coverKey = "";
+        coverLoadingKey = "";
+        abandonFocus();
+        if (session != null) {
+            try {
+                session.setActive(false);
+            } catch (Exception ignored) {
+            }
+        }
+        if (isForeground) {
+            try {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+            } catch (Exception ignored) {
+            }
+            isForeground = false;
+        }
+        stopSelf();
+    }
+
+    private void releasePlayer() {
+        releaseFxEffects();
+        MediaPlayer mp = player;
+        player = null;
+        if (mp != null) {
+            try {
+                mp.reset();
+            } catch (Exception ignored) {
+            }
+            try {
+                mp.release();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void startTicker() {
+        main.removeCallbacks(ticker);
+        tickCount = 0;
+        main.postDelayed(ticker, 250);
+    }
+
+    private void stopTicker() {
+        main.removeCallbacks(ticker);
+    }
+
+    private void requestAudioFocus() {
+        if (audioManager == null) return;
+        try {
+            if (focusRequest == null) {
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build();
+                focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                        .setAudioAttributes(attrs)
+                        .setOnAudioFocusChangeListener(focus -> {
+                            if (focus == AudioManager.AUDIOFOCUS_LOSS) {
+                                if ("playing".equals(status)) {
+                                    resumeAfterFocus = false;
+                                    pausePlayback();
+                                }
+                            } else if (focus == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                                if ("playing".equals(status)) {
+                                    resumeAfterFocus = true;
+                                    pausePlayback();
+                                }
+                            } else if (focus == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                                MediaPlayer mp = player;
+                                if (mp != null) {
+                                    try {
+                                        mp.setVolume(0.25f, 0.25f);
+                                    } catch (Exception ignored) {
+                                    }
+                                }
+                            } else if (focus == AudioManager.AUDIOFOCUS_GAIN) {
+                                MediaPlayer mp = player;
+                                if (mp != null) {
+                                    try {
+                                        mp.setVolume(1f, 1f);
+                                    } catch (Exception ignored) {
+                                    }
+                                }
+                                if (resumeAfterFocus) {
+                                    resumeAfterFocus = false;
+                                    if ("paused".equals(status)) {
+                                        // 被音频焦点暂时打断的播放，拿到焦点后自动恢复
+                                        wantPlaying = true;
+                                        resumePlayback();
+                                    }
+                                }
+                            }
+                        })
+                        .build();
+            }
+            audioManager.requestAudioFocus(focusRequest);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void abandonFocus() {
+        if (audioManager != null && focusRequest != null) {
+            try {
+                audioManager.abandonAudioFocusRequest(focusRequest);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void ensureChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, getString(R.string.channel_name), NotificationManager.IMPORTANCE_LOW);
+            ch.setDescription(getString(R.string.channel_desc));
+            ch.setShowBadge(false);
+            ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            ch.enableVibration(false);
+            ch.setSound(null, null);
+            nm.createNotificationChannel(ch);
+        }
+    }
+
+    private PendingIntent serviceIntent(String action, int requestCode) {
+        Intent i = new Intent(this, PlaybackService.class).setAction(action);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        return PendingIntent.getService(this, requestCode, i, flags);
+    }
+
+    private PendingIntent contentIntent() {
+        Intent i = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (i == null) i = new Intent(this, MainActivity.class);
+        i.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return PendingIntent.getActivity(this, 20, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private Bitmap downloadCover(String urlStr) {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(urlStr);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(4500);
+            conn.setReadTimeout(5500);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", UA);
+            conn.setRequestProperty("Referer", "https://music.163.com/");
+            if (conn.getResponseCode() < 200 || conn.getResponseCode() >= 300) return null;
+            InputStream is = conn.getInputStream();
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int n;
+            int total = 0;
+            while ((n = is.read(buf)) > 0) {
+                total += n;
+                if (total > 1200 * 1024) break;
+                bos.write(buf, 0, n);
+            }
+            is.close();
+            byte[] data = bos.toByteArray();
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+            int w = bounds.outWidth, h = bounds.outHeight;
+            if (w <= 0 || h <= 0) return null;
+            int sample = 1;
+            while (w / (sample * 2) >= 320 && h / (sample * 2) >= 320) sample *= 2;
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            Bitmap bmp = BitmapFactory.decodeByteArray(data, 0, data.length, opts);
+            if (bmp == null) return null;
+            int bw = bmp.getWidth(), bh = bmp.getHeight();
+            int max = Math.max(bw, bh);
+            if (max > 360) {
+                float scale = 360f / max;
+                Bitmap scaled = Bitmap.createScaledBitmap(bmp, Math.max(1, Math.round(bw * scale)), Math.max(1, Math.round(bh * scale)), true);
+                if (scaled != bmp) bmp.recycle();
+                bmp = scaled;
+            }
+            return bmp;
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.disconnect();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    private void loadCoverForTrack(final Track t) {
+        String url = t == null || t.cover == null ? "" : t.cover.trim();
+        if (url.isEmpty()) {
+            coverLoadingKey = "";
+            return;
+        }
+        if (url.startsWith("http://")) url = "https://" + url.substring(7);
+        if (url.contains("music.126.net") && !url.contains("param=")) {
+            url += (url.contains("?") ? "&" : "?") + "param=320y320";
+        }
+        final String key = url;
+        if (key.equals(coverKey) || key.equals(coverLoadingKey)) return;
+        coverLoadingKey = key;
+        final String forTrack = trackId;
+        Thread th = new Thread(() -> {
+            final Bitmap bmp = downloadCover(key);
+            main.post(() -> {
+                if (!key.equals(coverLoadingKey)) return;
+                coverLoadingKey = "";
+                if (bmp == null || !forTrack.equals(trackId)) return;
+                coverKey = key;
+                coverBitmap = bmp;
+                metadataDirty = true;
+                publishState();
+            });
+        }, "fairy-cover");
+        th.setDaemon(true);
+        th.start();
+    }
+
+    private Notification buildNotification() {
+        String title = "Fairy Music";
+        String text = "选择一首歌开始播放";
+        Track t = currentTrack();
+        if (t != null) {
+            title = t.title == null || t.title.isEmpty() ? "未知歌曲" : t.title;
+            text = (t.artist == null || t.artist.isEmpty() ? "未知歌手" : t.artist);
+            if (t.album != null && !t.album.isEmpty()) text += " · " + t.album;
+        }
+        boolean playing = "playing".equals(status) || "preparing".equals(status);
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, CHANNEL_ID)
+                : new Notification.Builder(this);
+        b.setSmallIcon(R.drawable.ic_stat_music)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setContentIntent(contentIntent())
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setOngoing(playing)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setCategory(Notification.CATEGORY_TRANSPORT)
+                .setColor(Color.parseColor("#FF4D6D"))
+                .addAction(new Notification.Action.Builder(R.drawable.ic_notif_prev, "上一首", serviceIntent(ACTION_PREV, 1)).build())
+                .addAction(new Notification.Action.Builder(playing ? R.drawable.ic_notif_pause : R.drawable.ic_notif_play, playing ? "暂停" : "播放", serviceIntent(ACTION_TOGGLE, 2)).build())
+                .addAction(new Notification.Action.Builder(R.drawable.ic_notif_next, "下一首", serviceIntent(ACTION_NEXT, 3)).build());
+        if (coverBitmap != null && !coverBitmap.isRecycled()) b.setLargeIcon(coverBitmap);
+        if (session != null) {
+            b.setStyle(new Notification.MediaStyle()
+                    .setMediaSession(session.getSessionToken())
+                    .setShowActionsInCompactView(0, 1, 2));
+        }
+        return b.build();
+    }
+
+    private void startAsForeground() {
+        try {
+            Notification n = buildNotification();
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIF_ID, n);
+            }
+            isForeground = true;
+        } catch (Exception e) {
+            Log.w(TAG, "startForeground failed", e);
+            try {
+                startForeground(NOTIF_ID, buildNotification());
+                isForeground = true;
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void publishState() {
+        updateMediaSession();
+        if (isForeground) {
+            try {
+                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) nm.notify(NOTIF_ID, buildNotification());
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void updateMediaSession() {
+        if (session == null) return;
+        try {
+            Track t = currentTrack();
+            long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
+                    | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                    | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_STOP;
+            int st;
+            float speed = 0f;
+            switch (status) {
+                case "preparing":
+                    st = PlaybackState.STATE_BUFFERING;
+                    break;
+                case "playing":
+                    st = PlaybackState.STATE_PLAYING;
+                    speed = 1f;
+                    break;
+                case "paused":
+                    st = PlaybackState.STATE_PAUSED;
+                    break;
+                case "ended":
+                    st = PlaybackState.STATE_STOPPED;
+                    break;
+                case "error":
+                    st = PlaybackState.STATE_ERROR;
+                    break;
+                default:
+                    st = PlaybackState.STATE_NONE;
+                    break;
+            }
+            PlaybackState.Builder pb = new PlaybackState.Builder()
+                    .setActions(actions)
+                    .setState(st, positionMs, speed);
+            if ("error".equals(status)) pb.setErrorMessage(lastError == null ? "播放失败" : lastError);
+            session.setPlaybackState(pb.build());
+            if (t != null && (metadataDirty || !trackId.equals(metaTrackId))) {
+                MediaMetadata.Builder mb = new MediaMetadata.Builder()
+                        .putString(MediaMetadata.METADATA_KEY_TITLE, t.title)
+                        .putString(MediaMetadata.METADATA_KEY_ARTIST, t.artist)
+                        .putString(MediaMetadata.METADATA_KEY_ALBUM, t.album)
+                        .putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs);
+                if (coverBitmap != null && !coverBitmap.isRecycled()) {
+                    mb.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, coverBitmap);
+                } else if (t.cover != null && !t.cover.isEmpty()) {
+                    mb.putString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI, t.cover);
+                }
+                session.setMetadata(mb.build());
+                metaTrackId = trackId;
+                metadataDirty = false;
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private Track currentTrack() {
+        if (index < 0 || index >= queue.size()) return null;
+        return queue.get(index);
+    }
+
+    @Override
+    public void onDestroy() {
+        main.removeCallbacks(ticker);
+        main.removeCallbacks(errorAdvance);
+        main.removeCallbacks(sleepTicker);
+        releaseFxEffects();
+        try {
+            unregisterReceiver(noisyReceiver);
+        } catch (Exception ignored) {
+        }
+        abandonFocus();
+        releasePlayer();
+        if (session != null) {
+            try {
+                session.release();
+            } catch (Exception ignored) {
+            }
+        }
+        if (instance == this) instance = null;
+        super.onDestroy();
+    }
+
+    // ======================= 供 WebView 桥调用的静态入口 =======================
+
+    public static void playQueue(Context ctx, String queueJson, int index, int mode) {
+        Intent i = new Intent(ctx, PlaybackService.class).setAction(ACTION_PLAY_QUEUE);
+        i.putExtra("queue", queueJson);
+        i.putExtra("index", index);
+        i.putExtra("mode", mode);
+        if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i);
+        else ctx.startService(i);
+    }
+
+    public static void control(Context ctx, String action, long value) {
+        Intent i = new Intent(ctx, PlaybackService.class);
+        switch (action == null ? "" : action) {
+            case "toggle":
+                i.setAction(ACTION_TOGGLE);
+                break;
+            case "play":
+                i.setAction(ACTION_PLAY);
+                break;
+            case "pause":
+                i.setAction(ACTION_PAUSE);
+                break;
+            case "next":
+                i.setAction(ACTION_NEXT);
+                break;
+            case "prev":
+                i.setAction(ACTION_PREV);
+                break;
+            case "seek":
+                i.setAction(ACTION_SEEK);
+                i.putExtra("ms", (int) value);
+                break;
+            case "mode":
+                i.setAction(ACTION_MODE);
+                i.putExtra("mode", (int) value);
+                break;
+            case "sleep":
+                i.setAction(ACTION_SLEEP);
+                i.putExtra("value", value);
+                break;
+            case "stop":
+                i.setAction(ACTION_STOP);
+                break;
+            default:
+                return;
+        }
+        try {
+            ctx.startService(i);
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static String getStateJson() {
+        PlaybackService s = instance;
+        if (s == null) {
+            return "{\"status\":\"idle\",\"index\":-1,\"mode\":1,\"position\":0,\"duration\":0,\"queueSize\":0,\"errorSeq\":0,\"lastError\":\"\",\"trackId\":\"\",\"sleepAt\":0,\"sleepEnd\":false}";
+        }
+        try {
+            JSONObject o = new JSONObject();
+            o.put("status", s.status);
+            o.put("index", s.index);
+            o.put("mode", s.mode);
+            o.put("position", s.positionMs);
+            o.put("duration", s.durationMs);
+            o.put("queueSize", s.queue.size());
+            o.put("errorSeq", s.errorSeq);
+            o.put("lastError", s.lastError == null ? "" : s.lastError);
+            o.put("trackId", s.trackId == null ? "" : s.trackId);
+            o.put("title", s.currentTrack() == null ? "" : s.currentTrack().title);
+            o.put("artist", s.currentTrack() == null ? "" : s.currentTrack().artist);
+            o.put("sleepAt", s.sleepAt);
+            o.put("sleepEnd", s.sleepAfterTrack);
+            return o.toString();
+        } catch (Exception e) {
+            return "{\"status\":\"idle\",\"index\":-1,\"mode\":1,\"position\":0,\"duration\":0,\"queueSize\":0,\"sleepAt\":0,\"sleepEnd\":false}";
+        }
+    }
+
+    // ======================= 系统音效（均衡器 / 低音 / 环绕 / 响度） =======================
+
+    private static int clampFx(int v, int min, int max) {
+        return Math.max(min, Math.min(max, v));
+    }
+
+    private static int[] fitLevels(int[] src, int n) {
+        int[] out = new int[Math.max(0, n)];
+        if (n <= 0) return out;
+        if (src == null || src.length == 0) return out;
+        if (src.length == 1) {
+            for (int i = 0; i < n; i++) out[i] = clampFx(src[0], -100, 100);
+            return out;
+        }
+        if (src.length == n) {
+            for (int i = 0; i < n; i++) out[i] = clampFx(src[i], -100, 100);
+            return out;
+        }
+        for (int i = 0; i < n; i++) {
+            double pos = n == 1 ? 0 : (double) i * (src.length - 1) / (n - 1);
+            int lo = (int) Math.floor(pos);
+            int hi = Math.min(src.length - 1, lo + 1);
+            double f = pos - lo;
+            out[i] = clampFx((int) Math.round(src[lo] * (1 - f) + src[hi] * f), -100, 100);
+        }
+        return out;
+    }
+
+    private static int[] parseFxLevels(String s, int count) {
+        int n = Math.max(1, Math.min(FX_MAX_BANDS, count));
+        int[] out = new int[n];
+        if (s == null || s.isEmpty()) return out;
+        String[] parts = s.split(",");
+        for (int i = 0; i < n && i < parts.length; i++) {
+            try {
+                out[i] = clampFx(Integer.parseInt(parts[i].trim()), -100, 100);
+            } catch (Exception ignored) {
+                out[i] = 0;
+            }
+        }
+        return out;
+    }
+
+    private static String joinFxLevels(int[] levels) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < levels.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append(clampFx(levels[i], -100, 100));
+        }
+        return sb.toString();
+    }
+
+    private static JSONArray toJsonArray(int[] values) {
+        JSONArray arr = new JSONArray();
+        for (int v : values) arr.put(v);
+        return arr;
+    }
+
+    private void releaseFxEffects() {
+        if (fxEq != null) {
+            try { fxEq.release(); } catch (Throwable ignored) {}
+            fxEq = null;
+        }
+        if (fxBass != null) {
+            try { fxBass.release(); } catch (Throwable ignored) {}
+            fxBass = null;
+        }
+        if (fxVirtual != null) {
+            try { fxVirtual.release(); } catch (Throwable ignored) {}
+            fxVirtual = null;
+        }
+        if (fxLoudness != null) {
+            try { fxLoudness.release(); } catch (Throwable ignored) {}
+            fxLoudness = null;
+        }
+        fxSessionId = 0;
+    }
+
+    private void setupFxForPlayer(int sessionId) {
+        releaseFxEffects();
+        fxSessionId = sessionId;
+        try { fxEq = new Equalizer(2, sessionId); } catch (Throwable t) { fxEq = null; }
+        try { fxBass = new BassBoost(3, sessionId); } catch (Throwable t) { fxBass = null; }
+        try { fxVirtual = new Virtualizer(4, sessionId); } catch (Throwable t) { fxVirtual = null; }
+        try { fxLoudness = new LoudnessEnhancer(sessionId); } catch (Throwable t) { fxLoudness = null; }
+        applyFx();
+    }
+
+    private void applyFx() {
+        SharedPreferences sp = getSharedPreferences(FX_PREFS, MODE_PRIVATE);
+        boolean enabled = sp.getBoolean("enabled", false);
+        int bass = clampFx(sp.getInt("bass", 0), 0, 100);
+        int virtual = clampFx(sp.getInt("virtual", 0), 0, 100);
+        int loud = clampFx(sp.getInt("loud", 0), 0, 100);
+
+        if (fxEq != null) {
+            try {
+                if (!enabled) {
+                    fxEq.setEnabled(false);
+                } else {
+                    short[] range = fxEq.getBandLevelRange();
+                    short bands = fxEq.getNumberOfBands();
+                    int count = Math.min(bands, FX_MAX_BANDS);
+                    int[] levels = fitLevels(parseFxLevels(sp.getString("levels", ""), sp.getInt("bandCount", 5)), count);
+                    short min = range[0], max = range[1];
+                    for (short i = 0; i < count; i++) {
+                        int mb = Math.round(min + (levels[i] + 100) / 200f * (max - min));
+                        fxEq.setBandLevel(i, (short) clampFx(mb, min, max));
+                    }
+                    fxEq.setEnabled(true);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (fxBass != null) {
+            try {
+                if (enabled && bass > 0) {
+                    fxBass.setStrength((short) clampFx(Math.round(bass * 10f), 0, 1000));
+                    fxBass.setEnabled(true);
+                } else {
+                    fxBass.setEnabled(false);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (fxVirtual != null) {
+            try {
+                if (enabled && virtual > 0) {
+                    fxVirtual.setStrength((short) clampFx(Math.round(virtual * 10f), 0, 1000));
+                    fxVirtual.setEnabled(true);
+                } else {
+                    fxVirtual.setEnabled(false);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (fxLoudness != null) {
+            try {
+                if (enabled && loud > 0) {
+                    fxLoudness.setTargetGain(clampFx(loud * 15, 0, 1500));
+                    fxLoudness.setEnabled(true);
+                } else {
+                    fxLoudness.setEnabled(false);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    public static String getFxStateJson(Context ctx) {
+        JSONObject o = new JSONObject();
+        Equalizer probe = null;
+        try {
+            int bandCount = 5;
+            JSONArray freqs = new JSONArray();
+            int minLevel = -1500, maxLevel = 1500;
+            boolean available = true;
+            boolean got = false;
+            PlaybackService s = instance;
+            if (s != null && s.fxEq != null) {
+                try {
+                    short bands = s.fxEq.getNumberOfBands();
+                    bandCount = Math.max(1, Math.min(FX_MAX_BANDS, bands));
+                    for (short i = 0; i < bandCount; i++) freqs.put(s.fxEq.getCenterFreq(i) / 1000);
+                    short[] range = s.fxEq.getBandLevelRange();
+                    minLevel = range[0];
+                    maxLevel = range[1];
+                    got = true;
+                } catch (Throwable ignored) {
+                }
+            }
+            if (!got) {
+                try {
+                    probe = new Equalizer(0, 0);
+                    short bands = probe.getNumberOfBands();
+                    bandCount = Math.max(1, Math.min(FX_MAX_BANDS, bands));
+                    for (short i = 0; i < bandCount; i++) freqs.put(probe.getCenterFreq(i) / 1000);
+                    short[] range = probe.getBandLevelRange();
+                    minLevel = range[0];
+                    maxLevel = range[1];
+                } catch (Throwable t) {
+                    available = false;
+                    for (int i = 0; i < FX_BASE_LEVELS_5.length; i++) freqs.put(FX_BASE_LEVELS_5[i]);
+                    bandCount = FX_BASE_LEVELS_5.length;
+                }
+            }
+            if (probe != null) {
+                try { probe.release(); } catch (Throwable ignored) {}
+            }
+            o.put("available", available);
+            o.put("bandCount", bandCount);
+            o.put("freqs", freqs);
+            o.put("minLevel", minLevel);
+            o.put("maxLevel", maxLevel);
+
+            SharedPreferences sp = ctx.getSharedPreferences(FX_PREFS, Context.MODE_PRIVATE);
+            o.put("enabled", sp.getBoolean("enabled", false));
+            o.put("preset", sp.getString("preset", "custom"));
+            o.put("bass", clampFx(sp.getInt("bass", 0), 0, 100));
+            o.put("virtual", clampFx(sp.getInt("virtual", 0), 0, 100));
+            o.put("loud", clampFx(sp.getInt("loud", 0), 0, 100));
+            int storedCount = sp.getInt("bandCount", FX_BASE_LEVELS_5.length);
+            int[] levels = fitLevels(parseFxLevels(sp.getString("levels", ""), storedCount), bandCount);
+            o.put("levels", toJsonArray(levels));
+
+            JSONArray presets = new JSONArray();
+            for (int i = 0; i < FX_PRESET_IDS.length; i++) {
+                JSONObject pr = new JSONObject();
+                pr.put("id", FX_PRESET_IDS[i]);
+                pr.put("name", FX_PRESET_NAMES[i]);
+                pr.put("levels", toJsonArray(fitLevels(FX_PRESET_LEVELS[i], bandCount)));
+                presets.put(pr);
+            }
+            o.put("presets", presets);
+        } catch (Throwable t) {
+            try {
+                o.put("available", false);
+            } catch (Exception ignored) {
+            }
+        }
+        return o.toString();
+    }
+
+    public static String setFxConfig(Context ctx, JSONObject cfg) {
+        try {
+            SharedPreferences sp = ctx.getSharedPreferences(FX_PREFS, Context.MODE_PRIVATE);
+            SharedPreferences.Editor ed = sp.edit();
+            if (cfg != null) {
+                if (cfg.has("enabled")) ed.putBoolean("enabled", cfg.optBoolean("enabled", false));
+                if (cfg.has("preset")) ed.putString("preset", cfg.optString("preset", "custom"));
+                if (cfg.has("bass")) ed.putInt("bass", clampFx(cfg.optInt("bass", 0), 0, 100));
+                if (cfg.has("virtual")) ed.putInt("virtual", clampFx(cfg.optInt("virtual", 0), 0, 100));
+                if (cfg.has("loud")) ed.putInt("loud", clampFx(cfg.optInt("loud", 0), 0, 100));
+                JSONArray arr = cfg.optJSONArray("levels");
+                if (arr != null) {
+                    int n = Math.max(1, Math.min(FX_MAX_BANDS, arr.length()));
+                    int[] lv = new int[n];
+                    for (int i = 0; i < n; i++) lv[i] = clampFx(arr.optInt(i, 0), -100, 100);
+                    ed.putInt("bandCount", n);
+                    ed.putString("levels", joinFxLevels(lv));
+                }
+            }
+            ed.apply();
+            PlaybackService s = instance;
+            if (s != null) {
+                if (Looper.myLooper() == Looper.getMainLooper()) s.applyFx();
+                else s.main.post(s::applyFx);
+            }
+        } catch (Throwable ignored) {
+        }
+        return getFxStateJson(ctx);
+    }
+}
