@@ -526,7 +526,7 @@ public class MainActivity extends Activity {
                 }
                 if ("device".equals(method)) {
                     JSONObject o = new JSONObject();
-                    o.put("version", "1.1.0");
+                    o.put("version", "1.2.0");
                     o.put("sdk", Build.VERSION.SDK_INT);
                     o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
                     int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
@@ -558,6 +558,51 @@ public class MainActivity extends Activity {
                         } catch (Exception e) {
                             respond(cb, false, String.valueOf(e.getMessage()));
                         }
+                    });
+                    break;
+                case "turnCreds":
+                    io.execute(() -> {
+                        JSONObject out = new JSONObject();
+                        try {
+                            JSONObject req = new JSONObject();
+                            req.put("url", "https://speed.cloudflare.com/turn-creds");
+                            req.put("method", "GET");
+                            req.put("timeout", 6500);
+                            JSONObject hd = new JSONObject();
+                            hd.put("Origin", "https://speed.cloudflare.com");
+                            hd.put("Referer", "https://speed.cloudflare.com/");
+                            hd.put("Accept", "application/json");
+                            hd.put("User-Agent", UA);
+                            req.put("headers", hd);
+                            JSONObject raw = new JSONObject(httpCall(req));
+                            int status = raw.optInt("status", 0);
+                            String body = raw.optString("body", "");
+                            if (status >= 200 && status < 300 && body.length() > 0) {
+                                JSONObject j = new JSONObject(body);
+                                JSONObject one = new JSONObject();
+                                JSONArray urlsRaw = j.optJSONArray("urls");
+                                if (urlsRaw != null) one.put("urls", urlsRaw);
+                                else one.put("urls", j.optString("urls", ""));
+                                one.put("username", j.optString("username", ""));
+                                one.put("credential", j.optString("credential", ""));
+                                JSONArray ice = new JSONArray();
+                                ice.put(one);
+                                out.put("ok", true);
+                                out.put("iceServers", ice);
+                            } else {
+                                out.put("ok", false);
+                                out.put("iceServers", new JSONArray());
+                                out.put("status", status);
+                            }
+                        } catch (Exception e) {
+                            try {
+                                out.put("ok", false);
+                                out.put("iceServers", new JSONArray());
+                                out.put("error", String.valueOf(e.getMessage()));
+                            } catch (Exception ignored) {
+                            }
+                        }
+                        respond(cb, true, out.toString());
                     });
                     break;
                 case "scanLocal":

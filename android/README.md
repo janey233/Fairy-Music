@@ -1,8 +1,8 @@
 # Fairy Music · Android
 
-以桌面端 Fairy Music v5.69 为模板的手机端：Android WebView 承载手机端界面，原生 Java 宿主负责网络请求、本地音乐扫描、MediaPlayer 播放、MediaSession 与后台通知，不依赖 Gradle、AndroidX、Kotlin 或 ExoPlayer。
+以桌面端 Fairy Music v5.70 为模板的手机端：Android WebView 承载手机端界面，原生 Java 宿主负责网络请求、本地音乐扫描、MediaPlayer 播放、MediaSession 与后台通知，不依赖 Gradle、AndroidX、Kotlin 或 ExoPlayer。
 
-安装包：`dist/android/FairyMusic-Android-v1.1.0.apk`（约 0.7 MB，minSdk 26 / Android 8.0+，targetSdk 35）。
+安装包：`dist/android/FairyMusic-Android-v1.2.0.apk`（约 0.73 MB，minSdk 26 / Android 8.0+，targetSdk 35），随 GitHub Release 提供下载。
 
 ## 功能
 
@@ -10,7 +10,8 @@
 - **首页**：基于网易云公开曲库的每日推荐（热歌榜 3778678，30 首）、心动电波随机播放、精选榜单（新歌榜、飙升榜）、最近播放；榜单带本地缓存与离线兜底。
 - **搜索**：单曲 / 专辑切换；单曲搜索（cloudsearch 接口，30 条）、专辑搜索（24 张，支持综合 / 最新 / 曲目多排序）与专辑详情（歌曲列表、封面、发行年份与唱片公司）；搜索历史、热门搜索词、骨架屏、空态 / 错误重试；5 分钟内存结果缓存。
 - **播放**：在线歌曲通过网易云播放地址接口解析（支持标准 / 较高 / 极高 320k，1.9 秒超时后自动回退外链地址）；本地音乐通过 MediaStore 扫描并播放；队列、上一首 / 下一首、顺序 / 列表循环 / 单曲循环 / 随机播放、进度拖动、音量调节、播放失败自动跳过。
-- **播放页更多**：音效均衡器（系统级 5 段均衡器，7 套预设 + 自定义，超低音 / 虚拟环绕 / 响度增强滑杆，输入参数保存在本机）；睡眠定时（15 / 30 / 45 / 60 / 90 分钟或播完当前歌曲自动暂停，由后台播放服务计时）；歌曲信息查看与复制。
+- **播放页更多**：音效均衡器（系统级 5 段均衡器，7 套预设 + 自定义，超低音 / 虚拟环绕 / 响度增强滑杆，输入参数保存在本机）；睡眠定时（15 / 30 / 45 / 60 / 90 分钟或播完当前歌曲自动暂停，由后台播放服务计时）；一起听；歌曲信息查看与复制。
+- **一起听（v1.2 听众端）**：在「我的」、设置或播放页更多里打开，输入电脑端 6 位房间码加入房间；通过 PeerJS WebRTC 同步房主的歌曲、进度、歌词与实时音频，跨网络自动获取 TURN 中继；支持在手机播放页暂停、切歌、拖动进度（指令发回房主执行），断线、房间码错误、房主已有听众等情况有明确提示，退出后恢复本机播放。
 - **歌词**：LRC 解析与翻译合并、当前行高亮与自动滚动、点击歌词跳转、底部 28 根频谱动画。
 - **我的歌**：听歌统计（累计播放、听歌分钟、我喜欢、本地音乐）、我喜欢的音乐、最近播放、自建歌单（新建、重命名、删除、移除歌曲、播放全部）、本地音乐扫描。
 - **后台播放**：`PlaybackService` 前台服务 + MediaStyle 通知 + MediaSession（锁屏 / 通知栏 / 耳机按键上一首、暂停、下一首）；通知栏显示网易云封面与实时进度；处理音频焦点与耳机拔出。
@@ -18,7 +19,7 @@
 
 ## 尚未移植
 
-当前版本仅接入网易云公开曲库与本地音乐。桌面端的 QQ 音乐 / 酷狗 / 汽水 / YouTube Music / Spotify 账号登录、一起听、插件系统、桌面歌词、桌面悬浮组件、下载管理、超级性能模式等未包含在 Android 端中。
+当前版本仅接入网易云公开曲库与本地音乐。桌面端的 QQ 音乐 / 酷狗 / 汽水 / YouTube Music / Spotify 账号登录、插件系统、桌面歌词、桌面悬浮组件、下载管理、超级性能模式等未包含在 Android 端中。一起听目前仅支持手机作为听众加入电脑端房间，手机端做房主尚未实现。
 
 ## 目录结构
 
@@ -31,7 +32,7 @@ android/
 │  │  ├─ MainActivity.java      # 全屏 WebView、资源拦截、原生桥
 │  │  └─ PlaybackService.java   # MediaPlayer + MediaSession + 前台通知
 │  ├─ res/                      # 主题、颜色、字符串、通知与启动图标
-│  └─ assets/www/               # index.html / styles.css / app.js / app-icon.png
+│  └─ assets/www/               # index.html / styles.css / app.js / peerjs.min.js / app-icon.png
 ├─ keystore/fairy-music.keystore
 └─ build-apk.ps1                # 手动构建链（aapt2 / javac / d8 / zipalign / apksigner）
 ```
@@ -41,7 +42,7 @@ android/
 - WebView 通过 `shouldInterceptRequest` 将 `https://fairy.local/...` 映射到 `assets/www/...`，为页面提供稳定安全上下文与 localStorage。
 - 前端通过 `window.FairyNative` 调用原生桥：
   - 同步：`sync('playerState' | 'volume' | 'hasAudioPermission' | 'device')`
-  - 异步：`call(method, args)`，支持 `http`、`scanLocal`、`localCover`、`requestAudioPermission`、`requestNotifications`、`player`（含 `sleep` 定时指令）、`audioFx`（系统均衡器读取与保存）、`volumeSet`、`setUi`、`toast`、`vibrate`、`openUrl`
+  - 异步：`call(method, args)`，支持 `http`、`turnCreds`（Cloudflare 临时 TURN 中继凭据）、`scanLocal`、`localCover`、`requestAudioPermission`、`requestNotifications`、`player`（含 `sleep` 定时指令）、`audioFx`（系统均衡器读取与保存）、`volumeSet`、`setUi`、`toast`、`vibrate`、`openUrl`
 - 音效使用系统 `Equalizer` / `BassBoost` / `Virtualizer` / `LoudnessEnhancer`，参数保存在 `fairy_fx` SharedPreferences；初始化在后台线程完成，音频焦点恢复后重新绑定。
 - 网络请求统一走原生 `HttpURLConnection`（4 线程池），避免 WebView CORS / Referer 差异；封面等图片由 WebView 直接加载。
 - 本地音乐使用 MediaStore 查询（`IS_MUSIC != 0` 且时长 ≥ 15 秒，最多 2500 首），封面优先读取专辑封面，失败时读取音频内嵌封面并压缩为 JPEG。
@@ -58,7 +59,7 @@ android/
 - 平台：`...\plat\android-35\android.jar`
 
 ```powershell
-pwsh -File .\android\build-apk.ps1 -VersionName 1.1.0 -VersionCode 2
+pwsh -File .\android\build-apk.ps1 -VersionName 1.2.0 -VersionCode 3
 ```
 
 可选参数：`-SdkDir`、`-BuildToolsDir`、`-AndroidJar`、`-JdkBin`、`-KeyStore`、`-KeyAlias`、`-KeyStorePass`。
@@ -71,7 +72,7 @@ pwsh -File .\android\build-apk.ps1 -VersionName 1.1.0 -VersionCode 2
 
 ## 安装与权限
 
-- 将 `dist/android/FairyMusic-Android-v1.1.0.apk` 传到手机安装，或在模拟器中执行 `adb install -r <apk>`。首次安装需要允许「安装未知来源应用」。
+- 将 `dist/android/FairyMusic-Android-v1.2.0.apk` 传到手机安装，或在模拟器中执行 `adb install -r <apk>`。首次安装需要允许「安装未知来源应用」。
 - 本地音乐：首次点击「本地音乐」时申请 `READ_MEDIA_AUDIO`（Android 13+）或 `READ_EXTERNAL_STORAGE`（Android 8–12）。
 - 通知：Android 13+ 首次播放时申请 `POST_NOTIFICATIONS`，用于显示后台播放控制通知。
 - 网络：`INTERNET`、`ACCESS_NETWORK_STATE`；前台服务：`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`。
@@ -79,4 +80,5 @@ pwsh -File .\android\build-apk.ps1 -VersionName 1.1.0 -VersionCode 2
 ## 验证
 
 - **界面 / 交互自动化**：使用 Electron 390×844 视口 + mock 原生桥（真实网络请求）运行 `android_test/main.js`，覆盖 59 项检查：首页加载与对齐、黑胶 / 圆角 / 圆形封面、播放 / 收藏 / 歌单 / 加入歌单、歌词与翻译、JS 与自动切歌、错误恢复、单曲与专辑搜索 / 排序 / 专辑详情、本地扫描与播放、玻璃 / 扁平 × 深浅色、主题色 / 歌词字号 / 翻译开关、播放页更多、音效均衡器（预设 / 总开关 / 推子拖动 / 低频滑杆 / 归零）、睡眠定时（设置 / 倒计时 / 关闭）、音量同步、队列、返回键、模式切换、滑动切页、刷新持久化。当前 59/59 通过。
+- **一起听端到端联调**：`android_test/together_test.js` 用真实 PeerJS 模拟电脑端房主，验证安卓听众端输入房间码加入、握手与音频流建立、进度推进、暂停 / 恢复、拖动进度（秒转换）、切歌指令、禁止本地播放 / 改模式、房主断开提示、错误房间码、重连与退出恢复；当前 19/19 通过。
 - **模拟器实机验证**：v1.0 已在 MuMu 模拟器（Android 12，1080×1920，WebView 110）上完成安装、启动、状态栏留白、首页真实榜单与封面加载、点击每日推荐播放、MediaSession 元数据与播放状态验证；v1.1 新增的系统音效与睡眠定时依赖真实 Android 音频服务，已在原生层编译并通过桥接 mock 验证，建议在真机上继续确认音效开关、通知栏封面、锁屏控制与后台长时间播放。

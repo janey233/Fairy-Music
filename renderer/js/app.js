@@ -178,6 +178,7 @@
     tasks: [],
     notifiedDone: new Set(),
     dlSignature: '',
+    dlTab: '',
     settings: {
       theme: 'dark',
       downloadDir: '',
@@ -1658,6 +1659,7 @@
       if (platform) state.scope = platform;
       state.route = 'search';
     } else {
+      if (route === 'downloads') state.dlTab = '';
       state.route = route;
     }
     closeSuggest();
@@ -6771,10 +6773,15 @@
   }
 
   function updateNavBadge() {
-    const n = state.tasks.filter((t) => t.status === 'downloading' || t.status === 'queued').length;
+    const n = state.tasks.filter((t) => t.status === 'downloading' || t.status === 'queued' || t.status === 'paused').length;
     const badge = $('#navDlBadge');
     if (!badge) return;
-    badge.hidden = n === 0;
+    if (n <= 0) {
+      badge.hidden = true;
+      badge.textContent = '';
+      return;
+    }
+    badge.hidden = false;
     badge.textContent = n > 99 ? '99+' : String(n);
   }
 
@@ -6815,19 +6822,47 @@
     }
   }
 
+  function syncDlTabs(tab, activeN, doneN) {
+    const tabs = $('#dlTabs');
+    if (!tabs) return;
+    tabs.dataset.dltab = tab;
+    $$('#dlTabs .dl-tab').forEach((b) => {
+      const on = b.dataset.dltab === tab;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    const ac = $('#dlActiveCount');
+    if (ac) { ac.hidden = activeN === 0; ac.textContent = activeN > 99 ? '99+' : String(activeN); }
+    const dc = $('#dlDoneCount');
+    if (dc) { dc.hidden = doneN === 0; dc.textContent = doneN > 99 ? '99+' : String(doneN); }
+  }
+
   function renderDownloads() {
     const list = $('#dlList');
     if (!list) return;
     state.dlSignature = tasksSignature(state.tasks);
-    const activeCount = state.tasks.filter((t) => t.status === 'downloading' || t.status === 'queued').length;
-    const doneCount = state.tasks.filter((t) => t.status === 'done').length;
-    $('#dlSub').textContent = state.tasks.length ? `${state.tasks.length} 个任务 · ${activeCount} 个进行中 · ${doneCount} 个已完成` : '还没有下载任务';
+    const activeTasks = state.tasks.filter((t) => t.status !== 'done');
+    const doneTasks = state.tasks.filter((t) => t.status === 'done');
+    const doneCount = doneTasks.length;
+    const tab = state.dlTab === 'done' || state.dlTab === 'active'
+      ? state.dlTab
+      : (activeTasks.length || !doneTasks.length ? 'active' : 'done');
+    state.dlTab = tab;
+    syncDlTabs(tab, activeTasks.length, doneCount);
+    $('#dlSub').textContent = state.tasks.length ? `${state.tasks.length} 个任务 · ${activeTasks.length} 个进行中 · ${doneCount} 个已完成` : '还没有下载任务';
     $('#dlClear').disabled = !state.tasks.some((t) => t.status === 'done' || t.status === 'cancelled');
     if (!state.tasks.length) {
       list.innerHTML = emptyState('还没有下载任务', '在搜索结果里点下载按钮。', 'download', '去搜索歌曲');
       return;
     }
-    list.innerHTML = state.tasks.map(dlItemHTML).join('');
+    const shown = tab === 'done' ? doneTasks : activeTasks;
+    if (!shown.length) {
+      list.innerHTML = tab === 'done'
+        ? emptyState('还没有已完成的任务', '下载完成的歌曲会出现在这里，可离线播放。', 'headset', '去搜索歌曲')
+        : emptyState('没有正在下载的任务', '在搜索结果或歌曲菜单里点下载，任务会出现在这里。', 'download', '去搜索歌曲');
+      return;
+    }
+    list.innerHTML = shown.map(dlItemHTML).join('');
   }
 
   function dlItemHTML(t) {
@@ -16460,6 +16495,14 @@
 
     // 页面内按钮（直接用 id 绑定的）
     $('#dlOpenDir').addEventListener('click', () => api.downloads.openFolder());
+    $('#dlTabs').addEventListener('click', (e) => {
+      const b = e.target.closest('.dl-tab[data-dltab]');
+      if (!b) return;
+      const tab = b.dataset.dltab === 'done' ? 'done' : 'active';
+      if (state.dlTab === tab) return;
+      state.dlTab = tab;
+      renderDownloads();
+    });
     $('#setOpenDir').addEventListener('click', () => api.downloads.openFolder());
     $('#dlClear').addEventListener('click', () => api.downloads.clearFinished());
     $('#libOpenDir').addEventListener('click', () => api.downloads.openFolder());

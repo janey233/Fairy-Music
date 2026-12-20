@@ -1,7 +1,7 @@
 'use strict';
 /* ==========================================================================
-   Fairy Music Android 1.1.0
-   以桌面端 v5.69 为模板的移动端单页应用
+   Fairy Music Android 1.2.0
+   以桌面端 v5.70 为模板的移动端单页应用
    原生桥：window.FairyNative（HTTP / 本地音乐 / 播放服务 / 系统栏）
    ========================================================================== */
 (function () {
@@ -64,6 +64,7 @@
     wifiOff: '<path d="m3 3 18 18M8.5 15.5a5 5 0 0 1 7 0M5 12a10 10 0 0 1 4-2.5M19 12a10 10 0 0 0-6.5-2.9M10.5 19h3"/>',
     cloud: '<path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.4 9.7 4.5 4.5 0 0 0 7 18.5z"/>',
     equalizer: '<path d="M5 21v-6M5 9V3M11 21v-11M11 5V3M17 21v-4M17 13V3"/><circle cx="5" cy="11" r="2"/><circle cx="11" cy="7" r="2"/><circle cx="17" cy="15" r="2"/>',
+    cupPhone: '<path d="M3.3 3.6 9.4 2.6 8.3 8.7 2.6 7.6Z"/><path d="M14.8 15.4 20.9 16.4 19.8 21.2 14.1 20.1Z"/><path d="M8.1 7.3c.7 2.2 1.9 3.4 3.6 4.3 1.7.9 2.6 2 3.1 3.6"/><path d="M5.1 5.2 3.9 7.2" opacity=".7"/><path d="M16.4 16.8 15.3 19.1" opacity=".7"/>',
     music: '<path d="M9 18V5l10-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>'
   };
   function icon(name, size = 22, cls = '') {
@@ -218,6 +219,14 @@
   const sleepState = { at: 0, end: false, wasActive: false };
   let sleepSheetKey = '';
 
+  /* 一起听听众端状态（v1.2） */
+  const together = {
+    role: '', room: '', peer: null, conn: null, call: null, state: null, recvAt: 0,
+    connected: false, joining: false, seq: 0, joinTimer: 0, tickTimer: 0, lastSeen: 0,
+    hostName: '', status: '', statusType: '', silentStream: null, audioCtx: null,
+    hasStream: false, audioBlocked: false
+  };
+
   const localCoverCache = new Map();
   const coverQueue = [];
   const coverQueued = new Set();
@@ -250,10 +259,11 @@
   }
   function normalizeTrack(raw) {
     if (!raw) return null;
-    const source = raw.source === 'local' ? 'local' : 'netease';
+    const source = raw.source === 'local' ? 'local' : raw.source === 'remote' ? 'remote' : 'netease';
     let id = raw.id != null ? String(raw.id) : '';
-    if (id.startsWith(source + ':')) id = id.slice(source.length + 1);
+    if (source !== 'remote' && id.startsWith(source + ':')) id = id.slice(source.length + 1);
     if (!id) return null;
+    const uid = source === 'remote' ? String(raw.uid || ('remote:' + id)) : source + ':' + id;
     const artists = raw.ar || raw.artists;
     let artist = raw.artist || '';
     if (!artist && Array.isArray(artists)) artist = artists.map((a) => a && a.name).filter(Boolean).join(' / ');
@@ -268,7 +278,7 @@
     const duration = Number(raw.duration != null ? raw.duration : (raw.dt || 0)) || 0;
     const title = String(raw.title || raw.name || '未知歌曲');
     const t = {
-      id, source, uid: source + ':' + id,
+      id, source, uid,
       title, artist: String(artist), album: String(album || '未知专辑'),
       cover, url: source === 'local' ? (raw.url || '') : '',
       duration, fee: raw.fee
@@ -1016,6 +1026,7 @@
     updateStatsUI();
     renderPlaylistGrid();
     renderLocalCard();
+    updateTogetherSubtitles();
   }
 
   function enqueueCover(track) {
@@ -1314,6 +1325,7 @@
     const tr = $('#setTrans'); if (tr) { tr.classList.toggle('on', !!s.showTrans); tr.setAttribute('aria-checked', s.showTrans ? 'true' : 'false'); }
     updateFxSubtitles();
     updateSleepSubtitles();
+    updateTogetherSubtitles();
   }
 
   /* ============================ 音效均衡器（v1.1 原生桥） ============================ */
@@ -1559,11 +1571,530 @@
     hideSheet();
   }
 
+  /* ============================ 一起听（v1.2 听众端，加入电脑端房间） ============================ */
+  const TG_STUN = [
+    { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: 'stun:stun.l.google.com:19302' }
+  ];
+  const tgIce = { servers: [], at: 0, inflight: null };
+  async function ensureTogetherIce(force = false) {
+    const TTL = 40 * 60 * 1000;
+    if (!force && tgIce.servers.length && Date.now() - tgIce.at < TTL) return true;
+    if (tgIce.inflight) return tgIce.inflight;
+    tgIce.inflight = (async () => {
+      try {
+        const r = await NF.call('turnCreds', {});
+        const list = r && r.ok && Array.isArray(r.iceServers)
+          ? r.iceServers.filter((s) => s && s.urls && (Array.isArray(s.urls) ? s.urls.length : s.urls) && s.username && s.credential)
+          : [];
+        if (list.length) { tgIce.servers = list; tgIce.at = Date.now(); return true; }
+      } catch (e) { /* 没有中继时继续尝试直连 */ }
+      if (force) { tgIce.servers = []; tgIce.at = 0; }
+      return false;
+    })();
+    try { return await tgIce.inflight; } finally { tgIce.inflight = null; }
+  }
+  function togetherIceOptions() {
+    return { debug: 0, config: { iceServers: TG_STUN.concat(tgIce.servers || []) } };
+  }
+  function makeSilentStream() {
+    try {
+      if (together.audioCtx) { try { together.audioCtx.close(); } catch (e) {} together.audioCtx = null; }
+      try { if (together.silentStream) together.silentStream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+      together.silentStream = null;
+    } catch (e) {}
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AC();
+      try { if (ctx.state === 'suspended') ctx.resume().catch(() => {}); } catch (e) {}
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      const dest = ctx.createMediaStreamDestination();
+      osc.connect(gain);
+      gain.connect(dest);
+      try { osc.start(); } catch (e) {}
+      together.audioCtx = ctx;
+      together.silentStream = dest.stream;
+      return dest.stream;
+    } catch (e) {
+      try {
+        const c = document.createElement('canvas');
+        c.width = 2; c.height = 2;
+        const s = c.captureStream(1);
+        together.silentStream = s;
+        return s;
+      } catch (e2) { return null; }
+    }
+  }
+  function ensureTogetherAudio() {
+    let a = together.audio;
+    if (!a) a = $('#tgAudio');
+    if (!a) {
+      a = document.createElement('audio');
+      a.id = 'tgAudio';
+      a.setAttribute('playsinline', '');
+      document.body.appendChild(a);
+    }
+    a.volume = 1;
+    together.audio = a;
+    return a;
+  }
+  function togetherTrackFromSong(song, durMs) {
+    if (!song) return null;
+    const plat = String(song.platform || '').toLowerCase();
+    const uid = String(song.uid || ((plat || 'remote') + ':' + (song.id || song.title || '')));
+    const isNet = (plat === 'netease' || /^netease:/.test(uid)) && song.id != null && String(song.id) !== '';
+    let cover = String(song.cover || '');
+    if (cover) cover = cover.replace(/^http:\/\//, 'https://');
+    const rawDur = Number(song.duration) || 0;
+    const sDur = rawDur > 10000 ? rawDur : rawDur * 1000;
+    return {
+      id: String(song.id != null ? song.id : uid),
+      source: isNet ? 'netease' : 'remote',
+      uid,
+      title: String(song.title || '未知歌曲'),
+      artist: String(song.artist || '未知歌手'),
+      album: String(song.album || '未知专辑'),
+      cover,
+      url: '',
+      duration: durMs || sDur || 0,
+      platform: plat || 'remote'
+    };
+  }
+  function togetherSubText() {
+    if (together.role === 'guest') {
+      if (together.connected) return '已连接 · ' + (together.hostName || '房主') + (together.room ? ' · 房间 ' + together.room : '');
+      return '正在连接房主…';
+    }
+    if (together.status && together.statusType === 'err') return together.status;
+    return '输入电脑端房间码，同步听歌';
+  }
+  function updateTogetherSubtitles() {
+    const text = togetherSubText();
+    ['mineTogetherSub', 'setTogetherSub', 'moreTgSub'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el && el.textContent !== text) el.textContent = text;
+    });
+  }
+  function setTogetherStatus(msg, type) {
+    together.status = msg || '';
+    together.statusType = type || '';
+    const el = $('#tgStatus');
+    if (el) {
+      el.textContent = together.status;
+      el.className = 'tg-status' + (type === 'err' ? ' err' : type === 'ok' ? ' ok' : '');
+      el.hidden = !together.status;
+    }
+    updateTogetherSubtitles();
+  }
+  function togetherLiveSig() {
+    const cur = currentTrack();
+    const st = together.state || {};
+    return [cur ? cur.uid : '', cur ? cur.cover : '', together.hostName, together.room, !!st.playing, together.hasStream, together.audioBlocked].join('|');
+  }
+  function togetherLiveInner() {
+    const cur = currentTrack();
+    const st = together.state || {};
+    const playing = !!st.playing;
+    const title = cur ? cur.title : '等待房主播放歌曲';
+    const artist = cur ? cur.artist : '房主还没有选歌';
+    const cover = cur && cur.cover ? sizedCover(cur.cover, 320) : PLACEHOLDER;
+    let audioHtml = '';
+    if (!together.hasStream) audioHtml = '<span class="tg-audio wait">' + icon('volume', 15) + '正在接收房主的音频…</span>';
+    else if (together.audioBlocked) audioHtml = '<button type="button" class="tg-unlock" id="tgUnlockBtn">' + icon('volume', 15) + '点击恢复声音</button>';
+    else audioHtml = '<span class="tg-audio ok">' + icon('check', 15) + '实时音频已连接</span>';
+    return '<div class="tg-session">' +
+      '<div class="tg-session-top">' +
+        '<span class="tg-live-dot' + (playing ? ' on' : '') + '"></span>' +
+        '<div class="tg-session-main"><b>' + esc(together.hostName || '房主') + ' 的房间</b><span>房间码 ' + esc(together.room) + ' · ' + (playing ? '正在播放' : '已暂停') + '</span></div>' +
+      '</div>' +
+      '<div class="tg-now">' +
+        '<span class="tg-now-art"><img src="' + esc(cover) + '" alt="" onerror="this.onerror=null;this.src=window.__PH"></span>' +
+        '<div class="tg-now-main"><b>' + esc(title) + '</b><span>' + esc(artist) + '</span></div>' +
+        '<span class="tg-now-state">' + icon(playing ? 'pause' : 'play', 15) + '</span>' +
+      '</div>' +
+      '<div class="tg-audio-row">' + audioHtml + '</div>' +
+      '<p class="tg-hint">播放由房主同步；你可以在播放页暂停、切歌或拖动进度，音量用手机媒体键调节。</p>' +
+    '</div>';
+  }
+  function updateTogetherLive(force = false) {
+    if (together.role !== 'guest' || !together.connected) return;
+    const live = $('#tgLive');
+    if (!live) {
+      if (openSheetId === 'sheetTogether') renderTogetherSheet();
+      return;
+    }
+    const sig = togetherLiveSig();
+    if (!force && live.dataset.sig === sig) return;
+    live.dataset.sig = sig;
+    live.innerHTML = togetherLiveInner();
+  }
+  function renderTogetherSheet() {
+    const box = $('#tgBody');
+    if (!box) return;
+    const sub = $('#tgSub');
+    if (together.role === 'guest' && together.connected) {
+      if (sub) sub.textContent = '已连接 · 房间 ' + together.room;
+      box.innerHTML = '<div class="tg-live" id="tgLive"></div>' +
+        '<div class="tg-actions"><button type="button" class="tg-btn ghost" id="tgLeaveBtn">退出一起听</button></div>';
+      updateTogetherLive(true);
+      return;
+    }
+    if (together.role === 'guest' && together.joining) {
+      if (sub) sub.textContent = '正在连接房主…';
+      box.innerHTML = '<div class="tg-joining">' +
+        '<span class="tg-spinner" aria-hidden="true"></span>' +
+        '<b>正在加入房间 ' + esc(together.room) + '</b>' +
+        '<p class="tg-status" id="tgStatus">' + esc(together.status || '正在连接房主…') + '</p>' +
+        '<button type="button" class="tg-btn ghost" id="tgCancelBtn">取消连接</button>' +
+      '</div>';
+      return;
+    }
+    if (sub) sub.textContent = '与电脑端同步听歌';
+    box.innerHTML = '<div class="tg-intro">' +
+        '<div class="tg-intro-ico">' + icon('cupPhone', 26) + '</div>' +
+        '<div><b>加入电脑端的一起听房间</b><span>在电脑端打开「一起听」创建房间，把 6 位房间码填在下面。加入后手机同步房主的歌曲、进度、歌词和实时音频。</span></div>' +
+      '</div>' +
+      '<form class="tg-form" id="tgForm" autocomplete="off">' +
+        '<input id="tgCode" class="tg-code" type="text" inputmode="text" maxlength="6" placeholder="6 位房间码" aria-label="房间码" autocomplete="off" autocapitalize="characters" spellcheck="false">' +
+        '<button type="submit" class="tg-btn primary" id="tgJoinBtn" disabled>加入房间</button>' +
+      '</form>' +
+      '<p class="tg-status' + (together.statusType === 'err' ? ' err' : '') + '" id="tgStatus"' + (together.status ? '' : ' hidden') + '>' + esc(together.status || '') + '</p>' +
+      '<div class="tg-tips">' +
+        '<span>手机作为听众加入，电脑端需要保持房间开启并正在播放。</span>' +
+        '<span>不在同一网络时会自动使用中继连接。</span>' +
+      '</div>';
+  }
+  function openTogetherSheet() {
+    toggleVolumePop(false);
+    renderTogetherSheet();
+    showSheet('sheetTogether');
+  }
+  function stopLocalForTogether() {
+    playToken++;
+    NF.call('player', { action: 'control', cmd: 'stop' }).catch(() => {});
+    toggleVolumePop(false);
+    player.queue = [];
+    player.index = -1;
+    player.status = 'idle';
+    player.position = 0;
+    player.duration = 0;
+    player.pendingUid = '';
+    player.pendingUntil = 0;
+    player.nativeTrackId = '';
+    player.errorSeq = 0;
+    document.body.classList.remove('playing', 'has-track');
+    updateNowPlayingTrack(null);
+    updatePlayerUI();
+    resetLyrics();
+    updateCurrentMarkers();
+    refreshSearchCurrent();
+  }
+  function driveTogetherAudio(playing) {
+    if (!together.hasStream) return;
+    const a = ensureTogetherAudio();
+    if (!a) return;
+    try {
+      if (playing) {
+        if (a.paused) {
+          const pr = a.play();
+          if (pr && pr.catch) pr.catch(() => {
+            together.audioBlocked = true;
+            updateTogetherLive();
+          });
+        }
+      } else {
+        a.pause();
+      }
+    } catch (e) { /* ignore */ }
+  }
+  function sendTogetherCmd(obj) {
+    const c = together.conn;
+    if (c && c.open) {
+      try { c.send(obj); return true; } catch (e) { /* ignore */ }
+    }
+    return false;
+  }
+  function startTogetherTick() {
+    clearInterval(together.tickTimer);
+    together.tickTimer = setInterval(() => {
+      if (together.role !== 'guest' || !together.connected) return;
+      const st = together.state;
+      if (!st || !st.song || !player.queue.length) return;
+      const playing = !!st.playing;
+      player.status = playing ? 'playing' : 'paused';
+      const base = Math.max(0, Number(st.position) || 0) * 1000;
+      const dur = player.duration || 0;
+      let pos = base + (playing ? Math.max(0, Date.now() - together.recvAt) : 0);
+      if (dur > 0) pos = Math.min(pos, dur);
+      player.position = pos;
+      updatePlayerUI();
+      updateActiveLyric(pos);
+    }, 250);
+  }
+  function stopTogetherTick() {
+    clearInterval(together.tickTimer);
+    together.tickTimer = 0;
+  }
+  function closeTogetherTransport() {
+    stopTogetherTick();
+    clearTimeout(together.joinTimer);
+    together.joinTimer = 0;
+    const c = together.conn;
+    together.conn = null;
+    if (c) {
+      if (c.open) { try { c.send({ t: 'bye' }); } catch (e) {} }
+      try { c.close(); } catch (e) {}
+    }
+    const call = together.call;
+    together.call = null;
+    if (call) { try { call.close(); } catch (e) {} }
+    const peer = together.peer;
+    together.peer = null;
+    if (peer) { try { peer.destroy(); } catch (e) {} }
+    try { if (together.silentStream) together.silentStream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+    together.silentStream = null;
+    try { if (together.audioCtx) together.audioCtx.close(); } catch (e) {}
+    together.audioCtx = null;
+    const a = together.audio || $('#tgAudio');
+    if (a) {
+      try { a.pause(); a.srcObject = null; } catch (e) {}
+    }
+  }
+  function resetTogetherFields() {
+    together.role = '';
+    together.room = '';
+    together.state = null;
+    together.recvAt = 0;
+    together.connected = false;
+    together.joining = false;
+    together.lastSeen = 0;
+    together.hostName = '';
+    together.hasStream = false;
+    together.audioBlocked = false;
+  }
+  function leaveTogether(silent = false) {
+    if (together.role !== 'guest' && !together.joining && !together.room) return;
+    together.seq++;
+    const wasRemote = together.role === 'guest';
+    resetTogetherFields();
+    together.status = '';
+    together.statusType = '';
+    closeTogetherTransport();
+    if (wasRemote) clearPlaybackClient();
+    if (!silent) toast('已退出一一起听');
+    updateTogetherSubtitles();
+    if (openSheetId === 'sheetTogether') renderTogetherSheet();
+  }
+  function endTogether(reason) {
+    together.seq++;
+    resetTogetherFields();
+    closeTogetherTransport();
+    clearPlaybackClient();
+    together.status = reason || '';
+    together.statusType = reason ? 'err' : '';
+    updateTogetherSubtitles();
+    if (openSheetId === 'sheetTogether') renderTogetherSheet();
+    if (reason) toast(reason, 2400);
+  }
+  function applyTogetherState(ts) {
+    if (together.role !== 'guest' || !ts || typeof ts !== 'object') return;
+    clearTimeout(together.joinTimer);
+    together.joinTimer = 0;
+    const wasConnected = together.connected;
+    together.connected = true;
+    together.joining = false;
+    together.lastSeen = Date.now();
+    together.state = ts;
+    together.recvAt = Date.now();
+    if (ts.host && typeof ts.host === 'object') {
+      const hn = String(ts.host.name || ts.host.nickname || '').trim();
+      if (hn) together.hostName = hn;
+    }
+    const song = ts.song;
+    const rawDur = Number(ts.duration) || (song ? Number(song.duration) || 0 : 0);
+    const durMs = rawDur > 10000 ? rawDur : rawDur * 1000;
+    const baseMs = Math.max(0, Number(ts.position) || 0) * 1000;
+    const playing = !!ts.playing;
+    if (!song) {
+      player.queue = [];
+      player.index = -1;
+      player.status = 'idle';
+      player.position = 0;
+      player.duration = 0;
+      updateNowPlayingTrack(null);
+      updatePlayerUI();
+      resetLyrics();
+      updateCurrentMarkers();
+      refreshSearchCurrent();
+      driveTogetherAudio(false);
+    } else {
+      const t = togetherTrackFromSong(song, durMs);
+      const cur = currentTrack();
+      const changed = !cur || cur.uid !== t.uid;
+      if (changed) {
+        player.queue = [t];
+        player.index = 0;
+        player.mode = 1;
+        player.duration = durMs || Number(t.duration) || 0;
+        player.errorSeq = 0;
+        player.pendingUid = '';
+        player.pendingUntil = 0;
+        player.nativeTrackId = '';
+        regTrack(t);
+        enterHasTrack(t);
+        loadLyrics(t);
+        updateNowPlayingTrack(t);
+        updateCurrentMarkers();
+        refreshSearchCurrent();
+      } else {
+        Object.assign(cur, t);
+        if (durMs > 0) player.duration = durMs;
+      }
+      player.status = playing ? 'playing' : 'paused';
+      const pos = baseMs + (playing ? Math.max(0, Date.now() - together.recvAt) : 0);
+      player.position = player.duration > 0 ? Math.min(pos, player.duration) : pos;
+      updatePlayerUI();
+      updateActiveLyric(player.position, changed);
+      driveTogetherAudio(playing);
+    }
+    if (!wasConnected) {
+      together.status = '';
+      together.statusType = '';
+      updateTogetherSubtitles();
+      if (openSheetId === 'sheetTogether') renderTogetherSheet();
+      toast('已连接房主，开始一起听', 2000);
+    } else {
+      updateTogetherLive();
+      updateTogetherSubtitles();
+      if (openSheetId === 'sheetTogether' && !$('#tgLive')) renderTogetherSheet();
+    }
+  }
+  function togetherOnData(msg) {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.t === 'welcome' || msg.t === 'state') {
+      if (msg.t === 'welcome' && msg.host && msg.host.name) together.hostName = String(msg.host.name);
+      if (msg.state) applyTogetherState(msg.state);
+      return;
+    }
+    if (msg.t === 'bye') { endTogether('房主已关闭一起听房间'); return; }
+    if (msg.t === 'busy') { endTogether('房主的房间已经有听众了'); return; }
+    if (msg.t === 'host-empty') { toast('房主还没有开始播放歌曲，稍等片刻', 2200); return; }
+  }
+  async function joinTogether(rawCode) {
+    if (together.role || together.joining) return;
+    if (typeof window.Peer !== 'function') {
+      setTogetherStatus('一起听组件未加载，请检查安装包是否完整', 'err');
+      renderTogetherSheet();
+      return;
+    }
+    const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 6) {
+      setTogetherStatus('请输入 6 位房间码（字母与数字）', 'err');
+      return;
+    }
+    const seq = ++together.seq;
+    makeSilentStream();
+    together.role = 'guest';
+    together.room = code;
+    together.connected = false;
+    together.joining = true;
+    together.state = null;
+    together.recvAt = 0;
+    together.hostName = '';
+    together.hasStream = false;
+    together.audioBlocked = false;
+    together.peer = null;
+    together.conn = null;
+    together.call = null;
+    together.status = '正在准备跨网络连接…';
+    together.statusType = '';
+    stopLocalForTogether();
+    renderTogetherSheet();
+    updateTogetherSubtitles();
+    try {
+      await ensureTogetherIce().catch(() => {});
+      if (together.seq !== seq || together.role !== 'guest' || !together.joining) return;
+      setTogetherStatus('正在连接房主…');
+      const hostId = 'fairylisten-v1-' + code;
+      const peer = new window.Peer(undefined, togetherIceOptions());
+      together.peer = peer;
+      peer.on('open', () => {
+        if (together.role !== 'guest' || together.peer !== peer || together.seq !== seq) return;
+        try {
+          const conn = peer.connect(hostId, { reliable: true });
+          together.conn = conn;
+          conn.on('open', () => {
+            if (together.role !== 'guest' || together.conn !== conn) return;
+            try { conn.send({ t: 'hello', from: { name: state.settings.nickname || 'Fairy', id: 'android-' + genId() } }); } catch (e) {}
+            setTogetherStatus(together.connected ? '' : '已连接信令，等待房主同步…');
+          });
+          conn.on('data', (msg) => {
+            if (together.role === 'guest' && together.conn === conn) togetherOnData(msg);
+          });
+          conn.on('close', () => {
+            if (together.role === 'guest' && together.conn === conn) endTogether('与房主的连接已断开');
+          });
+          conn.on('error', () => {});
+          const stream = together.silentStream || makeSilentStream();
+          if (stream) {
+            const call = peer.call(hostId, stream);
+            together.call = call;
+            if (call) {
+              call.on('stream', (remote) => {
+                if (together.role !== 'guest' || together.peer !== peer) return;
+                together.hasStream = true;
+                together.audioBlocked = false;
+                const a = ensureTogetherAudio();
+                try {
+                  a.srcObject = remote;
+                  a.volume = 1;
+                } catch (e) {}
+                driveTogetherAudio(!!(together.state && together.state.playing));
+                updateTogetherLive();
+              });
+              call.on('error', () => {});
+              call.on('close', () => {
+                if (together.call === call) together.call = null;
+                together.hasStream = false;
+                updateTogetherLive();
+              });
+            }
+          }
+          startTogetherTick();
+        } catch (err) {
+          if (together.role === 'guest' && together.seq === seq) endTogether('无法连接房主：' + ((err && err.message) || '未知错误'));
+        }
+      });
+      peer.on('error', (err) => {
+        if (together.role !== 'guest' || together.peer !== peer || together.seq !== seq) return;
+        const type = err && err.type;
+        const msg = type === 'peer-unavailable'
+          ? '找不到这个房间：房间码不对，或房主已关闭房间'
+          : type === 'network'
+            ? '信令服务器连接失败，请检查网络'
+            : '一起听连接出错：' + (type || '未知错误');
+        if (!together.connected || !together.state) endTogether(msg);
+        else endTogether(msg);
+      });
+      clearTimeout(together.joinTimer);
+      together.joinTimer = setTimeout(() => {
+        if (together.role === 'guest' && together.peer === peer && together.seq === seq && !together.connected) {
+          endTogether('连接超时：没有找到房主，请确认房间码是否正确');
+        }
+      }, 26000);
+    } catch (err) {
+      if (together.role === 'guest' && together.seq === seq) endTogether((err && err.message) || '加入房间失败');
+    }
+  }
+
   /* ============================ 播放页更多弹层 ============================ */
   function renderMoreSheet() {
     const box = $('#moreBody'); if (!box) return;
-    updateFxSubtitles(); updateSleepSubtitles();
+    updateFxSubtitles(); updateSleepSubtitles(); updateTogetherSubtitles();
     box.innerHTML = '<div class="menu-card">' +
+      '<button class="menu-row" data-more="tg"><span class="menu-ico">' + icon('cupPhone', 19) + '</span><span class="menu-main"><b>一起听</b><small id="moreTgSub">' + esc(togetherSubText()) + '</small></span>' + icon('chevronRight', 18) + '</button>' +
       '<button class="menu-row" data-more="fx"><span class="menu-ico">' + icon('equalizer', 19) + '</span><span class="menu-main"><b>音效均衡器</b><small id="moreFxSub">' + esc(fxStatusText()) + '</small></span>' + icon('chevronRight', 18) + '</button>' +
       '<button class="menu-row" data-more="sleep"><span class="menu-ico">' + icon('clock', 19) + '</span><span class="menu-main"><b>睡眠定时</b><small id="moreSleepSub">' + esc(sleepLabel()) + '</small></span>' + icon('chevronRight', 18) + '</button>' +
       '<button class="menu-row" data-more="info"><span class="menu-ico">' + icon('info', 19) + '</span><span class="menu-main"><b>歌曲信息</b><small>查看当前歌曲的详细信息</small></span>' + icon('chevronRight', 18) + '</button>' +
@@ -1616,6 +2147,7 @@
   }
 
   async function playQueueAt(list, startIndex) {
+    if (together.role === 'guest') { toast('正在一起听，先退出再播放本机歌曲'); return; }
     if (!Array.isArray(list) || !list.length) { toast('没有可播放的歌曲'); return; }
     const token = ++playToken;
     const tracks = list.slice();
@@ -1706,7 +2238,7 @@
     title.textContent = t.title;
     $('#npArtist').textContent = t.artist;
     $('#npAlbum').textContent = t.album || '未知专辑';
-    $('#npSource').textContent = t.source === 'local' ? '本地音乐' : '网易云';
+    $('#npSource').textContent = t.source === 'local' ? '本地音乐' : t.source === 'remote' ? '一起听' : '网易云';
     const big = t.cover && !String(t.cover).startsWith('data:') ? sizedCover(t.cover, 600) : (t.cover || '');
     setCoverImg($('#npBg'), big, true);
     setCoverImg($('#npDiscCover'), t.cover || '', false);
@@ -1757,6 +2289,7 @@
     const s = NF.sync('playerState');
     if (!s) return;
     if ('sleepAt' in s || 'sleepEnd' in s) applySleepState(s);
+    if (together.role === 'guest') return;
     if (!player.queue.length) return;
     if (player.pendingUid) {
       if (s.trackId === player.pendingUid && s.queueSize === player.queue.length) {
@@ -1845,6 +2378,7 @@
     refreshSearchCurrent();
   }
   function stopAndClear() {
+    if (together.role === 'guest') { leaveTogether(false); return; }
     playToken++;
     NF.call('player', { action: 'control', cmd: 'stop' }).catch(() => {});
     clearPlaybackClient();
@@ -1854,6 +2388,23 @@
   }
 
   function togglePlay() {
+    if (together.role === 'guest') {
+      if (!together.connected || !together.state || !together.state.song) { toast('房主还没有开始播放歌曲'); return; }
+      const playing = !!together.state.playing;
+      const baseSec = Number(together.state.position) || 0;
+      const nowSec = Math.max(0, baseSec + (playing ? (Date.now() - together.recvAt) / 1000 : 0));
+      together.state = Object.assign({}, together.state, { playing: !playing, position: nowSec });
+      together.recvAt = Date.now();
+      player.status = !playing ? 'playing' : 'paused';
+      player.position = nowSec * 1000;
+      sendTogetherCmd({ t: 'cmd', cmd: 'toggle' });
+      updatePlayerUI();
+      updateCurrentMarkers();
+      refreshSearchCurrent();
+      updateTogetherLive();
+      vibrate(6);
+      return;
+    }
     if (!player.queue.length || !currentTrack()) { toast('先挑一首歌开始播放吧'); return; }
     const st = player.status;
     if (st === 'playing') { player.status = 'paused'; updatePlayerUI(); updateCurrentMarkers(); refreshSearchCurrent(); }
@@ -1864,6 +2415,12 @@
     setTimeout(syncPlayerState, 520);
   }
   function nextAction() {
+    if (together.role === 'guest') {
+      if (!together.connected) return;
+      sendTogetherCmd({ t: 'cmd', cmd: 'next' });
+      vibrate(6);
+      return;
+    }
     const q = player.queue;
     if (!q.length) return;
     if (q.length === 1) {
@@ -1882,6 +2439,13 @@
     playQueueAt(q, ni);
   }
   function prevAction() {
+    if (together.role === 'guest') {
+      if (!together.connected) return;
+      if (player.position > 3500) seekTo(0);
+      else sendTogetherCmd({ t: 'cmd', cmd: 'prev' });
+      vibrate(6);
+      return;
+    }
     const q = player.queue;
     if (!q.length) return;
     if (player.position > 3500) { seekTo(0); return; }
@@ -1897,6 +2461,7 @@
     playQueueAt(q, pi);
   }
   function cycleMode() {
+    if (together.role === 'guest') { toast('一起听时播放模式由房主控制'); return; }
     const order = [1, 2, 3, 0];
     const idx = order.indexOf(player.mode);
     player.mode = order[(idx < 0 ? 0 : idx + 1) % order.length];
@@ -1909,6 +2474,21 @@
     vibrate(6);
   }
   function seekTo(ms) {
+    if (together.role === 'guest') {
+      if (!together.connected) return;
+      const dur = player.duration || 0;
+      const pos = dur > 0 ? clamp(ms, 0, dur) : Math.max(0, ms);
+      const sec = pos / 1000;
+      if (together.state) {
+        together.state = Object.assign({}, together.state, { position: sec });
+        together.recvAt = Date.now();
+      }
+      player.position = pos;
+      sendTogetherCmd({ t: 'cmd', cmd: 'seek', pos: sec });
+      updatePlayerUI();
+      updateActiveLyric(pos);
+      return;
+    }
     if (!player.queue.length) return;
     const dur = player.duration || 0;
     const pos = dur > 0 ? clamp(ms, 0, dur) : Math.max(0, ms);
@@ -2010,7 +2590,7 @@
     if (track.source !== 'netease') {
       lyricsState.loading = false;
       lyricsState.loaded = true;
-      lyricsState.note = '本地歌曲暂无歌词';
+      lyricsState.note = track.source === 'remote' ? '一起听歌曲暂无歌词' : '本地歌曲暂无歌词';
       renderLyrics();
       updateLyricPreview();
       return;
@@ -2155,7 +2735,9 @@
   function showTrackInfo() {
     const t = currentTrack();
     if (!t) { toast('还没有正在播放的歌曲'); return; }
-    const info = '歌名：' + t.title + '\n歌手：' + t.artist + '\n专辑：' + (t.album || '未知专辑') + '\n来源：' + (t.source === 'local' ? '本地音乐' : '网易云音乐') + '\n音质：' + (QUALITY[state.settings.quality] || QUALITY.exhigh).label;
+    const srcLabel = t.source === 'local' ? '本地音乐' : t.source === 'remote' ? ('一起听' + (t.platform && t.platform !== 'remote' ? ' · ' + t.platform : '')) : '网易云音乐';
+    const qLabel = t.source === 'remote' ? '一起听 · 房主实时音频' : (QUALITY[state.settings.quality] || QUALITY.exhigh).label;
+    const info = '歌名：' + t.title + '\n歌手：' + t.artist + '\n专辑：' + (t.album || '未知专辑') + '\n来源：' + srcLabel + '\n音质：' + qLabel;
     openDialog({ title: '歌曲信息', message: info, confirmText: '复制信息', cancelText: '关闭' }).then((ok) => {
       if (ok === true) {
         if (copyText(t.title + ' - ' + t.artist + '\n' + (t.album || ''))) toast('已复制歌曲信息');
@@ -2323,11 +2905,12 @@
       if (act === 'open') openListSheet('local');
       else scanLocal({ thenOpen: true });
     });
+    $('#mineTogether').addEventListener('click', openTogetherSheet);
     $('#mineSettings').addEventListener('click', openSettings);
     $('#mineAbout').addEventListener('click', () => {
       openDialog({
         title: 'Fairy Music',
-        message: 'Android 1.1.0 · 以桌面端 v5.69 为模板\n\n玻璃风格 / 扁平风 · 唱片封面 · 同步歌词 · 底部频谱 · 专辑搜索 · 音效均衡器 · 睡眠定时\n在线曲库来自网易云公开接口，仅供个人学习与体验。',
+        message: 'Android 1.2.0 · 以桌面端 v5.70 为模板\n\n玻璃风格 / 扁平风 · 唱片封面 · 同步歌词 · 底部频谱 · 专辑搜索 · 音效均衡器 · 睡眠定时 · 一起听\n在线曲库来自网易云公开接口，仅供个人学习与体验。',
         confirmText: '好的', cancelText: null
       });
     });
@@ -2510,15 +3093,45 @@
       const b = e.target.closest('[data-more]');
       if (!b) return;
       const act = b.dataset.more;
-      if (act === 'fx') { hideSheet(); openFxSheet(); }
+      if (act === 'tg') { hideSheet(); openTogetherSheet(); }
+      else if (act === 'fx') { hideSheet(); openFxSheet(); }
       else if (act === 'sleep') { hideSheet(); openSleepSheet(); }
       else if (act === 'info') { hideSheet(); showTrackInfo(); }
+    });
+    $('#tgClose').addEventListener('click', hideSheet);
+    $('#tgBody').addEventListener('click', (e) => {
+      const unlock = e.target.closest('#tgUnlockBtn');
+      if (unlock) {
+        const a = ensureTogetherAudio();
+        const pr = a && a.play();
+        if (pr && pr.then) pr.then(() => { together.audioBlocked = false; updateTogetherLive(); }).catch(() => toast('无法播放声音，请检查媒体音量'));
+        else { together.audioBlocked = false; updateTogetherLive(); }
+        return;
+      }
+      if (e.target.closest('#tgLeaveBtn')) { leaveTogether(false); return; }
+      if (e.target.closest('#tgCancelBtn')) { leaveTogether(false); }
+    });
+    $('#tgBody').addEventListener('input', (e) => {
+      if (e.target.id !== 'tgCode') return;
+      const inp = e.target;
+      const clean = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+      if (inp.value !== clean) inp.value = clean;
+      const btn = $('#tgJoinBtn');
+      if (btn) btn.disabled = clean.length !== 6;
+      if (together.statusType === 'err' && together.role !== 'guest') setTogetherStatus('');
+    });
+    $('#tgBody').addEventListener('submit', (e) => {
+      if (e.target.id !== 'tgForm') return;
+      e.preventDefault();
+      const inp = $('#tgCode');
+      joinTogether(inp ? inp.value : '');
     });
     $('#sleepBody').addEventListener('click', (e) => {
       const b = e.target.closest('[data-sleep]');
       if (!b) return;
       setSleepOption(b.dataset.sleep);
     });
+    $('#setTogetherLink').addEventListener('click', () => { openTogetherSheet(); });
     $('#setFxLink').addEventListener('click', () => { openFxSheet(); });
     $('#setSleepLink').addEventListener('click', () => { openSleepSheet(); });
 
@@ -2739,13 +3352,14 @@
   }
 
   window.__app = {
-    state, player, homeData, searchState, searchCache, lyricsState, NF, albumState, albumCache, fxState, sleepState,
+    state, player, homeData, searchState, searchCache, lyricsState, NF, albumState, albumCache, fxState, sleepState, together,
     playQueueAt, togglePlay, nextAction, prevAction, cycleMode, seekTo,
     openNowPlaying, closeNowPlaying, setNpPage, switchView, runSearch,
     scanLocal, openListSheet, openSettings, renderMine, applyTheme,
     toggleLike, loadHome, toggleFavCurrent, toggleVolumePop, openPickSheet, openDialog, hideSheet, stopAndClear,
     setSearchType, setAlbumSort, openAlbum, fetchAlbumDetail, openFxSheet, openSleepSheet, openMoreSheet,
     setSleepOption, refreshFxState, renderFxSheetBody, showTrackInfo,
+    openTogetherSheet, joinTogether, leaveTogether, applyTogetherState, ensureTogetherIce,
     syncPlayerState, updatePlayerUI, refreshAll() { renderMine(); renderSearchHints(); applyTheme(); updatePlayerUI(); }
   };
 

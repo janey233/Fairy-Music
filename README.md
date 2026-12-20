@@ -117,11 +117,11 @@ docs/            文档与截图
 
 ## 安卓手机端
 
-以桌面端 v5.69 为模板的 Android 版位于 `android/`，安装包输出到 `dist/android/FairyMusic-Android-<版本>.apk`（约 0.7 MB，支持 Android 8.0 及以上）。手机端采用 Android WebView 承载界面，原生 Java 宿主提供网络请求、本地音乐扫描、MediaPlayer 播放、MediaSession 与后台通知。
+以桌面端 v5.70 为模板的 Android 版位于 `android/`，安装包输出到 `dist/android/FairyMusic-Android-<版本>.apk`（约 0.7 MB，支持 Android 8.0 及以上），并随 GitHub Release 提供下载。手机端采用 Android WebView 承载界面，原生 Java 宿主提供网络请求、本地音乐扫描、MediaPlayer 播放、MediaSession 与后台通知。
 
 - 已包含：玻璃风格 / 扁平风 × 深浅色、6 套主题色、拟物黑胶与唱针及圆角 / 圆形封面、首页每日推荐 / 心动电波 / 精选榜单 / 最近播放、单曲与专辑搜索（专辑排序、专辑详情）、我的歌与自建歌单、本地音乐、歌词高亮与翻译、底部频谱、迷你播放栏、播放队列、后台播放通知（含网易云封面与进度）与锁屏 / 耳机控制、系统音效均衡器与预设、睡眠定时、状态栏留白与返回键处理。
-- 当前仅接入网易云公开曲库与本地音乐；多平台账号登录、一起听、插件、桌面歌词、桌面悬浮组件、下载管理、超级性能模式等桌面端扩展功能尚未移植。
-- 构建：`pwsh -File .\android\build-apk.ps1 -VersionName 1.1.0 -VersionCode 2`（需要 JDK 与 Android build-tools / platform 35，详见 [android/README.md](android/README.md)）。
+- 手机端可输入电脑端 6 位房间码加入「一起听」作为听众，同步房主的歌曲、进度、歌词与实时音频；当前仅接入网易云公开曲库与本地音乐，多平台账号登录、插件、桌面歌词、桌面悬浮组件、下载管理、超级性能模式等桌面端扩展功能尚未移植。
+- 构建：`pwsh -File .\android\build-apk.ps1 -VersionName 1.2.0 -VersionCode 3`（需要 JDK 与 Android build-tools / platform 35，详见 [android/README.md](android/README.md)）。
 
 ## 本地开发
 

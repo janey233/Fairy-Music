@@ -32,6 +32,7 @@
   <link rel="stylesheet" href="v564.css">
   <link rel="stylesheet" href="v565.css">
   <link rel="stylesheet" href="v566.css">
+<link rel="stylesheet" href="v570.css">
 </head>
 <body>
   <!-- 手绘笔触滤镜：给图标加一点铅笔抖动的边缘 -->
@@ -279,7 +280,12 @@
               <button class="btn" id="dlClear" data-icon="trash">清除已完成</button>
             </div>
           </div>
-          <div id="dlList" class="dl-list"></div>
+          <div class="dl-tabs" id="dlTabs" role="tablist" aria-label="下载任务分类" data-dltab="active">
+            <span class="dl-tab-thumb" aria-hidden="true"></span>
+            <button type="button" class="dl-tab is-active" data-dltab="active" role="tab" aria-selected="true" aria-controls="dlList">正在下载<em class="dl-tab-count" id="dlActiveCount" hidden></em></button>
+            <button type="button" class="dl-tab" data-dltab="done" role="tab" aria-selected="false" aria-controls="dlList">已完成<em class="dl-tab-count" id="dlDoneCount" hidden></em></button>
+          </div>
+          <div id="dlList" class="dl-list" role="tabpanel"></div>
         </section>
 
         <!-- ---------- 已下载 ---------- -->
@@ -1105,7 +1111,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">更新内容</div>
-                      <div class="set-desc">v5.69：修复一起听跨网络无法连接的问题，新增 TURN 中继，不同网络输入房间码也能稳定连上并同步音频。</div>
+                      <div class="set-desc">v5.70：下载管理拆分为「正在下载 / 已完成」滑块分类；没有下载任务时侧栏不再显示数字。安卓端新增「一起听」。</div>
                     </div>
                   </div>
                   <div class="set-row about-repo-row">

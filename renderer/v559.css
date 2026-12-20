@@ -715,8 +715,8 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus[data-focus-l
   transform: none;
   pointer-events: auto;
 }
-#sidebar:not(.nav-editing):hover .nav-item .nav-badge,
-#sidebar:not(.nav-editing).side-open .nav-item .nav-badge {
+#sidebar:not(.nav-editing):hover .nav-item .nav-badge:not([hidden]),
+#sidebar:not(.nav-editing).side-open .nav-item .nav-badge:not([hidden]) {
   display: inline-flex !important;
 }
 #sidebar .nav-item .nav-badge[hidden] {

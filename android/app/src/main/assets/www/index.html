@@ -161,6 +161,11 @@
         <div><h2>更多</h2></div>
       </div>
       <div class="menu-card">
+        <button class="menu-row" id="mineTogether">
+          <span class="menu-ico" data-icon="cupPhone" data-size="19"></span>
+          <span class="menu-main"><b>一起听</b><small id="mineTogetherSub">输入电脑端房间码，同步听歌</small></span>
+          <span data-icon="chevronRight" data-size="18"></span>
+        </button>
         <button class="menu-row" id="mineSettings">
           <span class="menu-ico" data-icon="settings" data-size="19"></span>
           <span class="menu-main"><b>外观与播放设置</b><small>主题风格 · 深浅色 · 封面形态 · 音质</small></span>
@@ -168,7 +173,7 @@
         </button>
         <button class="menu-row" id="mineAbout">
           <span class="menu-ico" data-icon="info" data-size="19"></span>
-          <span class="menu-main"><b>关于 Fairy Music</b><small>Android 1.1.0 · 以桌面端 v5.69 为模板</small></span>
+          <span class="menu-main"><b>关于 Fairy Music</b><small>Android 1.2.0 · 以桌面端 v5.70 为模板</small></span>
           <span data-icon="chevronRight" data-size="18"></span>
         </button>
       </div>
@@ -370,6 +375,11 @@
         <span class="pill-on">已开启</span>
       </div>
       <div class="set-tools">
+        <button class="set-link" id="setTogetherLink">
+          <span class="menu-ico" data-icon="cupPhone" data-size="18"></span>
+          <span class="set-link-main"><b>一起听</b><small id="setTogetherSub">输入电脑端房间码，同步听歌</small></span>
+          <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
+        </button>
         <button class="set-link" id="setFxLink">
           <span class="menu-ico" data-icon="equalizer" data-size="18"></span>
           <span class="set-link-main"><b>音效均衡器</b><small id="setFxSub">未开启</small></span>
@@ -381,7 +391,7 @@
           <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
         </button>
       </div>
-      <div class="about-line">Fairy Music · Android 1.1.0 · 桌面端 v5.69 模板</div>
+      <div class="about-line">Fairy Music · Android 1.2.0 · 桌面端 v5.70 模板</div>
     </div>
   </section>
 
@@ -415,6 +425,18 @@
     <div class="sheet-body" id="sleepBody"></div>
   </section>
 
+  <!-- 一起听（加入电脑端房间） -->
+  <section class="sheet tg-sheet" id="sheetTogether" aria-hidden="true">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head">
+      <div class="sheet-head-main"><h2>一起听</h2><span id="tgSub">与电脑端同步听歌</span></div>
+      <button class="icon-btn soft" id="tgClose" aria-label="关闭" data-icon="close"></button>
+    </div>
+    <div class="sheet-body tg-body" id="tgBody"></div>
+  </section>
+
+  <audio id="tgAudio" playsinline></audio>
+
   <!-- 弹窗 -->
   <div class="dialog-wrap" id="dialog" aria-hidden="true">
     <div class="dialog-card">
@@ -430,6 +452,7 @@
 
   <div id="toast" class="toast" role="status"></div>
 </div>
+<script src="peerjs.min.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
