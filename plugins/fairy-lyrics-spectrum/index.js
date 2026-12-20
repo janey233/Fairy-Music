@@ -1,5 +1,6 @@
-/* v5.65 歌词频谱：支持三种形态（底部沉浸 / 封面内 / 播放条吸附）、透明度与高度调节
-   无背景、无边框；封面内形态在唱片型封面下自动禁用；兼容玻璃风格 / 扁平风 / 自制主题 */
+/* v5.67 歌词频谱：支持三种播放页形态（底部沉浸 / 封面内 / 播放条吸附）与收起界面安全区形态
+   透明度与高度全面可调；收起界面把频谱排进封面下方，角落沉浸贴窗口底部，不遮挡歌词
+   无背景、无边框、无泛光矩形；封面内形态在唱片型封面下自动禁用；兼容玻璃风格 / 扁平风 / 自制主题 */
 define({
   onEnable(api) {
     var host = this;
@@ -34,6 +35,7 @@ define({
       mode: normalizeMode(api.storage.get('mode', 'bottom')),
       opacity: clampNum(api.storage.get('opacity', 0.92), 0.15, 1, 0.92),
       height: clampNum(api.storage.get('height', 1), 0.5, 1.8, 1),
+      focus: api.storage.get('focus', true) !== false,
     };
 
     var MAX_BARS = 96;
@@ -125,7 +127,24 @@ define({
       return true;
     }
 
+    function artColVisible() {
+      var col = np.querySelector('.np-art-col');
+      if (!col) return null;
+      if (getComputedStyle(col).display === 'none') return null;
+      return col;
+    }
+    function inFocus() {
+      return !!(np.classList.contains('open') && np.classList.contains('np-focus'));
+    }
+    function focusShown() {
+      return inFocus() && cfg.focus;
+    }
     function seatFor(mode) {
+      if (mode === 'focus') {
+        /* 角落沉浸（封面收在左上、歌词居中）不挂封面下方，直接贴窗口底部安全区 */
+        if (np.dataset.focusLayout === 'corner') return np;
+        return artColVisible() || np;
+      }
       if (mode === 'cover') return document.getElementById('npArt') || np;
       if (mode === 'bar') return np.querySelector('.np-progress') || np;
       return np;
@@ -134,18 +153,31 @@ define({
     function applyLook() {
       box.style.setProperty('--spec-opacity', String(cfg.opacity));
       box.style.setProperty('--spec-scale', String(cfg.height));
+      /* 收起界面的频谱是配角：高度最多放大到 135%，避免中轴 / 舞台被挤出安全区 */
+      box.style.setProperty('--spec-focus-scale', String(Math.min(1.35, cfg.height)));
+    }
+
+    function syncPlacement(forceResize) {
+      var focus = focusShown();
+      if (focus) np.setAttribute('data-spec-focus', '1');
+      else np.removeAttribute('data-spec-focus');
+      var mode = focus ? 'focus' : cfg.mode;
+      var seat = seatFor(mode);
+      var changed = box.dataset.mode !== mode || box.parentNode !== seat;
+      if (box.dataset.mode !== mode) box.dataset.mode = mode;
+      if (seat && box.parentNode !== seat) seat.appendChild(box);
+      applyLook();
+      if (forceResize || changed) {
+        cssW = 0;
+        cssH = 0;
+        resize();
+      }
+      return changed;
     }
 
     function applyMode(silent) {
-      box.dataset.mode = cfg.mode;
-      var seat = seatFor(cfg.mode);
-      if (seat && box.parentNode !== seat) seat.appendChild(box);
-      applyLook();
-      if (!silent) {
-        cssW = 0; cssH = 0;
-        resize();
-        syncRun();
-      }
+      syncPlacement(true);
+      if (!silent) syncRun();
     }
 
     function setMode(mode, persist) {
@@ -178,7 +210,8 @@ define({
     function ensureGradients() {
       if (gradFill) return;
       var hot = mix(palette.accent, [255, 255, 255], 0.22);
-      var k = cfg.mode === 'cover' ? 0.82 : 1;
+      var viewMode = box.dataset.mode || cfg.mode;
+      var k = viewMode === 'cover' ? 0.82 : viewMode === 'focus' ? 0.9 : 1;
       /* 柱体从底向上淡出：底部最亮、顶部融进背景，看不见盒子的边界 */
       gradFill = ctx.createLinearGradient(0, 0, 0, cssH);
       if (palette.glass) {
@@ -206,7 +239,8 @@ define({
     }
 
     function isActive() {
-      if (!(np.classList.contains('open') && !np.classList.contains('np-focus') && !document.hidden && box.isConnected)) return false;
+      if (!(np.classList.contains('open') && !document.hidden && box.isConnected)) return false;
+      if (np.classList.contains('np-focus')) return !!(cfg.focus && box.dataset.mode === 'focus');
       if (cfg.mode === 'cover' && !coverAllowed()) return false;
       return true;
     }
@@ -260,15 +294,24 @@ define({
 
     function draw(now) {
       if (!resize()) return;
-      barCount = (cfg.mode === 'cover' || cssW < 420) ? 56 : MAX_BARS;
+      var viewMode = box.dataset.mode || cfg.mode;
+      var focusWide = viewMode === 'focus' && cssW >= 700;
+      var cap = viewMode === 'cover' ? 56 : viewMode === 'focus' ? (focusWide ? MAX_BARS : 48) : MAX_BARS;
+      var minBars = viewMode === 'focus' ? (focusWide ? 64 : 16) : 24;
+      var fitBars = Math.floor(cssW / (viewMode === 'focus' ? (focusWide ? 7.8 : 4.4) : 3.4));
+      barCount = Math.max(minBars, Math.min(cap, fitBars));
       computeTargets(now);
       ensureGradients();
       var w = cssW, h = cssH;
       ctx.clearRect(0, 0, w, h);
-      var gap = barCount > 72 ? (w > 920 ? 2.6 : 2) : 1.7;
-      var bw = Math.max(1.4, (w - gap * (barCount - 1)) / barCount);
+      var gap = barCount > 72
+        ? (w > 920 ? 2.6 : 2)
+        : viewMode === 'focus'
+          ? Math.max(1.4, Math.min(2.4, (w / barCount) * 0.32))
+          : 1.7;
+      var bw = Math.max(1.2, (w - gap * (barCount - 1)) / barCount);
       var radius = Math.min(bw * 0.46, 3.4);
-      var maxH = h * (cfg.mode === 'cover' ? 0.78 : cfg.mode === 'bar' ? 0.92 : 0.88);
+      var maxH = h * (viewMode === 'cover' ? 0.78 : viewMode === 'bar' ? 0.92 : viewMode === 'focus' ? 0.88 : 0.88);
       var minH = 1.6;
       var rise = playing ? 0.4 : 0.13;
       var fall = playing ? 0.14 : 0.09;
@@ -312,9 +355,10 @@ define({
       ctx.globalAlpha = 1;
 
       if (gradLine) {
+        var lineH = viewMode === 'focus' ? 1 : 1.5;
         ctx.fillStyle = gradLine;
-        ctx.globalAlpha = playing ? 0.9 : 0.5;
-        ctx.fillRect(0, h - 1.5, w, 1.5);
+        ctx.globalAlpha = playing ? (viewMode === 'focus' ? 0.55 : 0.9) : 0.5;
+        ctx.fillRect(0, h - lineH, w, lineH);
         ctx.globalAlpha = 1;
       }
     }
@@ -354,7 +398,7 @@ define({
       }
     }
 
-    /* ---------- 设置面板：形态切换 / 透明度 / 高度 ---------- */
+    /* ---------- 设置面板：形态切换 / 收起界面 / 透明度 / 高度 ---------- */
     function buildPanel(body) {
       body.innerHTML =
         '<div class="fp-spec-panel">' +
@@ -364,11 +408,13 @@ define({
             '<button class="fp-spec-mode" type="button" data-spec-mode="bar">播放条</button>' +
           '</div>' +
           '<div class="fp-spec-hint"></div>' +
+          '<label class="fp-spec-switch-row"><span>收起界面频谱</span><span class="fp-spec-switch"><input type="checkbox" data-spec-focus aria-label="在收起后的歌词界面显示频谱"><i aria-hidden="true"></i></span></label>' +
           '<label class="fp-spec-row"><span>透明度</span><input class="fp-spec-range" type="range" data-spec-op min="15" max="100" step="5"><em data-spec-opv></em></label>' +
           '<label class="fp-spec-row"><span>高度</span><input class="fp-spec-range" type="range" data-spec-ht min="50" max="180" step="5"><em data-spec-htv></em></label>' +
         '</div>';
       var modeBtns = Array.prototype.slice.call(body.querySelectorAll('[data-spec-mode]'));
       var hint = body.querySelector('.fp-spec-hint');
+      var focusChk = body.querySelector('[data-spec-focus]');
       var opRange = body.querySelector('[data-spec-op]');
       var opVal = body.querySelector('[data-spec-opv]');
       var htRange = body.querySelector('[data-spec-ht]');
@@ -384,19 +430,23 @@ define({
           btn.disabled = dis;
           btn.title = dis ? '唱片型封面不支持封面内频谱' : '';
         });
+        focusChk.checked = !!cfg.focus;
         var op = Math.round(cfg.opacity * 100);
         var ht = Math.round(cfg.height * 100);
         opRange.value = String(op);
         opVal.textContent = op + '%';
         htRange.value = String(ht);
         htVal.textContent = ht + '%';
-        hint.textContent = !allowCover
+        var baseHint = !allowCover
           ? '当前唱片型封面不支持封面内频谱，切换为其他封面形状后可用。'
           : cfg.mode === 'cover'
             ? '频谱叠在封面底部，唱片型封面不可用。'
             : cfg.mode === 'bar'
               ? '频谱吸附在播放页歌曲进度条上方。'
               : '频谱铺满播放页窗口底部，无背景无边框。';
+        hint.textContent = baseHint + (cfg.focus
+          ? ' 收起界面时自动排在封面下方或窗口底部安全区，不遮挡歌词。'
+          : ' 收起界面时隐藏频谱。');
       }
       modeBtns.forEach(function (btn) {
         btn.addEventListener('click', function () {
@@ -404,6 +454,12 @@ define({
           setMode(btn.dataset.specMode, true);
           paint();
         });
+      });
+      focusChk.addEventListener('change', function () {
+        cfg.focus = !!focusChk.checked;
+        api.storage.set('focus', cfg.focus);
+        applyMode(false);
+        paint();
       });
       opRange.addEventListener('input', function () {
         cfg.opacity = clampNum(Number(opRange.value) / 100, 0.15, 1, 0.92);
@@ -424,8 +480,11 @@ define({
 
     var offPanel = api.panel({ title: '频谱设置', render: buildPanel });
 
-    var npObs = new MutationObserver(function () { syncRun(); });
-    npObs.observe(np, { attributes: true, attributeFilter: ['class'] });
+    var npObs = new MutationObserver(function () {
+      syncPlacement(false);
+      syncRun();
+    });
+    npObs.observe(np, { attributes: true, attributeFilter: ['class', 'data-focus-layout'] });
     /* 播放页 --np-c1-rgb 等取色变量会写在行内 style 上；首次取色晚于插件挂载时补一次刷新 */
     var npStyleObs = new MutationObserver(function () { refreshPalette(); });
     npStyleObs.observe(np, { attributes: true, attributeFilter: ['style'] });
@@ -433,6 +492,7 @@ define({
     var themeObs = new MutationObserver(function () {
       if (cfg.mode === 'cover' && !coverAllowed()) setMode('bottom', true);
       refreshPalette();
+      syncPlacement(false);
       if (panelSync) { try { panelSync(); } catch (err) { /* ignore */ } }
       syncRun();
     });
@@ -444,15 +504,14 @@ define({
     var ro = null;
     if (window.ResizeObserver) {
       ro = new ResizeObserver(function () {
-        if (resize()) refreshPalette();
-        if (panelSync) { try { panelSync(); } catch (err) { /* ignore */ } }
+        resize();
         syncRun();
       });
       ro.observe(box);
       var artCol = document.querySelector('#nowplaying .np-art-col');
       if (artCol) ro.observe(artCol);
     }
-    function onWinResize() { resize(); syncRun(); }
+    function onWinResize() { syncPlacement(false); resize(); syncRun(); }
     window.addEventListener('resize', onWinResize);
     function onVis() { syncRun(); }
     document.addEventListener('visibilitychange', onVis);
@@ -466,6 +525,7 @@ define({
     var offTheme = api.theme.onChange(function () {
       if (cfg.mode === 'cover' && !coverAllowed()) setMode('bottom', true);
       refreshPalette();
+      syncPlacement(false);
       if (panelSync) { try { panelSync(); } catch (err) { /* ignore */ } }
       syncRun();
     });
@@ -490,6 +550,7 @@ define({
       try { if (ro) ro.disconnect(); } catch (e6) { /* ignore */ }
       window.removeEventListener('resize', onWinResize);
       document.removeEventListener('visibilitychange', onVis);
+      try { np.removeAttribute('data-spec-focus'); } catch (e6b) { /* ignore */ }
       try { probe.remove(); } catch (e7) { /* ignore */ }
       try { box.remove(); } catch (e8) { /* ignore */ }
     };

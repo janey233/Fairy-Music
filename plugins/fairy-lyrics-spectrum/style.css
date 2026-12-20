@@ -1,4 +1,4 @@
-/* v5.65 歌词频谱插件样式：三种形态 + 设置面板；无背景、无边框、不拦截鼠标 */
+/* v5.67 歌词频谱插件样式：三种播放页形态 + 收起界面安全区形态 + 设置面板；无背景、无边框、不拦截鼠标 */
 #nowplaying .np-spec {
   position: absolute;
   pointer-events: none;
@@ -47,17 +47,88 @@
   height: 100%;
 }
 
-/* 仅播放页展开且未收起时显示；暂停 / 空曲由 JS 绘制底部细浪 */
+/* 形态四：收起界面安全区 —— 插进封面列的正常文档流（封面 / 投影下方），不会盖住歌词 */
+#nowplaying .np-art-col > .np-spec[data-mode="focus"] {
+  position: relative;
+  left: auto;
+  right: auto;
+  top: auto;
+  bottom: auto;
+  width: 86%;
+  height: calc(clamp(24px, 3.4vh, 42px) * var(--spec-focus-scale, 1));
+  margin-top: clamp(4px, 1.2vh, 10px);
+  flex: none;
+  z-index: 1;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%);
+  transition: opacity 0.34s ease, visibility 0.34s ease, width 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 角落沉浸（封面收左上、歌词居中）：频谱贴窗口底部，不占用中间的歌词区 */
+#nowplaying.np.open.np-focus[data-focus-layout="corner"] > .np-spec[data-mode="focus"] {
+  position: absolute;
+  left: 5vw;
+  right: 5vw;
+  top: auto;
+  bottom: clamp(20px, 3.8vh, 38px);
+  width: auto;
+  height: calc(clamp(24px, 3.4vh, 42px) * var(--spec-focus-scale, 1));
+  margin: 0;
+  transform: none;
+  z-index: 2;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 9%, #000 91%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 9%, #000 91%, transparent 100%);
+}
+
+/* 全屏背景封面（不渲染封面列）时：落在歌词区底部预留留白中，仍不遮挡歌词 */
+html[data-cover-shape="bg"] #nowplaying.np.open.np-focus > .np-spec[data-mode="focus"] {
+  position: absolute;
+  left: 50%;
+  right: auto;
+  bottom: clamp(26px, 5vh, 44px);
+  width: min(560px, 72vw);
+  height: calc(clamp(24px, 3.4vh, 42px) * var(--spec-focus-scale, 1));
+  margin: 0;
+  transform: translateX(-50%);
+  z-index: 2;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%);
+}
+
+/* 仅播放页展开且未收起时显示播放页形态；收起界面只显示安全区形态 */
 #nowplaying.np.open:not(.np-focus) .np-spec {
   visibility: visible;
   opacity: var(--spec-opacity, 0.92);
 }
-#nowplaying.np-focus .np-spec {
+#nowplaying.np.open.np-focus .np-spec {
   opacity: 0 !important;
   visibility: hidden !important;
+  pointer-events: none;
+}
+#nowplaying.np.open.np-focus .np-spec[data-mode="focus"] {
+  opacity: var(--spec-opacity, 0.92) !important;
+  visibility: visible !important;
 }
 
-/* 唱片型封面 / 全屏背景封面没有可叠的方块封面，强制隐藏封面内形态 */
+/* 收起界面带频谱时的排版安全余量：给封面下的频谱留出空间，歌词区按比例让位不溢出 */
+#nowplaying.np.open.np-focus[data-spec-focus="1"][data-focus-layout="axis"] .np-layout {
+  gap: clamp(10px, 2vh, 22px);
+}
+#nowplaying.np.open.np-focus[data-spec-focus="1"][data-focus-layout="axis"] .np-right {
+  height: clamp(132px, 22vh, 230px) !important;
+}
+#nowplaying.np.open.np-focus[data-spec-focus="1"][data-focus-layout="stage"] .np-layout {
+  gap: clamp(8px, 1.4vh, 16px);
+  padding-bottom: 104px;
+}
+#nowplaying.np.open.np-focus[data-spec-focus="1"][data-focus-layout="stage"] .np-lyrics {
+  height: min(39vh, 380px) !important;
+}
+html[data-cover-shape="bg"] #nowplaying.np.open.np-focus[data-spec-focus="1"] .np-layout {
+  padding-bottom: clamp(122px, 16vh, 152px);
+}
+
+/* 唱片型封面 / 全屏背景封面没有可叠的方块封面，强制隐藏播放页的封面内形态 */
 html[data-cover-shape="vinyl"] #nowplaying .np-spec[data-mode="cover"],
 html[data-cover-shape="bg"] #nowplaying .np-spec[data-mode="cover"],
 html[data-fairy-theme-kind] #nowplaying .np-spec[data-mode="cover"][data-cover-off="1"] {
@@ -125,6 +196,65 @@ html[data-fairy-theme-kind] #nowplaying .np-spec[data-mode="cover"][data-cover-o
   line-height: 1.5;
   color: var(--text-2, rgba(255, 255, 255, 0.58));
 }
+.fp-spec-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--text, #fff);
+  cursor: pointer;
+  user-select: none;
+}
+.fp-spec-switch {
+  position: relative;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 22px;
+  display: inline-block;
+}
+.fp-spec-switch > input {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.fp-spec-switch > i {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text, #fff) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text, #fff) 22%, transparent);
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+.fp-spec-switch > i::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text, #fff) 78%, transparent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease;
+}
+.fp-spec-switch > input:checked + i {
+  background: color-mix(in srgb, var(--accent, #fa2d48) 72%, transparent);
+  border-color: color-mix(in srgb, var(--accent, #fa2d48) 86%, transparent);
+}
+.fp-spec-switch > input:checked + i::after {
+  transform: translateX(16px);
+  background: #fff;
+}
+.fp-spec-switch > input:focus-visible + i {
+  outline: 2px solid color-mix(in srgb, var(--accent, #fa2d48) 65%, transparent);
+  outline-offset: 2px;
+}
 .fp-spec-row {
   display: flex;
   align-items: center;
@@ -171,6 +301,15 @@ html[data-fairy-theme-kind="poweramp"] .fp-spec-hint,
 html[data-fairy-theme-kind="poweramp"] .fp-spec-row > span,
 html[data-fairy-theme-kind="poweramp"] .fp-spec-row > em { color: var(--pa-text2, rgba(255, 255, 255, 0.68)); }
 html[data-fairy-theme-kind="poweramp"] .fp-spec-row { color: var(--pa-text, #fff); }
+html[data-fairy-theme-kind="poweramp"] .fp-spec-switch-row { color: var(--pa-text, #fff); }
+html[data-fairy-theme-kind="poweramp"] .fp-spec-switch > i {
+  background: color-mix(in srgb, var(--pa-text, #fff) 12%, transparent);
+  border-color: var(--pa-border, rgba(255, 255, 255, 0.2));
+}
+html[data-fairy-theme-kind="poweramp"] .fp-spec-switch > input:checked + i {
+  background: color-mix(in srgb, var(--pa-accent, #e8b061) 78%, transparent);
+  border-color: var(--pa-accent, #e8b061);
+}
 
 @media (max-width: 520px) {
   .fp-spec-mode { font-size: 11.5px; height: 32px; }
