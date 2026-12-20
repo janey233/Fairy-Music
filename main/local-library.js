@@ -168,9 +168,10 @@ function readDsdHeader(filePath) {
 }
 
 class LocalLibrary {
-  constructor({ userData, coversDir, onChange }) {
+  constructor({ userData, coversDir, onChange, governor }) {
     this.userData = userData;
     this.coversDir = coversDir;
+    this.governor = governor || null;
     this.lyricsDir = path.join(userData, 'local-lyrics');
     this.file = path.join(userData, 'local-library.json');
     this.onChange = typeof onChange === 'function' ? onChange : () => {};
@@ -748,31 +749,45 @@ class LocalLibrary {
     }
     const oldByPath = new Map(this.data.tracks.map((t) => [String(t.filePath).toLowerCase(), t]));
     const seenIds = new Set();
-    const next = [];
+    const results = new Array(files.length);
     let reused = 0;
     let parsed = 0;
-    for (let i = 0; i < files.length; i++) {
-      const fp = files[i];
-      let st = null;
-      try { st = await fsp.stat(fp); } catch { continue; }
-      const old = oldByPath.get(fp.toLowerCase());
-      let track;
-      if (old && old.metaVersion === TRACK_META_VERSION && old.size === st.size && Math.abs(Number(old.mtimeMs) - st.mtimeMs) < 2 && fs.existsSync(old.filePath)) {
-        track = old;
-        reused++;
-      } else {
-        try {
-          track = await this.buildTrack(fp, st, old);
-          parsed++;
-        } catch { track = null; }
+    let doneCount = 0;
+    let cursor = 0;
+    // v5.61：扫描读取标签的并发跟随资源调度器（从容时最多 4 路，偏忙时降到 1 路，避免主线程长时间打满）
+    const scanLimit = Math.max(1, Math.min(4, this.governor ? this.governor.limit('metadata') || 1 : 2));
+    const scanWorker = async () => {
+      while (true) {
+        const i = cursor++;
+        if (i >= files.length) return;
+        const fp = files[i];
+        let st = null;
+        try { st = await fsp.stat(fp); } catch { continue; }
+        const old = oldByPath.get(fp.toLowerCase());
+        let track = null;
+        if (old && old.metaVersion === TRACK_META_VERSION && old.size === st.size && Math.abs(Number(old.mtimeMs) - st.mtimeMs) < 2 && fs.existsSync(old.filePath)) {
+          track = old;
+          reused++;
+        } else {
+          try {
+            track = await this.buildTrack(fp, st, old);
+            parsed++;
+          } catch { track = null; }
+        }
+        results[i] = track || null;
+        doneCount++;
+        if (doneCount % 2 === 0 || doneCount === files.length) {
+          setProg({ phase: 'parse', done: doneCount, total: files.length, current: path.basename(fp) });
+          await new Promise((r) => setImmediate(r));
+        }
       }
+    };
+    await Promise.all(Array.from({ length: Math.min(scanLimit, files.length || 1) }, scanWorker));
+    const next = [];
+    for (const track of results) {
       if (track && !seenIds.has(track.uid)) {
         seenIds.add(track.uid);
         next.push(track);
-      }
-      if (i % 2 === 0 || i === files.length - 1) {
-        setProg({ phase: 'parse', done: i + 1, total: files.length, current: path.basename(fp) });
-        await new Promise((r) => setImmediate(r));
       }
     }
     // 清理已被移除文件的缓存（封面 / 歌词）
@@ -835,8 +850,27 @@ class LocalLibrary {
     return { queued: list.length, total: this._matchTotal };
   }
 
+  _matchLimit() {
+    if (!this.governor) return MATCH_CONCURRENCY;
+    const lim = Number(this.governor.limit('match'));
+    if (!Number.isFinite(lim)) return MATCH_CONCURRENCY;
+    return Math.max(0, Math.min(MATCH_CONCURRENCY, lim));
+  }
+
+  /** v5.61：资源等级恢复后由主进程唤醒排队的封面 / 歌词匹配 */
+  kickMatch() {
+    if (this._matching) this._pumpMatch();
+  }
+
+  /** v5.61：内存偏忙时释放文件夹封面查找缓存 */
+  trimCaches() {
+    try { if (this._folderCoverCache) this._folderCoverCache.clear(); } catch { /* ignore */ }
+  }
+
   _pumpMatch() {
-    while (this._active < MATCH_CONCURRENCY && this._queue.length) {
+    const matchLimit = this._matchLimit();
+    if (matchLimit <= 0) return;
+    while (this._active < matchLimit && this._queue.length) {
       const uid = this._queue.shift();
       if (!uid || this._inFlight.has(uid)) continue;
       this._active++;

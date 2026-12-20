@@ -73,6 +73,17 @@
   let bgReleasedPlatforms = [];
   let bgPendingAccountUpdate = false;
   let trayStateTimer = 0;
+  /* v5.61：智能资源调度状态（由主进程按 CPU / 内存压力推送） */
+  let resourceState = {
+    enabled: true, level: 0, levelName: '从容', cpu: 0, memoryMB: 0,
+    limits: { metadata: 2, match: 2, network: 2, prefetch: true },
+    threads: { v8: 0, uv: 0, raster: 0 }, actions: 0,
+  };
+  let lastResourcePressureAt = 0;
+  let resourceCleanupCount = 0;
+  function prefetchBlocked() {
+    return (bgState.active && bgState.lowMemory) || (resourceState.enabled && resourceState.level >= 2);
+  }
 
   /* ------------------------------------------------------------------ 状态 */
   const state = {
@@ -2075,7 +2086,7 @@
     }
   }
   function renderHomeBody() {
-    if (bgState.active && bgState.lowMemory) return;
+    if (prefetchBlocked()) return;
     const box = $('#homeBody');
     if (!box) return;
     const logged = loggedPlatforms();
@@ -2115,7 +2126,7 @@
     refreshAllRowStates();
   }
   function renderHomeView() {
-    if (bgState.active && bgState.lowMemory) return;
+    if (prefetchBlocked()) return;
     renderHomeHead();
     renderHomeSync();
     renderHomeBody();
@@ -2592,7 +2603,7 @@
   }
 
   function renderSearchBody() {
-    if (bgState.active && bgState.lowMemory) return;
+    if (prefetchBlocked()) return;
     const body = $('#searchBody');
     const kw = state.keyword.trim();
     if (!kw) {
@@ -5813,7 +5824,7 @@
   }
 
   function renderQueuePanel(scrollTarget) {
-    if (bgState.active && bgState.lowMemory) return;
+    if (prefetchBlocked()) return;
     const count = state.queue.length ? `${state.queue.length} 首` : '';
     const c1 = $('#qpCount');
     if (c1) c1.textContent = count;
@@ -6615,7 +6626,7 @@
   }
 
   function renderDownloads() {
-    if (bgState.active && bgState.lowMemory) return;
+    if (prefetchBlocked()) return;
     const list = $('#dlList');
     if (!list) return;
     state.dlSignature = tasksSignature(state.tasks);
@@ -6690,7 +6701,7 @@
   }
 
   function renderLibrary() {
-    if (bgState.active && bgState.lowMemory) return;
+    if (prefetchBlocked()) return;
     const box = $('#libList');
     const songs = state.library.map((e) => e.song);
     rememberSongs(songs);
@@ -6921,7 +6932,7 @@
     if (add) add.disabled = !!L.scanning;
   }
   function renderLocal() {
-    if (bgState.active && bgState.lowMemory) return;
+    if (prefetchBlocked()) return;
     const box = $('#localList');
     if (!box) return;
     const L = state.local;
@@ -7446,7 +7457,7 @@
   }
 
   function renderFavorites() {
-    if (bgState.active && bgState.lowMemory) return;
+    if (prefetchBlocked()) return;
     const head = $('#favIndexHead');
     const index = $('#favIndex');
     const detail = $('#favDetail');
@@ -7466,7 +7477,7 @@
   }
 
   function renderFavoritesIndex() {
-    if (bgState.active && bgState.lowMemory) return;
+    if (prefetchBlocked()) return;
     const box = $('#favIndex');
     if (!box) return;
     const cards = localPlaylistCards();
@@ -7516,7 +7527,7 @@
   }
 
   function renderFavoritesDetailFav() {
-    if (bgState.active && bgState.lowMemory) return;
+    if (prefetchBlocked()) return;
     const box = $('#favList');
     const songs = state.favorites || [];
     rememberSongs(songs);
@@ -7552,7 +7563,7 @@
   }
 
   function renderFavoritesDetailCustom() {
-    if (bgState.active && bgState.lowMemory) return;
+    if (prefetchBlocked()) return;
     const lp = localPlayObj(state.favDetailId);
     if (!lp) {
       state.favDetailId = '';
@@ -7625,7 +7636,7 @@
     return historyFilteredEntries().slice(0, lim).map((e) => e.song);
   }
   function renderHistory() {
-    if (bgState.active && bgState.lowMemory) return;
+    if (prefetchBlocked()) return;
     const box = $('#histList');
     const sub = $('#histSub');
     const all = historyEntries();
@@ -7880,7 +7891,7 @@
     });
   }
   function renderStats() {
-    if (bgState.active && bgState.lowMemory) return;
+    if (prefetchBlocked()) return;
     const box = $('#statsBody');
     if (!box) return;
     renderStatsRangeButtons();
@@ -8515,6 +8526,7 @@
     const wInput = $('#setWidgetOpacityInput');
     if (wInput && document.activeElement !== wInput) wInput.value = String(wOp);
     renderWidgetSizeSetting();
+    setSwitch('#setSmartResource', s.smartResource !== false, '#setSmartResourceState', '已开启', '已关闭');
     setSwitch('#setSuperPerf', s.superPerf === true, '#setSuperPerfState', '已开启', '已关闭');
     syncWidgetBarButton();
     const box = $('#setBgPlatforms');
@@ -8705,31 +8717,83 @@
     col.addEventListener('pointerleave', () => np.classList.remove('corner-cover-hover'));
   }
 
-  /* v5.59.1：左侧栏默认只显示图标；鼠标移入展开，移开立即收起（不会被点击后的焦点锁住） */
+  /* v5.59.1：左侧栏默认只显示图标；鼠标移入展开，移开收起。
+     v5.61：用「展开区域 + 缓冲带」的指针阈值代替直接 pointerleave —— 展开动画期间指针即使在旧边界之外也不会收起，
+     越过展开后的右边界 12px 并停留 150ms 才收起，彻底消除边界反复进出导致的抽搐。 */
   function wireSidebarExpand() {
     const sb = $('#sidebar');
     if (!sb || sb.dataset.expandWired === '1') return;
     sb.dataset.expandWired = '1';
-    const open = () => sb.classList.add('side-open');
-    const close = () => {
-      sb.classList.remove('side-open');
-      if (sb.classList.contains('nav-editing')) return;
-      const a = document.activeElement;
-      if (a && a !== sb && sb.contains(a) && typeof a.blur === 'function') {
-        try { a.blur(); } catch { /* ignore */ }
-      }
+    let openTimer = 0;
+    let closeTimer = 0;
+    let lastX = -1;
+    let lastY = -1;
+    const SIDE_W = 238;
+    const bufferPx = 14;
+    const openNow = () => {
+      clearTimeout(openTimer);
+      openTimer = 0;
+      clearTimeout(closeTimer);
+      closeTimer = 0;
+      sb.classList.add('side-open');
     };
-    sb.addEventListener('pointerenter', open);
-    sb.addEventListener('pointerleave', close);
+    const scheduleOpen = () => {
+      if (sb.classList.contains('side-open')) return;
+      clearTimeout(closeTimer);
+      closeTimer = 0;
+      if (openTimer) return;
+      openTimer = setTimeout(() => {
+        openTimer = 0;
+        if (sb.matches(':hover') || sb.matches(':focus-within') || (lastX >= 0 && lastX <= 92 && lastY >= 0 && lastY <= window.innerHeight)) openNow();
+      }, 70);
+    };
+    const closeEdgeX = () => {
+      const r = sb.getBoundingClientRect();
+      return Math.max(r.left + SIDE_W, 12 + SIDE_W) + bufferPx;
+    };
+    const scheduleClose = (delay = 150) => {
+      clearTimeout(openTimer);
+      openTimer = 0;
+      if (closeTimer || !sb.classList.contains('side-open') || sb.classList.contains('nav-editing')) return;
+      closeTimer = setTimeout(() => {
+        closeTimer = 0;
+        if (sb.classList.contains('nav-editing')) return;
+        if (sb.matches(':hover') && lastX >= 0 && lastX <= closeEdgeX()) return;
+        if (lastX >= 0 && lastX <= closeEdgeX() && lastY >= 0 && lastY <= window.innerHeight) return;
+        sb.classList.remove('side-open');
+        const a = document.activeElement;
+        if (a && a !== sb && sb.contains(a) && typeof a.blur === 'function') {
+          try { a.blur(); } catch { /* ignore */ }
+        }
+      }, delay);
+    };
+    sb.addEventListener('pointerenter', scheduleOpen);
+    sb.addEventListener('pointermove', (e) => {
+      lastX = e.clientX;
+      lastY = e.clientY;
+      if (closeTimer) { clearTimeout(closeTimer); closeTimer = 0; }
+    });
+    document.addEventListener('pointermove', (e) => {
+      lastX = e.clientX;
+      lastY = e.clientY;
+      if (!sb.classList.contains('side-open') || sb.classList.contains('nav-editing')) return;
+      if (e.clientX > closeEdgeX()) scheduleClose(150);
+      else if (closeTimer) { clearTimeout(closeTimer); closeTimer = 0; }
+    }, { passive: true });
+    document.documentElement.addEventListener('pointerleave', () => { if (sb.classList.contains('side-open')) scheduleClose(120); });
     sb.addEventListener('focusin', (e) => {
       const t = e.target;
-      if (t && t.matches && t.matches(':focus-visible')) open();
+      if (t && t.matches && t.matches(':focus-visible')) openNow();
     });
     sb.addEventListener('focusout', () => {
       setTimeout(() => {
         if (sb.matches(':hover') || sb.classList.contains('nav-editing')) return;
         const a = document.activeElement;
-        if (!a || !sb.contains(a) || !(a.matches && a.matches(':focus-visible'))) sb.classList.remove('side-open');
+        if (!a || !sb.contains(a) || !(a.matches && a.matches(':focus-visible'))) {
+          clearTimeout(openTimer);
+          openTimer = 0;
+          sb.classList.remove('side-open');
+        }
       }, 0);
     });
   }
@@ -8757,6 +8821,7 @@
       if (!r || !r.ok) return;
       const cpu = Number(r.cpu) || 0;
       el.textContent = `内存 ${r.memoryMB || 0} MB（界面 ${r.rendererMB || 0} MB） · CPU ${cpu.toFixed(1)}%${r.superPerfBoot ? ' · 硬件加速已关闭' : ''}`;
+      if (r.resource) applyResourceState(r.resource);
       const want = state.settings.superPerf === true;
       if (btn) btn.hidden = (!!r.superPerfBoot === want);
     } catch { /* ignore */ }
@@ -8779,6 +8844,15 @@
     try { await persistSettings({ superPerf: want }); } catch { /* ignore */ }
     refreshPerfMetrics();
     toast(want ? '已开启超级性能模式：界面特效与预取已停用，重启软件可进一步关闭硬件加速' : '已关闭超级性能模式', 'ok', null, 2800);
+  }
+  async function toggleSmartResource(on) {
+    const want = !!on;
+    state.settings.smartResource = want;
+    applyResourceState({ ...resourceState, enabled: want, level: want ? resourceState.level : 0, levelName: want ? resourceState.levelName : '已关闭' });
+    try { await persistSettings({ smartResource: want }); } catch { /* ignore */ }
+    try { const r = await api.resource.get(); if (r && r.ok && r.status) applyResourceState(r.status); } catch { /* ignore */ }
+    refreshPerfMetrics();
+    toast(want ? '已开启智能资源调度：自动调节后台并发与线程预算，内存偏高时释放缓存' : '已关闭智能资源调度：使用默认线程池与后台并发', 'ok', null, 2600);
   }
 
   async function toggleBackgroundOption(key, on) {
@@ -9886,6 +9960,76 @@
     root.classList.remove('bg-lowmem', 'bg-hidden');
     bgState = { active: false, lowMemory: false, hidden: false };
     if (wasLow) restoreAfterBackground();
+  }
+
+  /* v5.61：智能资源调度 —— 把主进程的 CPU / 内存判断同步到界面与缓存策略 */
+  function applyResourceState(st) {
+    if (!st || typeof st !== 'object') return;
+    resourceState = {
+      ...resourceState,
+      ...st,
+      limits: { ...(resourceState.limits || {}), ...(st.limits || {}) },
+      threads: { ...(resourceState.threads || {}), ...(st.threads || {}) },
+    };
+    const root = document.documentElement;
+    if (!resourceState.enabled) root.removeAttribute('data-resource');
+    else root.dataset.resource = ['calm', 'balanced', 'strained', 'critical'][Number(resourceState.level) || 0] || 'calm';
+    const sw = $('#setSmartResource');
+    if (sw) { sw.classList.toggle('on', !!resourceState.enabled); sw.setAttribute('aria-checked', String(!!resourceState.enabled)); }
+    const swSt = $('#setSmartResourceState');
+    if (swSt) swSt.textContent = resourceState.enabled ? '已开启' : '已关闭';
+    const lvl = $('#perfLevel');
+    if (lvl) {
+      const level = Number(resourceState.level) || 0;
+      lvl.dataset.level = resourceState.enabled ? String(level) : 'off';
+      lvl.textContent = resourceState.enabled ? (resourceState.levelName || ['从容', '均衡', '承压', '紧张'][level] || '从容') : '已关闭';
+    }
+    const sch = $('#perfSchedule');
+    if (sch) {
+      if (!resourceState.enabled) {
+        sch.textContent = '调度已关闭 · 使用默认线程池与后台并发';
+      } else {
+        const lim = resourceState.limits || {};
+        const th = resourceState.threads || {};
+        sch.textContent = `调度 ${resourceState.levelName || '从容'} · 并发：扫描 ${lim.metadata ?? '-'} / 匹配 ${lim.match ?? '-'} / 网络 ${lim.network ?? '-'} · 线程：V8 ${th.v8 || '-'} / IO ${th.uv || '-'} / 光栅 ${th.raster || '-'} · 已释放 ${resourceState.actions || 0} 次`;
+      }
+    }
+  }
+
+  function releaseRenderMemoryForPressure(p) {
+    const now = Date.now();
+    if (now - lastResourcePressureAt < 15000) return;
+    lastResourcePressureAt = now;
+    try {
+      if (state.cache && state.cache.clear) state.cache.clear();
+      if (state.extCache && state.extCache.clear) state.extCache.clear();
+      if (state.plPreviewCache && state.plPreviewCache.clear) state.plPreviewCache.clear();
+      if (state.plPreviewPending && state.plPreviewPending.clear) state.plPreviewPending.clear();
+      if (state.extMeta && state.extMeta.playlist) state.extMeta.playlist.clear();
+      if (state.extMeta && state.extMeta.album) state.extMeta.album.clear();
+    } catch { /* ignore */ }
+    resourceCleanupCount++;
+    setTimeout(() => {
+      // 只有内存确实偏高（或等级升到紧张）才清 Chromium 内存缓存，避免反复重下封面
+      if (p && p.trim && (Number(p.level) >= 3 || p.reason === 'escalate')) {
+        try { if (api.background && typeof api.background.trim === 'function') api.background.trim(); } catch { /* ignore */ }
+      }
+      try { if (typeof window.gc === 'function') window.gc(); } catch { /* ignore */ }
+    }, 200);
+  }
+
+  function wireResourceScheduler() {
+    if (!api.resource) return;
+    if (typeof api.resource.onState === 'function') api.resource.onState((st) => applyResourceState(st));
+    if (typeof api.resource.onPressure === 'function') {
+      api.resource.onPressure((p) => {
+        if (p) applyResourceState(p);
+        if (!(bgState.active && bgState.lowMemory)) releaseRenderMemoryForPressure(p);
+      });
+    }
+    if (typeof api.resource.get === 'function') {
+      api.resource.get().then((r) => { if (r && r.ok && r.status) applyResourceState(r.status); }).catch(() => {});
+    }
   }
 
   /* 把当前播放状态、主题、当前歌词行推给桌面歌词悬浮窗（节流：同一帧只发一次） */
@@ -11194,7 +11338,7 @@
 
   /* v5.21：侧栏平台入口进入的是单个平台的「我的音乐」——账号卡、推荐、歌单 / 歌手 / 专辑都只看这个平台 */
   function renderMyMusic() {
-    if (bgState.active && bgState.lowMemory) return;
+    if (prefetchBlocked()) return;
     const box = $('#myAccounts');
     if (!box) return;
     const p = U.PLATFORMS[state.myPlatform] ? state.myPlatform : 'netease';
@@ -11301,7 +11445,7 @@
     picked.forEach((pl, i) => {
       setTimeout(() => {
         if (!acctOf(platform).loggedIn) return;
-        if (bgState.active && bgState.lowMemory) return;
+        if (prefetchBlocked()) return;
         if (state.plCache && state.plCache.has(plCacheKeyOf(platform, pl.id, 'mymusic'))) return;
         try {
           const pr = api.accounts.prefetchPlaylist(platform, pl.id);
@@ -11712,7 +11856,7 @@
   const MY_AGG_PAGE = 96;
 
   function renderMyPlaylists() {
-    if (bgState.active && bgState.lowMemory) return;
+    if (prefetchBlocked()) return;
     const box = $('#myPlaylists');
     const countEl = $('#myPlaylistCount');
     if (!box) return;
@@ -12531,7 +12675,7 @@
   }
 
   function renderPlaylistView() {
-    if (bgState.active && bgState.lowMemory) return;
+    if (prefetchBlocked()) return;
     const view = $('#view-playlist');
     if (!view) return;
     const pl = state.playlist;
@@ -15226,9 +15370,11 @@
           renderWidgetSizeSetting();
         });
       }
-      // v5.59：超级性能模式
+      // v5.59：超级性能模式 / v5.61：智能资源调度
       const sp = $('#setSuperPerf');
       if (sp) sp.addEventListener('click', () => toggleSuperPerf(!(state.settings.superPerf === true)));
+      const smartRes = $('#setSmartResource');
+      if (smartRes) smartRes.addEventListener('click', () => toggleSmartResource(!(state.settings.smartResource !== false)));
       const pr = $('#perfRelaunch');
       if (pr) pr.addEventListener('click', async () => {
         try { if (api.perf && api.perf.relaunch) await api.perf.relaunch(); } catch { /* ignore */ }
@@ -16792,6 +16938,7 @@
     applyTheme();
     applyMotion();
     applySuperPerfRuntime();
+    wireResourceScheduler();
     applyCoverShape();
     applyNpFocusLayout(state.settings.npFocusLayout || 'classic', { silent: true });
     wireNpLayoutHover();

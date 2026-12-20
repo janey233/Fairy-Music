@@ -25,6 +25,7 @@
   <link rel="stylesheet" href="v5592.css">
   <link rel="stylesheet" href="v5593.css">
   <link rel="stylesheet" href="v560.css">
+  <link rel="stylesheet" href="v561.css">
   <link rel="stylesheet" href="flat-theme.css">
 </head>
 <body>
@@ -1000,6 +1001,13 @@
                 <div class="set-group set-group-superperf">
                   <div class="set-row">
                     <div class="set-grow">
+                      <div class="set-title">智能资源调度 <span class="set-state" id="setSmartResourceState">已开启</span></div>
+                      <div class="set-desc">实时判断 CPU 与内存压力，分档收紧后台并发与线程预算；内存偏高时自动释放缓存并回收工作集。启动时即收窄线程池，重启后生效。</div>
+                    </div>
+                    <button class="switch" id="setSmartResource" role="switch" aria-checked="true" title="开启 / 关闭智能资源调度"><span class="switch-knob"></span></button>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-grow">
                       <div class="set-title">超级性能模式 <span class="set-state" id="setSuperPerfState">已关闭</span></div>
                       <div class="set-desc">前台保持极低 CPU 与内存占用：关闭模糊、折射、阴影和动效，停用预取与多余缓存；重启后进一步关闭硬件加速。</div>
                     </div>
@@ -1007,8 +1015,9 @@
                   </div>
                   <div class="set-row perf-metrics-row">
                     <div class="set-grow">
-                      <div class="set-title">当前占用</div>
+                      <div class="set-title">当前占用 <span class="set-state" id="perfLevel" data-level="0">从容</span></div>
                       <div class="set-desc" id="perfMetrics">内存 — · CPU —</div>
+                      <div class="set-desc" id="perfSchedule">调度 从容 · 并发与线程预算读取中…</div>
                     </div>
                     <button class="btn btn-sm" id="perfRelaunch" type="button" data-icon="refresh" hidden>重启并应用</button>
                   </div>

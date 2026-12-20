@@ -176,6 +176,12 @@ contextBridge.exposeInMainWorld('sona', {
     metrics: () => invoke('perf:metrics'),
     relaunch: () => invoke('perf:relaunch'),
   },
+  // v5.61：智能资源调度状态与内存压力回调
+  resource: {
+    get: () => invoke('resource:get'),
+    onState: (cb) => on('resource:state', (_e, st) => { try { cb(st); } catch { /* ignore */ } }),
+    onPressure: (cb) => on('resource:pressure', (_e, p) => { try { cb(p); } catch { /* ignore */ } }),
+  },
   tray: {
     setState: (payload) => ipcRenderer.send('tray:state', payload),
     // v5.56：主题风格 / 明暗 / 主题色解析结果同步到托盘迷你播放器

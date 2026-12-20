@@ -1,0 +1,92 @@
+/* ==========================================================================
+   Fairy Music v5.61
+   1) 左侧栏展开：层级盖住首页搜索栏；悬停阈值防抖 + 平滑过渡消除抽搐
+   2) 智能资源调度：按资源等级收敛装饰动画与玻璃开销
+   3) 设置 · 后台与性能：调度状态行
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. 左侧栏展开层级与过渡
+   -------------------------------------------------------------------------- */
+#sidebar {
+  z-index: 120;
+  transition:
+    width 0.44s cubic-bezier(0.25, 0.8, 0.25, 1),
+    padding 0.44s cubic-bezier(0.25, 0.8, 0.25, 1),
+    background 0.3s ease,
+    box-shadow 0.36s ease,
+    border-color 0.24s ease;
+  will-change: auto;
+}
+#sidebar.side-open,
+#sidebar.nav-editing {
+  z-index: 120;
+}
+/* 展开时文字稍晚淡入，避免和宽度动画叠在一起产生“抽一下”的观感 */
+#sidebar.side-open .brand-tx,
+#sidebar.nav-editing .brand-tx,
+#sidebar.side-open .brand-edit,
+#sidebar.side-open .nav-label,
+#sidebar.nav-editing .nav-label,
+#sidebar.side-open .nav-item .nav-text,
+#sidebar.nav-editing .nav-item .nav-text {
+  animation: sideTextIn 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both;
+}
+#sidebar .nav-item {
+  transition:
+    background 0.18s ease,
+    color 0.18s ease,
+    padding 0.44s cubic-bezier(0.25, 0.8, 0.25, 1),
+    gap 0.36s ease,
+    transform 0.16s var(--ease-spring);
+}
+#sidebar.side-open .nav-item,
+#sidebar.nav-editing .nav-item {
+  transition:
+    background 0.18s ease,
+    color 0.18s ease,
+    padding 0.44s cubic-bezier(0.25, 0.8, 0.25, 1) 0.04s,
+    gap 0.32s ease 0.04s,
+    transform 0.16s var(--ease-spring);
+}
+@media (prefers-reduced-motion: reduce) {
+  #sidebar,
+  #sidebar .nav-item,
+  #sidebar.side-open .nav-item,
+  #sidebar.nav-editing .nav-item {
+    transition: none !important;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   2. 智能资源调度：资源偏忙时暂停只占 CPU 的装饰性动画（保留核心交互与播放）
+   -------------------------------------------------------------------------- */
+html[data-resource="strained"] #ambient i,
+html[data-resource="critical"] #ambient i,
+html[data-resource="strained"] .hw-line-wave,
+html[data-resource="critical"] .hw-line-wave,
+html[data-resource="strained"] #sidebar::before,
+html[data-resource="critical"] #sidebar::before {
+  animation-play-state: paused !important;
+}
+html[data-resource="critical"] #ambient .amb-grain {
+  display: none !important;
+}
+html[data-resource="critical"] #nowplaying .np-flow,
+html[data-resource="critical"] #nowplaying .np-grain {
+  display: none !important;
+}
+
+/* --------------------------------------------------------------------------
+   3. 设置 · 当前占用与调度状态
+   -------------------------------------------------------------------------- */
+#perfSchedule {
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+#perfLevel[data-level="0"] { color: #2fb67a; }
+#perfLevel[data-level="1"] { color: var(--accent); }
+#perfLevel[data-level="2"] { color: #e69a2e; }
+#perfLevel[data-level="3"] { color: #e25353; }
+#perfLevel[data-level="off"] { color: var(--text-3); }

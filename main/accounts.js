@@ -140,9 +140,10 @@ class Accounts {
    * @param {import('./store').Store} store
    * @param {(statuses: object) => void} onChange
    */
-  constructor(store, onChange) {
+  constructor(store, onChange, opts = {}) {
     this.store = store;
     this.onChange = onChange || (() => {});
+    this.governor = opts.governor || null;
     this.qr = new Map();
     this._recCache = new Map();
     this._likeCache = new Map();
@@ -198,6 +199,23 @@ class Accounts {
     this.store.set('accounts', all);
     this.store.saveNow();
     this.onChange(this.status());
+  }
+
+  /** v5.61：资源偏忙时释放非必要的封面签名 / 预览 / 歌单缓存（当前打开的歌单由渲染层另外持有，不受影响） */
+  trimMemoryCaches(level = 1) {
+    try { this._plPreviewCache.clear(); this._plPreviewInflight.clear(); } catch { /* ignore */ }
+    try { this._coverSigCache.clear(); } catch { /* ignore */ }
+    if (level >= 3) {
+      try { this._plCache.clear(); this._plInflight.clear(); } catch { /* ignore */ }
+    } else {
+      // 只清理较旧的歌单歌曲缓存，最近打开的歌单仍然秒回
+      try {
+        const keys = Array.from(this._plCache.keys());
+        if (keys.length > 12) {
+          for (const k of keys.slice(0, keys.length - 12)) this._plCache.delete(k);
+        }
+      } catch { /* ignore */ }
+    }
   }
 
   /** 清掉某平台的歌单歌曲缓存（账号切换 / 退出 / 重新登录时） */
@@ -793,7 +811,17 @@ class Accounts {
     if (!list.length) return [];
     const plKey = this._previewCoverKey(plCover);
     const targets = [plCover || '', ...list];
-    const sigs = await Promise.all(targets.map((u) => this._coverSig(u)));
+    // v5.61：封面签名抓取并发跟随资源调度器（CPU/内存偏忙时自动降到 1）
+    const sigs = new Array(targets.length).fill(null);
+    const netLimit = Math.max(1, this.governor ? this.governor.limit('network') || 1 : 3);
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < targets.length) {
+        const i = cursor++;
+        try { sigs[i] = await this._coverSig(targets[i]); } catch { sigs[i] = null; }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(netLimit, targets.length || 1) }, worker));
     const plSig = sigs[0] || null;
     const out = [];
     const pickedSigs = [];
@@ -1527,7 +1555,7 @@ class Accounts {
             else if (v === null) unknown.add(id);
           }
         };
-        await Promise.all(Array.from({ length: Math.min(4, ids.length || 1) }, worker));
+        await Promise.all(Array.from({ length: Math.min(Math.max(1, this.governor ? this.governor.limit('network') || 1 : 4), ids.length || 1) }, worker));
       } else if (platform === 'youtube' || platform === 'spotify' || platform === 'apple') {
         return { platform, items, loggedIn: true, unsupported: true };
       } else {

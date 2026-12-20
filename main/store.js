@@ -279,6 +279,8 @@ const DEFAULTS = {
     npFocusLayout: 'classic',
     // v5.59：超级性能模式（低 CPU / 低内存，重启后关闭硬件加速）
     superPerf: false,
+    // v5.61：智能资源调度（按 CPU / 内存实时收紧并发与线程预算，偏高时自动释放缓存）
+    smartResource: true,
     // v5.59.3：保存的配色（主题主副色 / 歌词自定义色）
     savedThemeColors: [],
     savedLyricColors: [],
@@ -450,6 +452,7 @@ function normalizeSettings(raw, base) {
     if (!['square', 'circle', 'vinyl', 'bg'].includes(out.coverShape)) out.coverShape = 'square';
     if (!['classic', 'left', 'axis', 'corner', 'side'].includes(out.npFocusLayout)) out.npFocusLayout = 'classic';
     if (typeof out.superPerf !== 'boolean') out.superPerf = out.superPerf === true;
+    if (typeof out.smartResource !== 'boolean') out.smartResource = out.smartResource !== false;
     const ww = Number(out.widgetW), wh = Number(out.widgetH);
     out.widgetW = Number.isFinite(ww) && ww ? Math.max(220, Math.min(520, Math.round(ww))) : 364;
     out.widgetH = Number.isFinite(wh) && wh ? Math.max(70, Math.min(320, Math.round(wh))) : 174;

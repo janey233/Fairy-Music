@@ -24,20 +24,36 @@ const { LocalLibrary } = require('./local-library');
 const lyricMatch = require('./lyric-match');
 const powerampSkin = require('./poweramp-skin');
 const { suggest } = require('./suggest');
+const { ResourceGovernor } = require('./resource-governor');
 
 app.setAppUserModelId('com.sona.music');
-/* v5.59：超级性能模式在最早阶段读取设置；开启后关闭硬件加速并收紧 V8 堆 */
+/* v5.59：超级性能模式在最早阶段读取设置；开启后关闭硬件加速并收紧 V8 堆
+   v5.61：读取智能资源调度开关，在进程启动前收窄 V8 线程池 / libuv 线程池 / 光栅线程，减少空闲线程常驻占用 */
 let superPerfBoot = false;
+let smartResourceBoot = true;
 try {
   if (process.env.SONA_USER_DATA) app.setPath('userData', path.resolve(process.env.SONA_USER_DATA));
   if (process.env.FAIRY_SUPER_PERF === '1') superPerfBoot = true;
   else {
     const raw = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'sona-db.json'), 'utf8'));
     superPerfBoot = !!(raw && raw.settings && raw.settings.superPerf);
+    smartResourceBoot = !(raw && raw.settings && raw.settings.smartResource === false);
   }
 } catch { superPerfBoot = false; }
+const BOOT_CORES = Math.max(1, (os.availableParallelism && os.availableParallelism()) || (os.cpus() && os.cpus().length) || 4);
+const BOOT_V8_POOL = superPerfBoot ? 1 : smartResourceBoot ? Math.max(1, Math.min(2, BOOT_CORES - 1)) : Math.max(1, Math.min(4, BOOT_CORES - 1));
+const BOOT_UV_POOL = superPerfBoot ? 1 : smartResourceBoot ? Math.max(2, Math.min(3, BOOT_CORES - 1)) : Math.max(2, Math.min(4, BOOT_CORES - 1));
+const BOOT_RASTER_THREADS = superPerfBoot ? 1 : smartResourceBoot ? Math.max(1, Math.min(2, Math.floor(BOOT_CORES / 2))) : Math.max(2, Math.min(4, BOOT_CORES));
+// v5.61：libuv 线程池（fs / dns / crypto）在首次异步调用前设置才生效
+try { process.env.UV_THREADPOOL_SIZE = String(BOOT_UV_POOL); } catch { /* ignore */ }
 // v5.25：允许渲染层在后台低内存模式主动触发 V8 垃圾回收（window.gc）
 try { app.commandLine.appendSwitch('js-flags', superPerfBoot ? '--expose-gc --max-old-space-size=96' : '--expose-gc'); } catch { /* ignore */ }
+if (smartResourceBoot || superPerfBoot) {
+  try { app.commandLine.appendSwitch('v8-pool-size', String(BOOT_V8_POOL)); } catch { /* ignore */ }
+  if (!superPerfBoot) {
+    try { app.commandLine.appendSwitch('num-raster-threads', String(BOOT_RASTER_THREADS)); } catch { /* ignore */ }
+  }
+}
 if (superPerfBoot) {
   try { app.disableHardwareAcceleration(); } catch { /* ignore */ }
   try { app.commandLine.appendSwitch('disable-gpu'); } catch { /* ignore */ }
@@ -109,6 +125,8 @@ let accounts = null;
 let plugins = null;
 let updater = null;
 let localLib = null;
+let governor = null;
+let governorTrimTimer = 0;
 let coversDir = '';
 let glassEnabled = false;
 
@@ -872,6 +890,7 @@ function enterBackground(reason) {
     bgTrimTimer = setTimeout(() => { if (inBackground) trimWorkingSets(); }, 1400);
     bgTrimTimer2 = setTimeout(() => { if (inBackground) trimWorkingSets(); }, 4200);
   }
+  try { if (governor) governor.setBackground(true); } catch { /* ignore */ }
   // v5.39：开启桌面悬浮小组件插件后，软件退到后台托盘时在桌面上悬浮播放控制条
   if (widgetEnabled() && !widgetDismissed) {
     if (why === 'tray') setTimeout(() => { if (inBackground && !widgetDismissed) showWidget(); }, 160);
@@ -894,6 +913,7 @@ function exitBackground(reason) {
   try {
     if (win && !win.isDestroyed() && win.webContents) win.webContents.setBackgroundThrottling(false);
   } catch { /* ignore */ }
+  try { if (governor) governor.setBackground(false); } catch { /* ignore */ }
   sendToWin('bg:change', { active: false, reason: reason || 'show' });
   refreshTrayMenu();
 }
@@ -906,6 +926,9 @@ function quitApp() {
   trayMenuTimer = 0;
   bgTrimTimer = 0;
   bgTrimTimer2 = 0;
+  clearTimeout(governorTrimTimer);
+  governorTrimTimer = 0;
+  try { if (governor) governor.stop(); } catch { /* ignore */ }
   clearTimeout(trayPanelDisposeTimer);
   trayPanelDisposeTimer = 0;
   clearTimeout(lyricDisposeTimer);
@@ -977,6 +1000,30 @@ async function bootstrap() {
     store.set('settings', settings);
   }
 
+  /* v5.61：智能资源调度器（CPU 并发配额 + 内存压力回收） */
+  governor = new ResourceGovernor({
+    getMetrics: () => app.getAppMetrics(),
+    cores: BOOT_CORES,
+    enabled: settings.smartResource !== false,
+    boot: { v8Pool: BOOT_V8_POOL, uvPool: BOOT_UV_POOL, raster: BOOT_RASTER_THREADS },
+  });
+  governor.on('state', (st) => {
+    sendToWin('resource:state', st);
+    try { if (localLib && localLib.kickMatch) localLib.kickMatch(); } catch { /* ignore */ }
+  });
+  governor.on('pressure', (p) => {
+    sendToWin('resource:pressure', p);
+    try { if (accounts && accounts.trimMemoryCaches) accounts.trimMemoryCaches(p.level || 2); } catch { /* ignore */ }
+    try { if (localLib && localLib.trimCaches) localLib.trimCaches(); } catch { /* ignore */ }
+    if (p.trim) {
+      clearTimeout(governorTrimTimer);
+      governorTrimTimer = setTimeout(() => {
+        governorTrimTimer = 0;
+        try { if (!appQuitting && governor && governor.enabled && governor.level >= 2) trimWorkingSets(); } catch { /* ignore */ }
+      }, 900);
+    }
+  });
+
   streamServer = new StreamServer();
   // v5.36：先创建更新器，渲染层由本地 /app/ 路由提供（热补丁覆盖层优先）
   updater = new Updater({
@@ -1007,7 +1054,7 @@ async function bootstrap() {
   accounts = new Accounts(store, (statuses) => {
     sendToWin('accounts:update', statuses);
     refreshTrayMenu();
-  });
+  }, { governor });
   try { nativeTheme.on('updated', () => { refreshTrayMenu(); }); } catch { /* ignore */ }
 
   downloader = new DownloadManager({
@@ -1057,6 +1104,7 @@ async function bootstrap() {
   localLib = new LocalLibrary({
     userData: app.getPath('userData'),
     coversDir,
+    governor,
     onChange: (type, payload) => {
       if (type === 'progress') sendToWin('local:progress', payload);
       else if (type === 'update') sendToWin('local:update', payload);
@@ -1067,6 +1115,7 @@ async function bootstrap() {
   setupPermissions();
   registerIpc();
   createWindow();
+  try { if (governor) governor.start(); } catch { /* ignore */ }
   createTray();
   downloader.kick();
   registerDesktopShortcut();
@@ -1445,6 +1494,7 @@ function createWindow() {
   win.webContents.on('did-finish-load', () => {
     if (!win || win.isDestroyed()) return;
     try { win.webContents.send('desktop:aux', dlAux()); } catch { /* ignore */ }
+    try { if (governor) win.webContents.send('resource:state', governor.getStatus()); } catch { /* ignore */ }
   });
   win.once('ready-to-show', () => {
     if (!win) return;
@@ -2495,6 +2545,9 @@ function registerIpc() {
     }
     store.set('settings', settings);
     refreshTrayMenu();
+    if (patch && Object.prototype.hasOwnProperty.call(patch, 'smartResource') && governor) {
+      try { governor.setEnabled(settings.smartResource !== false); } catch { /* ignore */ }
+    }
     // v5.53：主题色 / 字体 / 明暗等设置变更后，立即同步到托盘面板与桌面小组件
     try { pushTrayPanelState(); } catch { /* ignore */ }
     try { pushWidgetState(); } catch { /* ignore */ }
@@ -2807,8 +2860,9 @@ function registerIpc() {
     } catch { /* ignore */ }
     let heapMB = 0;
     try { heapMB = (e && e.sender) ? await e.sender.executeJavaScript('(performance && performance.memory) ? Math.round(performance.memory.usedJSHeapSize/1048576) : 0', true).catch(() => 0) : 0; } catch { heapMB = 0; }
-    return ok({ memoryMB, rendererMB, mainMB, heapMB, cpu: Math.round(cpu * 10) / 10, processes: procs, superPerfBoot, totalMB: Math.round((process.memoryUsage().rss || 0) / 1048576) });
+    return ok({ memoryMB, rendererMB, mainMB, heapMB, cpu: Math.round(cpu * 10) / 10, processes: procs, superPerfBoot, totalMB: Math.round((process.memoryUsage().rss || 0) / 1048576), resource: governor ? governor.getStatus() : null });
   });
+  h('resource:get', () => ok({ status: governor ? governor.getStatus() : null }));
   h('perf:relaunch', () => {
     try { app.relaunch(); } catch { /* ignore */ }
     setTimeout(() => { try { app.exit(0); } catch { /* ignore */ } }, 120);
@@ -2824,6 +2878,9 @@ app.on('before-quit', () => {
   trayMenuTimer = 0;
   bgTrimTimer = 0;
   bgTrimTimer2 = 0;
+  clearTimeout(governorTrimTimer);
+  governorTrimTimer = 0;
+  try { if (governor) governor.stop(); } catch { /* ignore */ }
   try { if (tray) { tray.destroy(); tray = null; } } catch { /* ignore */ }
   try { if (trayPanel && !trayPanel.isDestroyed()) trayPanel.destroy(); } catch { /* ignore */ }
   trayPanel = null;
