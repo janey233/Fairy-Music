@@ -138,7 +138,7 @@ const TEMPLATE_MANIFEST = {
   entry: 'index.js',
   style: 'style.css',
   icon: 'sparkle',
-  defaultEnabled: true,
+  defaultEnabled: false,
 };
 
 const TEMPLATE_JS = `/* Fairy Music 插件示例
@@ -271,14 +271,7 @@ class PluginManager {
       if (typeof oldSpec.focus === 'boolean') { s.lyricsSpecFocus = oldSpec.focus; dirty = true; }
       s.lyricsSpec = true;
     }
-    // 2.7) v5.73：新内置「看 MV · 哔哩哔哩」插件首次升级自动开启一次，之后尊重用户在设置里的开关
-    if (s.mvPluginIntro !== true && this.builtinDir && fs.existsSync(path.join(this.builtinDir, 'fairy-mv-video', 'plugin.json'))) {
-      const em = { ...(s.pluginsEnabled && typeof s.pluginsEnabled === 'object' ? s.pluginsEnabled : {}) };
-      if (!Object.prototype.hasOwnProperty.call(em, 'fairy-mv-video')) em['fairy-mv-video'] = true;
-      s.pluginsEnabled = em;
-      s.mvPluginIntro = true;
-      dirty = true;
-    }
+    // v5.74：插件首次启动默认全部关闭，不再自动开启任何内置插件；用户在设置里手动开启后才会生效
     for (const rid of RETIRED) {
       try { fs.rmSync(path.join(this.baseDir, rid), { recursive: true, force: true }); } catch { /* ignore */ }
       if (s.pluginsEnabled && Object.prototype.hasOwnProperty.call(s.pluginsEnabled, rid)) {

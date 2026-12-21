@@ -36,6 +36,7 @@
   <link rel="stylesheet" href="v565.css">
   <link rel="stylesheet" href="v566.css">
   <link rel="stylesheet" href="v573.css">
+  <link rel="stylesheet" href="v574.css">
 <link rel="stylesheet" href="v570.css">
 <link rel="stylesheet" href="v571.css">
 </head>
@@ -436,52 +437,48 @@
           <div class="page-head st-head">
             <div>
               <h1>设置</h1>
-              <div class="page-sub">外观、音质、音效、输出、歌词与性能。</div>
-            </div>
+                </div>
           </div>
           <div class="st-shell">
             <nav class="st-nav" id="stNav" role="tablist" aria-label="设置分类">
               <button class="st-nav-item" data-st="appearance" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="palette"></span>
-                <span class="st-nav-tx"><b>通用与外观</b><i>主题、字体与动效</i></span>
+                <span class="st-nav-tx"><b>通用与外观</b></span>
               </button>
               <button class="st-nav-item" data-st="quality" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="disc"></span>
-                <span class="st-nav-tx"><b>音质与下载</b><i>按平台设置音质</i></span>
+                <span class="st-nav-tx"><b>音质与下载</b></span>
               </button>
               <button class="st-nav-item" data-st="sound" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="sliders"></span>
-                <span class="st-nav-tx"><b>音效</b><i>调音台与均衡器</i></span>
+                <span class="st-nav-tx"><b>音效</b></span>
               </button>
               <button class="st-nav-item" data-st="output" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="usb"></span>
-                <span class="st-nav-tx"><b>音频输出</b><i>声卡与独占输出</i></span>
+                <span class="st-nav-tx"><b>音频输出</b></span>
               </button>
               <button class="st-nav-item" data-st="lyrics" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="lyrics"></span>
-                <span class="st-nav-tx"><b>歌词</b><i>歌词与桌面歌词</i></span>
+                <span class="st-nav-tx"><b>歌词</b></span>
               </button>
               <button class="st-nav-item" data-st="background" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="tray"></span>
-                <span class="st-nav-tx"><b>后台与性能</b><i>托盘、后台与性能模式</i></span>
+                <span class="st-nav-tx"><b>后台与性能</b></span>
               </button>
               <button class="st-nav-item" data-st="plugins" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="sparkle"></span>
-                <span class="st-nav-tx"><b>插件</b><i>安装与管理</i></span>
+                <span class="st-nav-tx"><b>插件</b></span>
               </button>
               <button class="st-nav-item" data-st="about" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="info"></span>
-                <span class="st-nav-tx"><b>关于</b><i>版本信息</i></span>
+                <span class="st-nav-tx"><b>关于</b></span>
               </button>
             </nav>
 
             <div class="st-panels" id="stPanels">
               <!-- 通用与外观 -->
               <div class="st-panel" data-panel="appearance" role="tabpanel">
-                <div class="st-panel-head">
-                  <h2>通用与外观</h2>
-                  <p>明暗、动效与账号。</p>
-                </div>
+                <div class="st-panel-head"><h2>通用与外观</h2></div>
                 <div class="set-group">
                   <div class="set-row set-row-theme-mode" id="setThemeModeRow">
                     <div class="set-grow">
@@ -497,8 +494,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">动态效果 <span class="set-state" id="setMotionState">完整</span></div>
-                      <div class="set-desc">关闭后减少动画。</div>
-                    </div>
+                                          </div>
                     <button class="switch" id="setMotion" role="switch" aria-checked="true" title="开启 / 关闭动态效果"><span class="switch-knob"></span></button>
                   </div>
                 </div>
@@ -507,7 +503,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">全局字体 <span class="set-state" id="setUiFontState">默认</span></div>
-                      <div class="set-desc">应用于软件界面、弹窗与歌词页；桌面歌词默认跟随，也可在「歌词」里单独指定。</div>
+                      <div class="set-desc">界面、弹窗与歌词页的统一字体</div>
                     </div>
                     <div class="gf-ctl">
                       <button class="btn btn-sm gf-reset" id="gfFontReset" type="button" hidden>恢复默认</button>
@@ -524,14 +520,13 @@
                     <span class="gf-preview-tag">预览</span>
                     <span class="gf-preview-text">Fairy Music · 夜曲 / 歌词预览 Aa 123</span>
                   </div>
-                  <div class="set-note">字体读取自本机；时间、房间码等少数字段保留等宽字体，方便辨认。</div>
-                </div>
+                                  </div>
                 <!-- v5.33：主题色（三套官方配色 + 自定义主色 / 副色色盘） -->
                 <div class="set-group set-group-accent">
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">主题色 <span class="set-state" id="setAccentState">绯红</span></div>
-                      <div class="set-desc">更改按钮、选中态等控件的主色与辅色。</div>
+                      <div class="set-desc">主色与辅色</div>
                     </div>
                   </div>
                   <div class="accent-presets" id="setAccentPresets" role="radiogroup" aria-label="官方配色">
@@ -566,7 +561,7 @@
                     <div class="color-save-head">
                       <div class="color-save-tx">
                         <div class="set-label">保存的主题配色</div>
-                        <div class="set-desc">把当前主色与副色调成喜欢的组合后保存，之后点一下即可套用。</div>
+                        <div class="set-desc">调整后保存，点击色卡即可套用</div>
                       </div>
                       <button class="btn btn-sm" id="setThemeColorSave" type="button" data-icon="plus">保存当前配色</button>
                     </div>
@@ -578,7 +573,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">主题风格 <span class="set-state" id="setThemeStyleState">玻璃风格</span></div>
-                      <div class="set-desc">玻璃风格为默认外观；扁平风内置四套配色，支持导入第三方皮肤文件。</div>
+                      <div class="set-desc">玻璃风格 · 扁平风 · 支持导入皮肤</div>
                     </div>
                   </div>
                   <div class="theme-style-list" id="setThemeStyles" role="radiogroup" aria-label="主题风格"></div>
@@ -588,8 +583,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">毛玻璃效果 <span class="set-state" id="setGlassState">完整</span></div>
-                      <div class="set-desc">液态折射与背景模糊强度。</div>
-                    </div>
+                                          </div>
                   </div>
                   <div class="glass-picker" id="setGlass" role="radiogroup" aria-label="毛玻璃效果">
                     <button type="button" data-glass="full" class="is-active"><span class="gp-ic gp-full" aria-hidden="true"></span><b>完整</b><i>液态折射 + 折射形变</i></button>
@@ -603,7 +597,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">歌曲界面封面形状 <span class="set-state" id="setCoverShapeState">方形</span></div>
-                      <div class="set-desc">只影响歌曲播放界面的大封面。</div>
+                      <div class="set-desc">仅影响播放页大封面</div>
                     </div>
                   </div>
                   <div class="segmented cover-shape-seg" id="setCoverShape" role="radiogroup" aria-label="封面形状">
@@ -619,7 +613,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">歌词频谱 <span class="set-state" id="setLyricsSpecState">开启</span></div>
-                      <div class="set-desc">播放歌曲时随声音律动的频谱，无背景无边框，可调形态、透明度与高度。</div>
+                      <div class="set-desc">随声音律动，可调形态、透明度与高度</div>
                     </div>
                     <button class="switch" id="setLyricsSpec" role="switch" aria-checked="true" title="开启 / 关闭歌词频谱"><span class="switch-knob"></span></button>
                   </div>
@@ -639,8 +633,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">启动后打开 <span class="set-state" id="setStartRouteState">上次离开的页面</span></div>
-                      <div class="set-desc">每次启动最先显示的页面。</div>
-                    </div>
+                                          </div>
                   </div>
                   <div class="start-route-list" id="setStartRoute" role="radiogroup" aria-label="启动后打开的页面">
                     <button type="button" data-start="last">上次的页面</button>
@@ -665,10 +658,7 @@
 
               <!-- 音质与下载 -->
               <div class="st-panel" data-panel="quality" role="tabpanel">
-                <div class="st-panel-head">
-                  <h2>音质与下载</h2>
-                  <p>按平台选择音质，默认自动识别最高可用档位。</p>
-                </div>
+                <div class="st-panel-head"><h2>音质与下载</h2></div>
                 <div class="set-group">
                   <div class="st-label-row">
                     <span class="set-label">选择平台</span>
@@ -706,35 +696,27 @@
                     <button class="btn" id="setPickDir">更改…</button>
                     <button class="btn" id="setOpenDir" data-icon="folder">打开</button>
                   </div>
-                  <div class="set-note">会员曲目按账号权限下载，不做破解；完成后可在「已下载」离线播放。</div>
-                </div>
+                                  </div>
               </div>
 
-              <!-- 音效（v5.54：与歌词弹窗同款的 Poweramp 风格拟物调音台） -->
+              <!-- 音效：与歌词弹窗同款的拟物调音台 -->
               <div class="st-panel" data-panel="sound" role="tabpanel">
-                <div class="st-panel-head">
-                  <h2>音效</h2>
-                  <p>旋钮调音色与声场，推子调十段均衡；与歌词页「音效调整」实时同步。</p>
-                </div>
+                <div class="st-panel-head"><h2>音效</h2></div>
                 <div class="set-group set-fx-group">
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">音效引擎 <span class="set-state" id="setEqState">已开启</span></div>
-                      <div class="set-desc">关闭后全部音效归零直通；拖动旋钮或推子立即生效并自动保存为「自定义」。</div>
+                      <div class="set-desc">关闭后直通；调整会实时生效并自动保存</div>
                     </div>
                     <button class="switch" id="setEqToggle" role="switch" aria-checked="true" title="开启 / 关闭音效"><span class="switch-knob"></span></button>
                   </div>
                   <div class="set-fx-deck" id="setFxDeck"></div>
-                  <div class="set-note">31Hz – 16kHz · ±12dB · 旋钮可上下拖动 / 滚轮微调 / 双击归零 · 独占直通输出时不经过音效引擎</div>
-                </div>
+                                  </div>
               </div>
 
               <!-- 音频输出 -->
               <div class="st-panel" data-panel="output" role="tabpanel">
-                <div class="st-panel-head">
-                  <h2>音频输出</h2>
-                  <p>选择输出声卡；独占输出会绕过 Windows 混音器。</p>
-                </div>
+                <div class="st-panel-head"><h2>音频输出</h2></div>
                 <div class="set-group">
                   <div class="set-row">
                     <div class="set-grow">
@@ -763,7 +745,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">独占输出 <span class="tag" id="setExclusiveTag"><span class="tag-ic" data-icon="bolt"></span>WASAPI Exclusive</span></div>
-                      <div class="set-desc">直接驱动所选声卡（如 USB DAC），不经过系统混音；不可用时自动回退到共享播放。</div>
+                      <div class="set-desc">绕过系统混音，直连所选声卡；不可用时自动回退共享</div>
                     </div>
                     <button class="switch" id="setExclusive" role="switch" aria-checked="false" title="开启 / 关闭独占输出"><span class="switch-knob"></span></button>
                   </div>
@@ -773,30 +755,20 @@
                     <span class="out-status-meta" id="outStatusMeta"></span>
                   </div>
                   <div class="set-note" id="outNote">—</div>
-                  <div class="set-note">多声道说明：独占输出按所选布局直接打开声卡，立体声源由音频助手矩阵上混为 4.0 / 5.1 / 7.1（FL / FR / C / LFE / 环绕 / 侧环绕）；设备不支持时自动回退共享并提示。共享输出跟随 Windows「扬声器配置」生效。</div>
-                </div>
-                <div class="set-group">
-                  <div class="set-label">USB 声卡 / DAC 建议步骤</div>
-                  <div class="st-steps">
-                    <div class="st-step"><span class="st-step-no">1</span><div><b>插上 USB 声卡</b><i>打开本页会自动读取新设备。</i></div></div>
-                    <div class="st-step"><span class="st-step-no">2</span><div><b>在「输出设备」里选中它</b><i>选中带 USB 标记的设备。</i></div></div>
-                    <div class="st-step"><span class="st-step-no">3</span><div><b>打开「独占输出」</b><i>播放时直接驱动声卡。</i></div></div>
-                  </div>
-                  <div class="set-note">设备不支持当前格式时会自动重采样。</div>
-                </div>
+                                  </div>
                 <div class="set-group">
                   <div class="set-label">壁纸引擎联动（Wallpaper Engine）</div>
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">独占时保持识别</div>
-                      <div class="set-desc">独占输出时由音频助手接管系统媒体会话（歌名 / 歌手 / 封面 / 进度 / 播放状态），并把同一份音频镜像到虚拟输出设备，壁纸的媒体集成与音频可视化照常联动。</div>
+                      <div class="set-desc">独占时接管系统媒体信息并镜像音频，保持壁纸联动</div>
                     </div>
                     <button class="switch" id="setWeMirror" role="switch" aria-checked="true" title="开启 / 关闭壁纸引擎联动"><span class="switch-knob"></span></button>
                   </div>
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">音频镜像设备</div>
-                      <div class="set-desc" id="setMirrorDesc">仅在独占输出时使用；共享输出时壁纸引擎直接采集系统声音，无需镜像。</div>
+                      <div class="set-desc" id="setMirrorDesc">仅独占输出时使用</div>
                     </div>
                     <button class="select-btn" id="setMirrorBtn" title="选择音频镜像设备">
                       <span class="select-ic" data-icon="speaker"></span>
@@ -804,22 +776,18 @@
                       <span class="select-arrow" data-icon="chevron-down"></span>
                     </button>
                   </div>
-                  <div class="set-note we-hint" id="weHint">共享输出：Windows 媒体控件与壁纸引擎会直接识别到 Fairy Music 的歌曲信息与声音，无需额外设置。</div>
+                  <div class="set-note we-hint" id="weHint">共享输出无需设置。</div>
                 </div>
               </div>
 
               <!-- 歌词 -->
               <div class="st-panel" data-panel="lyrics" role="tabpanel">
-                <div class="st-panel-head">
-                  <h2>歌词</h2>
-                  <p>一行 / 三行 / 多段自由切换，颜色随封面变化；显示选项在右侧列表栏。</p>
-                </div>
+                <div class="st-panel-head"><h2>歌词</h2></div>
                 <div class="set-group">
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">歌词字号</div>
-                      <div class="set-desc">50%–140%，可直接输入或点加减。</div>
-                    </div>
+                                          </div>
                     <div class="lyr-size-ctl">
                       <button class="lyr-step" id="setLyricSizeDown" title="减小歌词字号" aria-label="减小歌词字号">−</button>
                       <label class="num-step-wrap"><input type="text" class="num-step-input" id="setLyricSizeInput" min="50" max="140" step="2" value="90" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" aria-label="歌词字号（50%–140%）"><span>%</span></label>
@@ -829,14 +797,14 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">外文歌词显示翻译</div>
-                      <div class="set-desc">在原文下方显示翻译。</div>
+                      <div class="set-desc">原文下方显示翻译</div>
                     </div>
                     <button class="switch" id="setLyricTrans" role="switch" aria-checked="true" title="开启 / 关闭歌词翻译"><span class="switch-knob"></span></button>
                   </div>
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">逐字点亮</div>
-                      <div class="set-desc">随播放进度逐字变亮。</div>
+                      <div class="set-desc">随进度逐字点亮</div>
                     </div>
                     <button class="switch" id="setLyricKaraoke" role="switch" aria-checked="true" title="开启 / 关闭逐字点亮"><span class="switch-knob"></span></button>
                   </div>
@@ -846,7 +814,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">收起界面排版 <span class="set-state" id="setNpLayoutState">经典</span></div>
-                      <div class="set-desc">歌曲界面收起后使用的排版；中轴与角落沉浸自动使用单行歌词，舞台使用多段歌词。</div>
+                      <div class="set-desc">收起后的版面；中轴与角落用单行，舞台用多段</div>
                     </div>
                   </div>
                   <div class="segmented focus-layout-seg" id="setNpLayout" role="radiogroup" aria-label="收起界面排版">
@@ -861,7 +829,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">读音注释（罗马音 / 拼音）</div>
-                      <div class="set-desc">日文标罗马音，中文标拼音。</div>
+                      <div class="set-desc">日文标罗马音，中文标拼音</div>
                     </div>
                     <div class="segmented" id="setLyricRuby">
                       <button data-ruby="off">关闭</button>
@@ -873,7 +841,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">歌词界面行数</div>
-                      <div class="set-desc">一段只显示正在唱的那一行；三段同时显示上一行、当前行和下一行；多段是整屏滚动的传统歌词列表。</div>
+                      <div class="set-desc">一段显示当前行；三段显示上一行、当前行和下一行</div>
                     </div>
                     <div class="segmented" id="setLyricViewLines">
                       <button data-lines="one">一段</button>
@@ -884,7 +852,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">桌面歌词行数</div>
-                      <div class="set-desc">桌面悬浮歌词显示一段或三段（上一行 / 当前行 / 下一行）。</div>
+                      <div class="set-desc">桌面歌词显示一段或三段</div>
                     </div>
                     <div class="segmented" id="setDesktopLyricLines">
                       <button data-lines="one">一段</button>
@@ -896,7 +864,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">桌面歌词 <span class="set-state" id="setDesktopLyricState">已关闭</span></div>
-                      <div class="set-desc">置顶悬浮歌词，按住可拖动；锁定后点歌词旁的小按钮或按 <span class="dl-key" id="dlShortcutHint">Ctrl+Alt+L</span> 解锁。</div>
+                      <div class="set-desc">置顶悬浮歌词，按住可拖动；锁定后点小按钮或按 <span class="dl-key" id="dlShortcutHint">Ctrl+Alt+L</span> 解锁</div>
                     </div>
                     <button class="btn dl-unlock-btn" id="dlUnlockBtn" hidden>解除锁定</button>
                     <button class="switch" id="setDesktopLyric" role="switch" aria-checked="false" title="开启 / 关闭桌面歌词"><span class="switch-knob"></span></button>
@@ -904,8 +872,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">桌面歌词字号</div>
-                      <div class="set-desc">50%–140%，默认 100%。</div>
-                    </div>
+                                          </div>
                     <div class="lyr-size-ctl">
                       <button class="lyr-step" id="setDlScaleDown" title="减小桌面歌词字号" aria-label="减小桌面歌词字号">−</button>
                       <label class="num-step-wrap"><input type="text" class="num-step-input" id="setDlScaleInput" min="50" max="140" step="2" value="100" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" aria-label="桌面歌词字号（50%–140%）"><span>%</span></label>
@@ -915,8 +882,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">桌面歌词不透明度</div>
-                      <div class="set-desc">20%–100%。</div>
-                    </div>
+                                          </div>
                     <div class="lyr-size-ctl dl-op-ctl">
                       <input type="range" class="range dl-op-range" id="setDlOpacityRange" min="20" max="100" step="5" value="100" aria-label="桌面歌词不透明度（20%–100%）">
                       <span class="lyr-size-val" id="setDlOpacityVal">100%</span>
@@ -925,7 +891,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">桌面歌词颜色</div>
-                      <div class="set-desc">跟随封面取色，或自己选一种颜色（已唱 / 未唱自动分深浅）。</div>
+                      <div class="set-desc">跟随封面，或自定义颜色</div>
                     </div>
                     <div class="dl-color-ctl" id="setDlColorCtl">
                       <div class="segmented" id="setDlColorMode">
@@ -943,7 +909,7 @@
                     <div class="color-save-head">
                       <div class="color-save-tx">
                         <div class="set-label">保存的歌词配色</div>
-                        <div class="set-desc">把调好的歌词颜色存下来，下次点一下色卡就能恢复。</div>
+                        <div class="set-desc">调整后保存，点击色卡即可套用</div>
                       </div>
                       <button class="btn btn-sm" id="setLyricColorSave" type="button" data-icon="plus">保存当前歌词色</button>
                     </div>
@@ -952,7 +918,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">桌面歌词字体</div>
-                      <div class="set-desc">默认跟随全局字体；选择本机字体后仅作用于桌面歌词，与全局字体互相独立。</div>
+                      <div class="set-desc">默认跟随全局字体</div>
                     </div>
                     <div class="font-pick" id="dlFontPick">
                       <button class="font-pick-btn" id="dlFontBtn" type="button" aria-haspopup="listbox" aria-expanded="false" title="选择桌面歌词字体"><span class="font-pick-name" id="dlFontName">跟随全局字体（默认）</span><span class="font-pick-chev" data-icon="chevron-down"></span></button>
@@ -968,36 +934,31 @@
                   <div class="lyric-preview is-single" id="lyricPreview" aria-hidden="true">
                     <div class="lp-line lp-active"><span class="lp-ch on">能</span><span class="lp-ch on">否</span><span class="lp-ch on">听</span><span class="lp-ch">清</span><span class="lp-ch">那</span><span class="lp-ch">仰</span><span class="lp-ch">望</span><span class="lp-ch">的</span><span class="lp-ch">人</span><span class="lp-trans">能否听清，那仰望的人</span></div>
                   </div>
-                  <div class="set-note">颜色随封面变化。</div>
-                </div>
+                                  </div>
               </div>
 
               <!-- 后台与性能（v5.59.2：由「后台与托盘」更名） -->
               <div class="st-panel" data-panel="background" role="tabpanel">
-                <div class="st-panel-head">
-                  <h2>后台与性能</h2>
-                  <p>关闭窗口后继续在托盘播放，后台自动省内存。</p>
-                </div>
+                <div class="st-panel-head"><h2>后台与性能</h2></div>
                 <div class="set-group">
                   <div class="set-label">窗口与后台</div>
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">关闭窗口时最小化到托盘 <span class="set-state" id="setCloseToTrayState">已开启</span></div>
-                      <div class="set-desc">点 × 收进托盘，右键托盘可退出。</div>
+                      <div class="set-desc">点 × 收进托盘，右键托盘退出</div>
                     </div>
                     <button class="switch" id="setCloseToTray" role="switch" aria-checked="true" title="开启 / 关闭关闭到托盘"><span class="switch-knob"></span></button>
                   </div>
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">最小化时收进托盘 <span class="set-state" id="setMinToTrayState">已关闭</span></div>
-                      <div class="set-desc">最小化时也收进托盘。</div>
-                    </div>
+                                          </div>
                     <button class="switch" id="setMinToTray" role="switch" aria-checked="false" title="开启 / 关闭最小化到托盘"><span class="switch-knob"></span></button>
                   </div>
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">后台低内存模式 <span class="set-state" id="setBgLowMemState">已开启</span></div>
-                      <div class="set-desc">进入后台后暂停动画与特效并释放缓存，播放不中断。</div>
+                      <div class="set-desc">后台暂停特效并释放缓存，播放不中断</div>
                     </div>
                     <button class="switch" id="setBgLowMem" role="switch" aria-checked="true" title="开启 / 关闭后台低内存"><span class="switch-knob"></span></button>
                   </div>
@@ -1007,22 +968,21 @@
                     <span class="set-label">平台托盘后台</span>
                     <span class="st-current" id="setBgPlatNow">4 个平台均保持</span>
                   </div>
-                  <div class="set-note bg-plat-note">开启：后台保留该平台歌单缓存；关闭：进入后台即释放。</div>
-                  <div id="setBgPlatforms" class="bg-plat-list"></div>
+                                    <div id="setBgPlatforms" class="bg-plat-list"></div>
                 </div>
                 <div class="set-group set-group-widget">
                   <div class="set-label">桌面悬浮小组件</div>
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">桌面悬浮小组件 <span class="set-state" id="setDesktopWidgetState">已关闭</span></div>
-                      <div class="set-desc">开启后桌面常驻，无需收进后台：切歌、播放暂停、收藏、音量、播放时间与返回主界面。</div>
+                      <div class="set-desc">桌面常驻，可切歌、播放、收藏、调音量与返回主界面</div>
                     </div>
                     <button class="switch" id="setDesktopWidget" role="switch" aria-checked="false" title="开启 / 关闭桌面悬浮小组件"><span class="switch-knob"></span></button>
                   </div>
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">显示形式 <span class="set-state" id="setWidgetStyleState">卡片</span></div>
-                      <div class="set-desc">卡片带背景；沉浸无背景，控件直接浮在桌面上。</div>
+                      <div class="set-desc">卡片带背景；沉浸无背景</div>
                     </div>
                   </div>
                   <div class="segmented cover-shape-seg" id="setWidgetStyleSeg" role="radiogroup" aria-label="小组件显示形式">
@@ -1032,7 +992,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">小组件宽度</div>
-                      <div class="set-desc">220–520 px；最小形态只显示歌名与播放时间，也可拖右下角手柄缩放、双击切换三档。</div>
+                      <div class="set-desc">220–520 px；最小形态只显示歌名与时间</div>
                     </div>
                     <div class="lyr-size-ctl">
                       <button class="lyr-step" id="setWidgetSizeDown" title="减小小组件宽度" aria-label="减小小组件宽度">−</button>
@@ -1043,7 +1003,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">悬浮窗不透明度</div>
-                      <div class="set-desc">55%–100%，可直接输入或点加减，只影响悬浮小组件。</div>
+                      <div class="set-desc">55%–100%</div>
                     </div>
                     <div class="lyr-size-ctl">
                       <button class="lyr-step" id="setWidgetOpacityDown" title="降低悬浮窗不透明度" aria-label="降低悬浮窗不透明度">−</button>
@@ -1054,8 +1014,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">悬浮窗位置</div>
-                      <div class="set-desc">拖动位置自动记住；找不到时可复位。</div>
-                    </div>
+                                          </div>
                     <button class="btn btn-sm" id="setWidgetResetPos" type="button" data-icon="retry">复位位置与大小</button>
                   </div>
                 </div>
@@ -1063,14 +1022,14 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">资源调度 <span class="set-state" id="setSmartResourceState">已开启</span></div>
-                      <div class="set-desc">按 CPU 与内存占用调整后台并发和缓存，重启后生效。</div>
+                      <div class="set-desc">按占用自动调整后台并发与缓存，重启后生效</div>
                     </div>
                     <button class="switch" id="setSmartResource" role="switch" aria-checked="true" title="开启 / 关闭资源调度"><span class="switch-knob"></span></button>
                   </div>
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">超级性能模式 <span class="set-state" id="setSuperPerfState">已关闭</span></div>
-                      <div class="set-desc">关闭模糊、阴影与动效，停用多余缓存；重启后生效。</div>
+                      <div class="set-desc">关闭模糊、阴影与动效，停用多余缓存；重启后生效</div>
                     </div>
                     <button class="switch" id="setSuperPerf" role="switch" aria-checked="false" title="开启 / 关闭超级性能模式"><span class="switch-knob"></span></button>
                   </div>
@@ -1085,16 +1044,13 @@
                 </div>
                 <div class="set-group">
                   <div class="set-label">托盘迷你播放器</div>
-                  <div class="set-note">左键打开主界面；右键打开迷你播放器。</div>
+                  <div class="set-note">左键打开主界面，右键打开迷你播放器</div>
                 </div>
               </div>
 
               <!-- 插件（v5.32） -->
               <div class="st-panel" data-panel="plugins" role="tabpanel">
-                <div class="st-panel-head">
-                  <h2>插件</h2>
-                  <p>内置插件开箱即用，也可安装自制插件。</p>
-                </div>
+                <div class="st-panel-head"><h2>插件</h2></div>
                 <div class="set-group">
                   <div class="plg-actions">
                     <button class="btn btn-accent" id="plgInstallZip" type="button" data-icon="download">安装 zip 插件</button>
@@ -1108,37 +1064,24 @@
                   <div class="set-label">已安装插件</div>
                   <div class="plg-list" id="pluginsList"></div>
                 </div>
-                <div class="set-group">
-                  <div class="set-label">自制插件说明</div>
-                  <div class="st-steps">
-                    <div class="st-step"><span class="st-step-no">1</span><div><b>导出示例模板</b><i>会保存到下载目录的「FairyMusic-插件模板」文件夹。</i></div></div>
-                    <div class="st-step"><span class="st-step-no">2</span><div><b>修改 plugin.json 与 index.js</b><i>在 index.js 里用 define({ onEnable(api), onDisable(api) }) 注册功能。</i></div></div>
-                    <div class="st-step"><span class="st-step-no">3</span><div><b>安装并启用</b><i>把文件夹压缩成 zip（或直接选文件夹）后安装，一键启用。</i></div></div>
-                  </div>
-                  <div class="set-note">插件运行在本机界面进程，请只安装可信来源的插件。</div>
-                </div>
                 </div>
 
               <!-- 关于 -->
               <div class="st-panel" data-panel="about" role="tabpanel">
-                <div class="st-panel-head">
-                  <h2>关于</h2>
-                  <p>多平台音乐客户端。</p>
-                </div>
+                <div class="st-panel-head"><h2>关于</h2></div>
                 <div class="set-group">
                   <div class="st-about">
                     <div class="st-about-mark" aria-hidden="true"><img class="tm-logo-img" src="assets/app-icon.png" alt="" draggable="false"><span class="tm-logo-glyph"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.1 15.1v-2.3a7.9 7.9 0 0 1 15.8 0v2.3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><rect x="2.3" y="12.7" width="5.3" height="7.7" rx="2.5" fill="currentColor"/><rect x="16.4" y="12.7" width="5.3" height="7.7" rx="2.5" fill="currentColor"/><circle cx="12" cy="13.1" r="1.75" fill="currentColor"/></svg></span></div>
                     <div class="st-about-main">
                       <div class="st-about-name">Fairy Music <span class="ver" id="setVersion"></span></div>
-                      <div class="set-desc">聚合多个音乐平台。</div>
-                    </div>
+                                          </div>
                   </div>
                 </div>
                 <div class="set-group">
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">更新内容</div>
-                      <div class="set-desc">v5.73.0：歌词频谱转为内置功能，新增「看 MV · 哔哩哔哩」插件与动态 MV 封面。</div>
+                      <div class="set-desc">v5.74.0：全新系统引导、独立安装界面与设置精简。</div>
                     </div>
                   </div>
                   <div class="set-row about-repo-row">
@@ -1154,8 +1097,17 @@
                     <span class="about-learn-ic" data-icon="info" aria-hidden="true"></span>
                     <div class="about-learn-tx">
                       <b>仅供学习与研究</b>
-                      <span>本软件为个人学习、技术研究与体验交流项目，仅供学习使用，请勿用于任何商业用途或侵权用途。音乐版权归各平台及版权方所有，请支持正版；账号凭证仅保存在本机。</span>
+                      <span>仅供学习研究，请勿商用；音乐版权归各平台及版权方所有，账号凭证仅保存在本机。</span>
                     </div>
+                  </div>
+                </div>
+                <div class="set-group">
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">系统引导</div>
+                      <div class="set-desc">重新查看新功能与上手提示</div>
+                    </div>
+                    <button class="btn btn-sm" id="setReplayOnboarding" type="button" data-icon="sparkle">查看引导</button>
                   </div>
                 </div>
                 <!-- v5.71：一键更新（自动下载安装包、静默覆盖安装并重启） -->
@@ -1164,8 +1116,7 @@
                     <span class="set-label">一键自动更新</span>
                     <span class="st-current" id="upPatchState">当前版本</span>
                   </div>
-                  <div class="set-note">点击一次自动检查并安装最新版本，完成后自动重启，无需手动下载或安装。</div>
-                  <div class="up-row">
+                                    <div class="up-row">
                     <button class="btn btn-accent" id="upAuto" type="button" data-icon="refresh">检查并更新</button>
                   </div>
                   <div class="up-status" id="upStatus">尚未检查更新。</div>
@@ -1234,7 +1185,7 @@
       <div class="np-bg" id="npBgA"></div>
       <div class="np-bg" id="npBgB"></div>
       <div class="np-veil"></div>
-      <div class="np-flow" aria-hidden="true"><i class="nf nf-a"></i><i class="nf nf-b"></i><i class="nf nf-c"></i><i class="nf nf-d"></i></div>
+      <!-- v5.74：移除旧版两团漂移模糊光斑，背景只保留虚化封面与静态色调 -->
       <div class="np-sheen" aria-hidden="true"></div>
       <div class="np-grain"></div>
       <div class="np-vignette"></div>
@@ -1657,6 +1608,7 @@
   <script src="js/flat-skins.js"></script>
   <script src="js/themes.js"></script>
   <script src="js/spectrum.js"></script>
+  <script src="js/onboarding.js"></script>
   <script src="js/app.js"></script>
   <script src="js/plugins.js"></script>
 </body>

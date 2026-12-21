@@ -8,5 +8,5 @@
   "entry": "index.js",
   "style": "style.css",
   "icon": "clock",
-  "defaultEnabled": true
+  "defaultEnabled": false
 }

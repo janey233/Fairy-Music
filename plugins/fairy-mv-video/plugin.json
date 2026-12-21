@@ -8,5 +8,5 @@
   "entry": "index.js",
   "style": "style.css",
   "icon": "video",
-  "defaultEnabled": true
+  "defaultEnabled": false
 }

@@ -8,5 +8,5 @@
   "entry": "index.js",
   "style": "style.css",
   "icon": "palette",
-  "defaultEnabled": true
+  "defaultEnabled": false
 }

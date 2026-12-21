@@ -9074,7 +9074,7 @@
     const ht = Math.round(Math.max(0.5, Math.min(1.8, Number.isFinite(htRaw) ? htRaw : 1)) * 100);
     const sw = $('#setLyricsSpec');
     if (sw) {
-      sw.classList.toggle('is-on', enabled);
+      sw.classList.toggle('on', enabled);
       sw.setAttribute('aria-checked', String(enabled));
     }
     const st = $('#setLyricsSpecState');
@@ -16683,6 +16683,8 @@
       const b = e.target.closest('.st-nav-item[data-st]');
       if (b) setSettingsTab(b.dataset.st);
     });
+    const replayOb = $('#setReplayOnboarding');
+    if (replayOb) replayOb.addEventListener('click', () => openOnboarding());
     $('#stGoMyMusic').addEventListener('click', () => {
       const lp = loggedPlatforms();
       if (lp.length && !lp.includes(state.myPlatform)) state.myPlatform = lp[0];
@@ -18722,78 +18724,19 @@
     } else if (!state.settings.onboardingDone) setTimeout(openOnboarding, 640);
   }
 
-  /* ------------------------------------------------------------------ v5.39：首次启动功能指引（v5.68 精简文案） */
+  /* ------------------------------------------------------------------ v5.74：全新系统引导（独立模块） */
   function openOnboarding() {
-    if (document.getElementById('onboarding')) return;
-    const steps = [
-      { ico: 'note', title: '欢迎使用 Fairy Music', desc: '统一播放各平台与本地音乐。', tips: ['左侧栏切换页面，首页顶部搜索全平台歌曲', '底部播放栏控制播放、收藏与音量'] },
-      { ico: 'heart', title: '关联平台账号', desc: '登录后可查看每日推荐、歌单与我喜欢的音乐。', tips: ['登录后左侧显示对应平台入口', '歌曲与歌单支持列表和网格视图'] },
-      { ico: 'heart-fill', title: '心形收藏', desc: '短按、双击、长按分别对应三种收藏状态。', tips: ['短按：收藏到「我的歌」（黄）', '双击：喜欢到平台（红）', '长按：同时收藏并喜欢（绿）'] },
-      { ico: 'lyrics', title: '歌词页', desc: '点击封面进入歌词页，支持逐字、翻译与读音注释。', tips: ['右侧工具条调整字号、行数与翻译', '「设置 → 通用与外观」更换全局字体；桌面歌词可在「歌词」里单独设置'] },
-      { ico: 'folder', title: '本地音乐与母带格式', desc: '扫描本地文件夹，支持 MP3 / FLAC / WAV 以及 DSD、APE、WV、AIFF 等格式。', tips: ['自动匹配缺失的封面与歌词', '母带格式首次播放会转码缓存，之后直接播放'] },
-      { ico: 'widget', title: '桌面悬浮组件与插件', desc: '悬浮组件可在播放栏或设置中开关；插件在「设置 → 插件」管理。', tips: ['悬浮组件支持切歌、收藏、音量与进度', '插件可自由启用，也可安装自制扩展'] },
-      { ico: 'cupPhone', title: '一起听', desc: '在歌词页创建或加入一起听房间，同步播放。', tips: ['第一次使用先设置昵称', '可从以前一起听过的好友一键邀请'] },
-    ];
-    const layer = document.createElement('div');
-    layer.className = 'ob-layer';
-    layer.id = 'onboarding';
-    layer.setAttribute('role', 'dialog');
-    layer.setAttribute('aria-modal', 'true');
-    layer.setAttribute('aria-label', 'Fairy Music 功能指引');
-    layer.innerHTML =
-      '<div class="ob-card">' +
-        '<div class="ob-top">' +
-          '<span class="ob-badge" id="obBadge">新手指引</span>' +
-          '<button class="ob-skip" id="obSkip" type="button">跳过</button>' +
-        '</div>' +
-        '<div class="ob-art" id="obArt" aria-hidden="true"></div>' +
-        '<div class="ob-count" id="obCount"></div>' +
-        '<h2 class="ob-title" id="obTitle"></h2>' +
-        '<p class="ob-desc" id="obDesc"></p>' +
-        '<ul class="ob-tips" id="obTips"></ul>' +
-        '<div class="ob-foot">' +
-          '<div class="ob-dots" id="obDots" aria-hidden="true"></div>' +
-          '<div class="ob-nav">' +
-            '<button class="ob-btn ghost" id="obPrev" type="button">上一步</button>' +
-            '<button class="ob-btn primary" id="obNext" type="button">下一步</button>' +
-          '</div>' +
-        '</div>' +
-      '</div>';
-    document.body.appendChild(layer);
-    let idx = 0;
-    const $id = (id) => layer.querySelector('#' + id);
-    const finish = () => {
-      document.removeEventListener('keydown', onKey, true);
-      layer.classList.add('is-out');
-      setTimeout(() => { if (layer.parentNode) layer.parentNode.removeChild(layer); }, 220);
-      try { persistSettings({ onboardingDone: true }); } catch { /* ignore */ }
-      state.settings.onboardingDone = true;
-    };
-    const onKey = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); finish(); }
-      else if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); const b = $id('obNext'); if (b) b.click(); }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); const b = $id('obPrev'); if (b) b.click(); }
-    };
-    const draw = () => {
-      const st = steps[idx];
-      $id('obArt').innerHTML = icon(st.ico);
-      $id('obCount').textContent = (idx + 1) + ' / ' + steps.length;
-      $id('obTitle').textContent = st.title;
-      $id('obDesc').textContent = st.desc;
-      $id('obTips').innerHTML = st.tips.map((t) => '<li>' + t + '</li>').join('');
-      $id('obDots').innerHTML = steps.map((_, i) => '<span class="ob-dot' + (i === idx ? ' is-on' : '') + '"></span>').join('');
-      $id('obPrev').style.visibility = idx === 0 ? 'hidden' : '';
-      $id('obNext').textContent = idx === steps.length - 1 ? '开始使用' : '下一步';
-      // 重放入场动画
-      const card = layer.querySelector('.ob-card');
-      if (card) { card.classList.remove('is-step'); void card.offsetWidth; card.classList.add('is-step'); }
-    };
-    $id('obSkip').addEventListener('click', finish);
-    $id('obPrev').addEventListener('click', () => { if (idx > 0) { idx--; draw(); } });
-    $id('obNext').addEventListener('click', () => { if (idx >= steps.length - 1) finish(); else { idx++; draw(); } });
-    layer.addEventListener('click', (e) => { if (e.target === layer) return; });
-    document.addEventListener('keydown', onKey, true);
-    draw();
+    if (window.FairyOnboarding && typeof window.FairyOnboarding.open === 'function') {
+      window.FairyOnboarding.open({
+        onDone: () => {
+          try { persistSettings({ onboardingDone: true }); } catch { /* ignore */ }
+          state.settings.onboardingDone = true;
+        },
+      });
+      return;
+    }
+    state.settings.onboardingDone = true;
+    try { persistSettings({ onboardingDone: true }); } catch { /* ignore */ }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

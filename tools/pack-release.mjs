@@ -257,13 +257,68 @@ if (wantInstaller) {
     console.error('[pack] 未找到 Inno Setup 编译器 ISCC.exe，请安装 Inno Setup 6 或设置环境变量 ISCC');
     process.exit(2);
   }
+  const winDir = process.env.WINDIR || process.env.SystemRoot || 'C:\\Windows';
+  const cscCandidates = [
+    process.env.CSC,
+    path.join(winDir, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'),
+    path.join(winDir, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe'),
+  ].filter(Boolean);
+  const csc = cscCandidates.find((p) => fs.existsSync(p));
+  if (!csc) {
+    console.error('[pack] 未找到 .NET Framework 4.x 的 csc.exe，无法编译独立安装器界面');
+    process.exit(2);
+  }
   const iss = path.join(ROOT, 'installer', 'FairyMusic.iss');
+  const uiCs = path.join(ROOT, 'installer', 'ui', 'InstallerForm.cs');
+  const installerDir = path.join(OUT_DIR, 'installer');
+  const payloadDir = path.join(installerDir, 'payload');
+  const buildDir = path.join(installerDir, '_build');
+  fs.rmSync(payloadDir, { recursive: true, force: true });
+  fs.rmSync(buildDir, { recursive: true, force: true });
+  fs.mkdirSync(buildDir, { recursive: true });
+
+  // 1) Inno 编译静默安装负载（真正落盘、快捷方式与卸载项）
   run(iscc, [`/DAppVersion=${VERSION}`, `/DProjectRoot=${ROOT}`, iss]);
-  const setup = path.join(OUT_DIR, 'installer', `Fairy-Music-Setup-${VERSION}-x64.exe`);
+  const payload = path.join(payloadDir, `Fairy-Music-Payload-${VERSION}-x64.exe`);
+  if (!fs.existsSync(payload)) {
+    console.error('[pack] 静默安装负载未生成，请检查 ISCC 输出');
+    process.exit(3);
+  }
+  log('静默负载:', payload, fmt(fs.statSync(payload).size));
+
+  // 2) 统计安装后体积，生成 BuildInfo 供独立安装器显示真实进度
+  const srcDir = path.join(OUT_DIR, 'Fairy Music-win32-x64');
+  let installedBytes = 0;
+  const walk = (dir) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, ent.name);
+      if (ent.isDirectory()) walk(p);
+      else if (ent.isFile()) installedBytes += fs.statSync(p).size;
+    }
+  };
+  if (fs.existsSync(srcDir)) walk(srcDir);
+  const buildInfo = path.join(buildDir, 'BuildInfo.g.cs');
+  fs.writeFileSync(buildInfo, `namespace FairyMusicSetup { internal static class BuildInfo { public const string AppVersion = "${VERSION}"; public const long InstalledBytes = ${Math.max(1, installedBytes)}L; } }\r\n`, 'utf8');
+
+  // 3) 编译独立安装器界面（自定义 WinForms 窗口 + 内嵌静默负载）
+  const setup = path.join(installerDir, `Fairy-Music-Setup-${VERSION}-x64.exe`);
+  fs.rmSync(setup, { force: true });
+  run(csc, [
+    '/nologo', '/target:winexe', '/platform:x64', '/optimize+',
+    `/out:${setup}`,
+    '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Core.dll',
+    `/win32icon:${path.join(ROOT, 'assets', 'icon.ico')}`,
+    `/resource:${path.join(ROOT, 'installer', 'brand', 'wizard-large.png')},wizard-large.png`,
+    `/resource:${path.join(ROOT, 'assets', 'icon.ico')},app.ico`,
+    `/resource:${payload},payload.exe`,
+    buildInfo, uiCs,
+  ]);
+  fs.rmSync(payloadDir, { recursive: true, force: true });
+  fs.rmSync(buildDir, { recursive: true, force: true });
   if (fs.existsSync(setup)) {
-    log('安装包:', setup, fmt(fs.statSync(setup).size));
+    log('独立安装器:', setup, fmt(fs.statSync(setup).size));
   } else {
-    console.error('[pack] 安装包未生成，请检查 ISCC 输出');
+    console.error('[pack] 安装包未生成，请检查编译输出');
     process.exit(3);
   }
 }
