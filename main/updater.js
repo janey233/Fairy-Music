@@ -251,8 +251,9 @@ class Updater {
         const st = await fsp.stat(exe);
         if (!st.size || st.size < 1024 * 1024) throw new Error('安装包文件异常');
       } catch (e) { throw new Error('安装包下载不完整'); }
+      this.setState({ status: 'installing', message: '下载完成，正在启动安装器…', error: '', progress: 100 }, true);
+      await this.launchSilentInstaller(exe);
       this.setState({ status: 'installing', message: '下载完成，正在自动安装并重启…', error: '', progress: 100 }, true);
-      this.launchSilentInstaller(exe);
       setTimeout(() => { try { this.onWillRestart(); } catch { /* ignore */ } }, 650);
       return this.info();
     } catch (err) {
@@ -260,30 +261,67 @@ class Updater {
     }
   }
 
+  /** 解析系统自带 PowerShell 绝对路径（不依赖 PATH；精简环境或非标准 PATH 下也能找到） */
+  resolvePowerShell() {
+    const root = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
+    const candidates = [
+      path.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+      path.join(root, 'Sysnative', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+      path.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'pwsh.exe'),
+    ];
+    for (const p of candidates) { try { if (fs.existsSync(p)) return p; } catch { /* ignore */ } }
+    return '';
+  }
+
   /** 释放当前进程后再运行静默安装器，安装完成后自动拉起新版本（独立 PowerShell 脚本，不依赖当前进程存活） */
   launchSilentInstaller(exe) {
-    const appExe = process.execPath;
-    const appDir = path.dirname(appExe);
-    const pid = process.pid;
-    const logFile = path.join(path.dirname(exe), 'update.log');
-    const script = [
-      `$ErrorActionPreference = 'SilentlyContinue'`,
-      `Wait-Process -Id ${pid} -Timeout 60`,
-      `Start-Sleep -Milliseconds 450`,
-      `$args = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS','/FORCECLOSEAPPLICATIONS','/SP-')`,
-      `$p = Start-Process -FilePath ${psQuote(exe)} -ArgumentList $args -PassThru -Wait -WindowStyle Hidden`,
-      `try { Add-Content -LiteralPath ${psQuote(logFile)} -Value ("installed=" + $p.ExitCode + " at=" + (Get-Date -Format o)) -Encoding UTF8 } catch {}`,
-      `Start-Sleep -Milliseconds 600`,
-      `if (Test-Path -LiteralPath ${psQuote(appExe)}) { Start-Process -FilePath ${psQuote(appExe)} -WorkingDirectory ${psQuote(appDir)} }`,
-      `else { Remove-Item -LiteralPath ${psQuote(exe)} -Force }`,
-    ].join('\r\n');
-    const encoded = Buffer.from(script, 'utf16le').toString('base64');
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
+    return new Promise((resolve, reject) => {
+      const appExe = process.execPath;
+      const appDir = path.dirname(appExe);
+      const pid = process.pid;
+      const logFile = path.join(path.dirname(exe), 'update.log');
+      const ps = this.resolvePowerShell();
+      if (!ps) { reject(new Error('未找到系统 PowerShell，无法启动安装器')); return; }
+      const script = [
+        `$ErrorActionPreference = 'SilentlyContinue'`,
+        `Wait-Process -Id ${pid} -Timeout 90`,
+        `Start-Sleep -Milliseconds 450`,
+        `$instArgs = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS','/FORCECLOSEAPPLICATIONS','/SP-')`,
+        `$p = Start-Process -FilePath ${psQuote(exe)} -ArgumentList $instArgs -PassThru -Wait -WindowStyle Hidden`,
+        `try { Add-Content -LiteralPath ${psQuote(logFile)} -Value ("installed=" + $p.ExitCode + " at=" + (Get-Date -Format o)) -Encoding UTF8 } catch {}`,
+        `Start-Sleep -Milliseconds 600`,
+        `if (Test-Path -LiteralPath ${psQuote(appExe)}) { Start-Process -FilePath ${psQuote(appExe)} -WorkingDirectory ${psQuote(appDir)} }`,
+        `else { Remove-Item -LiteralPath ${psQuote(exe)} -Force }`,
+      ].join('\r\n');
+      const encoded = Buffer.from(script, 'utf16le').toString('base64');
+      const root = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
+      // 子进程补全系统目录，避免宿主环境 PATH 被裁剪时系统命令不可用
+      const envPath = [path.dirname(ps), path.join(root, 'System32'), root, process.env.PATH || ''].join(';');
+      let settled = false;
+      let child;
+      try {
+        child = spawn(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded], {
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: true,
+          env: { ...process.env, PATH: envPath, Path: envPath },
+        });
+      } catch (err) {
+        reject(new Error('无法启动更新脚本：' + ((err && err.message) || err)));
+        return;
+      }
+      child.once('error', (err) => {
+        if (settled) return;
+        settled = true;
+        reject(new Error('无法启动更新脚本：' + ((err && err.message) || err)));
+      });
+      child.once('spawn', () => {
+        if (settled) return;
+        settled = true;
+        try { child.unref(); } catch { /* ignore */ }
+        resolve(true);
+      });
     });
-    child.unref();
   }
 
   async download(url, file, expectedSha, onProgress) {
