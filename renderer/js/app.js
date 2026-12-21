@@ -320,7 +320,15 @@
     npToolsPanelOpen: false,
     npToolsTab: 'lyric',
     /* v5.51：一起听（host 房主 / guest 听众） */
-    together: { role: '', room: '', peer: null, conn: null, call: null, audio: null, silentCtx: null, state: null, recvAt: 0, status: '', connected: false, tick: 0, broadcast: 0, busy: false, peerName: '' },
+    together: {
+    role: '', room: '', peer: null, conn: null, call: null, calls: new Map(), guests: new Map(),
+    audio: null, silentStream: null, silentCtx: null, state: null, recvAt: 0, status: '', statusType: '',
+    connected: false, tick: 0, broadcast: 0, busy: false, peerName: '', settings: null, members: [],
+    queue: null, qRev: 0, rev: 0, lastStateAt: 0, clockOffset: 0, clockSynced: false, rtt: 0,
+    pingTimer: 0, watchdog: 0, hostOffline: false, reconnectAttempt: 0, reconnectTimer: 0,
+    reconnecting: false, everConnected: false, gen: 0, linkGen: 0, hostId: '', selfId: '', selfName: '',
+    lastQSig: '', lastQSigAt: 0,
+  },
     /* v5.52：本机昵称身份 / 在线状态 / 历史一起听好友 / 收到的邀请 */
     profile: { id: '', name: '' },
     togetherFriends: [],
@@ -496,14 +504,8 @@
     return state.muted ? 0 : clamp01(state.settings.volume);
   }
   function currentPos() {
-    // v5.51：一起听听众端 —— 按房主广播的位置 + 本地经过时间推进
-    if (state.together.role === 'guest' && state.together.state) {
-      const ts = state.together.state;
-      const base = Number(ts.position) || 0;
-      const extra = ts.playing ? Math.max(0, (Date.now() - (state.together.recvAt || Date.now())) / 1000) : 0;
-      const dur = state.duration || Number(ts.duration) || 0;
-      return dur > 0 ? Math.max(0, Math.min(dur, base + extra)) : Math.max(0, base + extra);
-    }
+    // v5.71：一起听听众端 —— 按房主广播的位置 + 时钟偏移 / 本地经过时间推进
+    if (state.together.role === 'guest' && state.together.state) return tgGuestPositionSec();
     return state.exclusiveActive ? state.currentTime || 0 : audio.currentTime || 0;
   }
   function ensureEngine() {
@@ -1330,7 +1332,7 @@
               { opacity: 0, transform: 'translateY(8px) scale(0.97)' },
               { opacity: 1, transform: 'translateY(0) scale(1)' },
             ],
-            { duration: 300, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+            { duration: MOTION.base, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
           );
         } catch { /* ignore */ }
         return;
@@ -1344,7 +1346,7 @@
               { transform: `translate(${dx}px, ${dy}px)` },
               { transform: 'translate(0, 0)' },
             ],
-            { duration: 320, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+            { duration: MOTION.slow, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
           );
         } catch { /* ignore */ }
       }
@@ -1533,7 +1535,7 @@
       if (Math.abs(dy) > 0.5) {
         try {
           el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }], {
-            duration: 300,
+            duration: MOTION.base,
             easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
           });
         } catch { /* ignore */ }
@@ -1576,7 +1578,7 @@
     }
     try {
       item.animate([{ transform: `translateY(${curTy}px)` }, { transform: 'translateY(0)' }], {
-        duration: 280,
+        duration: MOTION.base,
         easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
       });
     } catch { /* ignore */ }
@@ -3646,7 +3648,7 @@
             { transform: 'translate(-50%, -50%) scale(0.45)', opacity: 1 },
             { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(0)`, opacity: 0 },
           ],
-          { duration: 520 + Math.random() * 240, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
+          { duration: MOTION.slow + Math.random() * MOTION.fast, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
         );
         anim.onfinish = () => sp.remove();
         anim.oncancel = () => sp.remove();
@@ -5181,7 +5183,8 @@
   }
 
   function togglePlay() {
-    if (state.together.role === 'guest' && state.together.conn && state.together.conn.open) {
+    if (state.together.role === 'guest') {
+      if (!togetherGuestCanControl()) return;
       togetherSend({ t: 'cmd', cmd: 'toggle' });
       return;
     }
@@ -5219,12 +5222,13 @@
 
   function seekTo(seconds) {
     if (state.together.role === 'guest') {
+      if (!togetherGuestCanControl()) return;
       if (!state.together.state) return;
       const d = state.duration || 0;
       const t = Math.max(0, Math.min(Number(seconds) || 0, d || Number(seconds) || 0));
       togetherSend({ t: 'cmd', cmd: 'seek', pos: t });
       // 立即反馈进度条（房主随后广播权威位置）
-      state.together.state = { ...state.together.state, position: t };
+      state.together.state = { ...state.together.state, position: t, ts: tgClockNow() };
       state.together.recvAt = Date.now();
       state.currentTime = t;
       updateProgressUI();
@@ -5260,6 +5264,7 @@
 
   function restartCurrent() {
     if (state.together.role === 'guest') {
+      if (!togetherGuestCanControl()) return;
       togetherSend({ t: 'cmd', cmd: 'seek', pos: 0 });
       if (!state.isPlaying) togetherSend({ t: 'cmd', cmd: 'play' });
       return;
@@ -5285,6 +5290,7 @@
 
   function nextTrack(opts = {}) {
     if (state.together.role === 'guest') {
+      if (!togetherGuestCanControl()) return;
       togetherSend({ t: 'cmd', cmd: 'next' });
       return;
     }
@@ -5310,6 +5316,7 @@
 
   function prevTrack() {
     if (state.together.role === 'guest') {
+      if (!togetherGuestCanControl()) return;
       if (currentPos() > 3) togetherSend({ t: 'cmd', cmd: 'seek', pos: 0 });
       else togetherSend({ t: 'cmd', cmd: 'prev' });
       return;
@@ -5585,6 +5592,19 @@
   }
 
   /* ----- 正在播放视图（占满整个窗口的沉浸层） ----- */
+  // v5.71：与 motion.css 的 --motion-* 令牌保持同一套节奏（CSS 变量不可用时回退默认毫秒）
+  const MOTION = (() => {
+    try {
+      const cs = getComputedStyle(document.documentElement);
+      const read = (name, fallback) => {
+        const v = parseFloat(cs.getPropertyValue(name));
+        return Number.isFinite(v) && v > 0 ? v : fallback;
+      };
+      return { fast: read('--motion-fast', 140), base: read('--motion-base', 200), slow: read('--motion-slow', 300), page: read('--motion-page', 360) };
+    } catch {
+      return { fast: 140, base: 200, slow: 300, page: 360 };
+    }
+  })();
   function reduceMotion() {
     try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
   }
@@ -5744,7 +5764,7 @@
                 { transform: `translate(${dx}px, ${dy}px) scale(${Math.min(sx, sy)})`, borderRadius: '30px', offset: 0 },
                 { transform: 'translate(0, 0) scale(1)', borderRadius: '34px', offset: 1 }
               ],
-              { duration: 640, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+              { duration: MOTION.slow, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
             );
           } catch { /* ignore */ }
         }
@@ -5847,7 +5867,7 @@
               { transform: `translate(${dx * 0.28}px, ${dy * 0.28}px) scale(${(Math.min(sx, sy) + 1) / 2 + 0.03})`, borderRadius: '22px', offset: 0.55 },
               { transform: 'translate(0, 0) scale(1)', borderRadius: '30px', offset: 1 },
             ],
-            { duration: 640, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+            { duration: MOTION.slow, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
           );
         } catch { /* ignore */ }
       }
@@ -8567,33 +8587,27 @@
     renderStartRouteSetting();
     renderCoverShapeSetting();
   }
-  /* v5.36：热补丁 / 在线更新面板 */
+  /* v5.71：一键更新面板 */
   const upState = { info: null, busy: false };
   function renderUpdatePanel(info) {
     if (info) upState.info = info;
     const inf = upState.info || {};
     const st = inf.state || {};
-    const patchMode = $('#upPatchState');
-    if (patchMode) patchMode.textContent = inf.patch && inf.patch.version ? `已安装热补丁 v${inf.patch.version}` : '未安装热补丁';
-    const inp = $('#upFeed');
-    if (inp && document.activeElement !== inp) {
-      const v = inf.feed !== undefined && inf.feed !== '' ? inf.feed : (state.settings.updateFeed || '');
-      if (inp.value !== v) inp.value = v;
-    }
+    const verEl = $('#upPatchState');
+    if (verEl) verEl.textContent = inf.version ? `当前版本 v${inf.version}` : '当前版本';
     const statusEl = $('#upStatus');
     if (statusEl) {
       let text = '尚未检查更新。';
       if (st.status === 'checking') text = st.message || '正在检查更新…';
-      else if (st.status === 'downloading') text = `${st.message || '正在下载更新'}…${st.progress ? ' ' + st.progress + '%' : ''}`;
-      else if (st.status === 'extracting') text = st.message || '正在校验并解压补丁…';
-      else if (st.status === 'installing') text = st.message || '正在自动覆盖安装…';
+      else if (st.status === 'downloading') text = `${st.message || '正在下载安装包…'}${st.progress ? ' ' + st.progress + '%' : ''}`;
+      else if (st.status === 'installing') text = st.message || '下载完成，正在自动安装并重启…';
       else if (st.status === 'error') text = `${st.message || '更新失败'}${st.error ? '：' + st.error : ''}`;
-      else if (st.status === 'applied') text = st.message || '热补丁已应用，正在自动重启…';
-      else if (st.status === 'latest') text = inf.patch && inf.patch.version ? `当前已是最新版本（热补丁 v${inf.patch.version}）` : '当前已是最新版本';
+      else if (st.status === 'latest') text = '当前已是最新版本';
+      else if (st.status === 'available') text = st.message || `发现新版本 v${(st.latest || {}).version || ''}`;
       else if (st.message) text = st.message;
       statusEl.textContent = text;
       statusEl.classList.toggle('is-err', st.status === 'error');
-      statusEl.classList.toggle('is-ok', st.status === 'latest' || st.status === 'available' || st.status === 'applied');
+      statusEl.classList.toggle('is-ok', st.status === 'latest' || st.status === 'available');
     }
     const latest = st.latest || inf.remote || null;
     const notesEl = $('#upNotes');
@@ -8602,68 +8616,14 @@
       notesEl.hidden = !notes;
       if (notes && notesEl.textContent !== notes) notesEl.textContent = notes;
     }
-    const busy = !!upState.busy || st.status === 'downloading' || st.status === 'extracting' || st.status === 'installing' || st.status === 'checking';
+    const busy = !!upState.busy || st.status === 'downloading' || st.status === 'installing' || st.status === 'checking';
     const autoBtn = $('#upAuto');
     if (autoBtn) {
       autoBtn.disabled = busy;
       autoBtn.textContent = st.status === 'checking' ? '正在检索最新版本…'
         : st.status === 'downloading' ? `正在下载 ${st.progress || 0}%`
-        : st.status === 'extracting' ? '正在校验并应用…'
-        : st.status === 'installing' ? '正在自动安装…'
-        : st.status === 'applied' ? '已应用，正在重启…'
-        : '一键检查并更新';
-    }
-    const applyBtn = $('#upApply');
-    if (applyBtn) {
-      applyBtn.hidden = !(latest && latest.hotpatchUrl && st.hasUpdate);
-      applyBtn.disabled = busy;
-      applyBtn.textContent = st.status === 'downloading' ? `下载中 ${st.progress || 0}%` : st.status === 'extracting' ? '正在应用…' : '下载并应用热补丁';
-    }
-    const instBtn = $('#upInstaller');
-    if (instBtn) instBtn.hidden = !(latest && latest.installerUrl);
-    const rbBtn = $('#upRollback');
-    if (rbBtn) { rbBtn.hidden = !inf.patch; rbBtn.disabled = busy; }
-    const rsBtn = $('#upRestart');
-    if (rsBtn) rsBtn.hidden = st.status !== 'applied';
-    const checkBtn = $('#upCheck');
-    if (checkBtn) checkBtn.disabled = busy;
-  }
-  async function updateSaveFeed() {
-    const inp = $('#upFeed');
-    const feed = inp ? inp.value.trim() : '';
-    try {
-      const r = await api.update.setFeed(feed);
-      state.settings.updateFeed = feed;
-      if (r && r.ok) {
-        renderUpdatePanel(r.update);
-        toast(feed ? '更新源已保存' : '已清空更新源', 'ok', null, 1800);
-      } else toast((r && r.error && r.error.message) || '保存失败', 'err');
-    } catch { toast('保存失败，请重试', 'err'); }
-  }
-  async function updateCheck() {
-    const inp = $('#upFeed');
-    const feed = inp ? inp.value.trim() : '';
-    upState.busy = true;
-    renderUpdatePanel({ ...(upState.info || {}), state: { ...((upState.info || {}).state || {}), status: 'checking' } });
-    try {
-      const r = await api.update.check(feed);
-      upState.busy = false;
-      if (r && r.ok) {
-        state.settings.updateFeed = feed;
-        renderUpdatePanel(r.update);
-        const st = (r.update && r.update.state) || {};
-        if (st.status === 'available') toast(`发现新版本 v${(st.latest || {}).version || ''}`, 'ok', null, 2400);
-        else if (st.status === 'latest') toast('当前已是最新版本', 'ok', null, 2000);
-        else if (st.status === 'error') toast(`检查更新失败：${st.error || ''}`, 'err', null, 3000);
-        else if (st.status === 'nofeed') toast(st.message || '请先填写更新源', 'info', null, 2400);
-      } else {
-        renderUpdatePanel();
-        toast((r && r.error && r.error.message) || '检查更新失败', 'err');
-      }
-    } catch (err) {
-      upState.busy = false;
-      renderUpdatePanel();
-      toast('检查更新失败，请检查网络后重试', 'err');
+        : st.status === 'installing' ? '正在安装并重启…'
+        : '检查并更新';
     }
   }
   async function updateAuto() {
@@ -8678,10 +8638,7 @@
         const st = info.state || {};
         renderUpdatePanel(info);
         if (st.status === 'latest') toast('当前已是最新版本', 'ok', null, 2200);
-        else if (st.status === 'applied') {
-          toast(`新版本 v${(info.remote || {}).version || ''} 更新成功，正在自动重启…`, 'ok', null, 2600);
-          setTimeout(() => { try { api.update.restart(); } catch { /* ignore */ } }, 1000);
-        } else if (st.status === 'installing') toast('安装包下载完成，正在自动覆盖安装…', 'ok', null, 2600);
+        else if (st.status === 'installing') toast('下载完成，正在自动安装并重启…', 'ok', null, 2600);
         else if (st.status === 'error') toast(`更新失败：${st.error || st.message || ''}`, 'err', null, 3600);
       } else {
         renderUpdatePanel();
@@ -8692,39 +8649,6 @@
       renderUpdatePanel();
       toast('更新失败，请检查网络后重试', 'err', null, 3000);
     }
-  }
-  async function updateApply() {
-    if (upState.busy) return;
-    upState.busy = true;
-    renderUpdatePanel({ ...(upState.info || {}), state: { ...((upState.info || {}).state || {}), status: 'downloading', progress: 0 } });
-    try {
-      const r = await api.update.apply();
-      upState.busy = false;
-      if (r && r.ok) {
-        renderUpdatePanel(r.update);
-        const st = (r.update && r.update.state) || {};
-        if (st.status === 'applied') toast('热补丁已应用，点击「立即重启生效」即可使用新版本', 'ok', null, 3600);
-        else if (st.status === 'error') toast(`热补丁应用失败：${st.error || ''}`, 'err', null, 3600);
-      } else {
-        renderUpdatePanel();
-        toast((r && r.error && r.error.message) || '热补丁应用失败', 'err');
-      }
-    } catch (err) {
-      upState.busy = false;
-      renderUpdatePanel();
-      toast('热补丁应用失败，请重试', 'err');
-    }
-  }
-  async function updateRollback() {
-    if (upState.busy) return;
-    upState.busy = true;
-    try {
-      const r = await api.update.rollback();
-      if (r && r.ok) renderUpdatePanel(r.update);
-      toast(r && r.ok ? '已移除热补丁，重启后恢复为安装包版本' : '移除失败', r && r.ok ? 'ok' : 'err', null, 2600);
-    } catch { toast('移除失败，请重试', 'err'); }
-    upState.busy = false;
-    renderUpdatePanel();
   }
 
   /* v5.32：插件面板由插件运行时渲染，这里只做桥接 */
@@ -13923,7 +13847,7 @@
         let tip = '发送一起听邀请';
         if (inviting) { disabled = true; label = '邀请中'; }
         else if (T.role === 'guest') { disabled = true; tip = '先退出当前房间，再邀请好友一起听'; }
-        else if (T.role === 'host' && T.connected) { disabled = true; tip = '房间已有好友，先关闭当前房间再邀请'; }
+        else if (T.role === 'host' && [...T.guests.values()].filter((g) => g.hello).length >= TG_MAX_GUESTS) { disabled = true; tip = '房间人数已满，先请部分听众离开再邀请'; }
         else if (checking) { disabled = true; label = '检测中'; tip = '正在检测对方是否在线'; }
         else if (!online) { disabled = true; label = '离线'; tip = '对方当前不在线，无法发送邀请'; }
         else if (P.inviting) { disabled = true; tip = '正在发送另一个邀请'; }
@@ -13979,7 +13903,7 @@
     const friend = state.togetherFriends.find((f) => f.id === friendId);
     if (!friend) return;
     if (T.role === 'guest') { toast('你正在和房主一起听，先退出当前房间再邀请好友', 'info', null, 2600); return; }
-    if (T.role === 'host' && T.connected) { toast('房间已有好友，先关闭当前房间再邀请', 'info', null, 2600); return; }
+    if (T.role === 'host' && [...T.guests.values()].filter((g) => g.hello).length >= TG_MAX_GUESTS) { toast('房间人数已满，先请部分听众离开再邀请', 'info', null, 2600); return; }
     if (!sanitizeProfileName(state.profile.name)) { openProfileDialog({}); return; }
     if (state.togetherInvite) state.togetherInvite = null;
     P.inviting = friend.id;
@@ -14017,8 +13941,12 @@
     }
   }
 
-  /* ================================================================== v5.51：一起听（纸杯电话） */
+/* ================================================================== v5.71：一起听（多人房间 / 借鉴 NeriPlayer） */
   const TG_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const TG_MAX_GUESTS = 12;
+  const TG_WATCHDOG_PAUSE_MS = 9000;
+  const TG_WATCHDOG_DROP_MS = 18000;
+  const TG_RECONNECT_MAX = 10;
   function tgRandomCode(n = 6) {
     let out = '';
     try {
@@ -14066,6 +13994,118 @@
     if (policy) config.iceTransportPolicy = policy;
     return { debug: 0, config };
   }
+  /* ---------- v5.71：一起听低延迟管线（同省目标 < 300ms） ---------- */
+  // 1) SDP 调整 Opus：10ms 帧、关闭 DTX、开启带内 FEC、立体声 160kbps，降低打包 / 静音等待延迟
+  function tgLowLatencySdp(sdp) {
+    let out = String(sdp || '');
+    if (!out) return out;
+    const pts = [];
+    out.replace(/a=rtpmap:(\d+)\s+opus\/48000(?:\/\d+)?/gi, (m, pt) => { pts.push(pt); return m; });
+    const addParams = 'minptime=10;ptime=10;useinbandfec=1;usedtx=0;maxaveragebitrate=160000;stereo=1;sprop-stereo=1';
+    for (const pt of pts) {
+      const fmtpRe = new RegExp(`a=fmtp:${pt}\\s+([^\\r\\n]*)`, 'i');
+      const fm = out.match(fmtpRe);
+      if (fm) {
+        const map = new Map();
+        for (const part of String(fm[1] || '').split(';')) {
+          const x = part.trim();
+          if (!x) continue;
+          const i = x.indexOf('=');
+          if (i > 0) map.set(x.slice(0, i), x.slice(i + 1));
+          else map.set(x, '');
+        }
+        map.set('minptime', '10');
+        map.set('ptime', '10');
+        map.set('useinbandfec', '1');
+        map.set('usedtx', '0');
+        map.set('maxaveragebitrate', '160000');
+        map.set('stereo', '1');
+        map.set('sprop-stereo', '1');
+        const rebuilt = Array.from(map.entries()).map(([k, v]) => (v === '' ? k : `${k}=${v}`)).join(';');
+        out = out.replace(fm[0], `a=fmtp:${pt} ${rebuilt}`);
+      } else {
+        const mapLine = new RegExp(`(a=rtpmap:${pt}\\s+[^\\r\\n]*)`, 'i');
+        if (mapLine.test(out)) out = out.replace(mapLine, `$1\r\na=fmtp:${pt} ${addParams}`);
+      }
+    }
+    if (/^a=ptime:\d+/mi.test(out)) out = out.replace(/^a=ptime:\d+/gmi, 'a=ptime:10');
+    return out;
+  }
+  // 2) 接收端把 WebRTC 自适应抖动缓冲压到最低安全值；发送端标记音乐内容并拉高码率优先级
+  function tgTunePeerConnection(pc) {
+    if (!pc) return;
+    const apply = () => {
+      try {
+        if (typeof pc.getReceivers === 'function') {
+          for (const r of pc.getReceivers()) {
+            try { if ('jitterBufferTarget' in r) r.jitterBufferTarget = 0; } catch { /* ignore */ }
+            try { if ('playoutDelayHint' in r) r.playoutDelayHint = 0; } catch { /* ignore */ }
+            try { if (r.track) r.track.contentHint = 'music'; } catch { /* ignore */ }
+          }
+        }
+      } catch { /* ignore */ }
+      try {
+        if (typeof pc.getSenders === 'function') {
+          for (const s of pc.getSenders()) {
+            try { if (s.track) s.track.contentHint = 'music'; } catch { /* ignore */ }
+            try {
+              if (typeof s.getParameters === 'function' && typeof s.setParameters === 'function') {
+                const p = s.getParameters();
+                const enc = p && Array.isArray(p.encodings) ? p.encodings[0] : null;
+                if (enc) {
+                  let dirty = false;
+                  if (!enc.maxBitrate || enc.maxBitrate < 160000) { enc.maxBitrate = 160000; dirty = true; }
+                  if ('networkPriority' in enc && enc.networkPriority !== 'high') { enc.networkPriority = 'high'; dirty = true; }
+                  if (dirty) { const pr = s.setParameters(p); if (pr && pr.catch) pr.catch(() => {}); }
+                }
+              }
+            } catch { /* ignore */ }
+          }
+        }
+      } catch { /* ignore */ }
+    };
+    apply();
+    setTimeout(apply, 150);
+    setTimeout(apply, 700);
+    setTimeout(apply, 1800);
+    try { if (typeof pc.addEventListener === 'function') { pc.addEventListener('track', apply); pc.addEventListener('connectionstatechange', apply); } } catch { /* ignore */ }
+  }
+  function tgBindCall(call) {
+    if (!call) return;
+    const tune = () => tgTunePeerConnection(call.peerConnection);
+    tune();
+    try { call.on('stream', tune); } catch { /* ignore */ }
+    setTimeout(tune, 350);
+  }
+  // Electron / Chromium 下远端 WebRTC 流经 MediaStreamAudioSourceNode 不会触发接收端解码，
+  // 因此桌面与安卓统一走 <audio> 低延迟直出（实测端到端 65ms 左右），这里只保留统一的启停逻辑。
+  function tgSetGuestPlaying(playing) {
+    try {
+      const a = state.together.audio;
+      if (!a) return;
+      a.volume = effectiveVolume();
+      if (playing) {
+        if (a.paused) { const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); }
+      } else a.pause();
+    } catch { /* ignore */ }
+  }
+  function tgPauseGuestAudio() {
+    try { if (state.together.audio) state.together.audio.pause(); } catch { /* ignore */ }
+  }
+  function tgFreshState(prev) {
+    prev = prev || {};
+    return {
+      role: '', room: '', peer: null, conn: null, call: null, calls: new Map(), guests: new Map(),
+      audio: prev.audio || null, silentStream: null, silentCtx: null,
+      state: null, recvAt: 0,
+      status: prev.status || '', statusType: prev.statusType || '', connected: false, tick: 0,
+      broadcast: 0, busy: false, peerName: '', settings: null, members: [], queue: null,
+      qRev: 0, rev: 0, lastStateAt: 0, clockOffset: 0, clockSynced: false, rtt: 0,
+      pingTimer: 0, watchdog: 0, hostOffline: false, reconnectAttempt: 0, reconnectTimer: 0,
+      reconnecting: false, everConnected: false, gen: prev.gen || 0, linkGen: prev.linkGen || 0,
+      hostId: '', selfId: '', selfName: '', lastQSig: '', lastQSigAt: 0,
+    };
+  }
   function tgSanitizeSong(song) {
     if (!song) return null;
     return {
@@ -14079,23 +14119,105 @@
       cover: /^https?:\/\//i.test(String(song.cover || '')) ? song.cover : '',
     };
   }
-  function tgSnapshot() {
-    const s = state.current;
+  function tgDefaultSettings() {
+    return { allowMemberControl: true, autoPauseOnMemberChange: false, shareQueue: true };
+  }
+  function tgSanitizeSettings(raw) {
+    const base = tgDefaultSettings();
+    if (!raw || typeof raw !== 'object') return base;
     return {
+      allowMemberControl: raw.allowMemberControl !== false,
+      autoPauseOnMemberChange: !!raw.autoPauseOnMemberChange,
+      shareQueue: raw.shareQueue !== false,
+    };
+  }
+  function tgHostMembers() {
+    const T = state.together;
+    const me = publicProfile();
+    const out = [{ id: me.id || 'host', name: me.name || '房主', role: 'host' }];
+    if (T.role === 'host') {
+      for (const g of T.guests.values()) {
+        if (!g.hello) continue;
+        out.push({ id: g.id || g.peerId, name: g.name || '听众', role: 'guest' });
+      }
+    }
+    return out;
+  }
+  function tgRoomMembers() {
+    const T = state.together;
+    if (T.role === 'host') return tgHostMembers();
+    if (Array.isArray(T.members) && T.members.length) return T.members.slice(0, TG_MAX_GUESTS + 1);
+    const out = [{ id: 'host', name: T.peerName || '房主', role: 'host' }];
+    if (T.selfName) out.push({ id: T.selfId, name: T.selfName, role: 'guest' });
+    return out;
+  }
+  function tgSnapshot() {
+    const T = state.together;
+    const s = state.current;
+    T.rev = (Number(T.rev) || 0) + 1;
+    return {
+      v: 2,
+      rev: T.rev,
       song: s ? tgSanitizeSong(s) : null,
       playing: !!(state.isPlaying && s),
       position: currentPos(),
       duration: state.duration || 0,
       ts: Date.now(),
       host: publicProfile(),
+      members: tgHostMembers(),
+      settings: tgSanitizeSettings(T.settings),
     };
   }
+  function tgQueueSharePayload() {
+    const T = state.together;
+    const share = !T.settings || T.settings.shareQueue !== false;
+    if (!share) return { share: false, index: -1, base: 0, total: 0, songs: [] };
+    const total = state.queue.length;
+    if (!total) return { share: true, index: -1, base: 0, total: 0, songs: [] };
+    const cur = Math.max(0, Math.min(total - 1, Number(state.queueIndex) || 0));
+    const base = Math.max(0, Math.min(cur - 15, Math.max(0, total - 60)));
+    const songs = state.queue.slice(base, base + 60).map((s, i) => ({ ...tgSanitizeSong(s), index: base + i }));
+    return { share: true, index: cur, base, total, songs };
+  }
+  function tgQueueSig() {
+    const T = state.together;
+    const share = !T.settings || T.settings.shareQueue !== false;
+    if (!share) return 'off';
+    return `${state.queueIndex}|${state.queue.length}|${share ? 1 : 0}|${state.queue.map((s) => (s && s.uid) || '').join('|')}`;
+  }
   function togetherSend(msg) {
-    const c = state.together.conn;
+    const T = state.together;
+    if (T.role === 'host') {
+      let ok = false;
+      for (const g of T.guests.values()) {
+        if (g.conn && g.conn.open) {
+          try { g.conn.send(msg); ok = true; } catch { /* ignore */ }
+        }
+      }
+      return ok;
+    }
+    const c = T.conn;
     if (c && c.open) {
       try { c.send(msg); return true; } catch { /* ignore */ }
     }
     return false;
+  }
+  function tgGuestCanControl(showToast = true) {
+    const T = state.together;
+    if (T.role !== 'guest') return true;
+    if (!T.connected || T.hostOffline) {
+      if (showToast) toast('正在等待与房主重新同步，请稍候', 'info', null, 2000);
+      return false;
+    }
+    if (T.settings && T.settings.allowMemberControl === false) {
+      if (showToast) toast('房主已关闭成员控制', 'info', null, 2000);
+      return false;
+    }
+    return true;
+  }
+  // v5.71：兼容既有控制入口（播放 / 切歌 / 拖动 / 重播）沿用的旧函数名
+  function togetherGuestCanControl(showToast = true) {
+    return tgGuestCanControl(showToast);
   }
   function tgSilentStream() {
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -14113,24 +14235,79 @@
     if (orig) orig.addEventListener('ended', () => { try { osc.stop(); ctx.close(); } catch { /* ignore */ } });
     return stream;
   }
+  function tgEnsureGuestOutStream() {
+    const T = state.together;
+    if (T.silentStream && T.silentStream.getTracks().some((t) => t.readyState === 'live')) return T.silentStream;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    try {
+      const ctx = new AC();
+      try { if (ctx.state === 'suspended') ctx.resume().catch(() => {}); } catch { /* ignore */ }
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      const dest = ctx.createMediaStreamDestination();
+      osc.connect(gain);
+      gain.connect(dest);
+      try { osc.start(); } catch { /* ignore */ }
+      T.silentCtx = ctx;
+      T.silentStream = dest.stream;
+      return dest.stream;
+    } catch { return tgSilentStream(); }
+  }
+  function tgStopGuestOutStream() {
+    const T = state.together;
+    try { if (T.silentStream) T.silentStream.getTracks().forEach((t) => { try { t.stop(); } catch { /* ignore */ } }); } catch { /* ignore */ }
+    T.silentStream = null;
+    try { if (T.silentCtx) T.silentCtx.close(); } catch { /* ignore */ }
+    T.silentCtx = null;
+  }
   let tgBcastTimer = 0;
   function tgBroadcastSoon() {
     if (state.together.role !== 'host') return;
     const layer = $('#togetherLayer');
     if (layer && layer.classList.contains('open')) renderTogetherModal();
     clearTimeout(tgBcastTimer);
-    tgBcastTimer = setTimeout(tgBroadcastNow, 80);
+    tgBcastTimer = setTimeout(tgBroadcastNow, 16);
+  }
+  function tgOpenGuestConns() {
+    const out = [];
+    for (const g of state.together.guests.values()) {
+      if (g.conn && g.conn.open) out.push(g);
+    }
+    return out;
+  }
+  function tgSendQueueNow(targets) {
+    const T = state.together;
+    const list = targets || tgOpenGuestConns();
+    if (!list.length) return;
+    const q = { rev: (Number(T.qRev) || 0) + 1, ...tgQueueSharePayload() };
+    T.qRev = q.rev;
+    T.lastQSig = tgQueueSig();
+    T.lastQSigAt = Date.now();
+    for (const g of list) {
+      try { g.conn.send({ t: 'queue', q }); } catch { /* ignore */ }
+    }
   }
   function tgBroadcastNow() {
     const T = state.together;
-    if (T.role !== 'host' || !T.conn || !T.conn.open) return;
-    try { T.conn.send({ t: 'state', state: tgSnapshot() }); } catch { /* ignore */ }
+    if (T.role !== 'host') return;
+    const targets = tgOpenGuestConns();
+    if (!targets.length) return;
+    const snap = tgSnapshot();
+    for (const g of targets) {
+      try { g.conn.send({ t: 'state', state: snap }); } catch { /* ignore */ }
+    }
+    const now = Date.now();
+    if (!T.lastQSigAt || now - T.lastQSigAt > 1200) {
+      T.lastQSigAt = now;
+      if (tgQueueSig() !== T.lastQSig) tgSendQueueNow(targets);
+    }
     const layer = $('#togetherLayer');
     if (layer && layer.classList.contains('open')) renderTogetherModal();
   }
   function tgStartBroadcast() {
     clearInterval(state.together.broadcast);
-    state.together.broadcast = setInterval(() => { tgBroadcastNow(); }, 600);
+    state.together.broadcast = setInterval(() => { tgBroadcastNow(); }, 400);
   }
   function tgStopBroadcast() {
     clearInterval(state.together.broadcast);
@@ -14151,15 +14328,101 @@
     clearInterval(state.together.tick);
     state.together.tick = 0;
   }
+  function tgClockNow() {
+    const T = state.together;
+    return Date.now() + (T.clockSynced ? (Number(T.clockOffset) || 0) : 0);
+  }
+  function tgGuestPositionSec() {
+    const T = state.together;
+    const ts = T.state;
+    if (!ts) return 0;
+    const base = Math.max(0, Number(ts.position) || 0);
+    if (!ts.playing) return base;
+    const dur = Number(state.duration || ts.duration) || 0;
+    let elapsed = 0;
+    if (T.clockSynced && Number.isFinite(Number(ts.ts))) {
+      elapsed = (Date.now() + (Number(T.clockOffset) || 0) - Number(ts.ts)) / 1000;
+    } else {
+      elapsed = (Date.now() - (T.recvAt || Date.now())) / 1000;
+    }
+    elapsed = Math.max(0, Math.min(elapsed, 30));
+    const pos = base + elapsed;
+    return dur > 0 ? Math.max(0, Math.min(dur, pos)) : Math.max(0, pos);
+  }
+  function tgApplyClockSample(cid, hostNow) {
+    const T = state.together;
+    const now = Date.now();
+    const rtt = now - Number(cid);
+    if (!Number.isFinite(rtt) || rtt < 0 || rtt > 4000) return;
+    const sample = Number(hostNow) - (now - rtt / 2);
+    if (!Number.isFinite(sample)) return;
+    T.rtt = T.rtt ? Math.round(T.rtt * 0.7 + rtt * 0.3) : Math.round(rtt);
+    T.clockOffset = T.clockSynced
+      ? Math.round((Number(T.clockOffset) || 0) * 0.7 + sample * 0.3)
+      : Math.round(sample);
+    T.clockSynced = true;
+  }
+  function tgStartGuestPing(seq, linkGen) {
+    const T = state.together;
+    clearInterval(T.pingTimer);
+    const send = () => {
+      if (T.role !== 'guest' || T.gen !== seq || T.linkGen !== linkGen) return;
+      if (T.conn && T.conn.open) {
+        try { T.conn.send({ t: 'ping', cid: Date.now() }); } catch { /* ignore */ }
+      }
+    };
+    T.pingTimer = setInterval(send, 1000);
+    setTimeout(send, 120);
+  }
+  function tgStopGuestPing() {
+    clearInterval(state.together.pingTimer);
+    state.together.pingTimer = 0;
+  }
+  function tgStartGuestWatchdog(seq) {
+    const T = state.together;
+    clearInterval(T.watchdog);
+    T.watchdog = setInterval(() => {
+      if (T.role !== 'guest' || T.gen !== seq || !T.state) return;
+      if (!T.connected) return;
+      const silent = Date.now() - (T.lastStateAt || Date.now());
+      if (silent > TG_WATCHDOG_PAUSE_MS && !T.hostOffline) {
+        T.hostOffline = true;
+        T.status = '长时间未收到房主同步，已暂停等待恢复…';
+        T.statusType = '';
+        tgPauseGuestAudio();
+        updateTogetherChrome();
+        renderTogetherModal();
+      }
+      if (silent > TG_WATCHDOG_DROP_MS) {
+        tgGuestDrop('长时间未收到房主同步，正在重新连接…');
+      }
+    }, 1200);
+  }
+  function tgStopGuestWatchdog() {
+    clearInterval(state.together.watchdog);
+    state.together.watchdog = 0;
+  }
+  function tgUpdateHostConnected() {
+    const T = state.together;
+    if (T.role !== 'host') return;
+    let n = 0;
+    for (const g of T.guests.values()) if (g.hello) n += 1;
+    T.connected = n > 0;
+  }
   function updateTogetherChrome() {
     const T = state.together;
+    tgUpdateHostConnected();
+    let guestCount = 0;
+    if (T.role === 'host') {
+      for (const g of T.guests.values()) if (g.hello) guestCount += 1;
+    }
     const btn = $('#npTogether');
     if (btn) {
       btn.classList.toggle('is-on', !!T.role);
       btn.title = T.role === 'host'
-        ? `一起听 · 房间 ${T.room}（点击查看）`
+        ? `一起听 · 房间 ${T.room}（${guestCount ? `${guestCount + 1} 人` : '等待好友'}）`
         : T.role === 'guest'
-          ? '一起听 · 正在和房主一起听（点击查看）'
+          ? (T.connected ? '一起听 · 正在和房主一起听（点击查看）' : '一起听 · 正在恢复连接（点击查看）')
           : '一起听（纸杯电话）';
     }
     const chip = $('#npTogetherChip');
@@ -14170,8 +14433,12 @@
       } else {
         chip.hidden = false;
         const txt = T.role === 'host'
-          ? (T.connected ? `一起听 · 房间 ${T.room}` : `一起听 · 等待好友 ${T.room}`)
-          : (state.current ? '一起听 · 房主正在播放' : '一起听 · 等待房主播放');
+          ? (guestCount ? `一起听 · ${guestCount + 1} 人 · 房间 ${T.room}` : `一起听 · 等待好友 ${T.room}`)
+          : !T.connected
+            ? '一起听 · 重新连接中'
+            : T.hostOffline
+              ? '一起听 · 等待房主同步'
+              : '一起听 · 房主正在播放';
         const html = `<i></i>${icon('cupPhone')}<span>${U.esc(txt)}</span>`;
         if (chip.dataset.html !== html) {
           chip.dataset.html = html;
@@ -14183,11 +14450,17 @@
     if (sideBtn) {
       sideBtn.classList.toggle('is-on', !!T.role);
       const sideLabel = sideBtn.querySelector('span:last-child');
-      if (sideLabel) sideLabel.textContent = T.role === 'host' ? `一起听 · ${T.room}` : T.role === 'guest' ? '一起听中' : '一起听';
+      if (sideLabel) {
+        sideLabel.textContent = T.role === 'host'
+          ? (guestCount ? `一起听 · ${guestCount + 1} 人` : `一起听 · ${T.room}`)
+          : T.role === 'guest'
+            ? (T.connected ? '一起听中' : '一起听 · 重连中')
+            : '一起听';
+      }
       sideBtn.title = T.role === 'host'
-        ? `一起听 · 房间 ${T.room}（点击查看）`
+        ? `一起听 · 房间 ${T.room}（${guestCount ? `${guestCount + 1} 人` : '等待好友'}）`
         : T.role === 'guest'
-          ? '一起听 · 正在和房主一起听（点击查看）'
+          ? (T.connected ? '一起听 · 正在和房主一起听（点击查看）' : '一起听 · 正在恢复连接（点击查看）')
           : '一起听（纸杯电话）';
     }
     const tgLayer = $('#togetherLayer');
@@ -14228,6 +14501,83 @@
     const inp = $('#tgJoinCode');
     if (inp) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); togetherGuestJoin(inp.value); } });
   }
+  function tgMembersBlock(title) {
+    const list = tgRoomMembers();
+    const me = publicProfile();
+    const rows = list.map((m) => {
+      const role = m.role === 'host' ? 'host' : 'guest';
+      const isMe = (m.id && me.id && m.id === me.id) || (role === 'host' && state.together.role === 'host');
+      const name = sanitizeProfileName(m.name) || (role === 'host' ? '房主' : '听众');
+      return `<div class="tg-member${isMe ? ' is-me' : ''}">
+        <span class="tg-avatar tg-member-av" aria-hidden="true">${U.esc(profileInitial(name))}</span>
+        <span class="tg-member-name">${U.esc(name)}${isMe ? '<em>我</em>' : ''}</span>
+        <span class="tg-member-role ${role}">${role === 'host' ? '房主' : '听众'}</span>
+      </div>`;
+    }).join('');
+    return `<div class="tg-block">
+      <div class="tg-block-title">${icon('user')}<span>${U.esc(title || '房间成员')}</span><small class="tg-count">${list.length} 人</small></div>
+      <div class="tg-members">${rows}</div>
+    </div>`;
+  }
+  function tgSettingRow(key, title, desc, checked) {
+    return `<label class="tg-switch-row">
+      <span class="tg-switch-tx"><b>${U.esc(title)}</b><small>${U.esc(desc)}</small></span>
+      <input type="checkbox" data-tg-setting="${key}" ${checked ? 'checked' : ''}>
+      <span class="tg-switch-ui" aria-hidden="true"></span>
+    </label>`;
+  }
+  function tgHostSettingsBlock() {
+    const s = tgSanitizeSettings(state.together.settings);
+    return `<div class="tg-block">
+      <div class="tg-block-title">${icon('sliders')}<span>房间设置</span></div>
+      <div class="tg-switch-list">
+        ${tgSettingRow('allowMemberControl', '允许成员控制播放', '关闭后只有房主能播放、切歌和拖动进度', s.allowMemberControl)}
+        ${tgSettingRow('autoPauseOnMemberChange', '成员进出时自动暂停', '有听众加入或离开房间时自动暂停，避免错过歌曲', s.autoPauseOnMemberChange)}
+        ${tgSettingRow('shareQueue', '共享房间歌单', '成员可以看到房主的播放队列并点歌', s.shareQueue)}
+      </div>
+    </div>`;
+  }
+  function tgGuestSettingsBlock() {
+    const s = tgSanitizeSettings(state.together.settings);
+    const chips = [
+      s.allowMemberControl ? '成员可控制播放' : '仅房主可控制',
+      s.shareQueue ? '已共享房间歌单' : '未共享歌单',
+      s.autoPauseOnMemberChange ? '成员进出自动暂停' : '成员进出不暂停',
+    ];
+    return `<div class="tg-room-meta">${chips.map((c) => `<span>${U.esc(c)}</span>`).join('')}</div>`;
+  }
+  function tgGuestQueueBlock() {
+    const T = state.together;
+    const q = T.queue;
+    const shareOn = !T.settings || T.settings.shareQueue !== false;
+    if (!shareOn || !q || q.share === false) {
+      return `<div class="tg-block">
+        <div class="tg-block-title">${icon('list')}<span>房间歌单</span></div>
+        <div class="tg-queue-empty">房主未共享歌单</div>
+      </div>`;
+    }
+    if (!Array.isArray(q.songs) || !q.songs.length) {
+      return `<div class="tg-block">
+        <div class="tg-block-title">${icon('list')}<span>房间歌单</span></div>
+        <div class="tg-queue-empty">当前播放队列为空</div>
+      </div>`;
+    }
+    const canPlay = T.connected && !T.hostOffline && (!T.settings || T.settings.allowMemberControl !== false);
+    const rows = q.songs.map((s) => {
+      const idx = Number(s.index);
+      const isCur = idx === q.index;
+      return `<button class="tg-qrow${isCur ? ' is-cur' : ''}" type="button" data-tg-queue="${idx}" ${canPlay ? '' : 'disabled'}>
+        <span class="tg-qidx">${isCur ? icon('wave') : idx + 1}</span>
+        <span class="tg-qmain"><b>${U.esc(s.title || '—')}</b><small>${U.esc(s.artist || '未知歌手')}</small></span>
+        ${isCur ? '<span class="tg-qnow">正在播</span>' : ''}
+      </button>`;
+    }).join('');
+    const range = Number(q.total) > q.songs.length ? ` · 第 ${Number(q.base) + 1}–${Number(q.base) + q.songs.length} 首` : '';
+    return `<div class="tg-block">
+      <div class="tg-block-title">${icon('list')}<span>房间歌单</span><small class="tg-count">${Number(q.total) || q.songs.length} 首${range}</small></div>
+      <div class="tg-qlist">${rows}</div>
+    </div>`;
+  }
   function renderTogetherModal() {
     const T = state.together;
     const body = $('#tgBody');
@@ -14236,11 +14586,14 @@
     let html = '';
     let sig = '';
     const friendsSig = tgFriendsSig();
-    const meSig = sanitizeProfileName(state.profile.name) || '';
+    const me = publicProfile();
+    const meSig = `${me.id || ''}:${me.name || ''}`;
+    const curSig = state.current ? `${state.current.uid}:${state.current.title || ''}` : '';
+    const setSig = JSON.stringify(tgSanitizeSettings(T.settings));
     if (!T.role) {
       const inv = state.togetherInvite;
       const invSig = inv ? `${inv.from && inv.from.id}:${inv.from && inv.from.name}:${inv.room}:${Math.floor((inv.at || 0) / 30000)}` : '';
-      sig = `idle|${state.together.status || ''}|${state.together.statusType || ''}|${state.together.busy ? 1 : 0}|${meSig}|${friendsSig}|${invSig}`;
+      sig = `idle|${T.status || ''}|${T.statusType || ''}|${T.busy ? 1 : 0}|${meSig}|${friendsSig}|${invSig}`;
       if (dlg.dataset.sig !== sig) {
         const oldInp = $('#tgJoinCode');
         const keepVal = oldInp ? oldInp.value : '';
@@ -14249,8 +14602,8 @@
           <p class="tg-lead">把纸杯电话递给好友：一方创建房间，另一方输入 6 位房间码，就能听到同一首歌。歌曲由房主的电脑实时传给你，房主有会员时，没有会员的好友也能一起听 VIP 歌曲。</p>
           <div class="tg-block">
             <div class="tg-block-title">${icon('wave')}<span>我是房主 · 创建房间</span></div>
-            <div class="tg-hint" style="margin-bottom:10px">你播放什么，房间里的好友就同步听到什么（支持拖动进度与切歌）。开启后会自动改用共享音频输出，独占直通会暂时关闭。</div>
-            <button class="tg-btn tg-btn-primary" id="tgCreate" type="button" style="width:100%" ${state.together.busy ? 'disabled' : ''}>${state.together.busy ? '正在准备…' : '创建一起听房间'}</button>
+            <div class="tg-hint" style="margin-bottom:10px">你播放什么，房间里的好友就同步听到什么。现在支持多位好友同时加入、房间权限、共享歌单和断线自动重连；开启后会自动改用共享音频输出，独占直通会暂时关闭。</div>
+            <button class="tg-btn tg-btn-primary" id="tgCreate" type="button" style="width:100%" ${T.busy ? 'disabled' : ''}>${T.busy ? '正在准备…' : '创建一起听房间'}</button>
           </div>
           <div class="tg-block">
             <div class="tg-block-title">${icon('cupPhone')}<span>我是听众 · 输入房间码加入</span></div>
@@ -14260,7 +14613,7 @@
             </div>
           </div>
           ${tgFriendsBlock()}
-          <div class="tg-status${togetherStatusClass()}" id="tgStatus">${U.esc(state.together.status || '')}</div>`;
+          <div class="tg-status${togetherStatusClass()}" id="tgStatus">${U.esc(T.status || '')}</div>`;
         dlg.dataset.sig = sig;
         body.innerHTML = html;
         hydrateIcons(body);
@@ -14270,52 +14623,86 @@
         if (newInp && keepFocus) { try { newInp.focus(); newInp.setSelectionRange(newInp.value.length, newInp.value.length); } catch { /* ignore */ } }
       } else {
         const st = $('#tgStatus');
-        if (st) { st.textContent = state.together.status || ''; st.className = `tg-status${togetherStatusClass()}`; }
+        if (st) { st.textContent = T.status || ''; st.className = `tg-status${togetherStatusClass()}`; }
         const b = $('#tgCreate');
-        if (b) { b.disabled = !!state.together.busy; b.textContent = state.together.busy ? '正在准备…' : '创建一起听房间'; }
+        if (b) { b.disabled = !!T.busy; b.textContent = T.busy ? '正在准备…' : '创建一起听房间'; }
       }
       return;
     }
     if (T.role === 'host') {
-      sig = `host|${T.room}|${T.connected ? 1 : 0}|${sanitizeProfileName(T.peerName)}|${state.current ? state.current.uid : ''}|${state.together.status || ''}|${state.together.statusType || ''}|${T.busy ? 1 : 0}|${meSig}|${friendsSig}`;
+      const guests = [...T.guests.values()].filter((g) => g.hello);
+      const guestSig = guests.map((g) => `${g.id || g.peerId}:${g.name || ''}`).join(',');
+      sig = `host|${T.room}|${guests.length}|${guestSig}|${curSig}|${T.status || ''}|${T.statusType || ''}|${T.busy ? 1 : 0}|${setSig}|${meSig}|${friendsSig}`;
       if (dlg.dataset.sig === sig) return;
       dlg.dataset.sig = sig;
-      const peerName = sanitizeProfileName(T.peerName);
-      html = `${tgMeStrip()}<p class="tg-lead">房间已开启。把下面的 6 位房间码告诉好友，或直接在「以前一起听过」里一键邀请在线好友。</p>
+      const guestText = guests.length
+        ? `${guests.length} 位好友正在一起听${guests.length === 1 ? `：${U.esc(guests[0].name || '听众')}` : ''}`
+        : '';
+      html = `${tgMeStrip()}<p class="tg-lead">房间已开启。把下面的 6 位房间码告诉好友，或直接在「以前一起听过」里一键邀请在线好友；最多可同时容纳 ${TG_MAX_GUESTS} 位听众。</p>
         <div class="tg-block">
           <div class="tg-block-title">${icon('cupPhone')}<span>房间码</span></div>
           <div class="tg-code-row">
             <span class="tg-code" id="tgRoomCode">${U.esc(T.room)}</span>
             <button class="tg-copy" id="tgCopy" type="button" title="复制房间码">${icon('copy')}</button>
           </div>
-          ${T.connected
-            ? `<div class="tg-status ok" id="tgStatus">${peerName ? `好友「${U.esc(peerName)}」已加入，正在实时同步播放` : '好友已加入，正在实时同步播放'}</div>`
+          ${guests.length
+            ? `<div class="tg-status ok" id="tgStatus">${guestText ? U.esc(guestText) + '，' : ''}实时同步中</div>`
             : `<div class="tg-waiting"><span class="tg-pulse-dot"><i></i><i></i><i></i></span><span>等待好友输入房间码或接收邀请…</span></div>`}
         </div>
         <div style="margin-top:10px">${tgNowCard(state.current)}</div>
+        <div style="margin-top:10px">${tgMembersBlock('房间成员')}</div>
+        <div style="margin-top:10px">${tgHostSettingsBlock()}</div>
         ${tgFriendsBlock()}
         <div class="tg-foot">
-          <span class="tg-hint">播放、暂停、切歌、拖动进度都会实时同步给好友；好友也可以控制播放。退出即关闭房间。</span>
+          <span class="tg-hint">播放、暂停、切歌、拖动进度都会实时同步；成员控制可在上方开关。退出即关闭房间。</span>
           <button class="tg-btn tg-btn-danger" id="tgLeave" type="button">关闭房间</button>
         </div>`;
       body.innerHTML = html;
       hydrateIcons(body);
       return;
     }
-    // guest
-    sig = `guest|${T.room}|${T.connected ? 1 : 0}|${sanitizeProfileName(T.peerName)}|${state.current ? state.current.uid : ''}|${T.state ? T.state.playing ? 1 : 0 : -1}|${state.together.status || ''}|${state.together.statusType || ''}|${meSig}|${friendsSig}`;
+    // guest：连接中 / 断线重连
+    if (!T.connected) {
+      const isReconnect = !!T.everConnected;
+      sig = `gwait|${isReconnect ? 1 : 0}|${T.room}|${T.status || ''}|${T.statusType || ''}|${T.peerName || ''}|${T.reconnectAttempt || 0}|${curSig}|${meSig}|${friendsSig}`;
+      if (dlg.dataset.sig === sig) return;
+      dlg.dataset.sig = sig;
+      html = `${tgMeStrip()}
+        <div class="tg-block">
+          <div class="tg-block-title">${icon('cupPhone')}<span>房间 ${U.esc(T.room)}</span></div>
+          <div class="tg-waiting">${icon('loader', 'spin')}<span>${isReconnect ? '正在恢复与房主的连接…' : '正在连接房主…'}</span></div>
+          <div class="tg-status${togetherStatusClass()}" id="tgStatus">${U.esc(T.status || (isReconnect ? '正在重新连接房主…' : '正在连接房主…'))}</div>
+          ${isReconnect ? `<div class="tg-reconnect-note">${T.reconnectAttempt ? `第 ${T.reconnectAttempt} / ${TG_RECONNECT_MAX} 次重连 · ` : ''}连接期间已暂停声音，恢复后会按房主当前进度继续播放。</div>` : ''}
+        </div>
+        ${state.current ? `<div style="margin-top:10px">${tgNowCard(state.current)}</div>` : ''}
+        ${tgFriendsBlock()}
+        <div class="tg-foot">
+          <span class="tg-hint">${isReconnect ? '也可以直接退出，回到本机播放。' : '请确认房主已创建房间，且 6 位房间码正确。'}</span>
+          <button class="tg-btn tg-btn-danger" id="tgLeave" type="button">${isReconnect ? '退出一起听' : '取消连接'}</button>
+        </div>`;
+      body.innerHTML = html;
+      hydrateIcons(body);
+      return;
+    }
+    // guest：已连接
+    const s = tgSanitizeSettings(T.settings);
+    const hostName = sanitizeProfileName(T.peerName);
+    const latency = T.rtt > 0 ? ` · 延迟约 ${T.rtt} ms` : '';
+    sig = `guest|${T.room}|${T.connected ? 1 : 0}|${T.hostOffline ? 1 : 0}|${hostName}|${curSig}|${T.state ? (T.state.playing ? 1 : 0) : -1}|${T.status || ''}|${T.statusType || ''}|${setSig}|${T.qRev || 0}|${(T.members || []).length}|${T.rtt || 0}|${meSig}|${friendsSig}`;
     if (dlg.dataset.sig === sig) return;
     dlg.dataset.sig = sig;
-    const hostName = sanitizeProfileName(T.peerName);
-    html = `${tgMeStrip()}<p class="tg-lead">你正在通过纸杯电话听${hostName ? `「${U.esc(hostName)}」` : '房主'}播放的歌。播放、暂停、切歌和进度条都可以由你控制，音乐会实时从房主那边传过来。</p>
+    html = `${tgMeStrip()}<p class="tg-lead">你正在通过纸杯电话听${hostName ? `「${U.esc(hostName)}」` : '房主'}播放的歌。${s.allowMemberControl ? '播放、暂停、切歌、拖动进度和点歌都可以由你控制，' : '房主已关闭成员控制，播放由房主掌握，'}音乐会实时从房主那边传过来。</p>
       <div class="tg-block">
         <div class="tg-block-title">${icon('cupPhone')}<span>房间 ${U.esc(T.room)}</span></div>
-        <div class="tg-status${T.connected ? ' ok' : ''}" id="tgStatus">${T.connected ? (state.together.status || '已连接房主，正在同步播放') : (state.together.status || '正在连接房主…')}</div>
+        <div class="tg-status${T.hostOffline ? '' : ' ok'}" id="tgStatus">${U.esc(T.hostOffline ? (T.status || '已暂停等待房主恢复同步…') : (T.status || (T.state && !T.state.playing ? '已连接房主 · 已暂停' : '已连接房主，正在同步播放')))}${T.hostOffline ? '' : latency}</div>
+        ${tgGuestSettingsBlock()}
       </div>
       <div style="margin-top:10px">${tgNowCard(state.current)}</div>
+      <div style="margin-top:10px">${tgMembersBlock('房间成员')}</div>
+      <div style="margin-top:10px">${tgGuestQueueBlock()}</div>
       ${tgFriendsBlock()}
       <div class="tg-foot">
-        <span class="tg-hint">听到的声音来自房主实时传过来的音频流，音量跟随本机音量滑杆。</span>
+        <span class="tg-hint">声音来自房主实时传过来的音频流，音量跟随本机音量滑杆；断线时会自动暂停并重连。</span>
         <button class="tg-btn tg-btn-danger" id="tgLeave" type="button">退出一起听</button>
       </div>`;
     body.innerHTML = html;
@@ -14348,34 +14735,56 @@
     clearInterval(state.presence.pollTimer);
     state.presence.pollTimer = 0;
   }
+  function tgCloseGuestLink(sendBye) {
+    const T = state.together;
+    T.linkGen = (Number(T.linkGen) || 0) + 1;
+    const c = T.conn;
+    T.conn = null;
+    if (c) {
+      if (sendBye && c.open) { try { c.send({ t: 'bye' }); } catch { /* ignore */ } }
+      try { c.close(); } catch { /* ignore */ }
+    }
+    const call = T.call;
+    T.call = null;
+    if (call) { try { call.close(); } catch { /* ignore */ } }
+    const peer = T.peer;
+    T.peer = null;
+    if (peer) { try { peer.destroy(); } catch { /* ignore */ } }
+  }
   function tgResetState(keepModalStatus) {
     const T = state.together;
     clearTimeout(T.joinTimer);
+    clearTimeout(T.reconnectTimer);
+    clearTimeout(tgBcastTimer);
     clearInterval(T.broadcast);
     clearInterval(T.tick);
-    clearTimeout(tgBcastTimer);
+    clearInterval(T.pingTimer);
+    clearInterval(T.watchdog);
+    try {
+      for (const g of T.guests.values()) {
+        try { if (g.conn && g.conn.open) g.conn.send({ t: 'bye' }); } catch { /* ignore */ }
+        try { if (g.conn) g.conn.close(); } catch { /* ignore */ }
+        try { if (g.call) g.call.close(); } catch { /* ignore */ }
+      }
+    } catch { /* ignore */ }
+    try { for (const call of T.calls.values()) { try { call.close(); } catch { /* ignore */ } } } catch { /* ignore */ }
     try { if (T.conn) T.conn.close(); } catch { /* ignore */ }
     try { if (T.call) T.call.close(); } catch { /* ignore */ }
     try { if (T.peer) T.peer.destroy(); } catch { /* ignore */ }
+    tgStopGuestOutStream();
     const st = keepModalStatus ? { status: T.status, statusType: T.statusType } : { status: '', statusType: '' };
     if (T.audio) {
       try { T.audio.pause(); T.audio.srcObject = null; } catch { /* ignore */ }
     }
-    state.together = { role: '', room: '', peer: null, conn: null, call: null, audio: T.audio || null, silentCtx: null, state: null, recvAt: 0, status: st.status, statusType: st.statusType, connected: false, tick: 0, broadcast: 0, busy: false, peerName: '' };
+    state.together = tgFreshState({ audio: T.audio || null, gen: (Number(T.gen) || 0) + 1, linkGen: (Number(T.linkGen) || 0) + 1, status: st.status, statusType: st.statusType });
     try { Engine.captureStream(false); } catch { /* ignore */ }
     updateTogetherChrome();
   }
   async function togetherLeave(keepModal) {
     const wasGuest = state.together.role === 'guest';
-    if (state.together.role === 'host') {
-      if (state.together.conn && state.together.conn.open) {
-        try { state.together.conn.send({ t: 'bye' }); } catch { /* ignore */ }
-      }
-    }
     tgResetState(false);
     if (!keepModal) {
       closeTogetherModal();
-      // 直接清掉节点签名，下次打开重新渲染
       const dlg = $('#tgDialog');
       if (dlg) dlg.dataset.sig = '';
     } else {
@@ -14388,12 +14797,44 @@
       toast('已关闭一起听房间', 'info', null, 1800);
     }
   }
-  function tgHostCommand(msg) {
-    if (state.together.role !== 'host') return;
-    if (!state.current) {
-      if (state.together.conn && state.together.conn.open) {
-        try { state.together.conn.send({ t: 'host-empty' }); } catch { /* ignore */ }
+  function tgSetSetting(key, val) {
+    const T = state.together;
+    if (T.role !== 'host') return;
+    if (key !== 'allowMemberControl' && key !== 'autoPauseOnMemberChange' && key !== 'shareQueue') return;
+    T.settings = { ...tgSanitizeSettings(T.settings), [key]: !!val };
+    if (key === 'shareQueue') { T.lastQSig = ''; T.lastQSigAt = 0; }
+    tgBroadcastSoon();
+    const dlg = $('#tgDialog');
+    if (dlg) dlg.dataset.sig = '';
+    renderTogetherModal();
+  }
+  function tgHostCommand(msg, guest) {
+    const T = state.together;
+    if (T.role !== 'host' || !guest) return;
+    const now = Date.now();
+    if (now - (guest.lastCmdAt || 0) < 70) return;
+    guest.lastCmdAt = now;
+    const s = tgSanitizeSettings(T.settings);
+    if (!s.allowMemberControl) {
+      try { guest.conn.send({ t: 'denied', reason: '房主已关闭成员控制' }); } catch { /* ignore */ }
+      try { guest.conn.send({ t: 'state', state: tgSnapshot() }); } catch { /* ignore */ }
+      return;
+    }
+    if (msg.cmd === 'playAt') {
+      const idx = Number(msg.index);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= state.queue.length) return;
+      if (idx === state.queueIndex) {
+        if (!state.isPlaying) togglePlay();
+      } else {
+        state.queueIndex = idx;
+        state.autoSkip = 0;
+        loadCurrent(true);
       }
+      tgBroadcastSoon();
+      return;
+    }
+    if (!state.current && msg.cmd !== 'playAt') {
+      try { guest.conn.send({ t: 'host-empty' }); } catch { /* ignore */ }
       return;
     }
     switch (msg.cmd) {
@@ -14403,51 +14844,106 @@
       case 'seek': seekTo(Number(msg.pos) || 0); break;
       case 'next': nextTrack(); break;
       case 'prev': prevTrack(); break;
-      default: break;
+      default: return;
     }
     tgBroadcastSoon();
   }
+  function tgRemoveGuest(peerId, opts = {}) {
+    const T = state.together;
+    const g = T.guests.get(peerId);
+    if (!g) return;
+    T.guests.delete(peerId);
+    const call = T.calls.get(peerId) || g.call || null;
+    T.calls.delete(peerId);
+    try { if (g.conn) g.conn.close(); } catch { /* ignore */ }
+    try { if (call) call.close(); } catch { /* ignore */ }
+    tgUpdateHostConnected();
+    if (T.role === 'host' && !opts.silent && g.hello) {
+      const name = g.name || '听众';
+      if (T.settings && T.settings.autoPauseOnMemberChange && state.isPlaying) {
+        try { togglePlay(); } catch { /* ignore */ }
+        toast(`「${name}」离开了房间，已自动暂停`, 'info', null, 2600);
+      } else {
+        toast(`「${name}」离开了房间`, 'info', null, 2000);
+      }
+      tgBroadcastSoon();
+    }
+    updateTogetherChrome();
+    renderTogetherModal();
+  }
+  function tgSendWelcome(g) {
+    const T = state.together;
+    const snap = tgSnapshot();
+    const q = { rev: (Number(T.qRev) || 0) + 1, ...tgQueueSharePayload() };
+    T.qRev = q.rev;
+    T.lastQSig = tgQueueSig();
+    T.lastQSigAt = Date.now();
+    try {
+      g.conn.send({ t: 'welcome', v: 2, host: publicProfile(), state: snap, queue: q });
+    } catch { /* ignore */ }
+  }
   function tgHostOnConn(conn) {
     const T = state.together;
-    if (T.conn && T.conn !== conn) {
-      try { T.conn.send({ t: 'busy' }); T.conn.close(); } catch { /* ignore */ }
+    if (T.role !== 'host' || !T.peer) { try { conn.close(); } catch { /* ignore */ } return; }
+    const peerId = conn.peer || '';
+    if (!peerId) return;
+    const old = T.guests.get(peerId);
+    if (old) tgRemoveGuest(peerId, { silent: true });
+    if (T.guests.size >= TG_MAX_GUESTS) {
+      conn.on('open', () => {
+        try { conn.send({ t: 'busy', msg: '房间人数已满' }); } catch { /* ignore */ }
+        try { conn.close(); } catch { /* ignore */ }
+      });
+      return;
     }
-    T.conn = conn;
+    const g = { peerId, conn, call: null, id: '', name: '', joinedAt: Date.now(), hello: false, lastCmdAt: 0 };
+    T.guests.set(peerId, g);
     conn.on('open', () => {
-      if (state.together.role !== 'host' || state.together.conn !== conn) return;
-      T.connected = true;
-      T.peerName = '';
-      T.status = '';
-      T.statusType = '';
+      if (T.guests.get(peerId) !== g || state.together.role !== 'host') return;
+      tgSendWelcome(g);
+      tgStartBroadcast();
       updateTogetherChrome();
-      const payload = { t: 'welcome', host: publicProfile(), state: tgSnapshot() };
-      try { conn.send(payload); } catch { /* ignore */ }
-      try { conn.send({ t: 'state', state: tgSnapshot() }); } catch { /* ignore */ }
       renderTogetherModal();
-      toast('好友已加入一起听房间', 'ok', null, 2400);
     });
     conn.on('data', (msg) => {
-      if (!msg || typeof msg !== 'object') return;
-      if (msg.t === 'cmd') tgHostCommand(msg);
-      else if (msg.t === 'hello') {
+      if (!msg || typeof msg !== 'object' || T.guests.get(peerId) !== g || state.together.role !== 'host') return;
+      if (msg.t === 'hello') {
         const f = cleanFriend(msg.from);
-        if (f) {
-          T.peerName = f.name;
-          rememberTogetherFriend(f, true);
-          updateTogetherChrome();
-          renderTogetherModal();
+        const fallbackName = sanitizeProfileName(msg.from && msg.from.name) || '听众';
+        const id = (f && f.id) || String((msg.from && msg.from.id) || peerId);
+        const name = (f && f.name) || fallbackName;
+        let duplicate = null;
+        if (id) {
+          for (const [pid, other] of T.guests) {
+            if (pid !== peerId && other.hello && (other.id === id || (other.name === name && other.peerId === peerId))) { duplicate = pid; break; }
+          }
         }
+        if (duplicate) tgRemoveGuest(duplicate, { silent: true });
+        g.id = id;
+        g.name = name;
+        g.hello = true;
+        if (f) rememberTogetherFriend(f, false);
+        tgUpdateHostConnected();
+        const autoPaused = !!(T.settings && T.settings.autoPauseOnMemberChange && state.isPlaying);
+        if (autoPaused) {
+          try { togglePlay(); } catch { /* ignore */ }
+          toast(`「${name}」加入了房间，已自动暂停`, 'info', null, 2400);
+        } else {
+          toast(`「${name}」加入了房间`, 'ok', null, 2000);
+        }
+        tgBroadcastSoon();
+        updateTogetherChrome();
+        renderTogetherModal();
+      } else if (msg.t === 'ping') {
+        try { g.conn.send({ t: 'pong', cid: msg.cid, now: Date.now() }); } catch { /* ignore */ }
+      } else if (msg.t === 'cmd') {
+        tgHostCommand(msg, g);
       }
     });
     conn.on('close', () => {
-      if (state.together.conn !== conn) return;
-      T.conn = null;
-      T.connected = false;
-      T.peerName = '';
-      T.status = '好友已离开房间，等待重新加入…';
-      T.statusType = '';
-      updateTogetherChrome();
-      renderTogetherModal();
+      if (state.together.role === 'host' && state.together.guests.get(peerId) === g) {
+        tgRemoveGuest(peerId, { silent: false });
+      }
     });
     conn.on('error', () => {});
   }
@@ -14493,9 +14989,18 @@
       T.peer = peer;
       T.conn = null;
       T.call = null;
+      T.calls = new Map();
+      T.guests = new Map();
       T.connected = false;
       T.state = null;
       T.busy = false;
+      T.settings = tgDefaultSettings();
+      T.members = [];
+      T.queue = null;
+      T.rev = 0;
+      T.qRev = 0;
+      T.lastQSig = '';
+      T.lastQSigAt = 0;
       T.status = '';
       T.statusType = '';
       peer.on('open', () => {
@@ -14511,13 +15016,25 @@
       });
       peer.on('call', (call) => {
         if (state.together.role !== 'host' || state.together.peer !== peer) { try { call.close(); } catch { /* ignore */ } return; }
+        const pid = call.peer || '';
+        const prev = pid ? state.together.calls.get(pid) : null;
+        if (prev && prev !== call) { try { prev.close(); } catch { /* ignore */ } }
+        if (pid) state.together.calls.set(pid, call);
+        const g = pid ? state.together.guests.get(pid) : null;
+        if (g) g.call = call;
+        tgBindCall(call);
+        const clean = () => {
+          const cur = state.together;
+          if (pid && cur.calls.get(pid) === call) cur.calls.delete(pid);
+          const gg = pid ? cur.guests.get(pid) : null;
+          if (gg && gg.call === call) gg.call = null;
+        };
+        call.on('close', clean);
+        call.on('error', () => {});
         try {
           const answer = Engine.captureStream(true) || tgSilentStream();
-          call.answer(answer);
-          state.together.call = call;
-          call.on('close', () => { if (state.together.call === call) state.together.call = null; });
-          call.on('error', () => {});
-        } catch { try { call.close(); } catch { /* ignore */ } }
+          call.answer(answer, { sdpTransform: tgLowLatencySdp });
+        } catch { try { call.close(); } catch { /* ignore */ } clean(); }
       });
       peer.on('error', (err) => {
         if (state.together.role !== 'host' || state.together.peer !== peer) return;
@@ -14543,10 +15060,42 @@
       toast(T.status, 'err', null, 3200);
     }
   }
+  function tgApplyQueue(q, force) {
+    const T = state.together;
+    if (!q || typeof q !== 'object') return;
+    const rev = Number(q.rev) || 0;
+    if (!force && rev && rev < (Number(T.qRev) || 0)) return;
+    if (rev) T.qRev = rev;
+    const songs = Array.isArray(q.songs) ? q.songs.slice(0, 80).map((s) => ({ ...s, index: Number(s.index) || 0 })) : [];
+    T.queue = {
+      share: q.share !== false,
+      index: Number(q.index),
+      base: Number(q.base) || 0,
+      total: Number(q.total) || songs.length,
+      songs,
+    };
+  }
   function applyTogetherState(ts) {
     const T = state.together;
     if (T.role !== 'guest' || !ts || typeof ts !== 'object') return;
+    const rev = Number(ts.rev) || 0;
+    if (rev && rev < (Number(T.rev) || 0)) return;
+    if (rev) T.rev = rev;
+    const wasConnected = T.connected;
+    const wasReconnect = !wasConnected && T.everConnected;
     clearTimeout(T.joinTimer);
+    T.joinTimer = 0;
+    clearTimeout(T.reconnectTimer);
+    T.reconnectTimer = 0;
+    T.connected = true;
+    T.everConnected = true;
+    T.reconnecting = false;
+    T.reconnectAttempt = 0;
+    T.hostOffline = false;
+    T.lastStateAt = Date.now();
+    T.busy = false;
+    T.settings = tgSanitizeSettings(ts.settings || T.settings);
+    if (Array.isArray(ts.members)) T.members = ts.members.slice(0, TG_MAX_GUESTS + 1);
     const song = ts.song;
     const prevUid = state.current ? state.current.uid : '';
     const prevPlaying = state.isPlaying;
@@ -14555,15 +15104,9 @@
     T.recvAt = Date.now();
     if (ts.host) {
       const hf = cleanFriend(ts.host);
-      if (hf) {
-        if (T.peerName !== hf.name) T.peerName = hf.name;
-        rememberTogetherFriend(hf, false);
-      }
-    }
-    if (!T.connected) {
-      T.connected = true;
-      T.status = '';
-      T.statusType = '';
+      const hn = sanitizeProfileName(ts.host && ts.host.name);
+      if (hn) T.peerName = hn;
+      if (hf) rememberTogetherFriend(hf, false);
     }
     if (!song) {
       statsEndSession();
@@ -14576,6 +15119,11 @@
       updateProgressUI();
       updateTogetherChrome();
       renderTogetherModal();
+      if (!wasConnected) {
+        T.status = '';
+        T.statusType = '';
+        toast(wasReconnect ? '已重新连接房主' : '已连接房主，正在接收音乐', 'ok', null, 2000);
+      }
       return;
     }
     if (changed) {
@@ -14605,35 +15153,44 @@
     updateProgressUI();
     updateLyric(changed || prevPlaying !== state.isPlaying);
     updateTogetherChrome();
-    try {
-      if (T.audio) {
-        T.audio.volume = effectiveVolume();
-        if (ts.playing) {
-          if (T.audio.paused) {
-            const pr = T.audio.play();
-            if (pr && pr.catch) pr.catch(() => {});
-          }
-        } else {
-          T.audio.pause();
-        }
-      }
-    } catch { /* ignore */ }
-    if (changed || prevPlaying !== state.isPlaying) renderTogetherModal();
+    tgSetGuestPlaying(!!(ts.playing && !T.hostOffline));
+    if (!wasConnected) {
+      T.status = '';
+      T.statusType = '';
+      toast(wasReconnect ? '已重新连接房主' : '已连接房主，正在接收音乐', 'ok', null, 2200);
+    }
+    if (changed || prevPlaying !== state.isPlaying || !wasConnected) renderTogetherModal();
+    updateTogetherChrome();
   }
   function tgGuestOnData(msg, conn) {
     if (!msg || typeof msg !== 'object') return;
+    const T = state.together;
     if (msg.t === 'welcome') {
       const hf = cleanFriend(msg.host);
-      if (hf) {
-        state.together.peerName = hf.name;
-        rememberTogetherFriend(hf, true);
-        updateTogetherChrome();
-      }
+      const hn = sanitizeProfileName(msg.host && msg.host.name);
+      if (hn) T.peerName = hn;
+      if (hf) rememberTogetherFriend(hf, true);
+      if (msg.queue) tgApplyQueue(msg.queue, true);
       if (msg.state) applyTogetherState(msg.state);
+      updateTogetherChrome();
       return;
     }
     if (msg.t === 'state') {
       applyTogetherState(msg.state);
+      return;
+    }
+    if (msg.t === 'queue') {
+      tgApplyQueue(msg.q, false);
+      updateTogetherChrome();
+      renderTogetherModal();
+      return;
+    }
+    if (msg.t === 'pong') {
+      tgApplyClockSample(msg.cid, msg.now);
+      return;
+    }
+    if (msg.t === 'denied') {
+      toast(msg.reason || '房主未允许该操作', 'info', null, 2200);
       return;
     }
     if (msg.t === 'bye') {
@@ -14641,7 +15198,7 @@
       return;
     }
     if (msg.t === 'busy') {
-      togetherGuestEnd('房主的房间已经有听众了');
+      togetherGuestEnd((msg && msg.msg) || '房间人数已满');
       return;
     }
     if (msg.t === 'host-empty') {
@@ -14655,11 +15212,149 @@
     state.together.status = reason || '';
     state.together.statusType = reason ? 'err' : '';
     updateTogetherChrome();
-    // 退出远程听歌状态，回到本机未播放
     stopPlayback();
     if (reason) toast(reason, 'warn', null, 3600);
     const layer = $('#togetherLayer');
     if (layer && layer.classList.contains('open')) renderTogetherModal();
+  }
+  function tgRetryLater(reason) {
+    const T = state.together;
+    if (T.role !== 'guest') return;
+    clearTimeout(T.joinTimer);
+    T.joinTimer = 0;
+    clearTimeout(T.reconnectTimer);
+    clearInterval(T.pingTimer);
+    T.pingTimer = 0;
+    T.connected = false;
+    T.reconnecting = true;
+    T.hostOffline = false;
+    tgCloseGuestLink(false);
+    tgPauseGuestAudio();
+    const attempt = Number(T.reconnectAttempt) || 0;
+    if (attempt >= TG_RECONNECT_MAX) {
+      togetherGuestEnd('与房主的连接已断开，房主可能已离线');
+      return;
+    }
+    const delay = attempt === 0 ? 600 : Math.min(6000, 700 * Math.pow(2, Math.min(attempt - 1, 3)));
+    T.reconnectAttempt = attempt + 1;
+    T.status = reason || `正在重新连接房主（第 ${T.reconnectAttempt} 次）…`;
+    T.statusType = '';
+    const seq = T.gen;
+    T.reconnectTimer = setTimeout(() => {
+      if (state.together.role !== 'guest' || state.together.gen !== seq) return;
+      tgGuestConnect(seq, true);
+    }, delay);
+    updateTogetherChrome();
+    renderTogetherModal();
+  }
+  function tgGuestDrop(reason) {
+    const T = state.together;
+    if (T.role !== 'guest' || !T.gen) return;
+    if (T.reconnecting) return;
+    T.reconnecting = true;
+    T.connected = false;
+    T.hostOffline = false;
+    T.reconnectAttempt = 0;
+    clearTimeout(T.joinTimer);
+    T.joinTimer = 0;
+    clearInterval(T.pingTimer);
+    T.pingTimer = 0;
+    tgCloseGuestLink(false);
+    tgPauseGuestAudio();
+    tgRetryLater(reason || '与房主的连接已断开，正在重新连接…');
+  }
+  function tgGuestConnect(seq, isReconnect) {
+    const T = state.together;
+    if (T.role !== 'guest' || T.gen !== seq) return;
+    const hostId = `fairylisten-v1-${T.room}`;
+    T.hostId = hostId;
+    tgCloseGuestLink(false);
+    const linkGen = T.linkGen;
+    T.connected = false;
+    if (!isReconnect) T.reconnecting = false;
+    T.status = isReconnect ? (T.status || '正在重新连接房主…') : '正在连接房主…';
+    T.statusType = '';
+    const peer = new window.Peer(undefined, iceOptions());
+    T.peer = peer;
+    const isCurrent = () => state.together.role === 'guest' && state.together.gen === seq && state.together.linkGen === linkGen && state.together.peer === peer;
+    const failAttempt = (msg, initialFatal) => {
+      if (!isCurrent()) return;
+      if (initialFatal && !T.everConnected) { togetherGuestEnd(msg); return; }
+      tgRetryLater(msg);
+    };
+    peer.on('open', () => {
+      if (!isCurrent()) return;
+      try {
+        const conn = peer.connect(hostId, { reliable: true });
+        T.conn = conn;
+        conn.on('open', () => {
+          if (!isCurrent() || T.conn !== conn) return;
+          try { conn.send({ t: 'hello', from: { id: T.selfId || (publicProfile().id || 'guest-local'), name: T.selfName || publicProfile().name || '听众' } }); } catch { /* ignore */ }
+          T.status = isReconnect && T.everConnected ? '已连接信令，正在恢复同步…' : '已连接信令，等待房主同步…';
+          updateTogetherChrome();
+          renderTogetherModal();
+          tgStartGuestPing(seq, linkGen);
+        });
+        conn.on('data', (msg) => {
+          if (!isCurrent() || T.conn !== conn) return;
+          tgGuestOnData(msg, conn);
+        });
+        conn.on('close', () => {
+          if (!isCurrent() || T.conn !== conn) return;
+          T.conn = null;
+          if (T.connected) tgGuestDrop('与房主的连接已断开，正在重新连接…');
+          else tgRetryLater('与房主的连接中断，正在重试…');
+        });
+        conn.on('error', () => {});
+        const stream = tgEnsureGuestOutStream();
+        if (stream) {
+          const call = peer.call(hostId, stream, { sdpTransform: tgLowLatencySdp });
+          T.call = call;
+          if (call) {
+            tgBindCall(call);
+            call.on('stream', (remote) => {
+              if (!isCurrent()) return;
+              try {
+                const a = T.audio;
+                if (!a) return;
+                a.srcObject = remote;
+                a.volume = effectiveVolume();
+                if (T.connected && T.state && T.state.playing && !T.hostOffline) tgSetGuestPlaying(true);
+              } catch { /* ignore */ }
+            });
+            call.on('error', () => {});
+            call.on('close', () => { if (T.call === call) T.call = null; });
+          }
+        }
+      } catch (err) {
+        failAttempt(`无法连接房主：${(err && err.message) || '未知错误'}`, true);
+      }
+    });
+    peer.on('error', (err) => {
+      if (!isCurrent()) return;
+      const type = err && err.type;
+      const msg = type === 'peer-unavailable'
+        ? '暂时找不到房主，正在重试…'
+        : type === 'network'
+          ? '信令服务器连接失败，请检查网络'
+          : `一起听连接出错：${type || '未知错误'}`;
+      if (!T.everConnected) {
+        const fatal = type === 'peer-unavailable'
+          ? '找不到这个房间：房间码不对，或房主已关闭房间'
+          : msg;
+        togetherGuestEnd(fatal);
+      } else {
+        tgRetryLater(msg);
+      }
+    });
+    clearTimeout(T.joinTimer);
+    T.joinTimer = setTimeout(() => {
+      if (state.together.role !== 'guest' || state.together.gen !== seq || state.together.linkGen !== linkGen || state.together.connected) return;
+      if (T.everConnected) tgRetryLater('重新连接超时，正在重试…');
+      else togetherGuestEnd('连接超时：没有找到房主，请确认房间码是否正确');
+    }, T.everConnected ? 15000 : 26000);
+    updateTogetherChrome();
+    renderTogetherModal();
   }
   async function togetherGuestJoin(rawCode) {
     const T = state.together;
@@ -14699,82 +15394,40 @@
         T.audio = el;
       }
       T.audio.volume = effectiveVolume();
-      const peer = new window.Peer(undefined, iceOptions());
+      const seq = (Number(T.gen) || 0) + 1;
+      const me = publicProfile();
+      T.gen = seq;
       T.role = 'guest';
       T.room = code;
-      T.peer = peer;
+      T.peer = null;
       T.conn = null;
       T.call = null;
       T.state = null;
       T.recvAt = 0;
       T.connected = false;
+      T.everConnected = false;
+      T.reconnecting = false;
+      T.reconnectAttempt = 0;
+      T.hostOffline = false;
+      T.clockSynced = false;
+      T.clockOffset = 0;
+      T.rtt = 0;
+      T.lastStateAt = 0;
+      T.rev = 0;
+      T.qRev = 0;
+      T.queue = null;
+      T.members = [];
+      T.settings = tgDefaultSettings();
+      T.selfId = me.id || 'guest-local';
+      T.selfName = me.name || '听众';
       T.peerName = '';
       T.busy = false;
       state.togetherInvite = null;
-      T.status = '';
+      T.status = '正在连接房主…';
       T.statusType = '';
-      const hostId = `fairylisten-v1-${code}`;
-      peer.on('open', () => {
-        if (state.together.role !== 'guest' || state.together.peer !== peer) return;
-        try {
-          const conn = peer.connect(hostId, { reliable: true });
-          state.together.conn = conn;
-          conn.on('open', () => {
-            if (state.together.role !== 'guest' || state.together.conn !== conn) return;
-            state.together.connected = true;
-            state.together.status = '';
-            try { conn.send({ t: 'hello', from: publicProfile() }); } catch { /* ignore */ }
-            updateTogetherChrome();
-            renderTogetherModal();
-            toast('已连接房主，正在接收音乐', 'ok', null, 2200);
-          });
-          conn.on('data', (msg) => { if (state.together.role === 'guest') tgGuestOnData(msg, conn); });
-          conn.on('close', () => {
-            if (state.together.role === 'guest' && state.together.conn === conn) togetherGuestEnd('与房主的连接已断开');
-          });
-          conn.on('error', () => {});
-          const call = peer.call(hostId, tgSilentStream());
-          state.together.call = call;
-          if (call) {
-            call.on('stream', (remote) => {
-              const cur = state.together;
-              if (cur.role !== 'guest' || cur.peer !== peer || !cur.audio) return;
-              try {
-                cur.audio.srcObject = remote;
-                cur.audio.volume = effectiveVolume();
-                const pr = cur.audio.play();
-                if (pr && pr.catch) pr.catch(() => {});
-              } catch { /* ignore */ }
-            });
-            call.on('error', () => {});
-          }
-          tgStartGuestTick();
-        } catch (err) {
-          togetherGuestEnd(`无法连接房主：${(err && err.message) || '未知错误'}`);
-        }
-      });
-      peer.on('error', (err) => {
-        if (state.together.role !== 'guest' || state.together.peer !== peer) return;
-        const type = err && err.type;
-        const msg = type === 'peer-unavailable'
-          ? '找不到这个房间：房间码不对，或房主已关闭房间'
-          : type === 'network'
-            ? '信令服务器连接失败，请检查网络'
-            : `一起听连接出错：${type || '未知错误'}`;
-        if (!state.together.connected || !state.together.state) togetherGuestEnd(msg);
-        else {
-          state.together.status = msg;
-          state.together.statusType = 'err';
-          renderTogetherModal();
-        }
-      });
-      clearTimeout(T.joinTimer);
-      T.joinTimer = setTimeout(() => {
-        const cur = state.together;
-        if (cur.role === 'guest' && cur.peer === peer && !cur.state) togetherGuestEnd('连接超时：没有找到房主，请确认房间码是否正确');
-      }, 26000);
-      updateTogetherChrome();
-      renderTogetherModal();
+      tgStartGuestTick();
+      tgStartGuestWatchdog(seq);
+      tgGuestConnect(seq, false);
     } catch (err) {
       T.busy = false;
       const cur = state.together;
@@ -16050,26 +16703,15 @@
         });
       }
     }
-    // v5.36：热补丁 / 在线更新
+    // v5.71：一键更新
     {
-      const on = (id, fn) => {
-        const b = $(id);
-        if (b) b.addEventListener('click', fn);
-      };
-      on('#upAuto', updateAuto);
-      on('#upSave', updateSaveFeed);
-      on('#upCheck', updateCheck);
-      on('#upApply', updateApply);
-      on('#upRollback', updateRollback);
-      on('#upRestart', () => { try { api.update.restart(); } catch { /* ignore */ } });
-      on('#upInstaller', async () => {
-        try {
-          const r = await api.update.openInstaller();
-          if (!r || !r.ok) toast((r && r.error && r.error.message) || '无法打开安装包下载页', 'err', null, 2600);
-        } catch { toast('无法打开安装包下载页', 'err'); }
-      });
-      const ui = $('#upFeed');
-      if (ui) ui.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); updateCheck(); } });
+      const b = $('#upAuto');
+      if (b) b.addEventListener('click', updateAuto);
+      try {
+        if (api.update && typeof api.update.onState === 'function') {
+          api.update.onState((info) => { if (upState.busy) renderUpdatePanel(info); });
+        }
+      } catch { /* ignore */ }
     }
     // v5.53：全局字体 + 桌面歌词独立字体（共用一个本机字体选择器）
     {
@@ -16181,10 +16823,22 @@
       $('#sideTogether')?.addEventListener('click', () => openTogetherModal());
       $('#tgX')?.addEventListener('click', closeTogetherModal);
       $('#tgBackdrop')?.addEventListener('click', closeTogetherModal);
+      $('#togetherLayer')?.addEventListener('change', (e) => {
+        const sw = e.target.closest('[data-tg-setting]');
+        if (sw && state.together.role === 'host') tgSetSetting(sw.dataset.tgSetting, sw.checked);
+      });
       $('#togetherLayer')?.addEventListener('click', (e) => {
         const fr = e.target.closest('[data-invite-fid]');
         if (fr) {
           if (!fr.disabled) togetherInviteFriend(fr.dataset.inviteFid);
+          return;
+        }
+        const qrow = e.target.closest('[data-tg-queue]');
+        if (qrow) {
+          if (qrow.disabled) return;
+          if (!togetherGuestCanControl()) return;
+          const idx = Number(qrow.dataset.tgQueue);
+          if (Number.isInteger(idx)) togetherSend({ t: 'cmd', cmd: 'playAt', index: idx });
           return;
         }
         const t = e.target.closest('#tgCreate, #tgJoin, #tgLeave, #tgCopy, #tgRename, #tgRefreshPresence, #tgInviteJoin, #tgInviteDismiss');

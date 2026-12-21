@@ -12,7 +12,7 @@
   --pc: var(--accent);
 }
 #view-favorites.active > .fav-hero {
-  animation: fadeUp 0.42s var(--ease-out) both;
+  animation: fadeUp var(--motion-slow) var(--ease-out) both;
 }
 #view-favorites .fav-hero .pl-cover-wrap.is-ph {
   background: linear-gradient(145deg, var(--accent-2) 0%, var(--accent) 100%);

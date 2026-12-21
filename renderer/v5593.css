@@ -97,7 +97,7 @@
   border: 1.5px dashed color-mix(in srgb, var(--text) 24%, transparent);
   background: color-mix(in srgb, var(--text) 3%, transparent) !important;
   box-shadow: none !important;
-  transition: border-color 0.22s ease, background 0.22s ease, box-shadow 0.22s ease;
+  transition: border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
 }
 .lp-create-card:hover .lp-create-cover {
   border-color: color-mix(in srgb, var(--accent) 72%, transparent);
@@ -112,7 +112,7 @@
   place-items: center;
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 16%, transparent);
-  transition: transform 0.28s var(--ease-spring, ease), background 0.22s ease;
+  transition: transform var(--motion-slow) var(--ease-spring, ease), background var(--motion-slow) var(--ease-standard);
 }
 .lp-create-card:hover .lp-create-ic {
   transform: scale(1.08) rotate(90deg);
@@ -217,7 +217,7 @@
   color: var(--text);
   cursor: pointer;
   outline: none;
-  transition: border-color 0.18s ease, background 0.18s ease, transform 0.2s var(--ease-spring, ease), box-shadow 0.18s ease;
+  transition: border-color var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring, ease), box-shadow var(--motion-base) var(--ease-standard);
 }
 .color-chip:hover {
   border-color: color-mix(in srgb, var(--accent) 48%, transparent);
@@ -281,7 +281,7 @@
   color: var(--text-3);
   background: transparent;
   cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease, transform 0.2s var(--ease-spring, ease);
+  transition: background var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring, ease);
 }
 .color-chip-x:hover {
   color: var(--text);
@@ -354,7 +354,7 @@
   font: inherit;
   font-size: 14px;
   outline: none;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  transition: border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard);
 }
 .lp-input::placeholder {
   color: var(--text-3);
@@ -419,7 +419,7 @@
   color: var(--text);
   text-align: left;
   cursor: pointer;
-  transition: background 0.18s ease, border-color 0.18s ease, transform 0.22s var(--ease-spring, ease);
+  transition: background var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring, ease);
 }
 .lp-pick:hover {
   border-color: color-mix(in srgb, var(--accent) 48%, transparent);

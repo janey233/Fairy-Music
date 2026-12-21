@@ -188,7 +188,7 @@ html[data-cover-shape="vinyl"] #nowplaying.np.open .np-tonearm {
   transform-box: view-box;
   /* 暂停：唱臂抬起停在片盘右侧支架上（-18°） */
   transform: rotate(-18deg);
-  transition: transform 0.92s cubic-bezier(0.22, 0.86, 0.26, 1.06);
+  transition: transform var(--motion-slow) cubic-bezier(0.22, 0.86, 0.26, 1.06);
 }
 html[data-cover-shape="vinyl"] #nowplaying.np.open.np-playing .np-tonearm-swing {
   /* 播放：唱针落到黑胶纹路上（+10°） */
@@ -196,19 +196,19 @@ html[data-cover-shape="vinyl"] #nowplaying.np.open.np-playing .np-tonearm-swing 
 }
 /* 播放时唱头离开支架，支架淡出，避免片盘右侧留下孤立的小托架 */
 .np-tonearm-rest {
-  transition: opacity 0.25s ease 0.24s;
+  transition: opacity var(--motion-slow) var(--ease-standard) var(--motion-slow);
 }
 html[data-cover-shape="vinyl"] #nowplaying.np.open.np-playing .np-tonearm-rest {
   opacity: 0;
-  transition: opacity 0.2s ease;
+  transition: opacity var(--motion-base) var(--ease-standard);
 }
 .np-tonearm-shadow {
   opacity: 0;
-  transition: opacity 0.32s ease;
+  transition: opacity var(--motion-slow) var(--ease-standard);
 }
 html[data-cover-shape="vinyl"] #nowplaying.np.open.np-playing .np-tonearm-shadow {
   opacity: 0.42;
-  transition: opacity 0.5s ease 0.28s;
+  transition: opacity var(--motion-slow) var(--ease-standard) var(--motion-slow);
 }
 .np-tonearm-arm {
   transform-origin: 88px 11px;
@@ -229,11 +229,11 @@ html[data-cover-shape="vinyl"] #nowplaying.np.open.np-playing .np-tonearm-arm {
 /* 角落沉浸布局：收纳成 94px 小封面时不显示唱臂，悬停展开后淡入 */
 html[data-cover-shape="vinyl"] #nowplaying.np.open.np-focus[data-focus-layout="corner"] .np-tonearm {
   opacity: 0;
-  transition: opacity 0.24s ease;
+  transition: opacity var(--motion-slow) var(--ease-standard);
 }
 html[data-cover-shape="vinyl"] #nowplaying.np.open.np-focus[data-focus-layout="corner"].corner-cover-hover .np-tonearm {
   opacity: 1;
-  transition: opacity 0.32s ease 0.14s;
+  transition: opacity var(--motion-slow) var(--ease-standard) var(--motion-slow);
 }
 
 /* --------------------------------------------------------------------------

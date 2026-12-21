@@ -310,7 +310,7 @@ html[data-fairy-theme-kind="poweramp"] .st-nav-item {
   padding: 11px 12px !important;
   min-height: 58px !important;
   line-height: 1.35 !important;
-  transition: background-color 0.18s ease, color 0.18s ease !important;
+  transition: background-color var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard) !important;
 }
 html[data-fairy-theme-kind="poweramp"] .st-nav-item .st-nav-ic {
   width: 36px !important;
@@ -454,11 +454,11 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra-icons > button {
   border-radius: 50% !important;
   box-shadow: none !important;
   transform: none !important;
-  transition: color 0.2s ease, background 0.22s ease, border-color 0.22s ease, transform 0.3s var(--ease-spring, ease) !important;
+  transition: color var(--motion-slow) var(--ease-standard), background var(--motion-slow) var(--ease-standard), border-color var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-spring, ease) !important;
 }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra > button svg,
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra-icons > button svg {
-  transition: transform 0.3s var(--ease-spring, ease), fill 0.2s ease !important;
+  transition: transform var(--motion-slow) var(--ease-spring, ease), fill var(--motion-slow) var(--ease-standard) !important;
 }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra > button::before,
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra > button::after,
@@ -518,7 +518,7 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying .np-collapse {
   box-shadow: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  transition: color 0.2s ease, background-color 0.22s ease, transform 0.3s var(--ease-spring, ease) !important;
+  transition: color var(--motion-slow) var(--ease-standard), background-color var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-spring, ease) !important;
 }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-focus-fab:hover,
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-restore:hover,

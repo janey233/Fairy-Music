@@ -76,7 +76,7 @@ body {
   text-align: center;
   cursor: grab;
   opacity: var(--dl-opacity, 1);
-  transition: opacity 0.2s ease;
+  transition: opacity var(--motion-fast) var(--ease-standard);
 }
 .dl.is-locked .dl-lines {
   cursor: default;
@@ -93,7 +93,7 @@ body {
   letter-spacing: 0.01em;
   /* 扁平：无投影、无描边、无发光 */
   text-shadow: none;
-  transition: opacity 0.35s ease, font-size 0.28s cubic-bezier(0.22, 0.75, 0.25, 1), transform 0.35s cubic-bezier(0.22, 0.75, 0.25, 1);
+  transition: opacity var(--motion-slow) var(--ease-standard), font-size var(--motion-slow) cubic-bezier(0.22, 0.75, 0.25, 1), transform var(--motion-slow) cubic-bezier(0.22, 0.75, 0.25, 1);
 }
 .dl-prev,
 .dl-next {
@@ -264,7 +264,7 @@ body {
   opacity: 0;
   pointer-events: none;
   transform: translateY(-50%) scale(0.78);
-  transition: opacity 0.24s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease;
+  transition: opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) cubic-bezier(0.22, 1, 0.36, 1), background var(--motion-slow) var(--ease-standard);
   -webkit-app-region: no-drag;
 }
 .dl-unlock-mini .ic {
@@ -276,7 +276,7 @@ body {
   opacity: 0.62;
   pointer-events: auto;
   transform: translateY(-50%) scale(1);
-  transition-delay: 0.12s;
+  transition-delay: var(--motion-base);
 }
 .dl.is-locked .dl-unlock-mini:hover,
 .dl.is-locked.is-unlock-hot .dl-unlock-mini {
@@ -304,7 +304,7 @@ body {
   opacity: 0;
   transform: translateY(6px) scale(0.96);
   pointer-events: none;
-  transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.22, 0.75, 0.25, 1);
+  transition: opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) cubic-bezier(0.22, 0.75, 0.25, 1);
   box-shadow: none;
 }
 .dl.is-hot:not(.is-locked) .dl-bar {
@@ -328,7 +328,7 @@ body {
   border: none;
   cursor: pointer;
   font-family: inherit;
-  transition: background 0.18s ease, transform 0.16s ease;
+  transition: background var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-standard);
 }
 .dl-bar button:hover {
   background: var(--dl-ctrl-hover);

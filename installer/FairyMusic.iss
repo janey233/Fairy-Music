@@ -1,11 +1,11 @@
 ; ============================================================
 ;  Fairy Music 安装脚本（Inno Setup 6.7+）
-;  编译：ISCC.exe /DAppVersion=5.70.0 /DProjectRoot=<项目根> installer\FairyMusic.iss
+;  编译：ISCC.exe /DAppVersion=5.71.0 /DProjectRoot=<项目根> installer\FairyMusic.iss
 ;  或直接：npm run installer
 ; ============================================================
 
 #ifndef AppVersion
-  #define AppVersion "5.70.0"
+  #define AppVersion "5.71.0"
 #endif
 #ifndef ProjectRoot
   #define ProjectRoot ".."

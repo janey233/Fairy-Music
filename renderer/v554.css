@@ -121,7 +121,7 @@
     0 4px 14px rgba(var(--accent-rgb), 0.38),
     inset 0 1px 0 rgba(255, 255, 255, 0.5),
     inset 0 -2px 5px rgba(0, 0, 0, 0.24);
-  transition: transform 0.38s var(--ease-spring, cubic-bezier(0.22, 1.3, 0.36, 1));
+  transition: transform var(--motion-slow) var(--ease-spring, cubic-bezier(0.22, 1.3, 0.36, 1));
   pointer-events: none;
 }
 #nowplaying .np-tools-panel[data-tab="fx"] .np-tools-tab-thumb {
@@ -141,7 +141,7 @@
   font-weight: 700;
   letter-spacing: 0.04em;
   cursor: pointer;
-  transition: color 0.22s ease;
+  transition: color var(--motion-base) var(--ease-standard);
   -webkit-app-region: no-drag;
 }
 #nowplaying .np-tools-tab:hover { color: var(--fx-tab-hover-ink); }
@@ -235,7 +235,7 @@
   font-weight: 650;
   white-space: nowrap;
   color: var(--fx-accent-ink);
-  transition: color 0.2s ease;
+  transition: color var(--motion-base) var(--ease-standard);
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-power-state.off { color: var(--fx-ink-4); }
 
@@ -251,7 +251,7 @@
   background: var(--fx-switch-track);
   box-shadow: var(--fx-switch-shadow);
   cursor: pointer;
-  transition: background 0.24s ease, border-color 0.24s ease, box-shadow 0.24s ease;
+  transition: background var(--motion-slow) var(--ease-standard), border-color var(--motion-slow) var(--ease-standard), box-shadow var(--motion-slow) var(--ease-standard);
   -webkit-app-region: no-drag;
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-switch > span {
@@ -263,7 +263,7 @@
   border-radius: 50%;
   background: var(--fx-switch-knob);
   box-shadow: var(--fx-switch-knob-shadow);
-  transition: transform 0.3s var(--ease-spring, cubic-bezier(0.22, 1.3, 0.36, 1)), background 0.24s ease;
+  transition: transform var(--motion-slow) var(--ease-spring, cubic-bezier(0.22, 1.3, 0.36, 1)), background var(--motion-slow) var(--ease-standard);
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-switch.on {
   background: linear-gradient(
@@ -301,7 +301,7 @@
   font-size: 11.5px;
   font-weight: 650;
   cursor: pointer;
-  transition: color 0.18s ease, background 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+  transition: color var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-standard);
   -webkit-app-region: no-drag;
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-reset-mini:hover {
@@ -328,7 +328,7 @@
   background: var(--fx-section-bg);
   border: 1px solid var(--fx-border);
   box-shadow: inset 0 1px 0 var(--fx-inset-hi), var(--fx-shadow);
-  transition: opacity 0.24s ease, filter 0.24s ease;
+  transition: opacity var(--motion-slow) var(--ease-standard), filter var(--motion-slow) var(--ease-standard);
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-sec-head {
   display: flex;
@@ -387,7 +387,7 @@
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
-  transition: background 0.18s ease;
+  transition: background var(--motion-base) var(--ease-standard);
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob:hover { background: var(--fx-hover-bg); }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob:focus-visible {
@@ -410,7 +410,7 @@
   stroke: var(--fx-ticks);
   stroke-width: 1.5;
   stroke-linecap: round;
-  transition: stroke 0.18s ease;
+  transition: stroke var(--motion-base) var(--ease-standard);
   pointer-events: none;
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-knob:hover .fx-knob-ticks,
@@ -445,7 +445,7 @@
     0 6px 12px rgba(0, 0, 0, 0.55),
     0 0 0 1px rgba(0, 0, 0, 0.55);
   transform: rotate(var(--ang, -135deg));
-  transition: transform 0.14s cubic-bezier(0.2, 1.2, 0.3, 1), box-shadow 0.18s ease;
+  transition: transform var(--motion-base) cubic-bezier(0.2, 1.2, 0.3, 1), box-shadow var(--motion-base) var(--ease-standard);
   will-change: transform;
   pointer-events: none;
 }
@@ -524,7 +524,7 @@
   font-size: 10.5px;
   font-weight: 650;
   cursor: pointer;
-  transition: color 0.18s ease, background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, transform 0.12s ease;
+  transition: color var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-standard);
   -webkit-app-region: no-drag;
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preset:hover {
@@ -627,7 +627,7 @@
     0 0 0 1px rgba(0, 0, 0, 0.5),
     inset 0 1px 1px rgba(255, 255, 255, 0.8),
     0 0 0 3px rgba(255, 255, 255, 0.04);
-  transition: transform 0.14s var(--ease-spring, cubic-bezier(0.22, 1.3, 0.36, 1)), box-shadow 0.16s ease;
+  transition: transform var(--motion-base) var(--ease-spring, cubic-bezier(0.22, 1.3, 0.36, 1)), box-shadow var(--motion-base) var(--ease-standard);
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-input:hover::-webkit-slider-thumb,
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-fader-input:active::-webkit-slider-thumb {
@@ -698,7 +698,7 @@
   border-radius: 50%;
   background: radial-gradient(circle at 35% 28%, #ffffff 0%, #cfd4dd 30%, #6f7480 62%, #23252c 100%);
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.8);
-  transition: transform 0.15s var(--ease-spring, cubic-bezier(0.22, 1.3, 0.36, 1));
+  transition: transform var(--motion-base) var(--ease-spring, cubic-bezier(0.22, 1.3, 0.36, 1));
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preamp-range:hover::-webkit-slider-thumb,
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-preamp-range:active::-webkit-slider-thumb { transform: scale(1.12); }
@@ -724,7 +724,7 @@
   background: var(--fx-foot-bg);
   border: 1px solid var(--fx-border);
   box-shadow: inset 0 1px 0 var(--fx-inset-hi);
-  transition: opacity 0.24s ease, filter 0.24s ease;
+  transition: opacity var(--motion-slow) var(--ease-standard), filter var(--motion-slow) var(--ease-standard);
 }
 :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-limiter {
   display: flex;
@@ -795,7 +795,7 @@ html[data-motion="reduced"] :is(#nowplaying .np-fx-body, .set-fx-deck) .fx-prese
   justify-content: space-between;
   gap: 12px;
   margin: 0 2px 12px;
-  transition: opacity 0.24s ease, filter 0.24s ease;
+  transition: opacity var(--motion-base) var(--ease-standard), filter var(--motion-base) var(--ease-standard);
 }
 #setFxDeck .fx-deck-brand {
   display: flex;

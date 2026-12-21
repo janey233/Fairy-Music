@@ -111,7 +111,7 @@
   line-height: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.18s ease, color 0.18s ease, transform 0.16s var(--ease-spring, cubic-bezier(0.22, 1.2, 0.36, 1));
+  transition: background-color var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring, cubic-bezier(0.22, 1.2, 0.36, 1));
 }
 .si-search-link > span {
   min-width: 0;
@@ -124,7 +124,7 @@
   height: 13px;
   flex: none;
   opacity: 0.52;
-  transition: opacity 0.18s ease;
+  transition: opacity var(--motion-fast) var(--ease-standard);
 }
 .si-search-link:hover {
   background: color-mix(in srgb, var(--accent) 15%, transparent);
@@ -149,7 +149,7 @@
   margin: 1px 0 0 -7px;
   border-radius: 999px;
   cursor: pointer;
-  transition: color 0.2s ease, background-color 0.2s ease;
+  transition: color var(--motion-base) var(--ease-standard), background-color var(--motion-base) var(--ease-standard);
   -webkit-app-region: no-drag;
 }
 #nowplaying .np-album.is-searchable:hover {
@@ -211,14 +211,14 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying .np-album.is-searchable:hover
    -------------------------------------------------------------------------- */
 html[data-theme] #nowplaying .np-side-dock {
   z-index: 22;
-  transition: opacity 0.26s ease 0.05s, translate 0.52s cubic-bezier(0.22, 1, 0.36, 1) 0.02s, visibility 0s linear 0s !important;
+  transition: opacity var(--motion-slow) var(--ease-standard) 0.05s, translate var(--motion-slow) cubic-bezier(0.22, 1, 0.36, 1) 0.02s, visibility 0s linear !important;
 }
 html[data-theme] #nowplaying.np.open.np-side-idle .np-side-dock {
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;
   translate: calc(100% + 40px) 0 !important;
-  transition: opacity 0.2s ease 0s, translate 0.46s cubic-bezier(0.32, 0.72, 0, 1) 0.02s, visibility 0s linear 0.48s !important;
+  transition: opacity var(--motion-slow) var(--ease-standard), translate var(--motion-slow) cubic-bezier(0.32, 0.72, 0, 1) 0.02s, visibility 0s linear var(--motion-slow) !important;
 }
 html[data-theme] #nowplaying.np.open.np-side-idle .np-side-dock > * {
   pointer-events: none !important;
@@ -236,7 +236,7 @@ html[data-theme] #nowplaying .np-edge-strip {
   z-index: 16;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.18s ease 0s !important;
+  transition: opacity var(--motion-base) var(--ease-standard) !important;
 }
 #nowplaying .np-edge-strip i,
 html[data-theme] #nowplaying .np-edge-strip i {
@@ -255,7 +255,7 @@ html[data-theme] #nowplaying .np-edge-strip i {
   opacity: 0;
   transform: scaleY(0.78) translateX(2px);
   transform-origin: right center;
-  transition: opacity 0.26s ease 0.24s, transform 0.52s var(--ease-out) 0.16s, width 0.24s ease, background 0.24s ease, box-shadow 0.24s ease !important;
+  transition: opacity var(--motion-slow) var(--ease-standard) var(--motion-slow), transform var(--motion-slow) var(--ease-out) var(--motion-slow), width var(--motion-slow) var(--ease-standard), background var(--motion-slow) var(--ease-standard), box-shadow var(--motion-slow) var(--ease-standard) !important;
 }
 #nowplaying.np.open.np-side-idle .np-edge-strip,
 html[data-theme] #nowplaying.np.open.np-side-idle .np-edge-strip {
@@ -263,7 +263,7 @@ html[data-theme] #nowplaying.np.open.np-side-idle .np-edge-strip {
   opacity: 1;
   pointer-events: auto;
   cursor: pointer;
-  transition: opacity 0.14s ease 0s !important;
+  transition: opacity var(--motion-fast) var(--ease-standard) !important;
 }
 #nowplaying.np.open.np-side-idle .np-edge-strip i,
 html[data-theme] #nowplaying.np.open.np-side-idle .np-edge-strip i {
@@ -322,7 +322,7 @@ html[data-motion="reduced"] #nowplaying .np-edge-strip i {
     inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 -1px 0 rgba(255, 255, 255, 0.1);
   -webkit-backdrop-filter: blur(16px) saturate(160%);
   backdrop-filter: blur(16px) saturate(160%);
-  transition: border-color 0.26s ease, box-shadow 0.3s ease;
+  transition: border-color var(--motion-slow) var(--ease-standard), box-shadow var(--motion-slow) var(--ease-standard);
 }
 #nowplaying .np-wave-fluid {
   position: absolute;
@@ -332,7 +332,7 @@ html[data-motion="reduced"] #nowplaying .np-edge-strip i {
   height: var(--wp, 0%);
   pointer-events: none;
   background: linear-gradient(0deg, hsl(var(--np-c1, 345 78% 52%) / 0.36) 0%, hsl(var(--np-c1, 345 78% 52%) / 0.88) 62%, hsl(var(--np-c1, 345 78% 52%) / 0.98) 100%);
-  transition: height 0.2s linear;
+  transition: height var(--motion-base) linear;
 }
 #nowplaying .np-wave-fluid::after {
   content: '';
@@ -356,7 +356,7 @@ html[data-motion="reduced"] #nowplaying .np-edge-strip i {
   pointer-events: none;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.7) 0%, rgba(255, 255, 255, 0.14) 44%, rgba(255, 255, 255, 0.42) 100%);
   opacity: 0.58;
-  transition: opacity 0.24s ease;
+  transition: opacity var(--motion-slow) var(--ease-standard);
 }
 
 #nowplaying .np-wave-svg {
@@ -366,7 +366,7 @@ html[data-motion="reduced"] #nowplaying .np-edge-strip i {
 #nowplaying .np-wave-base {
   stroke: rgba(255, 255, 255, 0.2) !important;
   stroke-width: 1.4 !important;
-  transition: stroke 0.24s ease;
+  transition: stroke var(--motion-slow) var(--ease-standard);
 }
 #nowplaying .np-wave-rail:hover .np-wave-base {
   stroke: rgba(255, 255, 255, 0.34) !important;
@@ -388,7 +388,7 @@ html[data-motion="reduced"] #nowplaying .np-edge-strip i {
   stroke-width: 1.2;
   opacity: 0.55;
   filter: drop-shadow(0 0 7px hsl(var(--np-c1, 345 78% 52%) / 0.92)) drop-shadow(0 0 2px rgba(255, 255, 255, 0.95)) !important;
-  transition: opacity 0.24s ease, r 0.22s var(--ease-spring, cubic-bezier(0.22, 1.2, 0.36, 1));
+  transition: opacity var(--motion-slow) var(--ease-standard), r var(--motion-slow) var(--ease-spring, cubic-bezier(0.22, 1.2, 0.36, 1));
 }
 #nowplaying .np-wave-dot.is-live {
   opacity: 1;

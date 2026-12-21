@@ -123,7 +123,7 @@ html[data-theme] #nowplaying.np.open.np-side-idle .np-side-dock {
   visibility: hidden !important;
   pointer-events: none !important;
   translate: calc(100% + 72px) 0 !important;
-  transition: opacity 0.34s ease, translate 0.56s var(--ease-out), visibility 0s linear 0.56s !important;
+  transition: opacity var(--motion-slow) var(--ease-standard), translate var(--motion-slow) var(--ease-out), visibility 0s linear var(--motion-slow) !important;
 }
 
 html[data-theme] #nowplaying.np.open.np-side-idle .np-side-dock > * {
@@ -157,7 +157,7 @@ html[data-theme] #nowplaying.np.open.np-side-idle .np-edge-strip i {
   opacity: 0;
   transform: scaleY(0.34) translateX(0);
   transform-origin: right center;
-  transition: opacity 0.24s ease 0.14s, transform 0.44s var(--ease-out) 0.14s !important;
+  transition: opacity var(--motion-slow) var(--ease-standard) var(--motion-slow), transform var(--motion-slow) var(--ease-out) var(--motion-slow) !important;
 }
 
 #nowplaying.np.open.np-side-idle .np-edge-strip i,
@@ -182,7 +182,7 @@ html[data-theme] #nowplaying.np.open.np-side-idle .np-edge-strip i {
   color: rgba(255, 255, 255, 0.38);
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  transition: color 0.28s ease, background-color 0.28s ease, border-color 0.28s ease;
+  transition: color var(--motion-slow) var(--ease-standard), background-color var(--motion-slow) var(--ease-standard), border-color var(--motion-slow) var(--ease-standard);
 }
 
 #nowplaying .np-titles .np-exclusive[hidden] {
@@ -197,7 +197,7 @@ html[data-theme] #nowplaying.np.open.np-side-idle .np-edge-strip i {
   border-radius: 50%;
   background: currentColor;
   opacity: 0.65;
-  transition: opacity 0.28s ease, box-shadow 0.28s ease;
+  transition: opacity var(--motion-slow) var(--ease-standard), box-shadow var(--motion-slow) var(--ease-standard);
 }
 
 #nowplaying .np-titles .np-exclusive.is-on {
@@ -247,14 +247,14 @@ html[data-theme] #nowplaying.np.open.np-side-idle .np-edge-strip i {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.26s ease, visibility 0s linear 0.26s;
+  transition: opacity var(--motion-slow) var(--ease-standard), visibility 0s linear var(--motion-slow);
 }
 
 #nowplaying .np-tools-backdrop.open {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transition: opacity 0.26s ease, visibility 0s linear 0s;
+  transition: opacity var(--motion-slow) var(--ease-standard), visibility 0s linear;
 }
 
 #nowplaying .np-tools-panel.np-side-panel {
@@ -271,7 +271,7 @@ html[data-theme] #nowplaying.np.open.np-side-idle .np-edge-strip i {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.24s ease, transform 0.38s var(--ease-out), visibility 0s linear 0.24s;
+  transition: opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-out), visibility 0s linear var(--motion-slow);
 }
 
 #nowplaying .np-tools-panel.np-side-panel.open {
@@ -279,7 +279,7 @@ html[data-theme] #nowplaying.np.open.np-side-idle .np-edge-strip i {
   visibility: visible;
   pointer-events: auto;
   transform: translate(-50%, -50%) scale(1);
-  transition: opacity 0.24s ease, transform 0.42s var(--ease-spring), visibility 0s linear 0s;
+  transition: opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-spring), visibility 0s linear;
 }
 
 #nowplaying .np-tools-panel.np-side-panel:focus {

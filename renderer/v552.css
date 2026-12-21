@@ -76,11 +76,7 @@ html[data-theme="light"]:not([data-glass="off"]) :is(.card, .pl-card, .art-card,
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
   transition:
-    color 0.2s ease,
-    background 0.22s ease,
-    border-color 0.22s ease,
-    transform 0.34s var(--fm-spring),
-    box-shadow 0.22s ease !important;
+    color var(--motion-slow) var(--ease-standard), background var(--motion-slow) var(--ease-standard), border-color var(--motion-slow) var(--ease-standard), transform var(--motion-slow), box-shadow var(--motion-slow) var(--ease-standard) !important;
 }
 #nowplaying .np-extra-icons > button::before,
 #nowplaying .np-extra-icons > button::after,
@@ -97,7 +93,7 @@ html[data-theme="light"]:not([data-glass="off"]) :is(.card, .pl-card, .art-card,
   width: 20px;
   height: 20px;
   filter: none !important;
-  transition: transform 0.34s var(--fm-spring), fill 0.2s ease, color 0.2s ease !important;
+  transition: transform var(--motion-slow), fill var(--motion-slow) var(--ease-standard), color var(--motion-slow) var(--ease-standard) !important;
 }
 @media (hover: hover) {
   #nowplaying .np-extra-icons > button:hover,
@@ -117,7 +113,7 @@ html[data-theme="light"]:not([data-glass="off"]) :is(.card, .pl-card, .art-card,
 #nowplaying #npTogether.np-cup-btn:active {
   transform: scale(0.9);
   background: rgba(255, 255, 255, 0.18) !important;
-  transition-duration: 0.08s !important;
+  transition-duration: var(--motion-fast) !important;
 }
 #nowplaying .np-extra-icons > button:active svg,
 #nowplaying #npTogether.np-cup-btn:active svg {
@@ -153,7 +149,7 @@ html[data-theme="light"]:not([data-glass="off"]) :is(.card, .pl-card, .art-card,
 #nowplaying .np-extra .np-quality {
   height: 34px;
   border-radius: 999px;
-  transition: transform 0.3s var(--fm-spring), background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+  transition: transform var(--motion-slow), background var(--motion-slow) var(--ease-standard), color var(--motion-slow) var(--ease-standard), border-color var(--motion-slow) var(--ease-standard);
 }
 #nowplaying .np-extra .np-quality:hover { transform: translateY(-1px) scale(1.03); }
 
@@ -182,11 +178,7 @@ html[data-theme="light"]:not([data-glass="off"]) :is(.card, .pl-card, .art-card,
 #nowplaying .np-restore,
 .np-lt-fab {
   transition:
-    color 0.2s ease,
-    background 0.22s ease,
-    border-color 0.22s ease,
-    box-shadow 0.22s ease,
-    transform 0.32s var(--fm-spring) !important;
+    color var(--motion-slow) var(--ease-standard), background var(--motion-slow) var(--ease-standard), border-color var(--motion-slow) var(--ease-standard), box-shadow var(--motion-slow) var(--ease-standard), transform var(--motion-slow) !important;
 }
 @media (hover: hover) {
   #playerbar .pb-icon-btn:hover,
@@ -243,7 +235,7 @@ html[data-theme="light"]:not([data-glass="off"]) :is(.card, .pl-card, .art-card,
   #nowplaying .np-restore:active,
   .np-lt-fab:active {
     transform: scale(0.92);
-    transition-duration: 0.08s !important;
+    transition-duration: var(--motion-fast) !important;
   }
 }
 #playerbar .pb-icon-btn svg,
@@ -257,7 +249,7 @@ html[data-theme="light"]:not([data-glass="off"]) :is(.card, .pl-card, .art-card,
 .np-tools-close svg,
 .np-side-icbtn svg,
 .np-step-btn svg {
-  transition: transform 0.3s var(--fm-spring), fill 0.2s ease;
+  transition: transform var(--motion-slow), fill var(--motion-slow) var(--ease-standard);
 }
 
 /* 主要按钮 / 分段控件：统一按压回弹 */
@@ -271,11 +263,7 @@ html[data-theme="light"]:not([data-glass="off"]) :is(.card, .pl-card, .art-card,
 .pfilter-chip,
 .chip-btn {
   transition:
-    color 0.2s ease,
-    background 0.22s ease,
-    border-color 0.22s ease,
-    box-shadow 0.22s ease,
-    transform 0.3s var(--fm-spring) !important;
+    color var(--motion-slow) var(--ease-standard), background var(--motion-slow) var(--ease-standard), border-color var(--motion-slow) var(--ease-standard), box-shadow var(--motion-slow) var(--ease-standard), transform var(--motion-slow) !important;
 }
 @media (hover: hover) {
   .tg-btn:hover:not(:disabled),
@@ -295,12 +283,12 @@ html[data-theme="light"]:not([data-glass="off"]) :is(.card, .pl-card, .art-card,
   .chip-btn:active,
   .pfilter-chip:active {
     transform: scale(0.95);
-    transition-duration: 0.07s !important;
+    transition-duration: var(--motion-fast) !important;
   }
   .acc-tab:hover,
   .cmt-tab:hover { transform: translateY(-1px); }
   .acc-tab:active,
-  .cmt-tab:active { transform: scale(0.97); transition-duration: 0.07s !important; }
+  .cmt-tab:active { transform: scale(0.97); transition-duration: var(--motion-fast) !important; }
 }
 
 /* 卡片悬停：轻轻上浮，回弹克制（避免列表里大面积合成层） */
@@ -313,7 +301,7 @@ html[data-theme="light"]:not([data-glass="off"]) :is(.card, .pl-card, .art-card,
   .pick-card,
   .acct-card,
   .browse-tile {
-    transition: transform 0.36s var(--fm-spring-soft), box-shadow 0.26s ease, border-color 0.22s ease, background 0.22s ease;
+    transition: transform var(--motion-slow), box-shadow var(--motion-slow) var(--ease-standard), border-color var(--motion-slow) var(--ease-standard), background var(--motion-slow) var(--ease-standard);
   }
   .pl-card:hover,
   .art-card:hover,
@@ -334,16 +322,16 @@ html[data-theme="light"]:not([data-glass="off"]) :is(.card, .pl-card, .art-card,
   .acct-card:active,
   .browse-tile:active {
     transform: translateY(-1px) scale(0.985);
-    transition-duration: 0.1s;
+    transition-duration: var(--motion-fast);
   }
 }
 /* 侧栏导航：轻弹簧位移 */
 .nav-item {
-  transition: background 0.2s ease, color 0.2s ease, transform 0.3s var(--fm-spring), box-shadow 0.22s ease;
+  transition: background var(--motion-slow) var(--ease-standard), color var(--motion-slow) var(--ease-standard), transform var(--motion-slow), box-shadow var(--motion-slow) var(--ease-standard);
 }
 @media (hover: hover) {
   .nav-item:hover { transform: translateX(2px); }
-  .nav-item:active { transform: translateX(1px) scale(0.985); transition-duration: 0.08s; }
+  .nav-item:active { transform: translateX(1px) scale(0.985); transition-duration: var(--motion-fast); }
 }
 
 /* 弹窗入场：统一的弹簧浮起（只用于轻量 transform/opacity） */
@@ -395,7 +383,7 @@ html[data-theme="light"] {
 .dlp-dialog,
 .acct-dialog,
 .tg-dialog {
-  animation: fm-modal-in 0.36s var(--fm-spring) both;
+  animation: fm-modal-in var(--motion-slow) var(--fm-spring) both;
 }
 /* 标题区：统一内边距与底部细分隔线 */
 .dlp-head,
@@ -440,7 +428,7 @@ html[data-theme="light"] {
   border: 0 !important;
   box-shadow: none !important;
   color: var(--text-2) !important;
-  transition: color 0.2s ease, background 0.22s ease, transform 0.32s var(--fm-spring) !important;
+  transition: color var(--motion-slow) var(--ease-standard), background var(--motion-slow) var(--ease-standard), transform var(--motion-slow) !important;
 }
 .dlp-close svg,
 .si-x svg,
@@ -469,7 +457,7 @@ html[data-theme="light"] {
   }
 }
 .cmt-dialog {
-  transition: opacity 0.28s ease, transform 0.32s var(--fm-spring) !important;
+  transition: opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) !important;
 }
 
 /* 歌词调节弹窗（右侧工具面板里的调节页）与一起听弹窗同款深色玻璃，不再是一块死黑 */
@@ -535,7 +523,7 @@ html[data-theme="light"] {
   border: 1px solid var(--fm-modal-sep) !important;
   background: var(--fm-modal-soft) !important;
   color: var(--text) !important;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  transition: border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard);
 }
 .tg-dialog .tg-code-input:focus,
 .acct-dialog input:focus,
@@ -599,7 +587,7 @@ html[data-fairy-theme-kind="poweramp"] :is(.dlp-close, .si-x, .cmt-x, .acct-clos
   background: rgba(0, 0, 0, 0.42);
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
-  animation: pf-fade 0.24s ease both;
+  animation: pf-fade var(--motion-base) var(--ease-standard) both;
 }
 @keyframes pf-fade { from { opacity: 0; } to { opacity: 1; } }
 .pf-dialog {
@@ -613,7 +601,7 @@ html[data-fairy-theme-kind="poweramp"] :is(.dlp-close, .si-x, .cmt-x, .acct-clos
   color: var(--text);
   -webkit-backdrop-filter: blur(34px) saturate(165%);
   backdrop-filter: blur(34px) saturate(165%);
-  animation: fm-modal-in 0.4s var(--fm-spring) both;
+  animation: fm-modal-in var(--motion-slow) var(--fm-spring) both;
 }
 .pf-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
 .pf-ic {
@@ -672,7 +660,7 @@ html[data-fairy-theme-kind="poweramp"] :is(.dlp-close, .si-x, .cmt-x, .acct-clos
   border-radius: 14px;
   border: 1px solid var(--fm-modal-sep);
   background: var(--fm-modal-soft);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
 }
 .pf-input:focus {
   outline: none;
@@ -762,7 +750,7 @@ html[data-fairy-theme-kind="poweramp"] :is(.dlp-close, .si-x, .cmt-x, .acct-clos
   border-radius: 16px;
   background: color-mix(in srgb, var(--accent, #3b82f6) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent, #3b82f6) 36%, transparent);
-  animation: fm-modal-in 0.34s var(--fm-spring) both;
+  animation: fm-modal-in var(--motion-slow) var(--fm-spring) both;
 }
 .tg-invite-ic {
   width: 34px;
@@ -836,7 +824,7 @@ html[data-fairy-theme-kind="poweramp"] :is(.dlp-close, .si-x, .cmt-x, .acct-clos
   border-radius: 13px;
   background: color-mix(in srgb, var(--text) 3%, transparent);
   border: 1px solid transparent;
-  transition: background 0.2s ease, border-color 0.2s ease;
+  transition: background var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard);
 }
 .tg-friend:hover { background: var(--fm-modal-soft); border-color: var(--fm-modal-sep); }
 .tg-friend .tg-avatar { width: 32px; height: 32px; font-size: 13px; background: linear-gradient(150deg, rgba(127, 131, 145, 0.82), rgba(90, 94, 108, 0.86)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25); }
@@ -904,7 +892,7 @@ html[data-motion="reduced"] :is(
   .pl-card, .art-card, .al-card, .my-card, .home-card, .pick-card, .acct-card, .browse-tile, .nav-item,
   #nowplaying .np-top .np-collapse, #nowplaying .np-restore, .np-lt-fab
 ) {
-  transition-duration: 0.12s !important;
+  transition-duration: var(--motion-fast) !important;
 }
 html[data-motion="reduced"] :is(
   #nowplaying .np-extra-icons > button:hover, #nowplaying #npTogether.np-cup-btn:hover,

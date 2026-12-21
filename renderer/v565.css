@@ -32,7 +32,7 @@
 #nowplaying.np.open.np-focus[data-focus-layout="axis"] .lyric-line {
   opacity: 0 !important;
   pointer-events: none;
-  transition: opacity 0.26s ease;
+  transition: opacity var(--motion-slow) var(--ease-standard);
 }
 #nowplaying.np.open.np-focus[data-focus-layout="axis"] .lyric-line.active {
   opacity: 1 !important;

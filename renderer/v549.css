@@ -27,7 +27,7 @@
   color: var(--text);
   text-align: left;
   cursor: pointer;
-  transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s var(--ease-out, ease);
+  transition: background var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-out, ease);
 }
 .hs-toggle:hover {
   background: var(--surface-2, rgba(255, 255, 255, 0.09));
@@ -114,7 +114,7 @@
   place-items: center;
   color: var(--text-2);
   background: color-mix(in srgb, var(--text) 8%, transparent);
-  transition: transform 0.32s var(--ease-out, ease), color 0.2s ease, background 0.2s ease;
+  transition: transform var(--motion-slow) var(--ease-out, ease), color var(--motion-slow) var(--ease-standard), background var(--motion-slow) var(--ease-standard);
 }
 .hs-chev svg {
   width: 13px;
@@ -128,7 +128,7 @@
 .hs-collapse {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 0.36s var(--ease-out, cubic-bezier(0.22, 0.8, 0.24, 1));
+  transition: grid-template-rows var(--motion-slow) var(--ease-out, cubic-bezier(0.22, 0.8, 0.24, 1));
 }
 #homeSync.is-open .hs-collapse {
   grid-template-rows: 1fr;
@@ -137,7 +137,7 @@
   min-height: 0;
   overflow: hidden;
   visibility: hidden;
-  transition: visibility 0.36s;
+  transition: visibility var(--motion-base);
 }
 #homeSync.is-open .hs-collapse-inner {
   visibility: visible;
@@ -259,10 +259,10 @@
   animation: hw-pulse 3.2s ease-out infinite;
 }
 .hw-ring:nth-child(2) {
-  animation-delay: 1.06s;
+  animation-delay: var(--motion-slow);
 }
 .hw-ring:nth-child(3) {
-  animation-delay: 2.12s;
+  animation-delay: var(--motion-slow);
 }
 @keyframes hw-pulse {
   0% {
@@ -364,7 +364,7 @@
   color: #fff;
   background: linear-gradient(145deg, color-mix(in srgb, var(--pc, var(--accent)) 82%, #fff 10%), color-mix(in srgb, var(--pc, var(--accent)) 68%, #000 18%));
   box-shadow: 0 8px 18px color-mix(in srgb, var(--pc, var(--accent)) 24%, transparent);
-  transition: transform 0.24s var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
+  transition: transform var(--motion-slow) var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
 }
 .hd-info:hover .hd-mark {
   transform: scale(1.06) rotate(-3deg);
@@ -429,7 +429,7 @@
   box-shadow: 0 12px 24px rgba(0, 0, 0, 0.22);
   cursor: pointer;
   transform: translateY(calc((var(--i, 0) - 3) * 0.7px)) rotate(calc((var(--i, 0) - 3) * 0.35deg));
-  transition: transform 0.32s var(--ease-out, cubic-bezier(0.22, 0.8, 0.24, 1)), box-shadow 0.3s ease, filter 0.2s ease;
+  transition: transform var(--motion-slow) var(--ease-out, cubic-bezier(0.22, 0.8, 0.24, 1)), box-shadow var(--motion-slow) var(--ease-standard), filter var(--motion-slow) var(--ease-standard);
 }
 .hd-stk:first-child {
   margin-left: 0;
@@ -460,7 +460,7 @@
   color: #fff;
   background: rgba(10, 12, 16, 0.36);
   opacity: 0;
-  transition: opacity 0.2s ease;
+  transition: opacity var(--motion-fast) var(--ease-standard);
   pointer-events: none;
 }
 .hd-stk-play svg {
@@ -495,7 +495,7 @@
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s var(--ease-out, ease);
+  transition: background var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-out, ease);
 }
 .hd-more:hover {
   background: var(--accent-soft);

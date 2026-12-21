@@ -518,7 +518,7 @@ img {
   font-weight: 500;
   color: var(--text);
   text-align: left;
-  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, transform 0.16s var(--ease-spring);
+  transition: background var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring);
   -webkit-app-region: no-drag;
 }
 .nav-item:hover {
@@ -636,7 +636,7 @@ img {
   display: grid;
   place-items: center;
   color: var(--text-2);
-  transition: background 0.14s ease, color 0.14s ease;
+  transition: background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
 }
 #win-controls button:hover {
   background: var(--hover);
@@ -664,7 +664,7 @@ img {
   visibility: hidden;
   pointer-events: none;
   transform: translateY(8px) scale(0.995);
-  transition: opacity 0.26s ease, transform 0.32s var(--ease-out), visibility 0.26s;
+  transition: opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-out), visibility var(--motion-slow);
 }
 .view.active {
   opacity: 1;
@@ -700,7 +700,7 @@ img {
   -webkit-backdrop-filter: blur(24px) saturate(180%);
   border: 1px solid var(--glass-stroke);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14), inset 0 1px 0 var(--hi);
-  transition: background 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  transition: background var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
 }
 .searchfield:focus-within {
   background: var(--field-focus);
@@ -744,7 +744,7 @@ img {
   place-items: center;
   color: #fff;
   background: rgba(128, 128, 138, 0.55);
-  transition: background 0.15s ease;
+  transition: background var(--motion-fast) var(--ease-standard);
   flex: none;
 }
 .sf-clear:hover {
@@ -777,7 +777,7 @@ img {
   -webkit-backdrop-filter: blur(18px) saturate(170%);
   border: 1px solid var(--glass-stroke);
   box-shadow: inset 0 1px 0 var(--hi-soft);
-  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, transform 0.14s var(--ease-spring);
+  transition: background var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring);
 }
 .scopes button:hover {
   color: var(--text);
@@ -843,7 +843,7 @@ img {
   color: var(--text);
   font-size: 13.5px;
   font-weight: 500;
-  transition: background 0.16s ease, transform 0.16s var(--ease-spring), box-shadow 0.16s ease;
+  transition: background var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring), box-shadow var(--motion-base) var(--ease-standard);
 }
 .chip:hover {
   background: var(--chip-bg-hover);
@@ -892,7 +892,7 @@ img {
   -webkit-backdrop-filter: blur(26px) saturate(180%);
   border: 1px solid var(--glass-stroke);
   box-shadow: var(--shadow-panel);
-  animation: fadeUp 0.36s var(--ease-out) both;
+  animation: fadeUp var(--motion-slow) var(--ease-out) both;
 }
 .res-head {
   display: flex;
@@ -929,7 +929,7 @@ img {
   color: var(--accent);
   padding: 4px 8px 4px 12px;
   border-radius: 999px;
-  transition: background 0.15s ease;
+  transition: background var(--motion-fast) var(--ease-standard);
 }
 .res-more:hover {
   background: var(--accent-soft);
@@ -969,7 +969,7 @@ img {
   min-height: 60px;
   padding: 7px 8px 7px 4px;
   border-radius: 15px;
-  transition: background 0.16s ease, box-shadow 0.16s ease;
+  transition: background var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
   cursor: pointer;
 }
 .song-row:hover {
@@ -988,7 +988,7 @@ img {
   place-items: center;
   color: var(--text-2);
   position: relative;
-  transition: background 0.14s ease, color 0.14s ease;
+  transition: background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
 }
 .row-play .idx {
   display: block;
@@ -1172,7 +1172,7 @@ img {
   justify-content: flex-end;
   gap: 2px;
   opacity: 0;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--motion-fast) var(--ease-standard);
 }
 .song-row:hover .row-actions,
 .row-actions:has(.act-on),
@@ -1187,7 +1187,7 @@ img {
   display: grid;
   place-items: center;
   color: var(--text-2);
-  transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
+  transition: background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
 }
 .row-actions button svg {
   width: 17px;
@@ -1204,7 +1204,7 @@ img {
   color: var(--accent);
 }
 .row-actions button.act-on svg {
-  animation: heartPop 0.32s ease;
+  animation: heartPop var(--motion-slow) var(--ease-standard);
   fill: currentColor;
 }
 .row-actions button.act-done {
@@ -1270,7 +1270,7 @@ img {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  animation: fadeUp 0.3s ease both;
+  animation: fadeUp var(--motion-slow) var(--ease-standard) both;
 }
 .empty-ic {
   width: 68px;
@@ -1349,7 +1349,7 @@ img {
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
-  transition: background 0.16s ease, filter 0.16s ease, transform 0.14s var(--ease-spring), box-shadow 0.16s ease;
+  transition: background var(--motion-base) var(--ease-standard), filter var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring), box-shadow var(--motion-base) var(--ease-standard);
 }
 .btn svg {
   width: 15px;
@@ -1385,7 +1385,7 @@ img {
   display: grid;
   place-items: center;
   color: var(--text-2);
-  transition: background 0.12s ease, color 0.12s ease;
+  transition: background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
   flex: none;
 }
 .icon-btn svg {
@@ -1419,8 +1419,8 @@ img {
   backdrop-filter: blur(22px) saturate(175%);
   -webkit-backdrop-filter: blur(22px) saturate(175%);
   box-shadow: inset 0 1px 0 var(--hi-soft);
-  transition: background 0.16s ease, box-shadow 0.16s ease;
-  animation: fadeUp 0.3s var(--ease-out) both;
+  transition: background var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
+  animation: fadeUp var(--motion-slow) var(--ease-out) both;
 }
 .dl-item:hover {
   background: var(--glass-panel-2);
@@ -1472,7 +1472,7 @@ img {
   width: 0%;
   border-radius: 3px;
   background: linear-gradient(90deg, var(--accent-2), var(--accent));
-  transition: width 0.25s ease;
+  transition: width var(--motion-slow) var(--ease-standard);
 }
 .dl-item.is-done .dl-bar-in {
   background: var(--green);
@@ -1624,7 +1624,7 @@ img {
   font-size: 12.5px;
   font-weight: 600;
   color: var(--text-2);
-  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+  transition: background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
 }
 .segmented button:hover {
   color: var(--text);
@@ -1643,7 +1643,7 @@ img {
   background: var(--switch-off);
   position: relative;
   flex: none;
-  transition: background 0.24s var(--ease-out), box-shadow 0.24s ease;
+  transition: background var(--motion-base) var(--ease-out), box-shadow var(--motion-base) var(--ease-standard);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 .switch-knob {
@@ -1656,7 +1656,7 @@ img {
   background: linear-gradient(180deg, #ffffff 0%, #f0f0f4 100%);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3), 0 0 0 0.5px rgba(0, 0, 0, 0.06),
     inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  transition: transform 0.3s var(--ease-spring), width 0.2s var(--ease-spring);
+  transition: transform var(--motion-slow) var(--ease-spring), width var(--motion-slow) var(--ease-spring);
 }
 .switch.on {
   background: linear-gradient(180deg, var(--accent-2) 0%, var(--accent) 100%);
@@ -1689,7 +1689,7 @@ img {
   color: var(--text-2);
   background: var(--field);
   border: 1px solid var(--glass-stroke);
-  transition: color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  transition: color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
 }
 .tag-ic {
   display: inline-flex;
@@ -1719,7 +1719,7 @@ img {
   border-radius: 18px;
   background: var(--well);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.1), 0 1px 0 var(--hi-soft);
-  transition: opacity 0.26s ease, filter 0.26s ease;
+  transition: opacity var(--motion-base) var(--ease-standard), filter var(--motion-base) var(--ease-standard);
 }
 .eq-panel.off {
   opacity: 0.42;
@@ -1741,7 +1741,7 @@ img {
   color: var(--text-2);
   background: var(--chip-bg);
   border: 1px solid transparent;
-  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, transform 0.14s var(--ease-spring);
+  transition: background var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring);
 }
 .eq-chip:hover {
   color: var(--text);
@@ -1821,7 +1821,7 @@ img {
     inset 0 1px 0 rgba(255, 255, 255, 0.95);
   border: none;
   margin-left: -5px;
-  transition: transform 0.16s var(--ease-spring), box-shadow 0.16s ease;
+  transition: transform var(--motion-base) var(--ease-spring), box-shadow var(--motion-base) var(--ease-standard);
 }
 .eq-slider:hover::-webkit-slider-thumb,
 .eq-slider:active::-webkit-slider-thumb {
@@ -1890,7 +1890,7 @@ img {
   color: var(--text);
   max-width: 290px;
   flex: none;
-  transition: background 0.16s ease, transform 0.14s var(--ease-spring), box-shadow 0.16s ease;
+  transition: background var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring), box-shadow var(--motion-base) var(--ease-standard);
 }
 .select-btn:hover {
   background: var(--field-hover);
@@ -1938,7 +1938,7 @@ img {
   font-size: 12.5px;
   font-weight: 600;
   color: var(--text-2);
-  transition: background 0.25s ease;
+  transition: background var(--motion-base) var(--ease-standard);
 }
 .out-dot {
   position: relative;
@@ -1948,7 +1948,7 @@ img {
   background: var(--text-3);
   flex: none;
   box-shadow: 0 0 0 3px rgba(128, 128, 128, 0.14);
-  transition: background 0.25s ease, box-shadow 0.25s ease;
+  transition: background var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard);
 }
 .out-status.armed .out-dot {
   background: var(--tag-amber);
@@ -2031,7 +2031,7 @@ img {
   background: linear-gradient(180deg, #ffffff, #eeeef2);
   box-shadow: 0 1px 5px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
   opacity: 0;
-  transition: opacity 0.15s ease, transform 0.15s var(--ease-spring);
+  transition: opacity var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring);
 }
 .range:hover::-webkit-slider-thumb,
 .range:active::-webkit-slider-thumb {
@@ -2057,7 +2057,7 @@ img {
   opacity: 0;
   visibility: hidden;
   transform: translateY(18px) scale(0.99);
-  transition: opacity 0.36s ease, transform 0.4s var(--ease-out), visibility 0.36s;
+  transition: opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-out), visibility var(--motion-slow);
   pointer-events: none;
   /* v5.6：整页已被 .np-backdrop（不透明底 + 虚化封面）完全盖住，这里再挂一整屏 backdrop-filter 只会让展开动画每帧重算全屏模糊 */
   background: transparent;
@@ -2075,7 +2075,7 @@ img {
   background-position: center;
   filter: blur(80px) saturate(1.8) brightness(0.62);
   transform: scale(1.3);
-  transition: background-image 0.5s ease;
+  transition: background-image var(--motion-slow) var(--ease-standard);
 }
 .np-scrim {
   position: absolute;
@@ -2108,7 +2108,7 @@ img {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 18px rgba(0, 0, 0, 0.25);
   backdrop-filter: blur(20px) saturate(170%);
   -webkit-backdrop-filter: blur(20px) saturate(170%);
-  transition: background 0.16s ease, transform 0.16s var(--ease-spring);
+  transition: background var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring);
   z-index: 3;
 }
 .np-collapse:hover {
@@ -2214,7 +2214,7 @@ img {
   place-items: center;
   color: #fff;
   border-radius: 50%;
-  transition: opacity 0.15s ease, transform 0.15s var(--ease-spring), background 0.15s ease;
+  transition: opacity var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring), background var(--motion-base) var(--ease-standard);
 }
 .np-controls button svg {
   width: 22px;
@@ -2261,7 +2261,7 @@ img {
   place-items: center;
   border-radius: 50%;
   color: rgba(255, 255, 255, 0.76);
-  transition: color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+  transition: color var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-standard);
 }
 .np-extra button svg {
   width: 19px;
@@ -2333,7 +2333,7 @@ img {
   position: relative;
   width: 100%;
   padding: 42% 0;
-  transition: transform 0.55s cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition: transform var(--motion-slow) cubic-bezier(0.22, 0.61, 0.36, 1);
   will-change: transform;
 }
 .np-lyrics.is-empty .lyrics-inner {
@@ -2352,7 +2352,7 @@ img {
   letter-spacing: -0.02em;
   color: rgba(255, 255, 255, 0.36);
   cursor: pointer;
-  transition: color 0.32s ease, opacity 0.32s ease, text-shadow 0.32s ease;
+  transition: color var(--motion-base) var(--ease-standard), opacity var(--motion-base) var(--ease-standard), text-shadow var(--motion-base) var(--ease-standard);
   word-break: break-word;
   text-wrap: pretty;
 }
@@ -2417,7 +2417,7 @@ img {
   transform-origin: bottom right;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 0.22s ease, transform 0.26s var(--ease-out), visibility 0.22s;
+  transition: opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-out), visibility var(--motion-slow);
 }
 .queue-panel.open {
   opacity: 1;
@@ -2449,7 +2449,7 @@ img {
   display: grid;
   place-items: center;
   color: var(--text-2);
-  transition: background 0.12s ease, color 0.12s ease;
+  transition: background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
 }
 .qp-close:hover {
   background: var(--hover);
@@ -2478,7 +2478,7 @@ img {
   padding: 6px 8px;
   border-radius: 12px;
   text-align: left;
-  transition: background 0.14s ease;
+  transition: background var(--motion-fast) var(--ease-standard);
 }
 .qp-item:hover {
   background: var(--hover);
@@ -2568,7 +2568,7 @@ img {
   flex: none;
   background: var(--card-2);
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.14);
-  transition: transform 0.2s var(--ease-spring), box-shadow 0.2s ease;
+  transition: transform var(--motion-base) var(--ease-spring), box-shadow var(--motion-base) var(--ease-standard);
 }
 .pb-cover:hover {
   transform: scale(1.04);
@@ -2588,7 +2588,7 @@ img {
   background: rgba(0, 0, 0, 0.38);
   color: #fff;
   opacity: 0;
-  transition: opacity 0.18s ease;
+  transition: opacity var(--motion-fast) var(--ease-standard);
 }
 .pb-cover-hint svg {
   width: 19px;
@@ -2626,7 +2626,7 @@ img {
   display: grid;
   place-items: center;
   color: var(--text-2);
-  transition: background 0.14s ease, color 0.14s ease, transform 0.12s var(--ease-spring);
+  transition: background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-spring);
   flex: none;
 }
 .pb-icon-btn svg {
@@ -2669,7 +2669,7 @@ img {
   display: grid;
   place-items: center;
   color: var(--text-2);
-  transition: color 0.14s ease, transform 0.12s var(--ease-spring), background 0.14s ease;
+  transition: color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-spring), background var(--motion-fast) var(--ease-standard);
 }
 .pb-controls button svg {
   width: 19px;
@@ -2795,7 +2795,7 @@ img {
   box-shadow: var(--shadow-lg), inset 0 1px 0 var(--hi);
   backdrop-filter: blur(46px) saturate(190%);
   -webkit-backdrop-filter: blur(46px) saturate(190%);
-  animation: popIn 0.16s var(--ease-out) both;
+  animation: popIn var(--motion-base) var(--ease-out) both;
   transform-origin: top left;
 }
 .menu-item {
@@ -2812,7 +2812,7 @@ img {
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
-  transition: background 0.1s ease, color 0.1s ease;
+  transition: background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
 }
 .menu-item svg {
   width: 15px;
@@ -2896,10 +2896,10 @@ img {
   backdrop-filter: blur(32px) saturate(185%);
   -webkit-backdrop-filter: blur(32px) saturate(185%);
   pointer-events: auto;
-  animation: toastIn 0.28s var(--ease-out) both;
+  animation: toastIn var(--motion-base) var(--ease-out) both;
 }
 .toast.out {
-  animation: toastOut 0.22s ease forwards;
+  animation: toastOut var(--motion-base) var(--ease-standard) forwards;
 }
 @keyframes toastIn {
   from {
@@ -3068,7 +3068,7 @@ img {
   opacity: 0;
   visibility: hidden;
   transform: scale(1.025);
-  transition: opacity 0.46s ease, transform 0.62s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.46s;
+  transition: opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) cubic-bezier(0.22, 1, 0.36, 1), visibility var(--motion-slow);
   pointer-events: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
@@ -3102,7 +3102,7 @@ img {
   filter: blur(56px) saturate(1.72) brightness(0.6);
   transform: scale(1.2);
   opacity: 0;
-  transition: opacity 1.05s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: opacity var(--motion-slow) cubic-bezier(0.4, 0, 0.2, 1);
   will-change: opacity;
 }
 .np-backdrop .np-bg.is-front {
@@ -3181,7 +3181,7 @@ img {
 .np-top-src {
   color: hsl(var(--np-c3));
   font-weight: 700;
-  transition: color 0.6s ease;
+  transition: color var(--motion-slow) var(--ease-standard);
 }
 .np-top-pulse {
   display: inline-flex;
@@ -3197,18 +3197,18 @@ img {
   background: linear-gradient(180deg, #fff, hsl(var(--np-c3)));
   transform-origin: bottom;
   transform: scaleY(0.36);
-  transition: transform 0.3s ease;
+  transition: transform var(--motion-slow) var(--ease-standard);
 }
 /* v5.37：仅在歌词页展开且播放时跑动画（收起时 visibility:hidden 下仍在跳动的动画白白占着合成线程） */
 #nowplaying.np.open.np-playing .np-top-pulse i {
   animation: v4-eq 1.05s ease-in-out infinite;
 }
 #nowplaying.np.open.np-playing .np-top-pulse i:nth-child(2) {
-  animation-duration: 0.86s;
+  animation-duration: var(--motion-slow);
   animation-delay: -0.34s;
 }
 #nowplaying.np.open.np-playing .np-top-pulse i:nth-child(3) {
-  animation-duration: 1.28s;
+  animation-duration: var(--motion-slow);
   animation-delay: -0.62s;
 }
 .np-win {
@@ -3224,7 +3224,7 @@ img {
   display: grid;
   place-items: center;
   color: rgba(255, 255, 255, 0.72);
-  transition: background 0.14s ease, color 0.14s ease;
+  transition: background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
 }
 .np-win button:hover {
   background: rgba(255, 255, 255, 0.14);
@@ -3281,7 +3281,7 @@ img {
     0 12px 26px rgba(0, 0, 0, 0.34),
     0 0 90px -18px rgba(var(--np-c1-rgb), 0.6),
     inset 0 1px 0 rgba(255, 255, 255, 0.34);
-  transition: box-shadow 0.6s ease;
+  transition: box-shadow var(--motion-slow) var(--ease-standard);
   flex: none;
 }
 #nowplaying .np-artwrap::after {
@@ -3341,7 +3341,7 @@ img {
   overflow: hidden;
   overflow-wrap: anywhere;
   text-shadow: 0 2px 22px rgba(0, 0, 0, 0.34);
-  transition: color 0.5s ease;
+  transition: color var(--motion-slow) var(--ease-standard);
 }
 #nowplaying .np-artist {
   margin-top: 5px;
@@ -3351,7 +3351,7 @@ img {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  transition: color 0.7s ease;
+  transition: color var(--motion-slow) var(--ease-standard);
   text-shadow: 0 1px 14px rgba(0, 0, 0, 0.3);
 }
 #nowplaying .np-album {
@@ -3391,7 +3391,7 @@ img {
   place-items: center;
   color: #fff;
   border-radius: 50%;
-  transition: opacity 0.15s ease, transform 0.18s var(--ease-spring), background 0.15s ease, color 0.3s ease;
+  transition: opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-spring), background var(--motion-slow) var(--ease-standard), color var(--motion-slow) var(--ease-standard);
 }
 #nowplaying .np-controls button svg {
   width: 22px;
@@ -3418,7 +3418,7 @@ img {
     0 0 34px -6px rgba(var(--np-c3-rgb), 0.75),
     inset 0 -2px 5px rgba(0, 0, 0, 0.1),
     0 0 0 1px rgba(255, 255, 255, 0.36);
-  transition: transform 0.2s var(--ease-spring), box-shadow 0.4s ease, background 0.2s ease;
+  transition: transform var(--motion-slow) var(--ease-spring), box-shadow var(--motion-slow) var(--ease-standard), background var(--motion-slow) var(--ease-standard);
 }
 #nowplaying .np-controls .np-play svg {
   width: 26px;
@@ -3452,7 +3452,7 @@ img {
   place-items: center;
   border-radius: 50%;
   color: rgba(255, 255, 255, 0.74);
-  transition: color 0.16s ease, background 0.16s ease, transform 0.16s var(--ease-spring), border-color 0.3s ease;
+  transition: color var(--motion-slow) var(--ease-standard), background var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-spring), border-color var(--motion-slow) var(--ease-standard);
 }
 #nowplaying .np-extra > button svg {
   width: 19px;
@@ -3591,7 +3591,7 @@ img {
   transform-origin: left center;
   transform: scale(calc(0.88 - var(--far) * 0.026));
   opacity: calc(0.74 - var(--far) * 0.1);
-  transition: transform 0.64s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.5s ease, color 0.4s ease;
+  transition: transform var(--motion-slow) cubic-bezier(0.22, 1, 0.36, 1), opacity var(--motion-slow) var(--ease-standard), color var(--motion-slow) var(--ease-standard);
   word-break: break-word;
   text-wrap: pretty;
 }
@@ -3609,7 +3609,7 @@ img {
   transform: translateX(2px) scale(1.08);
   opacity: 1;
   color: #fff;
-  transition: transform 0.72s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease, color 0.3s ease;
+  transition: transform var(--motion-slow) cubic-bezier(0.22, 1, 0.36, 1), opacity var(--motion-slow) var(--ease-standard), color var(--motion-slow) var(--ease-standard);
 }
 #nowplaying .lyric-line .lrc-text {
   display: inline;
@@ -3618,7 +3618,7 @@ img {
 /* 当前行逐字点亮：未唱到的字半透明，唱到的字纯白（换字时有 0.36s 的柔和过渡） */
 #nowplaying .lyric-line .ch {
   color: inherit;
-  transition: color 0.36s ease, opacity 0.36s ease;
+  transition: color var(--motion-slow) var(--ease-standard), opacity var(--motion-slow) var(--ease-standard);
 }
 /* 当前行的柔和投影改用 text-shadow（单次绘制，不再为整行套 filter: drop-shadow 合成层） */
 #nowplaying .lyric-line.active .lrc-text {
@@ -3640,7 +3640,7 @@ img {
   font-weight: 560;
   letter-spacing: 0.01em;
   color: rgba(255, 255, 255, 0.44);
-  transition: color 0.4s ease, opacity 0.4s ease;
+  transition: color var(--motion-slow) var(--ease-standard), opacity var(--motion-slow) var(--ease-standard);
 }
 #nowplaying .lyric-line.active .trans {
   color: hsl(var(--np-c3) / 0.92);
@@ -3653,7 +3653,7 @@ img {
   font-weight: 750;
   color: hsl(var(--np-c3) / 0.92);
   letter-spacing: -0.015em;
-  transition: color 0.6s ease;
+  transition: color var(--motion-slow) var(--ease-standard);
 }
 #nowplaying .lyrics-empty .le-desc {
   margin-top: 9px;
@@ -3711,7 +3711,7 @@ img {
   margin-right: 4px;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.16s var(--ease-spring), box-shadow 0.2s ease;
+  transition: background var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring), box-shadow var(--motion-base) var(--ease-standard);
   -webkit-app-region: no-drag;
 }
 .pb-quality:hover {
@@ -3797,7 +3797,7 @@ html[data-theme="dark"] .pb-quality.is-hires {
   box-shadow: inset 0 1px 0 var(--hi-soft);
   text-align: left;
   overflow: hidden;
-  transition: background 0.18s ease, transform 0.2s var(--ease-spring), box-shadow 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  transition: background var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring), box-shadow var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard);
   -webkit-app-region: no-drag;
 }
 .q-card::after {
@@ -3806,7 +3806,7 @@ html[data-theme="dark"] .pb-quality.is-hires {
   inset: 0;
   background: linear-gradient(120deg, rgba(255, 255, 255, 0.26), transparent 42%);
   opacity: 0;
-  transition: opacity 0.2s ease;
+  transition: opacity var(--motion-fast) var(--ease-standard);
   pointer-events: none;
 }
 .q-card:hover {
@@ -3899,8 +3899,8 @@ html[data-theme="dark"] .pb-quality.is-hires {
   backdrop-filter: blur(26px) saturate(175%);
   -webkit-backdrop-filter: blur(26px) saturate(175%);
   overflow: hidden;
-  transition: transform 0.3s var(--ease-spring), background 0.2s ease, box-shadow 0.25s ease, border-color 0.25s ease;
-  animation: v3-rise 0.5s var(--ease-out) both;
+  transition: transform var(--motion-slow) var(--ease-spring), background var(--motion-slow) var(--ease-standard), box-shadow var(--motion-slow) var(--ease-standard), border-color var(--motion-slow) var(--ease-standard);
+  animation: v3-rise var(--motion-slow) var(--ease-out) both;
 }
 .acct-card::before {
   content: "";
@@ -3913,7 +3913,7 @@ html[data-theme="dark"] .pb-quality.is-hires {
   opacity: 0.55;
   filter: blur(8px);
   pointer-events: none;
-  transition: opacity 0.3s ease;
+  transition: opacity var(--motion-base) var(--ease-standard);
 }
 .acct-card:hover {
   transform: translateY(-3px);
@@ -4092,16 +4092,16 @@ html[data-theme="dark"] .acct-on-tag {
 }
 .pl-section {
   margin-bottom: 26px;
-  animation: v3-rise 0.46s var(--ease-out) both;
+  animation: v3-rise var(--motion-slow) var(--ease-out) both;
 }
 .pl-section:nth-child(2) {
-  animation-delay: 0.05s;
+  animation-delay: var(--motion-fast);
 }
 .pl-section:nth-child(3) {
-  animation-delay: 0.1s;
+  animation-delay: var(--motion-fast);
 }
 .pl-section:nth-child(4) {
-  animation-delay: 0.15s;
+  animation-delay: var(--motion-base);
 }
 .pl-sec-head {
   display: flex;
@@ -4124,7 +4124,7 @@ html[data-theme="dark"] .acct-on-tag {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 18px 14px;
-  animation: v5-fade-in 0.24s ease both;
+  animation: v5-fade-in var(--motion-base) var(--ease-standard) both;
 }
 .pl-card {
   display: flex;
@@ -4135,7 +4135,7 @@ html[data-theme="dark"] .acct-on-tag {
   padding: 0;
   border-radius: 18px;
   text-align: left;
-  transition: transform 0.32s var(--ease-spring);
+  transition: transform var(--motion-slow) var(--ease-spring);
 }
 .pl-card:hover {
   transform: translateY(-4px);
@@ -4151,7 +4151,7 @@ html[data-theme="dark"] .acct-on-tag {
   overflow: hidden;
   background: var(--card-2);
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.26), 0 0 0 1px rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.2);
-  transition: box-shadow 0.3s ease;
+  transition: box-shadow var(--motion-base) var(--ease-standard);
 }
 .pl-card:hover .pl-card-cover {
   box-shadow: 0 18px 36px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.24);
@@ -4161,7 +4161,7 @@ html[data-theme="dark"] .acct-on-tag {
   height: 100%;
   object-fit: cover;
   display: block;
-  transition: transform 0.6s var(--ease-out);
+  transition: transform var(--motion-slow) var(--ease-out);
 }
 .pl-card:hover .pl-card-cover img {
   transform: scale(1.07);
@@ -4192,7 +4192,7 @@ html[data-theme="dark"] .acct-on-tag {
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.36), inset 0 -1px 2px rgba(0, 0, 0, 0.12);
   opacity: 0;
   transform: translateY(8px) scale(0.86);
-  transition: opacity 0.22s ease, transform 0.32s var(--ease-spring);
+  transition: opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-spring);
 }
 .pl-card-play svg {
   width: 16px;
@@ -4261,7 +4261,7 @@ html[data-theme="dark"] .acct-on-tag {
   background: var(--glass-panel);
   border: 1px dashed var(--glass-stroke);
   color: var(--text-2);
-  animation: fadeUp 0.32s ease both;
+  animation: fadeUp var(--motion-slow) var(--ease-standard) both;
 }
 .my-empty-ic {
   width: 56px;
@@ -4322,7 +4322,7 @@ html[data-theme="dark"] .acct-on-tag {
   -webkit-backdrop-filter: blur(28px) saturate(175%);
   overflow: hidden;
   margin-bottom: 22px;
-  animation: v3-rise 0.46s var(--ease-out) both;
+  animation: v3-rise var(--motion-page) var(--ease-out) both;
 }
 .pl-hero::before {
   content: "";
@@ -4484,7 +4484,7 @@ html[data-theme="dark"] .acct-on-tag {
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.2s ease, color 0.2s ease, transform 0.15s ease;
+  transition: background var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-standard);
   -webkit-tap-highlight-color: transparent;
 }
 .chip-btn:hover {
@@ -4557,7 +4557,7 @@ html[data-theme="dark"] .acct-on-tag {
   background: rgba(5, 5, 10, 0.46);
   backdrop-filter: blur(16px) saturate(130%);
   -webkit-backdrop-filter: blur(16px) saturate(130%);
-  animation: v3-fade 0.26s ease both;
+  animation: v3-fade var(--motion-base) var(--ease-standard) both;
 }
 .acct-dialog {
   position: relative;
@@ -4572,7 +4572,7 @@ html[data-theme="dark"] .acct-on-tag {
   box-shadow: var(--shadow-lg), inset 0 1px 0 var(--hi);
   backdrop-filter: blur(52px) saturate(190%);
   -webkit-backdrop-filter: blur(52px) saturate(190%);
-  animation: v3-dialog-in 0.36s var(--ease-spring) both;
+  animation: v3-dialog-in var(--motion-slow) var(--ease-spring) both;
 }
 .acct-head {
   display: flex;
@@ -4610,7 +4610,7 @@ html[data-theme="light"] .acct-backdrop {
   place-items: center;
   color: var(--text-2);
   background: var(--chip-bg);
-  transition: background 0.16s ease, color 0.16s ease, transform 0.16s var(--ease-spring);
+  transition: background var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring);
 }
 .acct-close:hover {
   background: var(--chip-bg-hover);
@@ -4633,8 +4633,8 @@ html[data-theme="light"] .acct-backdrop {
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: transform 0.24s var(--ease-spring), box-shadow 0.24s ease;
-  animation: v3-soft-pop 0.4s var(--ease-spring) both;
+  transition: transform var(--motion-slow) var(--ease-spring), box-shadow var(--motion-slow) var(--ease-standard);
+  animation: v3-soft-pop var(--motion-slow) var(--ease-spring) both;
 }
 .acct-qr:hover {
   transform: translateY(-2px) scale(1.015);
@@ -4673,7 +4673,7 @@ html[data-theme="light"] .acct-backdrop {
   font-weight: 600;
   color: var(--text-2);
   margin: 2px 0 4px;
-  transition: color 0.2s ease;
+  transition: color var(--motion-fast) var(--ease-standard);
 }
 .acct-status.ok {
   color: #1f9d49;
@@ -4698,7 +4698,7 @@ html[data-theme="dark"] .acct-status.ok {
   gap: 10px;
   padding: 6px 2px 2px;
   text-align: center;
-  animation: v3-soft-pop 0.4s var(--ease-spring) both;
+  animation: v3-soft-pop var(--motion-slow) var(--ease-spring) both;
 }
 .acct-web-ic {
   width: 54px;
@@ -4748,7 +4748,7 @@ html[data-theme="dark"] .acct-status.ok {
   transform: none;
 }
 .btn.pulse-once {
-  animation: acct-pulse-once 0.85s var(--ease-spring) both;
+  animation: acct-pulse-once var(--motion-slow) var(--ease-spring) both;
 }
 @keyframes acct-pulse-once {
   0% { transform: scale(0.9); }
@@ -4804,7 +4804,7 @@ html[data-theme="dark"] .acct-status.ok {
   line-height: 1.55;
   outline: none;
   user-select: text;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+  transition: border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard);
 }
 .acct-input:focus {
   border-color: rgba(var(--accent-rgb), 0.55);
@@ -4841,7 +4841,7 @@ html[data-theme="dark"] .acct-status.ok {
   color: var(--red);
 }
 .link-btn {
-  transition: opacity 0.15s ease;
+  transition: opacity var(--motion-fast) var(--ease-standard);
 }
 .link-btn:hover {
   opacity: 0.78;
@@ -4883,10 +4883,10 @@ html[data-theme="dark"] .acct-status.ok {
 /* 侧栏激活项的图标轻微弹跳 + 光晕 */
 .nav-item.active .nav-ic,
 .nav-item.active .nav-dot {
-  animation: v3-soft-pop 0.36s var(--ease-spring) both;
+  animation: v3-soft-pop var(--motion-slow) var(--ease-spring) both;
 }
 .nav-item {
-  transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s var(--ease-spring);
+  transition: background var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring);
 }
 .nav-item:hover {
   transform: translateX(2px);
@@ -4904,7 +4904,7 @@ html[data-theme="dark"] .acct-status.ok {
 .view.active > .page-head,
 .view.active > .search-hero,
 .view.active > .pl-top {
-  animation: fadeUp 0.42s var(--ease-out) both;
+  animation: fadeUp var(--motion-slow) var(--ease-out) both;
 }
 
 /* 按钮 / 卡片更柔和的按压回弹 */
@@ -4923,7 +4923,7 @@ html[data-theme="dark"] .acct-status.ok {
 
 /* 播放条播放键：播放时的柔光圈（在共享与独占下都随 isPlaying 变化） */
 .pb-play {
-  transition: transform 0.2s var(--ease-spring), box-shadow 0.3s ease, filter 0.2s ease;
+  transition: transform var(--motion-slow) var(--ease-spring), box-shadow var(--motion-slow) var(--ease-standard), filter var(--motion-slow) var(--ease-standard);
 }
 .pb-play:hover {
   transform: scale(1.06);
@@ -4934,7 +4934,7 @@ html[data-theme="dark"] .acct-status.ok {
 
 /* 设置页卡片 / 开关的过渡 */
 .set-group {
-  transition: box-shadow 0.25s ease, background 0.25s ease;
+  transition: box-shadow var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard);
 }
 
 /* 歌词行在窄窗口下更紧凑 */
@@ -4998,7 +4998,7 @@ html[data-theme="dark"] .acct-status.ok {
   border-radius: 15px;
   text-align: left;
   color: var(--text-2);
-  transition: background 0.2s ease, color 0.2s ease, transform 0.2s var(--ease-spring), box-shadow 0.2s ease;
+  transition: background var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring), box-shadow var(--motion-base) var(--ease-standard);
 }
 .st-nav-item:hover {
   background: var(--chip-bg);
@@ -5016,7 +5016,7 @@ html[data-theme="dark"] .acct-status.ok {
   border-radius: 10px;
   background: var(--field);
   color: var(--text-2);
-  transition: background 0.22s ease, color 0.22s ease, box-shadow 0.22s ease, transform 0.3s var(--ease-spring);
+  transition: background var(--motion-slow) var(--ease-standard), color var(--motion-slow) var(--ease-standard), box-shadow var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-spring);
 }
 .st-nav-ic .ic {
   width: 17px;
@@ -5066,7 +5066,7 @@ html[data-theme="dark"] .acct-status.ok {
 }
 .st-panel.active {
   display: block;
-  animation: v4-panel-in 0.36s var(--ease-out) both;
+  animation: v4-panel-in var(--motion-slow) var(--ease-out) both;
 }
 .st-panel-head {
   padding: 2px 4px 16px;
@@ -5130,7 +5130,7 @@ html[data-theme="dark"] .acct-status.ok {
   box-shadow: inset 0 1px 0 var(--hi-soft);
   text-align: left;
   color: var(--text);
-  transition: background 0.2s ease, transform 0.2s var(--ease-spring), box-shadow 0.22s ease, border-color 0.22s ease, color 0.2s ease;
+  transition: background var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring), box-shadow var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard);
   -webkit-app-region: no-drag;
 }
 .q-opt:hover {
@@ -5153,7 +5153,7 @@ html[data-theme="dark"] .acct-status.ok {
   border: 1.7px solid var(--text-3);
   display: grid;
   place-items: center;
-  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
 }
 .q-radio::after {
   content: "";
@@ -5162,7 +5162,7 @@ html[data-theme="dark"] .acct-status.ok {
   border-radius: 50%;
   background: #fff;
   transform: scale(0);
-  transition: transform 0.28s var(--ease-spring);
+  transition: transform var(--motion-slow) var(--ease-spring);
 }
 .q-opt-main {
   flex: 1;
@@ -5178,7 +5178,7 @@ html[data-theme="dark"] .acct-status.ok {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: color 0.2s ease;
+  transition: color var(--motion-fast) var(--ease-standard);
 }
 .q-opt-sub {
   font-size: 11px;
@@ -5436,14 +5436,14 @@ html[data-theme="dark"] .q-opt[data-dq="dsd"].active .q-opt-name {
   animation: v4-preview-sweep 4.4s linear infinite;
 }
 #view-settings.active .lyric-preview:not(.no-karaoke) .lp-ch:nth-child(1) { animation-delay: 0s; }
-#view-settings.active .lyric-preview:not(.no-karaoke) .lp-ch:nth-child(2) { animation-delay: 0.28s; }
-#view-settings.active .lyric-preview:not(.no-karaoke) .lp-ch:nth-child(3) { animation-delay: 0.56s; }
-#view-settings.active .lyric-preview:not(.no-karaoke) .lp-ch:nth-child(4) { animation-delay: 0.84s; }
-#view-settings.active .lyric-preview:not(.no-karaoke) .lp-ch:nth-child(5) { animation-delay: 1.12s; }
-#view-settings.active .lyric-preview:not(.no-karaoke) .lp-ch:nth-child(6) { animation-delay: 1.4s; }
-#view-settings.active .lyric-preview:not(.no-karaoke) .lp-ch:nth-child(7) { animation-delay: 1.68s; }
-#view-settings.active .lyric-preview:not(.no-karaoke) .lp-ch:nth-child(8) { animation-delay: 1.96s; }
-#view-settings.active .lyric-preview:not(.no-karaoke) .lp-ch:nth-child(9) { animation-delay: 2.24s; }
+#view-settings.active .lyric-preview:not(.no-karaoke) .lp-ch:nth-child(2) { animation-delay: var(--motion-slow); }
+#view-settings.active .lyric-preview:not(.no-karaoke) .lp-ch:nth-child(3) { animation-delay: var(--motion-slow); }
+#view-settings.active .lyric-preview:not(.no-karaoke) .lp-ch:nth-child(4) { animation-delay: var(--motion-slow); }
+#view-settings.active .lyric-preview:not(.no-karaoke) .lp-ch:nth-child(5) { animation-delay: var(--motion-slow); }
+#view-settings.active .lyric-preview:not(.no-karaoke) .lp-ch:nth-child(6) { animation-delay: var(--motion-slow); }
+#view-settings.active .lyric-preview:not(.no-karaoke) .lp-ch:nth-child(7) { animation-delay: var(--motion-slow); }
+#view-settings.active .lyric-preview:not(.no-karaoke) .lp-ch:nth-child(8) { animation-delay: var(--motion-slow); }
+#view-settings.active .lyric-preview:not(.no-karaoke) .lp-ch:nth-child(9) { animation-delay: var(--motion-slow); }
 
 /* --------------------------------------------------------------------------
    4. 「动态效果：精简」：关闭放大 / 模糊 / 位移 / 环境漂浮，仅保留颜色过渡
@@ -5464,7 +5464,7 @@ html[data-motion="reduced"] .nav-item.active .nav-dot {
 html[data-motion="reduced"] #nowplaying .lyric-line {
   transform: none;
   filter: none;
-  transition: opacity 0.3s ease, color 0.3s ease;
+  transition: opacity var(--motion-slow) var(--ease-standard), color var(--motion-slow) var(--ease-standard);
 }
 html[data-motion="reduced"] #nowplaying .lyric-line:not(.active) {
   opacity: 0.42;
@@ -5477,7 +5477,7 @@ html[data-motion="reduced"] #nowplaying .lyric-line .ch {
   transition: none;
 }
 html[data-motion="reduced"] .np-backdrop .np-bg {
-  transition-duration: 0.4s;
+  transition-duration: var(--motion-slow);
 }
 html[data-motion="reduced"] .lp-line {
   transform: none;
@@ -5524,7 +5524,7 @@ svg.ic {
   color: inherit;
   opacity: 0.62;
   transform: translateY(-0.08em);
-  transition: color 0.4s ease, opacity 0.4s ease;
+  transition: color var(--motion-slow) var(--ease-standard), opacity var(--motion-slow) var(--ease-standard);
 }
 #nowplaying .lyric-line.has-ruby {
   line-height: 1.46;
@@ -5561,7 +5561,7 @@ svg.ic {
   color: var(--text-2);
   background: var(--glass-panel);
   border: 1px solid var(--glass-stroke);
-  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.2s var(--ease-spring);
+  transition: background var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring);
   -webkit-app-region: no-drag;
 }
 .qp-tabs button:hover {
@@ -5718,7 +5718,7 @@ html[data-theme="dark"] :is(.q-opt[data-quality="jymaster"], .q-opt[data-dq="jym
   color: var(--text);
   background: var(--glass-panel-2);
   border: 1px solid var(--glass-stroke);
-  transition: transform 0.2s var(--ease-spring), background 0.2s ease, border-color 0.2s ease;
+  transition: transform var(--motion-base) var(--ease-spring), background var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard);
 }
 .res-more-btn svg {
   width: 14px;
@@ -5767,7 +5767,7 @@ html[data-theme="dark"] :is(.q-opt[data-quality="jymaster"], .q-opt[data-dq="jym
   transition: none !important;
 }
 .song-row {
-  transition: background 0.18s ease, transform 0.26s var(--ease-out), box-shadow 0.22s ease;
+  transition: background var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-out), box-shadow var(--motion-slow) var(--ease-standard);
 }
 .song-row:hover {
   transform: translateX(2px);
@@ -5784,28 +5784,28 @@ html[data-theme="dark"] :is(.q-opt[data-quality="jymaster"], .q-opt[data-dq="jym
   transform: translateY(-1px);
 }
 .pb-icon-btn svg {
-  transition: transform 0.2s var(--ease-spring);
+  transition: transform var(--motion-base) var(--ease-spring);
 }
 .q-opt-auto .q-radio {
   border-color: var(--accent);
 }
 .st-panel.active .q-opt {
-  animation: v5-opt-in 0.42s var(--ease-out) both;
+  animation: v5-opt-in var(--motion-slow) var(--ease-out) both;
 }
-.st-panel.active .q-opt:nth-child(2) { animation-delay: 0.03s; }
-.st-panel.active .q-opt:nth-child(3) { animation-delay: 0.06s; }
-.st-panel.active .q-opt:nth-child(4) { animation-delay: 0.09s; }
-.st-panel.active .q-opt:nth-child(5) { animation-delay: 0.12s; }
-.st-panel.active .q-opt:nth-child(6) { animation-delay: 0.15s; }
-.st-panel.active .q-opt:nth-child(7) { animation-delay: 0.18s; }
-.st-panel.active .q-opt:nth-child(8) { animation-delay: 0.21s; }
-.st-panel.active .q-opt:nth-child(9) { animation-delay: 0.24s; }
+.st-panel.active .q-opt:nth-child(2) { animation-delay: var(--motion-fast); }
+.st-panel.active .q-opt:nth-child(3) { animation-delay: var(--motion-fast); }
+.st-panel.active .q-opt:nth-child(4) { animation-delay: var(--motion-fast); }
+.st-panel.active .q-opt:nth-child(5) { animation-delay: var(--motion-base); }
+.st-panel.active .q-opt:nth-child(6) { animation-delay: var(--motion-base); }
+.st-panel.active .q-opt:nth-child(7) { animation-delay: var(--motion-base); }
+.st-panel.active .q-opt:nth-child(8) { animation-delay: var(--motion-base); }
+.st-panel.active .q-opt:nth-child(9) { animation-delay: var(--motion-slow); }
 @keyframes v5-opt-in {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }
 .toast {
-  animation: v5-toast-in 0.4s var(--ease-spring) both;
+  animation: v5-toast-in var(--motion-slow) var(--ease-spring) both;
 }
 @keyframes v5-toast-in {
   from { opacity: 0; transform: translateY(14px) scale(0.94); }
@@ -5850,7 +5850,7 @@ html[data-theme="dark"] :is(.q-opt[data-quality="jymaster"], .q-opt[data-dq="jym
   background: transparent;
   border: none;
   cursor: pointer;
-  transition: background 0.2s ease, color 0.2s ease, transform 0.2s var(--ease-spring);
+  transition: background var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring);
 }
 .np-lt-btn:hover {
   color: #ffffff;
@@ -5904,7 +5904,7 @@ html[data-theme="dark"] :is(.q-opt[data-quality="jymaster"], .q-opt[data-dq="jym
   margin-top: -4px;
   background: #ffffff;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.42), 0 0 0 0.5px rgba(0, 0, 0, 0.12) !important;
-  transition: transform 0.15s var(--ease-spring), opacity 0.15s ease;
+  transition: transform var(--motion-base) var(--ease-spring), opacity var(--motion-base) var(--ease-standard);
 }
 .np-lt-range:hover::-webkit-slider-thumb,
 .np-lt-range:active::-webkit-slider-thumb {
@@ -5939,7 +5939,7 @@ html[data-theme="dark"] :is(.q-opt[data-quality="jymaster"], .q-opt[data-dq="jym
   background: var(--glass-panel);
   border: 1px solid var(--glass-stroke);
   cursor: pointer;
-  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.16s var(--ease-spring);
+  transition: background var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring);
 }
 .lyr-step:hover {
   color: var(--text);
@@ -5997,7 +5997,7 @@ html[data-motion="reduced"] #nowplaying .lyric-line.has-ruby rt {
   overflow: hidden;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.9s ease;
+  transition: opacity var(--motion-slow) var(--ease-standard);
 }
 #nowplaying.np-live .np-flow {
   opacity: 1;
@@ -6026,7 +6026,7 @@ html[data-motion="reduced"] #nowplaying .lyric-line.has-ruby rt {
   top: -26%;
   background: radial-gradient(closest-side, hsl(var(--np-c1) / 0.36), hsl(var(--np-c1) / 0.17) 42%, hsl(var(--np-c1) / 0) 76%);
   animation-name: np-drift-a;
-  animation-duration: 34s;
+  animation-duration: var(--motion-slow);
 }
 .np-flow .nf-b {
   width: 56vw;
@@ -6035,7 +6035,7 @@ html[data-motion="reduced"] #nowplaying .lyric-line.has-ruby rt {
   bottom: -30%;
   background: radial-gradient(closest-side, hsl(var(--np-c2) / 0.33), hsl(var(--np-c2) / 0.15) 44%, hsl(var(--np-c2) / 0) 78%);
   animation-name: np-drift-b;
-  animation-duration: 42s;
+  animation-duration: var(--motion-slow);
 }
 .np-flow .nf-c {
   width: 36vw;
@@ -6044,7 +6044,7 @@ html[data-motion="reduced"] #nowplaying .lyric-line.has-ruby rt {
   top: 8%;
   background: radial-gradient(closest-side, hsl(var(--np-c3) / 0.24), hsl(var(--np-c3) / 0.09) 42%, hsl(var(--np-c3) / 0) 74%);
   animation-name: np-drift-c;
-  animation-duration: 27s;
+  animation-duration: var(--motion-slow);
 }
 .np-flow .nf-d {
   width: 74vw;
@@ -6053,7 +6053,7 @@ html[data-motion="reduced"] #nowplaying .lyric-line.has-ruby rt {
   top: 44%;
   background: radial-gradient(closest-side, hsl(var(--np-c1) / 0.17), hsl(var(--np-c1) / 0.06) 44%, hsl(var(--np-c1) / 0) 76%);
   animation-name: np-drift-d;
-  animation-duration: 50s;
+  animation-duration: var(--motion-slow);
 }
 @keyframes np-drift-a {
   0% { transform: translate3d(0, 0, 0) scale(1); }
@@ -6134,7 +6134,7 @@ html[data-motion="reduced"] #nowplaying .lyric-line.has-ruby rt {
   -webkit-app-region: no-drag;
   opacity: 0;
   translate: 0 12px;
-  transition: opacity 0.5s ease 0.1s, translate 0.55s var(--ease-out) 0.1s;
+  transition: opacity var(--motion-slow) var(--ease-standard) 0.1s, translate var(--motion-slow) var(--ease-out) 0.1s;
 }
 #nowplaying.np.open .np-dock {
   opacity: 1;
@@ -6157,7 +6157,7 @@ html[data-motion="reduced"] #nowplaying .lyric-line.has-ruby rt {
   color: rgba(255, 255, 255, 0.78);
   background: transparent;
   cursor: pointer;
-  transition: background 0.2s ease, color 0.2s ease, transform 0.2s var(--ease-spring);
+  transition: background var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring);
 }
 .np-dock-btn svg {
   width: 18px;
@@ -6217,7 +6217,7 @@ html[data-motion="reduced"] #nowplaying .lyric-line.has-ruby rt {
   margin-top: -4px;
   background: #ffffff;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.42), 0 0 0 0.5px rgba(0, 0, 0, 0.12) !important;
-  transition: transform 0.15s var(--ease-spring), opacity 0.15s ease;
+  transition: transform var(--motion-base) var(--ease-spring), opacity var(--motion-base) var(--ease-standard);
 }
 .np-dock-range:hover::-webkit-slider-thumb,
 .np-dock-range:active::-webkit-slider-thumb {
@@ -6326,7 +6326,7 @@ html[data-theme="light"] #sidebar {
 .nav-plat {
   color: var(--pc, currentColor);
   opacity: 0.94;
-  transition: opacity 0.18s ease, transform 0.22s var(--ease-spring), color 0.18s ease;
+  transition: opacity var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring), color var(--motion-base) var(--ease-standard);
 }
 .nav-plat svg.ic {
   width: 18px;
@@ -6422,7 +6422,7 @@ html[data-theme="light"] #sidebar {
 #topbar-title {
   opacity: 0;
   transform: translateY(-4px);
-  transition: opacity 0.24s ease, transform 0.24s ease;
+  transition: opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-standard);
   pointer-events: none;
 }
 #topbar.is-scrolled #topbar-title {
@@ -6480,7 +6480,7 @@ html[data-theme="light"] #sidebar {
   border: 1px solid var(--glass-stroke);
   box-shadow: inset 0 1px 0 var(--hi-soft), 0 8px 22px rgba(0, 0, 0, 0.1);
   text-align: left;
-  transition: transform 0.2s var(--ease-spring), background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  transition: transform var(--motion-base) var(--ease-spring), background var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard);
 }
 .browse-tile:hover {
   background: var(--glass-panel-2);
@@ -6553,7 +6553,7 @@ html[data-theme="light"] #sidebar {
   display: grid;
   place-items: center;
   color: var(--text-3);
-  transition: transform 0.2s var(--ease-spring), color 0.18s ease;
+  transition: transform var(--motion-base) var(--ease-spring), color var(--motion-base) var(--ease-standard);
 }
 .bt-go svg {
   width: 16px;
@@ -7465,7 +7465,7 @@ html[data-theme="light"] #sidebar {
   cursor: pointer;
   overflow: hidden;
   isolation: isolate;
-  transition: transform 0.32s var(--ease-out), border-color 0.3s ease, box-shadow 0.32s var(--ease-out), background 0.3s ease;
+  transition: transform var(--motion-slow) var(--ease-out), border-color var(--motion-slow) var(--ease-standard), box-shadow var(--motion-slow) var(--ease-out), background var(--motion-slow) var(--ease-standard);
 }
 .pick-card::before {
   content: "";
@@ -7479,7 +7479,7 @@ html[data-theme="light"] #sidebar {
   filter: blur(10px);
   z-index: -1;
   pointer-events: none;
-  transition: opacity 0.35s ease, transform 0.5s var(--ease-out);
+  transition: opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-out);
 }
 .pick-card::after {
   content: "";
@@ -7515,7 +7515,7 @@ html[data-theme="light"] #sidebar {
   color: #fff;
   background: linear-gradient(145deg, color-mix(in srgb, var(--pc) 80%, #fff 14%), color-mix(in srgb, var(--pc) 70%, #000 18%));
   box-shadow: 0 10px 24px color-mix(in srgb, var(--pc) 30%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.36);
-  transition: transform 0.4s var(--ease-out);
+  transition: transform var(--motion-slow) var(--ease-out);
 }
 .pick-card:hover .pick-ic {
   transform: scale(1.045) rotate(-2deg);
@@ -7556,7 +7556,7 @@ html[data-theme="light"] #sidebar {
   border-radius: 50%;
   color: var(--text-3);
   background: color-mix(in srgb, var(--text) 6%, transparent);
-  transition: transform 0.3s var(--ease-out), color 0.25s ease, background 0.25s ease;
+  transition: transform var(--motion-slow) var(--ease-out), color var(--motion-slow) var(--ease-standard), background var(--motion-slow) var(--ease-standard);
 }
 .pick-go svg {
   width: 15px;
@@ -7597,7 +7597,7 @@ html[data-theme="light"] #sidebar {
   100% { transform: scaleY(0.5); }
 }
 .pick-card:hover .pick-bars i {
-  animation-duration: 0.68s;
+  animation-duration: var(--motion-slow);
 }
 html[data-theme="light"] .pick-card {
   background: var(--glass-panel);
@@ -7619,7 +7619,7 @@ html[data-theme="light"] .pick-card::after {
   opacity: 0;
   pointer-events: none;
   filter: blur(8px);
-  transition: opacity 0.5s ease;
+  transition: opacity var(--motion-slow) var(--ease-standard);
   z-index: 0;
 }
 .pl-hero[data-kind="daily"]::after,
@@ -7687,7 +7687,7 @@ html[data-theme="light"] .pick-card::after {
   font-weight: 620;
   letter-spacing: 0;
   cursor: pointer;
-  transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.2s ease, transform 0.16s var(--ease-spring);
+  transition: background var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring);
 }
 .font-pick-btn:hover {
   background: var(--glass-panel-2);
@@ -7714,7 +7714,7 @@ html[data-theme="light"] .pick-card::after {
   display: grid;
   place-items: center;
   color: var(--text-3);
-  transition: transform 0.26s var(--ease-spring), color 0.18s ease;
+  transition: transform var(--motion-slow) var(--ease-spring), color var(--motion-slow) var(--ease-standard);
 }
 .font-pick-chev .ic {
   width: 14px;
@@ -7740,7 +7740,7 @@ html[data-theme="light"] .pick-card::after {
   backdrop-filter: blur(30px) saturate(185%);
   border: 1px solid var(--glass-stroke);
   box-shadow: 0 20px 52px rgba(0, 0, 0, 0.38), var(--shadow-panel);
-  animation: font-pick-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: font-pick-in var(--motion-base) cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .font-pick-pop[hidden] {
   display: none;
@@ -7767,7 +7767,7 @@ html[data-theme="light"] .pick-card::after {
   border-radius: 11px;
   background: var(--field);
   border: 1px solid var(--glass-stroke);
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  transition: border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
 }
 .font-pick-search:focus-within {
   border-color: color-mix(in srgb, var(--accent) 52%, var(--glass-stroke));
@@ -7838,7 +7838,7 @@ html[data-theme="light"] .pick-card::after {
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, padding-left 0.2s var(--ease-out);
+  transition: background var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), padding-left var(--motion-base) var(--ease-out);
 }
 .font-pick-item:hover {
   background: var(--chip-bg);
@@ -7859,14 +7859,14 @@ html[data-theme="light"] .pick-card::after {
 
 /* ---------- 2. 沉浸歌词界面：收起界面外壳（v5.16 起保留封面、歌曲信息与歌词） ---------- */
 #nowplaying .np-layout {
-  transition: padding 0.62s var(--ease-out);
+  transition: padding var(--motion-slow) var(--ease-out);
 }
 #nowplaying .np-top,
 #nowplaying .np-lt {
-  transition: opacity 0.34s ease, translate 0.5s var(--ease-out), scale 0.5s var(--ease-out);
+  transition: opacity var(--motion-slow) var(--ease-standard), translate var(--motion-slow) var(--ease-out), scale var(--motion-slow) var(--ease-out);
 }
 #nowplaying .np-dock {
-  transition: opacity 0.46s ease 0.06s, translate 0.52s var(--ease-out) 0.06s;
+  transition: opacity var(--motion-slow) var(--ease-standard) 0.06s, translate var(--motion-slow) var(--ease-out) 0.06s;
 }
 #nowplaying.np.open.np-focus .np-layout {
   /* 只收起界面外壳：左右两栏的宽度、间距与对齐保持不变，仅把上下腾出来的空间还给内容 */
@@ -7887,7 +7887,7 @@ html[data-theme="light"] .pick-card::after {
   opacity: 0;
   translate: 0 20px;
   pointer-events: none;
-  transition: opacity 0.28s ease, translate 0.4s var(--ease-out);
+  transition: opacity var(--motion-slow) var(--ease-standard), translate var(--motion-slow) var(--ease-out);
 }
 
 /* 收纳状态右上角的恢复按钮（唯一保留的界面元素，呼吸式微光提示可点击） */
@@ -7913,7 +7913,7 @@ html[data-theme="light"] .pick-card::after {
   visibility: hidden;
   transform: translateY(-6px) scale(0.82);
   pointer-events: none;
-  transition: opacity 0.24s ease, transform 0.3s ease, visibility 0s linear 0.3s, background 0.18s ease;
+  transition: opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-standard), visibility 0s linear var(--motion-slow), background var(--motion-slow) var(--ease-standard);
   -webkit-app-region: no-drag;
 }
 .np-restore .ic,
@@ -7934,7 +7934,7 @@ html[data-theme="light"] .pick-card::after {
   visibility: visible;
   transform: none;
   pointer-events: auto;
-  transition: opacity 0.4s ease 0.3s, transform 0.52s var(--ease-spring) 0.3s, visibility 0s linear 0.3s, background 0.18s ease, color 0.18s ease;
+  transition: opacity var(--motion-slow) var(--ease-standard) var(--motion-slow), transform var(--motion-slow) var(--ease-spring) var(--motion-slow), visibility 0s linear var(--motion-slow), background var(--motion-slow) var(--ease-standard), color var(--motion-slow) var(--ease-standard);
 }
 #nowplaying.np.open.np-focus .np-restore:hover {
   opacity: 1;
@@ -7997,12 +7997,12 @@ html[data-motion="reduced"] .np-restore {
     inset 0 -8px 14px -10px rgba(255, 255, 255, 0.3), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
   -webkit-backdrop-filter: url(#lgLensFine) blur(7px) brightness(1.04);
   backdrop-filter: url(#lgLensFine) blur(7px) brightness(1.04);
-  transition: transform 0.28s var(--ease-spring), background 0.2s ease, box-shadow 0.25s ease;
+  transition: transform var(--motion-slow) var(--ease-spring), background var(--motion-slow) var(--ease-standard), box-shadow var(--motion-slow) var(--ease-standard);
 }
 .np-lt-fab svg {
   width: 20px;
   height: 20px;
-  transition: transform 0.36s var(--ease-spring);
+  transition: transform var(--motion-slow) var(--ease-spring);
 }
 .np-lt-fab:hover {
   transform: scale(1.06);
@@ -8044,14 +8044,14 @@ html[data-motion="reduced"] .np-restore {
   visibility: hidden;
   transform: translateY(-10px) scale(0.92);
   pointer-events: none;
-  transition: opacity 0.22s ease, transform 0.34s var(--ease-spring), visibility 0s linear 0.34s;
+  transition: opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-spring), visibility 0s linear var(--motion-slow);
 }
 .np-lt.open .np-lt-panel {
   opacity: 1;
   visibility: visible;
   transform: none;
   pointer-events: auto;
-  transition: opacity 0.22s ease, transform 0.38s var(--ease-spring), visibility 0s linear 0s;
+  transition: opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-spring), visibility 0s linear;
 }
 .np-lt-sec {
   display: flex;
@@ -8084,8 +8084,7 @@ html[data-motion="reduced"] .np-restore {
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
   cursor: pointer;
-  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, box-shadow 0.24s ease,
-    transform 0.2s var(--ease-spring);
+  transition: background var(--motion-slow) var(--ease-standard), color var(--motion-slow) var(--ease-standard), border-color var(--motion-slow) var(--ease-standard), box-shadow var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-spring);
 }
 .np-lt-chip b {
   font-size: 17px;
@@ -8169,7 +8168,7 @@ html[data-motion="reduced"] .np-restore {
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
   cursor: pointer;
-  transition: background 0.18s ease, color 0.18s ease, transform 0.18s var(--ease-spring), opacity 0.18s ease;
+  transition: background var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring), opacity var(--motion-base) var(--ease-standard);
 }
 .np-lt-sizebtn:hover {
   background: rgba(255, 255, 255, 0.16);
@@ -8214,7 +8213,7 @@ html[data-motion="reduced"] .np-restore {
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.6),
     inset 0 -10px 16px -12px rgba(255, 255, 255, 0.3);
   cursor: pointer;
-  transition: background 0.2s ease, transform 0.2s var(--ease-spring), box-shadow 0.22s ease;
+  transition: background var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring), box-shadow var(--motion-base) var(--ease-standard);
 }
 .np-lt-collapse:hover {
   background: linear-gradient(165deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.12) 36%, rgba(255, 255, 255, 0.05) 64%, rgba(255, 255, 255, 0.2) 100%),
@@ -8234,7 +8233,7 @@ html[data-motion="reduced"] .np-restore {
 .np-lt-collapse-ic svg {
   width: 19px;
   height: 19px;
-  transition: transform 0.3s var(--ease-spring);
+  transition: transform var(--motion-slow) var(--ease-spring);
 }
 .np-lt-collapse:hover .np-lt-collapse-ic svg {
   transform: translateY(-2px);
@@ -8582,7 +8581,7 @@ html[data-motion="reduced"] #ambient::after {
   font-weight: 640;
   letter-spacing: 0;
   color: var(--text-2);
-  transition: color 0.18s ease, background 0.2s ease, box-shadow 0.2s ease, transform 0.16s var(--ease-spring);
+  transition: color var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring);
 }
 .search-types button:hover {
   color: var(--text);
@@ -8608,7 +8607,7 @@ html[data-theme="light"] .search-types button.active {
   min-width: 0;
 }
 .ext-zone.ext-page {
-  animation: v5-rise-fade 0.36s var(--ease-out) both;
+  animation: v5-rise-fade var(--motion-slow) var(--ease-out) both;
 }
 .ext-zone .ext-section {
   margin-bottom: 26px;
@@ -8717,7 +8716,7 @@ html[data-theme="light"] .ext-badge {
   font-weight: 640;
   letter-spacing: 0;
   color: var(--text-2);
-  transition: color 0.18s ease, background 0.2s ease, box-shadow 0.2s ease, transform 0.16s var(--ease-spring);
+  transition: color var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring);
 }
 .my-tabs button:hover {
   color: var(--text);
@@ -8758,7 +8757,7 @@ html[data-theme="light"] .my-tabs button.active {
   display: grid;
   place-items: center;
   color: var(--text-3);
-  transition: color 0.18s ease, background 0.2s ease, box-shadow 0.2s ease, transform 0.16s var(--ease-spring);
+  transition: color var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring);
 }
 .my-viewtoggle button:hover {
   color: var(--text);
@@ -8798,7 +8797,7 @@ html[data-theme="light"] .my-viewtoggle button.active {
   flex-direction: column;
   gap: 10px;
   max-width: var(--page-max);
-  animation: v5-fade-in 0.22s ease both;
+  animation: v5-fade-in var(--motion-base) var(--ease-standard) both;
 }
 .pl-row {
   display: flex;
@@ -8813,7 +8812,7 @@ html[data-theme="light"] .my-viewtoggle button.active {
   background: var(--glass-panel);
   border: 1px solid var(--glass-stroke);
   box-shadow: inset 0 1px 0 var(--hi-soft), 0 6px 18px rgba(0, 0, 0, 0.08);
-  transition: transform 0.28s var(--ease-spring), background 0.18s ease, border-color 0.18s ease, box-shadow 0.22s ease;
+  transition: transform var(--motion-slow) var(--ease-spring), background var(--motion-slow) var(--ease-standard), border-color var(--motion-slow) var(--ease-standard), box-shadow var(--motion-slow) var(--ease-standard);
 }
 .pl-row:hover {
   background: var(--glass-panel-2);
@@ -8838,7 +8837,7 @@ html[data-theme="light"] .my-viewtoggle button.active {
   height: 100%;
   object-fit: cover;
   display: block;
-  transition: transform 0.5s var(--ease-out);
+  transition: transform var(--motion-slow) var(--ease-out);
 }
 .pl-row:hover .pl-row-cover > img {
   transform: scale(1.06);
@@ -8862,7 +8861,7 @@ html[data-theme="light"] .my-viewtoggle button.active {
   color: #fff;
   background: rgba(10, 10, 14, 0.34);
   opacity: 0;
-  transition: opacity 0.18s ease;
+  transition: opacity var(--motion-fast) var(--ease-standard);
 }
 .pl-row-play svg {
   width: 22px;
@@ -8903,7 +8902,7 @@ html[data-theme="light"] .my-viewtoggle button.active {
   display: grid;
   place-items: center;
   color: var(--text-3);
-  transition: color 0.18s ease, transform 0.22s var(--ease-spring), background 0.18s ease;
+  transition: color var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-spring), background var(--motion-base) var(--ease-standard);
 }
 .pl-row:hover .pl-row-go {
   color: var(--text);
@@ -8953,7 +8952,7 @@ html[data-theme="light"] .my-viewtoggle button.active {
   max-width: var(--page-max);
 }
 .artist-grid {
-  animation: v5-fade-in 0.22s ease both;
+  animation: v5-fade-in var(--motion-base) var(--ease-standard) both;
 }
 .artist-card {
   display: flex;
@@ -8966,7 +8965,7 @@ html[data-theme="light"] .my-viewtoggle button.active {
   font-family: inherit;
   text-align: center;
   color: var(--text);
-  transition: transform 0.3s var(--ease-spring);
+  transition: transform var(--motion-slow) var(--ease-spring);
 }
 .artist-card:hover {
   transform: translateY(-3px);
@@ -8983,7 +8982,7 @@ html[data-theme="light"] .my-viewtoggle button.active {
   overflow: hidden;
   background: var(--card-2);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.26), 0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.2);
-  transition: box-shadow 0.3s ease;
+  transition: box-shadow var(--motion-base) var(--ease-standard);
 }
 .artist-card:hover .artist-avatar {
   box-shadow: 0 18px 38px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.24);
@@ -8993,7 +8992,7 @@ html[data-theme="light"] .my-viewtoggle button.active {
   height: 100%;
   object-fit: cover;
   display: block;
-  transition: transform 0.6s var(--ease-out);
+  transition: transform var(--motion-slow) var(--ease-out);
 }
 .artist-card:hover .artist-avatar img {
   transform: scale(1.06);
@@ -9054,7 +9053,7 @@ html[data-theme="light"] .my-viewtoggle button.active {
 #nowplaying #npArtist.is-searchable {
   cursor: pointer;
   pointer-events: auto;
-  transition: color 0.2s ease, opacity 0.2s ease;
+  transition: color var(--motion-base) var(--ease-standard), opacity var(--motion-base) var(--ease-standard);
 }
 #nowplaying #npTitle.is-searchable:hover {
   text-decoration: underline;
@@ -9204,7 +9203,7 @@ html.win-blur #nowplaying .np-sheen {
   border-radius: 18px;
   background: var(--card);
   border: 1px solid var(--sep);
-  transition: background 0.25s ease, opacity 0.25s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background var(--motion-slow) var(--ease-standard), opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) cubic-bezier(0.22, 1, 0.36, 1);
 }
 .bg-plat-row:hover {
   background: var(--card-2);
@@ -9222,7 +9221,7 @@ html.win-blur #nowplaying .np-sheen {
   place-items: center;
   color: var(--pc);
   background: color-mix(in srgb, var(--pc) 13%, transparent);
-  transition: opacity 0.25s ease;
+  transition: opacity var(--motion-base) var(--ease-standard);
 }
 .bg-plat-ic svg {
   width: 21px;
@@ -9234,7 +9233,7 @@ html.win-blur #nowplaying .np-sheen {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  transition: opacity 0.25s ease;
+  transition: opacity var(--motion-base) var(--ease-standard);
 }
 .bg-plat-name {
   display: flex;

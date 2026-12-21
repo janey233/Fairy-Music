@@ -11,11 +11,7 @@
 #sidebar {
   z-index: 120;
   transition:
-    width 0.44s cubic-bezier(0.25, 0.8, 0.25, 1),
-    padding 0.44s cubic-bezier(0.25, 0.8, 0.25, 1),
-    background 0.3s ease,
-    box-shadow 0.36s ease,
-    border-color 0.24s ease;
+    width var(--motion-slow) cubic-bezier(0.25, 0.8, 0.25, 1), padding var(--motion-slow) cubic-bezier(0.25, 0.8, 0.25, 1), background var(--motion-slow) var(--ease-standard), box-shadow var(--motion-slow) var(--ease-standard), border-color var(--motion-slow) var(--ease-standard);
   will-change: auto;
 }
 #sidebar.side-open,
@@ -30,24 +26,16 @@
 #sidebar.nav-editing .nav-label,
 #sidebar.side-open .nav-item .nav-text,
 #sidebar.nav-editing .nav-item .nav-text {
-  animation: sideTextIn 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both;
+  animation: sideTextIn var(--motion-base) cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both;
 }
 #sidebar .nav-item {
   transition:
-    background 0.18s ease,
-    color 0.18s ease,
-    padding 0.44s cubic-bezier(0.25, 0.8, 0.25, 1),
-    gap 0.36s ease,
-    transform 0.16s var(--ease-spring);
+    background var(--motion-slow) var(--ease-standard), color var(--motion-slow) var(--ease-standard), padding var(--motion-slow) cubic-bezier(0.25, 0.8, 0.25, 1), gap var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-spring);
 }
 #sidebar.side-open .nav-item,
 #sidebar.nav-editing .nav-item {
   transition:
-    background 0.18s ease,
-    color 0.18s ease,
-    padding 0.44s cubic-bezier(0.25, 0.8, 0.25, 1) 0.04s,
-    gap 0.32s ease 0.04s,
-    transform 0.16s var(--ease-spring);
+    background var(--motion-slow) var(--ease-standard), color var(--motion-slow) var(--ease-standard), padding var(--motion-slow) cubic-bezier(0.25, 0.8, 0.25, 1) 0.04s, gap var(--motion-slow) var(--ease-standard) 0.04s, transform var(--motion-slow) var(--ease-spring);
 }
 @media (prefers-reduced-motion: reduce) {
   #sidebar,

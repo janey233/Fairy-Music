@@ -136,7 +136,7 @@ html[data-theme="light"] .cover {
   display: block;
   opacity: 0;
   transform: scale(1.04);
-  transition: opacity 0.28s ease, transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) cubic-bezier(0.2, 0.8, 0.2, 1);
   pointer-events: none;
 }
 .cover img.is-loaded {
@@ -149,7 +149,7 @@ html[data-theme="light"] .cover {
   display: grid;
   place-items: center;
   color: var(--text-2);
-  transition: opacity 0.2s ease;
+  transition: opacity var(--motion-fast) var(--ease-standard);
 }
 .cover-ph svg {
   width: 34px;
@@ -220,7 +220,7 @@ html[data-theme="light"] .cover {
   display: grid;
   place-items: center;
   color: var(--text-2);
-  transition: color 0.16s ease, transform 0.16s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+  transition: color var(--motion-base) var(--ease-standard), transform var(--motion-base) cubic-bezier(0.2, 0.9, 0.3, 1.3);
 }
 .fav svg {
   width: 21px;
@@ -232,13 +232,13 @@ html[data-theme="light"] .cover {
   stroke-width: 1.85;
   stroke-linecap: round;
   stroke-linejoin: round;
-  transition: fill 0.16s ease, stroke 0.16s ease;
+  transition: fill var(--motion-base) var(--ease-standard), stroke var(--motion-base) var(--ease-standard);
 }
 .fav:hover:not(:disabled) { color: var(--fav); }
 .fav.is-on { color: var(--like-color, var(--fav)); }
 .fav.is-on svg { fill: currentColor; }
 .fav:active:not(:disabled) { transform: scale(0.86); }
-.fav.is-bump svg { animation: favPop 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.25); }
+.fav.is-bump svg { animation: favPop var(--motion-slow) cubic-bezier(0.2, 0.9, 0.3, 1.25); }
 @keyframes favPop {
   0% { transform: scale(1); }
   30% { transform: scale(1.34) rotate(-8deg); }
@@ -265,7 +265,7 @@ html[data-theme="light"] .cover {
   border-radius: 50%;
   color: var(--text);
   opacity: 0.9;
-  transition: background 0.16s ease, color 0.16s ease, opacity 0.16s ease, transform 0.14s cubic-bezier(0.2, 0.9, 0.3, 1.25);
+  transition: background var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), opacity var(--motion-base) var(--ease-standard), transform var(--motion-base) cubic-bezier(0.2, 0.9, 0.3, 1.25);
 }
 .ctl svg {
   width: 20px;
@@ -286,7 +286,7 @@ html[data-theme="light"] .cover {
     0 6px 14px rgba(var(--accent-rgb), 0.42),
     inset 0 1px 0 rgba(255, 255, 255, 0.42),
     inset 0 -1px 0 rgba(0, 0, 0, 0.26);
-  transition: transform 0.16s cubic-bezier(0.2, 0.9, 0.3, 1.3), box-shadow 0.18s ease, filter 0.18s ease;
+  transition: transform var(--motion-base) cubic-bezier(0.2, 0.9, 0.3, 1.3), box-shadow var(--motion-base) var(--ease-standard), filter var(--motion-base) var(--ease-standard);
 }
 .ctl.play:hover:not(:disabled) {
   background: linear-gradient(
@@ -343,7 +343,7 @@ html[data-theme="light"] .cover {
   font-size: 11.5px;
   font-weight: 500;
   letter-spacing: 0.02em;
-  transition: color 0.15s ease, background 0.15s ease;
+  transition: color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard);
 }
 .foot-btn svg {
   width: 15px;

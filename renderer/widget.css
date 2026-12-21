@@ -69,7 +69,7 @@ svg { display: block; }
   touch-action: none;
   transform-origin: 50% 50%;
   backdrop-filter: blur(22px) saturate(150%);
-  transition: transform 0.42s var(--w-spring), border-radius 0.28s var(--w-ease), box-shadow 0.3s ease;
+  transition: transform var(--motion-slow), border-radius var(--motion-slow), box-shadow var(--motion-slow) var(--ease-standard);
   will-change: transform;
 }
 body.is-dragging .card {
@@ -83,15 +83,15 @@ body.is-dragging .card {
     inset 0 0 0 1px color-mix(in srgb, var(--accent) 38%, var(--card-line));
 }
 body.is-resizing .card {
-  transition: border-radius 0.2s ease, box-shadow 0.2s ease;
+  transition: border-radius var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard);
   box-shadow:
     0 10px 26px var(--shadow-a),
     0 2px 6px var(--shadow-b),
     inset 0 1px 0 var(--card-hi),
     inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, var(--card-line));
 }
-body.is-dropped .card { animation: w-drop 0.52s var(--w-spring); }
-body.is-dropped-soft .card { animation: w-drop-soft 0.46s var(--w-spring); }
+body.is-dropped .card { animation: w-drop var(--motion-slow) var(--w-spring); }
+body.is-dropped-soft .card { animation: w-drop-soft var(--motion-slow) var(--w-spring); }
 @keyframes w-drop {
   0% { transform: scale(1.035) rotate(-0.35deg); }
   38% { transform: scale(0.975) rotate(0.16deg); }
@@ -132,9 +132,9 @@ html[data-theme="light"] .card::before {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: width 0.3s var(--w-ease), height 0.3s var(--w-ease), border-radius 0.3s var(--w-ease);
+  transition: width var(--motion-slow), height var(--motion-slow), border-radius var(--motion-slow);
 }
-.cover img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity .28s ease; }
+.cover img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity var(--motion-base) var(--ease-standard); }
 .cover img.is-loaded { opacity: 1; }
 .cover-ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--text-2); }
 .cover-ph svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -148,12 +148,12 @@ html[data-theme="light"] .card::before {
   width: 28px; height: 28px; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center;
   color: var(--text-2);
-  transition: background .18s ease, color .18s ease, transform .18s ease;
+  transition: background var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-standard);
 }
 .ico:hover { background: var(--hover); color: var(--text); }
 .ico:active { transform: scale(.92); }
 .ico svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.ico.heart svg { transition: fill .2s ease, transform .25s cubic-bezier(.34,1.56,.64,1); }
+.ico.heart svg { transition: fill var(--motion-slow) var(--ease-standard), transform var(--motion-slow) cubic-bezier(.34,1.56,.64,1); }
 .ico.heart.is-on { color: var(--like-color, var(--fav)); }
 .ico.heart.is-on svg { fill: currentColor; }
 .ico.heart.is-bump svg { transform: scale(1.25); }
@@ -200,7 +200,7 @@ html[data-theme="light"] .card::before {
   margin-top: -2px;
   border-radius: 99px;
   background: linear-gradient(90deg, var(--accent), var(--accent-hi));
-  transition: width .22s linear;
+  transition: width var(--motion-base) linear;
   max-width: 100%;
 }
 .prog-dot {
@@ -212,7 +212,7 @@ html[data-theme="light"] .card::before {
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 4px rgba(0, 0, 0, .28), 0 0 0 2px rgba(var(--accent-rgb), .4);
-  transition: left .22s linear;
+  transition: left var(--motion-base) linear;
 }
 body.is-empty .prog-dot { opacity: 0; }
 .t-cur { color: var(--text); min-width: 30px; text-align: right; }
@@ -224,7 +224,7 @@ body.is-empty .prog-dot { opacity: 0; }
   width: 30px; height: 30px; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center;
   color: var(--text);
-  transition: background .18s ease, transform .15s ease;
+  transition: background var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-standard);
 }
 .ctl svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .ctl:hover { background: var(--hover); }
@@ -262,7 +262,7 @@ html[data-theme="light"] .ctl.play { color: #fff; }
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 4px rgba(0, 0, 0, .35), 0 0 0 2px rgba(var(--accent-rgb), .35);
-  transition: transform .15s ease;
+  transition: transform var(--motion-base) var(--ease-standard);
 }
 .range:hover::-webkit-slider-thumb { transform: scale(1.15); }
 .vol-val { flex: 0 0 auto; width: 32px; text-align: right; font-size: 11px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
@@ -280,7 +280,7 @@ html[data-theme="light"] .ctl.play { color: #fff; }
   opacity: .58;
   cursor: nwse-resize;
   touch-action: none;
-  transition: opacity .18s ease, background .18s ease, color .18s ease;
+  transition: opacity var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
 }
 .resize-grip svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
 .resize-grip:hover { opacity: 1; color: var(--text); background: var(--hover); }

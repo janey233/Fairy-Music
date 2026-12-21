@@ -1121,12 +1121,15 @@ async function bootstrap() {
   });
 
   streamServer = new StreamServer();
-  // v5.36：先创建更新器，渲染层由本地 /app/ 路由提供（热补丁覆盖层优先）
+  // v5.71：一键更新（不再使用热补丁覆盖层；启动时清理旧 hotpatch 目录）
   updater = new Updater({
     store,
     userData: app.getPath('userData'),
     appVersion: app.getVersion(),
     onWillRestart: () => quitApp(),
+    onState: (info) => {
+      try { if (win && !win.isDestroyed()) win.webContents.send('update:state', info); } catch { /* ignore */ }
+    },
   });
   streamServer.setRenderer({
     overlayDir: updater.overlayDir(),
@@ -1905,7 +1908,7 @@ function registerIpc() {
     }
   });
 
-  // ---------- v5.36：热补丁 / 在线更新 ----------
+  // ---------- v5.71：一键更新 ----------
   h('update:info', () => ok({ update: updater.info() }));
   h('update:setFeed', (_e, feed) => {
     const raw = String(feed == null ? '' : feed).trim().slice(0, 400);
@@ -1916,7 +1919,6 @@ function registerIpc() {
   });
   h('update:auto', async (_e, feed) => {
     const info = await updater.autoUpdate(feed);
-    try { streamServer.setRenderer({ overlayDir: updater.overlayDir(), bundledDir: path.join(__dirname, '..', 'renderer') }); } catch { /* ignore */ }
     return ok({ update: info });
   });
   h('update:check', async (_e, feed) => {
@@ -1929,16 +1931,8 @@ function registerIpc() {
     const info = await updater.check();
     return ok({ update: info });
   });
-  h('update:apply', async () => {
-    const info = await updater.applyHotpatch();
-    try { streamServer.setRenderer({ overlayDir: updater.overlayDir(), bundledDir: path.join(__dirname, '..', 'renderer') }); } catch { /* ignore */ }
-    return ok({ update: info });
-  });
-  h('update:rollback', async () => {
-    const info = await updater.rollback();
-    try { streamServer.setRenderer({ overlayDir: updater.overlayDir(), bundledDir: path.join(__dirname, '..', 'renderer') }); } catch { /* ignore */ }
-    return ok({ update: info });
-  });
+  h('update:apply', () => ok({ update: updater.info() }));
+  h('update:rollback', () => ok({ update: updater.info() }));
   h('update:restart', () => {
     setTimeout(() => quitApp(), 120);
     return ok();
@@ -2481,14 +2475,15 @@ function registerIpc() {
         if (lrc && lrc.trim()) return ok({ lyric: { lrc, tlyric: '' } });
       } catch { /* 没有同名歌词文件 */ }
     }
-    // v5.38：哔哩哔哩——优先取 B 站自身 AI 字幕；无字幕时按视频标题提取歌名跨平台匹配歌词
+    // v5.71：哔哩哔哩——优先取 B 站 AI 字幕 / 人工字幕；无字幕时只按可信的视频信息严格回退，宁缺毋滥
     if (song.platform === 'bilibili') {
       const bvid = String((song.extra && song.extra.bvid) || song.id || '');
-      const cacheKey = `bili:${bvid}:${song.title || ''}`;
+      const cidKey = String((song.extra && song.extra.cid) || '');
+      const cacheKey = `bili571:${bvid}:${cidKey}`;
       const cached = cacheGet(cacheKey, 30 * 60 * 1000);
       if (cached) return ok({ lyric: cached });
       const p = providers.bilibili;
-      let l = { lrc: '', tlyric: '', source: '', title: '', owner: '' };
+      let l = { lrc: '', tlyric: '', source: '', title: '', owner: '', tags: [], duration: 0, skipFallback: false };
       if (p && typeof p.lyric === 'function') {
         try { l = await p.lyric(song, { cookie: accounts.getCookie('bilibili') }) || l; } catch { /* ignore */ }
       }
@@ -2497,22 +2492,31 @@ function registerIpc() {
         cacheSet(cacheKey, out);
         return ok({ lyric: out });
       }
+      if (l && l.skipFallback) {
+        // 教程 / 解说 / 盘点 / 超长合集 / 多首串烧：主动放弃匹配，避免提取到无关歌曲
+        const empty = { lrc: '', tlyric: '', source: '', skipped: l.bad ? 'bad-video' : 'compilation' };
+        cacheSet(cacheKey, empty);
+        return ok({ lyric: empty });
+      }
       const m = await lyricMatch.findLyricByTitle({
-        title: (l && l.title) || song.title || '',
+        title: (l && (l.title || l.videoTitle)) || song.title || '',
         artist: (l && l.owner) || song.artist || '',
-        duration: Number(song.duration) || 0,
+        duration: Number((l && l.duration) || song.duration) || 0,
+        tags: (l && Array.isArray(l.tags)) ? l.tags : [],
+        strict: true,
       });
-      if (m && m.ok) {
+      if (m && m.ok && m.lrc) {
         const out = {
           lrc: m.lrc || '',
           tlyric: m.tlyric || '',
           source: m.source && m.source.platform ? m.source.platform : 'match',
           matched: m.source || null,
+          matchedTitle: m.source ? `${m.source.title || ''} - ${m.source.artist || ''}` : '',
         };
         cacheSet(cacheKey, out);
         return ok({ lyric: out });
       }
-      const empty = { lrc: '', tlyric: '', source: '' };
+      const empty = { lrc: '', tlyric: '', source: '', skipped: 'no-confident-match' };
       cacheSet(cacheKey, empty);
       return ok({ lyric: empty });
     }

@@ -25,7 +25,7 @@
   cursor: pointer;
   overflow: hidden;
   isolation: isolate;
-  transition: border-color 0.24s ease, background 0.24s ease, transform 0.26s var(--ease-out, cubic-bezier(0.22, 0.8, 0.24, 1));
+  transition: border-color var(--motion-slow) var(--ease-standard), background var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-out, cubic-bezier(0.22, 0.8, 0.24, 1));
 }
 .hw-line:hover {
   border-color: color-mix(in srgb, var(--accent) 34%, var(--surface-border, rgba(255, 255, 255, 0.1)));
@@ -124,7 +124,7 @@
   to { stroke-dashoffset: 0; }
 }
 .hw-line:hover .hw-ecg-live {
-  animation-duration: 2.4s;
+  animation-duration: var(--motion-slow);
 }
 .hw-line-go {
   flex: none;
@@ -135,7 +135,7 @@
   place-items: center;
   color: var(--text-2);
   background: var(--hover, rgba(255, 255, 255, 0.06));
-  transition: color 0.2s ease, background 0.2s ease, transform 0.24s var(--ease-out, ease);
+  transition: color var(--motion-slow) var(--ease-standard), background var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-out, ease);
 }
 .hw-line-go svg {
   width: 15px;
@@ -188,7 +188,7 @@
   border-radius: 14px;
   z-index: 2;
   box-shadow: 0 12px 26px rgba(0, 0, 0, 0.26), 0 0 0 1px var(--surface-border, rgba(255, 255, 255, 0.1));
-  transition: box-shadow 0.3s ease;
+  transition: box-shadow var(--motion-base) var(--ease-standard);
 }
 .pl-stack-grid .pl-card-sheet {
   inset: auto;
@@ -197,7 +197,7 @@
   border-radius: 12px;
   pointer-events: none;
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.2), 0 0 0 1px var(--surface-border, rgba(255, 255, 255, 0.12));
-  transition: transform 0.42s var(--ease-out, cubic-bezier(0.22, 0.8, 0.24, 1)), box-shadow 0.3s ease, filter 0.3s ease;
+  transition: transform var(--motion-slow) var(--ease-out, cubic-bezier(0.22, 0.8, 0.24, 1)), box-shadow var(--motion-slow) var(--ease-standard), filter var(--motion-slow) var(--ease-standard);
   will-change: transform;
 }
 /* 近层：歌单第 1 首歌封面；远层：第 2 首歌封面；每层至少露出自身宽度的 40%，近大远小 */
@@ -235,7 +235,7 @@
 }
 .pl-stack-grid .pl-card-sheet.is-swapping,
 .pl-stack-grid .pl-card-front.is-swapping {
-  animation: pl-sheet-swap 0.4s ease both;
+  animation: pl-sheet-swap var(--motion-slow) var(--ease-standard) both;
 }
 @keyframes pl-sheet-swap {
   from { opacity: 0.25; }

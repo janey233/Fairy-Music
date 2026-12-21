@@ -39,7 +39,7 @@
   padding: 0 8px;
   border-radius: 999px;
   line-height: 1.32;
-  transition: color 0.2s ease, background-color 0.2s ease;
+  transition: color var(--motion-base) var(--ease-standard), background-color var(--motion-base) var(--ease-standard);
 }
 #nowplaying #npArtist.is-searchable:hover {
   background: rgba(255, 255, 255, 0.09);
@@ -50,7 +50,7 @@
   padding: 1px 9px;
   border-radius: 999px;
   line-height: 1.4;
-  transition: color 0.2s ease, background-color 0.2s ease;
+  transition: color var(--motion-base) var(--ease-standard), background-color var(--motion-base) var(--ease-standard);
 }
 #nowplaying .np-album.is-searchable:hover {
   text-decoration: none;
@@ -117,7 +117,7 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying .np-album.is-searchable:hover
   font-size: 12px;
 }
 .search-stream-enter {
-  animation: v564-stream-enter 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: v564-stream-enter var(--motion-slow) cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 @keyframes v564-stream-enter {
   from { opacity: 0; transform: translateY(8px); }

@@ -93,7 +93,7 @@
 ## 技术栈
 
 - Electron 45 + 原生 HTML / CSS / JavaScript（无前端框架）
-- 本地静态服务（`/app/` 优先读热补丁覆盖层，回落到安装包自带 `renderer/`）
+- 本地静态服务（`/app/` 直接读取安装包自带的 `renderer/`）
 - 实时音频：Web Audio API + PeerJS 1.5（WebRTC）
 - 读音注释：`pinyin-pro`、`kuromoji`（闲置自动释放）
 - 本地音乐：`music-metadata` + 平台歌词 / 封面匹配
@@ -117,11 +117,11 @@ docs/            文档与截图
 
 ## 安卓手机端
 
-以桌面端 v5.70 为模板的 Android 版位于 `android/`，安装包输出到 `dist/android/FairyMusic-Android-<版本>.apk`（约 0.7 MB，支持 Android 8.0 及以上），并随 GitHub Release 提供下载。手机端采用 Android WebView 承载界面，原生 Java 宿主提供网络请求、本地音乐扫描、MediaPlayer 播放、MediaSession 与后台通知。
+以桌面端 v5.71 为模板的 Android 版位于 `android/`，安装包输出到 `dist/android/FairyMusic-Android-<版本>.apk`（约 0.7 MB，支持 Android 8.0 及以上），并随 GitHub Release 提供下载。手机端采用 Android WebView 承载界面，原生 Java 宿主提供网络请求、本地音乐扫描、MediaPlayer 播放、MediaSession 与后台通知。
 
 - 已包含：玻璃风格 / 扁平风 × 深浅色、6 套主题色、拟物黑胶与唱针及圆角 / 圆形封面、首页每日推荐 / 心动电波 / 精选榜单 / 最近播放、单曲与专辑搜索（专辑排序、专辑详情）、我的歌与自建歌单、本地音乐、歌词高亮与翻译、底部频谱、迷你播放栏、播放队列、后台播放通知（含网易云封面与进度）与锁屏 / 耳机控制、系统音效均衡器与预设、睡眠定时、状态栏留白与返回键处理。
 - 手机端可输入电脑端 6 位房间码加入「一起听」作为听众，同步房主的歌曲、进度、歌词与实时音频；当前仅接入网易云公开曲库与本地音乐，多平台账号登录、插件、桌面歌词、桌面悬浮组件、下载管理、超级性能模式等桌面端扩展功能尚未移植。
-- 构建：`pwsh -File .\android\build-apk.ps1 -VersionName 1.2.0 -VersionCode 3`（需要 JDK 与 Android build-tools / platform 35，详见 [android/README.md](android/README.md)）。
+- 构建：`pwsh -File .\android\build-apk.ps1 -VersionName 1.3.0 -VersionCode 4`（需要 JDK 与 Android build-tools / platform 35，详见 [android/README.md](android/README.md)）。
 
 ## 本地开发
 
@@ -130,8 +130,7 @@ docs/            文档与截图
 ```powershell
 npm ci
 npm start          # 开发运行
-npm run installer  # 打包并生成 dist/installer/Fairy-Music-Setup-<ver>-x64.exe
-npm run hotpatch   # 可选：生成渲染层热补丁与 release/manifest.json
+npm run installer  # 打包安装包并写入 release/manifest.json
 ```
 
 ## 发版与自动更新
@@ -139,7 +138,7 @@ npm run hotpatch   # 可选：生成渲染层热补丁与 release/manifest.json
 1. 修改 `package.json` 的 `version`，并在 `release/notes/<version>.md` 写好更新说明。
 2. 执行 `npm run publish`（或 `npm run publish -- "提交说明"`）：自动 `git add/commit` 并推送 `main`；tag `v<version>` 由 Actions 自动创建。
 3. GitHub Actions 检测到新版本号后，自动打包安装包、生成只含安装包信息的 `manifest.json` 并发布 Release（资产仅 `Fairy-Music-Setup-<ver>-x64.exe` 与 `manifest.json`）。
-4. 应用内「设置 → 关于 → 热补丁与在线更新」一键更新：自动检查最新版本，下载安装包后静默覆盖安装到原目录并重启。
+4. 应用内「设置 → 关于 → 一键自动更新」：点击一次自动检查最新版本，下载安装包并校验 SHA-256，静默覆盖安装到原目录后自动重启。
 
 安装包安装时可先选择安装硬盘（自动列出本机盘符，切换后默认放到该盘的 `Fairy Music` 文件夹，下一页仍可浏览修改）；安装目录精简为根目录的启动快捷方式与卸载程序，以及 `runtime/` 运行时目录（`resources/app.asar`、`resources/audio` 音频助手与 `licenses` 许可证），旧版平铺安装升级时会自动清理旧的根目录运行时文件。
 

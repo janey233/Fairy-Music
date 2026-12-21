@@ -17,13 +17,13 @@
   visibility: hidden;
   pointer-events: none;
   -webkit-app-region: no-drag;
-  transition: opacity 0.22s ease, visibility 0s linear 0.22s;
+  transition: opacity var(--motion-base) var(--ease-standard), visibility 0s linear var(--motion-base);
 }
 #nowplaying.np.open:not(.np-focus) .np-focus-dock {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transition: opacity 0.22s ease, visibility 0s linear 0s;
+  transition: opacity var(--motion-base) var(--ease-standard), visibility 0s linear;
 }
 /* 收起模式 / 退出歌词页时立即隐藏，不干扰恢复按钮与窗口控制 */
 #nowplaying.np.open.np-focus .np-focus-dock {
@@ -52,7 +52,7 @@
   transform: translateY(-50%) scaleY(0.34);
   transform-origin: right center;
   pointer-events: none;
-  transition: opacity 0.24s ease 0.14s, transform 0.44s var(--ease-out) 0.14s;
+  transition: opacity var(--motion-slow) var(--ease-standard) var(--motion-slow), transform var(--motion-slow) var(--ease-out) var(--motion-slow);
 }
 #nowplaying.np.open:not(.np-focus) .np-focus-dock-line {
   opacity: 1;
@@ -92,11 +92,7 @@ html[data-theme] #nowplaying .np-focus-dock .np-focus-fab {
   translate: 34px -50%;
   scale: 0.7;
   transition:
-    opacity 0.22s ease 0.12s,
-    translate 0.4s var(--ease-out) 0.12s,
-    scale 0.42s var(--ease-spring) 0.12s,
-    border-color 0.18s ease,
-    color 0.18s ease;
+    opacity var(--motion-slow) var(--ease-standard) 0.12s, translate var(--motion-slow) var(--ease-out) 0.12s, scale var(--motion-slow) var(--ease-spring) 0.12s, border-color var(--motion-slow) var(--ease-standard), color var(--motion-slow) var(--ease-standard);
 }
 html[data-theme] #nowplaying .np-focus-dock .np-focus-fab svg,
 html[data-theme] #nowplaying .np-focus-dock .np-focus-fab .ic {
@@ -105,7 +101,7 @@ html[data-theme] #nowplaying .np-focus-dock .np-focus-fab .ic {
   color: inherit;
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
   pointer-events: none;
-  transition: transform 0.3s var(--ease-spring);
+  transition: transform var(--motion-slow) var(--ease-spring);
 }
 /* 鼠标靠近细线附近 / 键盘聚焦：圆环滑出 */
 html[data-theme] #nowplaying.np.open:not(.np-focus) .np-focus-dock:hover .np-focus-fab,

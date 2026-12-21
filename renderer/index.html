@@ -4,7 +4,8 @@
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:*; media-src 'self' blob: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-eval'; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* wss://0.peerjs.com https://0.peerjs.com">
   <title>Fairy Music</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="motion.css">
+<link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="glass.css">
   <link rel="stylesheet" href="v538.css">
   <link rel="stylesheet" href="v539.css">
@@ -33,6 +34,7 @@
   <link rel="stylesheet" href="v565.css">
   <link rel="stylesheet" href="v566.css">
 <link rel="stylesheet" href="v570.css">
+<link rel="stylesheet" href="v571.css">
 </head>
 <body>
   <!-- 手绘笔触滤镜：给图标加一点铅笔抖动的边缘 -->
@@ -1111,7 +1113,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">更新内容</div>
-                      <div class="set-desc">v5.70：下载管理拆分为「正在下载 / 已完成」滑块分类；没有下载任务时侧栏不再显示数字。安卓端新增「一起听」。</div>
+                      <div class="set-desc">v5.71：一起听多人房间与低延迟优化；设置→关于支持真正的一键自动更新；修复 B 站 AI 字幕与歌词串歌；统一全局动效节奏。</div>
                     </div>
                   </div>
                   <div class="set-row about-repo-row">
@@ -1131,16 +1133,15 @@
                     </div>
                   </div>
                 </div>
-                <!-- v5.36：热补丁 / 在线更新 -->
+                <!-- v5.71：一键更新（自动下载安装包、静默覆盖安装并重启） -->
                 <div class="set-group" id="upGroup">
                   <div class="st-label-row">
                     <span class="set-label">一键自动更新</span>
-                    <span class="st-current" id="upPatchState">未安装热补丁</span>
+                    <span class="st-current" id="upPatchState">当前版本</span>
                   </div>
-                  <div class="set-note">点击一次自动检索最新版本：优先应用界面热补丁并重启；需要完整版本时自动下载并静默覆盖安装，无需手动操作。</div>
+                  <div class="set-note">点击一次自动检查并安装最新版本，完成后自动重启，无需手动下载或安装。</div>
                   <div class="up-row">
-                    <button class="btn btn-accent" id="upAuto" type="button" data-icon="refresh">一键检查并更新</button>
-                    <button class="btn" id="upRollback" type="button" data-icon="retry" hidden>移除热补丁</button>
+                    <button class="btn btn-accent" id="upAuto" type="button" data-icon="refresh">检查并更新</button>
                   </div>
                   <div class="up-status" id="upStatus">尚未检查更新。</div>
                   <div class="up-notes" id="upNotes" hidden></div>

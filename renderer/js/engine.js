@@ -104,7 +104,8 @@
         return false;
       }
       try {
-        const ctx = new AC({ latencyHint: 'playback' });
+        // v5.71：交互级输出缓冲，降低本机播放与「一起听」音频捕获链路的基础延迟
+        const ctx = new AC({ latencyHint: 'interactive' });
         const src = ctx.createMediaElementSource(el);
         const pre = ctx.createGain();
 
@@ -255,7 +256,10 @@
     captureStream(enabled) {
       if (!Engine.streamDest) return null;
       const track = Engine.streamDest.stream.getAudioTracks()[0];
-      if (track) track.enabled = !!enabled;
+      if (track) {
+        track.enabled = !!enabled;
+        try { track.contentHint = 'music'; } catch { /* ignore */ }
+      }
       return enabled ? Engine.streamDest.stream : null;
     },
 

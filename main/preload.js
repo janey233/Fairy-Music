@@ -93,7 +93,7 @@ contextBridge.exposeInMainWorld('sona', {
     statsReset: () => invoke('db:statsReset'),
   },
 
-  // v5.36：热补丁 / 在线更新
+  // v5.71：一键更新（同时推送下载/安装状态）
   update: {
     info: () => invoke('update:info'),
     setFeed: (feed) => invoke('update:setFeed', feed),
@@ -103,6 +103,12 @@ contextBridge.exposeInMainWorld('sona', {
     rollback: () => invoke('update:rollback'),
     restart: () => invoke('update:restart'),
     openInstaller: () => invoke('update:openInstaller'),
+    onState: (cb) => {
+      if (typeof cb !== 'function') return () => {};
+      const listener = (_e, info) => { try { cb(info); } catch { /* ignore */ } };
+      ipcRenderer.on('update:state', listener);
+      return () => { try { ipcRenderer.removeListener('update:state', listener); } catch { /* ignore */ } };
+    },
   },
 
   settings: {

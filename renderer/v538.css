@@ -35,7 +35,7 @@
   background: var(--control-bg, rgba(255, 255, 255, 0.055));
   color: var(--text-2, rgba(255, 255, 255, 0.72));
   font-size: 13px; font-weight: 500; line-height: 1;
-  cursor: pointer; transition: background 0.18s, color 0.18s, border-color 0.18s;
+  cursor: pointer; transition: background var(--motion-fast), color var(--motion-fast), border-color var(--motion-fast);
   max-width: 260px;
 }
 .loc-folder svg { width: 15px; height: 15px; flex: none; }
@@ -58,7 +58,7 @@
 .loc-folder-x {
   display: inline-flex; align-items: center; justify-content: center;
   width: 20px; height: 20px; margin-right: -5px; border-radius: 50%;
-  font-style: normal; opacity: 0.55; transition: background 0.16s, opacity 0.16s, color 0.16s;
+  font-style: normal; opacity: 0.55; transition: background var(--motion-fast), opacity var(--motion-fast), color var(--motion-fast);
 }
 .loc-folder-x svg { width: 12px; height: 12px; }
 .loc-folder-x:hover { opacity: 1; background: rgba(var(--accent-rgb, 250, 45, 72), 0.28); color: #fff; }
@@ -68,7 +68,7 @@
   height: 42px; border-radius: 21px;
   border: 1px solid var(--control-border, rgba(255, 255, 255, 0.1));
   background: var(--control-bg, rgba(255, 255, 255, 0.055));
-  transition: border-color 0.18s, background 0.18s, box-shadow 0.18s;
+  transition: border-color var(--motion-fast), background var(--motion-fast), box-shadow var(--motion-fast);
 }
 .loc-search:focus-within {
   border-color: rgba(var(--accent-rgb, 250, 45, 72), 0.6);
@@ -94,7 +94,7 @@
   border-radius: 16px;
   border: 1px solid var(--control-border, rgba(255, 255, 255, 0.1));
   background: var(--surface-1, rgba(255, 255, 255, 0.05));
-  animation: locProgIn 0.26s ease both;
+  animation: locProgIn var(--motion-base) var(--ease-standard) both;
 }
 .loc-progress[hidden] { display: none; }
 @keyframes locProgIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
@@ -105,7 +105,7 @@
 .locp-fill {
   height: 100%; width: 12%; border-radius: 3px;
   background: linear-gradient(90deg, var(--accent, #fa2d48), var(--accent-2, #ff5f73));
-  transition: width 0.3s ease;
+  transition: width var(--motion-slow) var(--ease-standard);
   position: relative; overflow: hidden;
 }
 .locp-fill::after {
@@ -167,7 +167,7 @@
   border: 1px solid var(--control-border, rgba(255, 255, 255, 0.1));
   background: var(--control-bg, rgba(255, 255, 255, 0.055));
   color: var(--text, #fff); cursor: pointer;
-  transition: background 0.18s, border-color 0.18s, transform 0.18s;
+  transition: background var(--motion-base), border-color var(--motion-base), transform var(--motion-base);
   position: relative;
 }
 .ts-card:hover { background: var(--control-bg-hover, rgba(255, 255, 255, 0.1)); transform: translateY(-1px); }
@@ -223,7 +223,7 @@
   border: 1px solid var(--control-border, rgba(255, 255, 255, 0.12));
   background: var(--control-bg, rgba(255, 255, 255, 0.06));
   color: var(--text, #fff); font-size: 12px; font-weight: 550;
-  transition: background 0.16s, border-color 0.16s, color 0.16s;
+  transition: background var(--motion-fast), border-color var(--motion-fast), color var(--motion-fast);
   white-space: nowrap;
 }
 .pa-btn:hover { background: var(--control-bg-hover, rgba(255, 255, 255, 0.12)); }
@@ -277,7 +277,7 @@ html[data-fairy-theme-kind="poweramp"] .st-about-mark .tm-logo-glyph { display: 
 .flat-skin-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .flat-skin-head .fs-title { font-size: 12.5px; font-weight: 650; color: var(--text-2, rgba(255, 255, 255, 0.7)); }
 .flat-skin-head .fs-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.flat-skin-panel .pa-skin { cursor: pointer; transition: background .16s, border-color .16s; }
+.flat-skin-panel .pa-skin { cursor: pointer; transition: background var(--motion-fast), border-color var(--motion-fast); }
 .flat-skin-panel .pa-skin:hover { background: var(--control-bg-hover, rgba(255, 255, 255, 0.1)); }
 .flat-skin-panel .pa-skin.is-active { cursor: default; }
 .flat-skin-panel .pa-btn { display: inline-flex; align-items: center; gap: 5px; }
@@ -297,7 +297,7 @@ html[data-fairy-theme-kind="poweramp"] .flat-skin-panel .fs-cur { background: va
   width: 20px; height: 20px; border-radius: 50%;
   border: 1.5px solid var(--control-border, rgba(255, 255, 255, 0.16));
   color: transparent; font-size: 0;
-  transition: background 0.18s, border-color 0.18s, color 0.18s;
+  transition: background var(--motion-fast), border-color var(--motion-fast), color var(--motion-fast);
 }
 .ts-card .ts-check svg { width: 12px; height: 12px; }
 .ts-card.is-active .ts-check {

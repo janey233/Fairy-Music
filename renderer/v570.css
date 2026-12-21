@@ -25,7 +25,7 @@
   background: linear-gradient(180deg, var(--accent-2), var(--accent));
   box-shadow: 0 8px 20px rgba(var(--accent-rgb), 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.3);
   transform: translateX(0);
-  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform var(--motion-slow) cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
   z-index: 0;
 }
@@ -51,7 +51,7 @@
   font-weight: 600;
   line-height: 1.2;
   cursor: pointer;
-  transition: color 0.24s ease;
+  transition: color var(--motion-base) var(--ease-standard);
   white-space: nowrap;
 }
 .dl-tab:hover {
@@ -79,7 +79,7 @@
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1;
-  transition: background 0.24s ease, color 0.24s ease;
+  transition: background var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard);
 }
 .dl-tab-count[hidden] {
   display: none;

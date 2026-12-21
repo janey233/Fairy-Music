@@ -18,14 +18,14 @@ html[data-theme] #nowplaying .np-top-actions .np-focus-fab {
   backdrop-filter: none !important;
   filter: none !important;
   color: rgba(255, 255, 255, 0.92) !important;
-  transition: transform 0.3s var(--ease-spring), color 0.2s ease, opacity 0.2s ease;
+  transition: transform var(--motion-slow) var(--ease-spring), color var(--motion-slow) var(--ease-standard), opacity var(--motion-slow) var(--ease-standard);
 }
 html[data-theme] #nowplaying .np-top-actions .np-focus-fab svg,
 html[data-theme] #nowplaying .np-top-actions .np-focus-fab .ic {
   width: 30px;
   height: 30px;
   filter: drop-shadow(0 1px 6px rgba(0, 0, 0, 0.42));
-  transition: transform 0.34s var(--ease-spring);
+  transition: transform var(--motion-slow) var(--ease-spring);
 }
 html[data-theme] #nowplaying .np-top-actions .np-focus-fab:hover {
   background: transparent !important;
@@ -54,7 +54,7 @@ html[data-theme] #nowplaying .np-top-actions .np-focus-fab:active {
   opacity: 0;
   pointer-events: none;
   -webkit-app-region: no-drag;
-  transition: opacity 0.34s ease, translate 0.48s var(--ease-out);
+  transition: opacity var(--motion-slow) var(--ease-standard), translate var(--motion-slow) var(--ease-out);
 }
 #nowplaying.np.open .np-side-dock {
   opacity: 1;
@@ -70,7 +70,7 @@ html[data-theme] #nowplaying.np.open.np-side-idle .np-side-dock {
   translate: calc(100% + 72px) 0 !important;
   pointer-events: none !important;
   visibility: hidden;
-  transition: opacity 0.36s ease, translate 0.56s var(--ease-out), visibility 0s linear 0.56s !important;
+  transition: opacity var(--motion-slow) var(--ease-standard), translate var(--motion-slow) var(--ease-out), visibility 0s linear var(--motion-slow) !important;
 }
 
 /* 竖排音量条：无底框、无描边，仅保留滑轨与读数，贴合背景 */
@@ -95,7 +95,7 @@ html[data-theme] #nowplaying.np.open.np-side-idle .np-side-dock {
   background: transparent;
   color: rgba(255, 255, 255, 0.9);
   cursor: pointer;
-  transition: background-color 0.18s ease, color 0.18s ease, transform 0.24s var(--ease-spring);
+  transition: background-color var(--motion-slow) var(--ease-standard), color var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-spring);
 }
 #nowplaying .np-vol-btn:hover {
   background: rgba(255, 255, 255, 0.12);
@@ -190,7 +190,7 @@ html[data-theme] #nowplaying.np.open.np-side-idle .np-side-dock {
   opacity: 1;
   translate: 0 0;
   pointer-events: auto;
-  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.3s var(--ease-spring), color 0.2s ease;
+  transition: background-color var(--motion-slow) var(--ease-standard), border-color var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-spring), color var(--motion-slow) var(--ease-standard);
 }
 html[data-theme] #nowplaying.np.open.np-side-idle .np-side-dock .np-side-float {
   opacity: 1 !important;
@@ -222,7 +222,7 @@ html[data-theme] #nowplaying.np.open.np-side-idle .np-side-dock .np-side-float {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.24s ease, transform 0.34s var(--ease-out), visibility 0.24s;
+  transition: opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-out), visibility var(--motion-slow);
   background:
     linear-gradient(152deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.045) 30%, rgba(255, 255, 255, 0.02) 64%, rgba(255, 255, 255, 0.085) 100%),
     rgba(15, 16, 22, 0.8) !important;
@@ -274,7 +274,7 @@ html[data-theme] #nowplaying.np.open.np-side-idle .np-side-dock .np-side-float {
   background: transparent;
   color: rgba(255, 255, 255, 0.6);
   cursor: pointer;
-  transition: background-color 0.18s ease, color 0.18s ease;
+  transition: background-color var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard);
 }
 #nowplaying .np-tools-close:hover {
   background: rgba(255, 255, 255, 0.12);
@@ -332,7 +332,7 @@ html[data-theme] #nowplaying.np.open.np-side-idle .np-side-dock .np-side-float {
   padding-right: 0;
 }
 #nowplaying.np.open .np-lyrics {
-  transition: right 0.4s var(--ease-out);
+  transition: right var(--motion-slow) var(--ease-out);
 }
 #nowplaying.np.open.np-side-open:not(.np-focus) .np-layout {
   grid-template-columns: minmax(300px, 27%) minmax(0, 1fr);

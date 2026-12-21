@@ -41,8 +41,8 @@ function mapVideo(v) {
     uid: `bilibili:${bvid}`,
     platform: 'bilibili',
     id: bvid,
-    title: (v.title || '').replace(/<[^>]+>/g, '') || '未知视频',
-    artist: v.author || '未知 UP 主',
+    title: decodeEntities(v.title || '').trim() || '未知视频',
+    artist: decodeEntities(v.author || '').trim() || '未知 UP 主',
     album: '哔哩哔哩视频',
     cover,
     duration: typeof v.duration === 'number' ? v.duration : parseDuration(v.duration),
@@ -192,16 +192,42 @@ async function resolveUrl(song, opts = {}) {
 }
 
 /**
- * v5.38：读取哔哩哔哩自身的字幕（优先 AI 字幕 ai-zh / ai-en）并转换为 LRC。
- * 需要登录 Cookie（SESSDATA）B 站才会下发 AI 字幕；未登录或视频无字幕时返回空，由主进程按歌名到音乐平台回退匹配。
- * 返回的 title / owner 供上层提取歌名。
+ * v5.71：B 站歌词只认「视频本身确实是这首歌」：
+ *  - 读视频信息（标题 / 分P / 分区 / 简介 / 标签 / 时长）判断是否为教程、盘点、串烧、歌单、超长循环等易误提取视频；
+ *  - 优先取 B 站 AI 字幕（ai-zh）或人工字幕，过滤纯音乐符号、音效占位等噪声行；
+ *  - 无可用字幕时顺带解析简介中的 LRC，并返回 meta 供上层做严格的书名号 / 歌名 / 歌手 / 标签 / 时长校验回退。
  */
+function decodeEntities(s) {
+  return String(s == null ? '' : s)
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, ' ')
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => { try { return String.fromCodePoint(parseInt(h, 16)); } catch { return ''; } })
+    .replace(/&#(\d+);/g, (_, d) => { try { return String.fromCodePoint(Number(d)); } catch { return ''; } });
+}
+
+const MUSIC_TIDS = new Set([3, 28, 29, 30, 31, 59, 130, 193]);
+const BAD_VIDEO_RE = /(教程|教学|指弹教学|翻弹教学|乐理|识谱|简谱|谱例|乐评|解析|reaction|测评|开箱|试听对比|购买建议|耳机评测|调音|混音|母带|编曲|制作过程|鬼畜|混剪|台词|影视解说|电影解说|剧情|解说|采访|综艺|相声|小品|游戏实况|直播回放|vlog|MV解析|歌曲背后的故事|创作故事)/i;
+const COMPILATION_RE = /(合集|串烧|歌单|盘点|循环|一小时|1小时|\d+\s*小时|联唱|medley|playlist|\bmix\b|top\s*\d+|首经典|首歌曲|热门歌曲|抖音热歌|金曲|听歌识曲|猜歌|挑战)/i;
+
+function normalizeSubtitleText(raw) {
+  let s = decodeEntities(raw || '').replace(/\r?\n+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  // 去掉 B 站字幕里常见的提示音 / 掌声等占位
+  if (/^[\[【(（]?\s*(?:音乐|纯音乐|伴奏|music|applause|笑声|掌声|laughter|instrumental|silence)\s*[\]】)）]?$/i.test(s)) return '';
+  if (/^[♪♫♬🎵🎶\-—–_\s.。…~～]+$/.test(s)) return '';
+  // 去掉首尾装饰符号
+  s = s.replace(/^[♪♫♬🎵🎶\s]+/, '').replace(/[♪♫♬🎵🎶\s]+$/, '').trim();
+  if (s.length > 160) s = s.slice(0, 160);
+  return s;
+}
+
 function subtitleToLrc(items) {
   const arr = (Array.isArray(items) ? items : [])
     .map((x) => ({
       from: Math.max(0, Number(x && x.from) || 0),
       to: Math.max(0, Number(x && x.to) || 0),
-      content: String((x && (x.content || x.text)) || '').replace(/\r?\n+/g, ' ').trim(),
+      content: normalizeSubtitleText((x && (x.content || x.text)) || ''),
     }))
     .filter((x) => x.content)
     .sort((a, b) => a.from - b.from);
@@ -215,32 +241,66 @@ function subtitleToLrc(items) {
   };
   const seen = new Set();
   const lines = [];
+  let prevText = '';
   for (const it of arr) {
     const key = `${Math.round(it.from * 10)}|${it.content}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    if (it.content === prevText) continue;
+    prevText = it.content;
     lines.push(`${fmt(it.from)}${it.content}`);
   }
   return lines.join('\n');
 }
 
 function pickBiliSubtitle(subs) {
-  const list = (Array.isArray(subs) ? subs : []).filter((s) => s && s.subtitle_url);
-  if (!list.length) return null;
-  const pickBy = (re) => list.find((s) => re.test(String(s.lan || '')));
+  const usable = (Array.isArray(subs) ? subs : []).filter((s) => s && s.subtitle_url);
+  if (!usable.length) return null;
+  const pickBy = (re) => usable.find((s) => re.test(String(s.lan || '')));
   return (
     pickBy(/^ai-zh$/i) ||
     pickBy(/^ai[-_]?zh/i) ||
-    pickBy(/^zh(-Hans|-CN|-TW|-HK)?$/i) ||
-    pickBy(/^ai[-_]/i) ||
+    pickBy(/^zh(-Hans|-CN)?$/i) ||
     pickBy(/^zh/i) ||
+    pickBy(/^ai[-_]/i) ||
     pickBy(/^en/i) ||
-    list[0]
+    usable[0]
   );
 }
 
+/** 从视频信息判断是否适合提取 B 站字幕 / 回退匹配 */
+const COMMENTARY_RE = /(为什么|为何|凭什么|怎么火的|如何|揭秘|幕后|背后的故事|故事|解读|解析|盘点|排行|排名|进化史|编年史|回忆杀|考古|你知道吗|一口气|带你|看懂|乐评|唱功|作词|作曲|编曲|爆火|翻火|神曲|冷知识|那些年|华语乐坛|回忆)/i;
+function classifyVideo({ title, pageTitle, duration, pages, tid, tags }) {
+  // 只检查视频标题 / 分P标题：标签和简介里的「歌单」「混音」等字样常出现在正常单曲投稿里，不能作为跳过依据
+  const text = [title, pageTitle].join(' ');
+  // 去掉《》/「」里的歌名后，剩余文案若像乐评 / 解说（为什么火、背后的故事、盘点…）则判为不可信
+  const outside = text.replace(/[《〈][^》〉]*[》〉]/g, ' ').replace(/[「『][^」』]*[」』]/g, ' ');
+  const commentary = COMMENTARY_RE.test(outside) && (outside.replace(/[\s\p{P}\p{S}]/gu, '').length >= 8);
+  const bad = BAD_VIDEO_RE.test(text) || commentary;
+  const comp = COMPILATION_RE.test(text);
+  const tooLong = duration > 900;
+  const multi = Number(pages) > 1;
+  const inMusicZone = MUSIC_TIDS.has(Number(tid));
+  // 教程 / 解说 / 盘点 / 合集类视频：字幕多半是口播或多首歌拼接而不是单曲歌词，一律不取字幕
+  const skipSubtitle = bad || tooLong || comp;
+  const skipFallback = bad || tooLong || comp;
+  return { bad, comp, tooLong, multi, inMusicZone, skipSubtitle, skipFallback };
+}
+
+function extractDescLrc(desc) {
+  const raw = decodeEntities(desc || '');
+  if (!raw) return '';
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const stamped = lines.filter((l) => /^\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/.test(l));
+  if (stamped.length < 4) return '';
+  return stamped.join('\n');
+}
+
 async function lyric(song, opts = {}) {
-  const empty = { lrc: '', tlyric: '', source: '', subtitleLang: '', title: '', owner: '', subtitles: [] };
+  const empty = {
+    lrc: '', tlyric: '', source: '', subtitleLang: '', title: '', owner: '', subtitles: [],
+    videoTitle: '', pageTitle: '', duration: 0, tid: 0, desc: '', tags: [], skipFallback: false,
+  };
   try {
     const bvid = String((song && ((song.extra && (song.extra.bvid || song.id)) || song.id)) || '').trim();
     if (!/^BV[0-9A-Za-z]+$/.test(bvid)) return empty;
@@ -253,39 +313,97 @@ async function lyric(song, opts = {}) {
       cookie = anon;
     }
     const hdr = { ...HEADERS, ...(cookie ? { Cookie: cookie } : {}) };
-    let cid = song && song.extra && song.extra.cid;
-    let title = String((song && song.title) || '');
-    let owner = '';
-    if (!cid) {
+
+    // 始终读取 view：即使用歌里带了 cid，也需要标题 / 分P / 分区 / 时长 / 简介 / 标签来校验
+    let d = {};
+    try {
       const view = await json(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`, { headers: hdr });
-      const d = (view && view.data) || {};
-      cid = d.cid || (d.pages && d.pages[0] && d.pages[0].cid);
-      if (!title) title = String(d.title || '');
-      owner = String((d.owner && d.owner.name) || '');
+      d = (view && view.data) || {};
+    } catch { /* ignore */ }
+    const videoTitle = decodeEntities(d.title || (song && song.title) || '').trim();
+    const owner = String((d.owner && d.owner.name) || '');
+    const pages = Array.isArray(d.pages) ? d.pages : [];
+    let cid = (song && song.extra && song.extra.cid) || 0;
+    let page = null;
+    if (cid) page = pages.find((x) => String(x && x.cid) === String(cid)) || null;
+    if (!page && pages.length) page = pages[0];
+    if (!cid) cid = (page && page.cid) || d.cid || 0;
+    let pageTitle = '';
+    let duration = Number(d.duration) || 0;
+    if (pages.length > 1) {
+      const part = decodeEntities((page && page.part) || '').trim();
+      if (part && !/^(?:p?\d+|第?\d+集|第?\d+p)$/i.test(part)) pageTitle = part;
+      if (page && Number(page.duration)) duration = Number(page.duration);
     }
-    if (!cid) return { ...empty, title, owner };
-    const p = await json(
-      `https://api.bilibili.com/x/player/v2?bvid=${encodeURIComponent(bvid)}&cid=${encodeURIComponent(cid)}`,
-      { headers: hdr }
-    );
-    const subs = (p && p.data && p.data.subtitle && Array.isArray(p.data.subtitle.subtitles)) ? p.data.subtitle.subtitles : [];
-    if (!subs.length) return { ...empty, title, owner, subtitles: [] };
-    const pick = pickBiliSubtitle(subs);
-    if (!pick || !pick.subtitle_url) return { ...empty, title, owner, subtitles: subs.map((s) => s.lan) };
-    let url = String(pick.subtitle_url);
-    if (url.startsWith('//')) url = 'https:' + url;
-    const doc = await json(url, { headers: hdr, timeout: 12000 });
-    const lrc = subtitleToLrc((doc && doc.body) || []);
-    if (!lrc) return { ...empty, title, owner, subtitles: subs.map((s) => s.lan) };
-    return {
-      lrc,
-      tlyric: '',
-      source: /^ai/i.test(String(pick.lan || '')) ? 'bilibili-ai' : 'bilibili-subtitle',
-      subtitleLang: String(pick.lan || ''),
-      title,
+    const sourceTitle = pageTitle || videoTitle || String((song && song.title) || '');
+    let tags = [];
+    try {
+      const t = await json(`https://api.bilibili.com/x/tag/archive/tags?bvid=${encodeURIComponent(bvid)}`, { headers: hdr, timeout: 8000 });
+      tags = (Array.isArray(t && t.data) ? t.data : []).map((x) => String((x && x.tag_name) || '').trim()).filter(Boolean).slice(0, 24);
+    } catch { /* ignore */ }
+    const desc = decodeEntities(d.desc || '').trim();
+    const meta = {
+      title: sourceTitle,
       owner,
-      subtitles: subs.map((s) => s.lan),
+      videoTitle,
+      pageTitle,
+      duration: duration || Number((song && song.duration) || 0) || 0,
+      tid: Number(d.tid) || 0,
+      desc: desc.slice(0, 4000),
+      tags,
+      subtitles: [],
     };
+    const info = classifyVideo({
+      title: videoTitle, pageTitle, duration: meta.duration, pages: pages.length, tid: meta.tid, tags,
+    });
+    meta.skipFallback = info.skipFallback;
+    meta.bad = info.bad;
+    meta.comp = info.comp;
+    meta.inMusicZone = info.inMusicZone;
+
+    if (!cid) return { ...empty, ...meta, skipFallback: true };
+    if (info.skipSubtitle) {
+      // 教程 / 盘点 / 超长合集的字幕不可信，直接放弃，不猜
+      return { ...empty, ...meta, skipFallback: info.skipFallback };
+    }
+    let subs = [];
+    try {
+      // v5.71：必须走 WBI 签名的 player/wbi/v2。未签名的 player/v2 在登录态下会下发随机/错位的 AI 字幕轨道
+      // （同一 BV 连续请求返回不同视频的「中文」字幕，正是串到无关歌曲/口播内容的根因）。
+      const qs = wbiSign({
+        bvid,
+        cid: Number(cid) || cid,
+        ...(Number(d.aid) ? { aid: Number(d.aid) } : {}),
+      }, await getWbiMixinKey());
+      const p = await json(`https://api.bilibili.com/x/player/wbi/v2?${qs}`, { headers: hdr });
+      subs = (p && p.data && p.data.subtitle && Array.isArray(p.data.subtitle.subtitles)) ? p.data.subtitle.subtitles : [];
+    } catch { subs = []; }
+    const lanList = subs.map((s) => String((s && s.lan) || ''));
+    const pick = pickBiliSubtitle(subs);
+    if (pick && pick.subtitle_url) {
+      let url = String(pick.subtitle_url);
+      if (url.startsWith('//')) url = 'https:' + url;
+      try {
+        const doc = await json(url, { headers: hdr, timeout: 12000 });
+        const lrc = subtitleToLrc((doc && doc.body) || []);
+        const lineCount = lrc ? lrc.split('\n').filter(Boolean).length : 0;
+        if (lrc && lineCount >= 2 && lrc.replace(/\[[^\]]+\]/g, '').replace(/\s+/g, '').length >= 6) {
+          return {
+            lrc,
+            tlyric: '',
+            source: /^ai/i.test(String(pick.lan || '')) ? 'bilibili-ai' : 'bilibili-subtitle',
+            subtitleLang: String(pick.lan || ''),
+            ...meta,
+            subtitles: lanList,
+          };
+        }
+      } catch { /* 再试简介歌词 / 上层回退 */ }
+    }
+    const descLrc = extractDescLrc(desc);
+    if (descLrc) {
+      return { lrc: descLrc, tlyric: '', source: 'bilibili-desc', subtitleLang: '', ...meta, subtitles: lanList };
+    }
+    return { ...empty, ...meta, subtitles: lanList };
   } catch {
     return empty;
   }

@@ -59,7 +59,7 @@ html[data-theme="dark"] .gf-preview-tag {
 /* 全局字体只改变文字外观：预览区、标题和列表同步显示所选字体 */
 .set-group-font .gf-preview-text,
 .set-group-font .font-pick-name {
-  transition: font-family 0.18s ease;
+  transition: font-family var(--motion-fast) var(--ease-standard);
 }
 
 /* 窄窗口下字体选择行自动换行，避免溢出 */

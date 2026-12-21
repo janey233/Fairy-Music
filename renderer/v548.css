@@ -57,13 +57,7 @@
   cursor: pointer;
   transform: translateY(-50%);
   transition:
-    opacity 0.22s ease,
-    visibility 0.22s,
-    transform 0.22s var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)),
-    background 0.2s ease,
-    border-color 0.2s ease,
-    box-shadow 0.2s ease,
-    color 0.2s ease;
+    opacity var(--motion-base) var(--ease-standard), visibility var(--motion-base), transform var(--motion-base) var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)), background var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard);
   -webkit-app-region: no-drag;
   -webkit-tap-highlight-color: transparent;
 }

@@ -1,8 +1,8 @@
 # Fairy Music · Android
 
-以桌面端 Fairy Music v5.70 为模板的手机端：Android WebView 承载手机端界面，原生 Java 宿主负责网络请求、本地音乐扫描、MediaPlayer 播放、MediaSession 与后台通知，不依赖 Gradle、AndroidX、Kotlin 或 ExoPlayer。
+以桌面端 Fairy Music v5.71 为模板的手机端：Android WebView 承载手机端界面，原生 Java 宿主负责网络请求、本地音乐扫描、MediaPlayer 播放、MediaSession 与后台通知，不依赖 Gradle、AndroidX、Kotlin 或 ExoPlayer。
 
-安装包：`dist/android/FairyMusic-Android-v1.2.0.apk`（约 0.73 MB，minSdk 26 / Android 8.0+，targetSdk 35），随 GitHub Release 提供下载。
+安装包：`dist/android/FairyMusic-Android-v1.3.0.apk`（约 0.73 MB，minSdk 26 / Android 8.0+，targetSdk 35），随 GitHub Release 提供下载。
 
 ## 功能
 
@@ -11,7 +11,7 @@
 - **搜索**：单曲 / 专辑切换；单曲搜索（cloudsearch 接口，30 条）、专辑搜索（24 张，支持综合 / 最新 / 曲目多排序）与专辑详情（歌曲列表、封面、发行年份与唱片公司）；搜索历史、热门搜索词、骨架屏、空态 / 错误重试；5 分钟内存结果缓存。
 - **播放**：在线歌曲通过网易云播放地址接口解析（支持标准 / 较高 / 极高 320k，1.9 秒超时后自动回退外链地址）；本地音乐通过 MediaStore 扫描并播放；队列、上一首 / 下一首、顺序 / 列表循环 / 单曲循环 / 随机播放、进度拖动、音量调节、播放失败自动跳过。
 - **播放页更多**：音效均衡器（系统级 5 段均衡器，7 套预设 + 自定义，超低音 / 虚拟环绕 / 响度增强滑杆，输入参数保存在本机）；睡眠定时（15 / 30 / 45 / 60 / 90 分钟或播完当前歌曲自动暂停，由后台播放服务计时）；一起听；歌曲信息查看与复制。
-- **一起听（v1.2 听众端）**：在「我的」、设置或播放页更多里打开，输入电脑端 6 位房间码加入房间；通过 PeerJS WebRTC 同步房主的歌曲、进度、歌词与实时音频，跨网络自动获取 TURN 中继；支持在手机播放页暂停、切歌、拖动进度（指令发回房主执行），断线、房间码错误、房主已有听众等情况有明确提示，退出后恢复本机播放。
+- **一起听（v1.3 听众端）**：在「我的」、设置或播放页更多里打开，输入电脑端 6 位房间码加入房间；通过 PeerJS WebRTC 同步房主的歌曲、进度、歌词与实时音频，跨网络自动获取 TURN 中继；支持在手机播放页暂停、切歌、拖动进度（指令发回房主执行），断线、房间码错误、房主已有听众等情况有明确提示，退出后恢复本机播放。
 - **歌词**：LRC 解析与翻译合并、当前行高亮与自动滚动、点击歌词跳转、底部 28 根频谱动画。
 - **我的歌**：听歌统计（累计播放、听歌分钟、我喜欢、本地音乐）、我喜欢的音乐、最近播放、自建歌单（新建、重命名、删除、移除歌曲、播放全部）、本地音乐扫描。
 - **后台播放**：`PlaybackService` 前台服务 + MediaStyle 通知 + MediaSession（锁屏 / 通知栏 / 耳机按键上一首、暂停、下一首）；通知栏显示网易云封面与实时进度；处理音频焦点与耳机拔出。
@@ -59,7 +59,7 @@ android/
 - 平台：`...\plat\android-35\android.jar`
 
 ```powershell
-pwsh -File .\android\build-apk.ps1 -VersionName 1.2.0 -VersionCode 3
+pwsh -File .\android\build-apk.ps1 -VersionName 1.3.0 -VersionCode 4
 ```
 
 可选参数：`-SdkDir`、`-BuildToolsDir`、`-AndroidJar`、`-JdkBin`、`-KeyStore`、`-KeyAlias`、`-KeyStorePass`。
@@ -72,7 +72,7 @@ pwsh -File .\android\build-apk.ps1 -VersionName 1.2.0 -VersionCode 3
 
 ## 安装与权限
 
-- 将 `dist/android/FairyMusic-Android-v1.2.0.apk` 传到手机安装，或在模拟器中执行 `adb install -r <apk>`。首次安装需要允许「安装未知来源应用」。
+- 将 `dist/android/FairyMusic-Android-v1.3.0.apk` 传到手机安装，或在模拟器中执行 `adb install -r <apk>`。首次安装需要允许「安装未知来源应用」。
 - 本地音乐：首次点击「本地音乐」时申请 `READ_MEDIA_AUDIO`（Android 13+）或 `READ_EXTERNAL_STORAGE`（Android 8–12）。
 - 通知：Android 13+ 首次播放时申请 `POST_NOTIFICATIONS`，用于显示后台播放控制通知。
 - 网络：`INTERNET`、`ACCESS_NETWORK_STATE`；前台服务：`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`。
