@@ -1,8 +1,8 @@
 {
-  "version": "5.71.1",
-  "notes": "v5.71.1：修复一键更新在精简系统 PATH 等环境下找不到 PowerShell 导致无法静默安装的问题。\r\n\r\n- 一键更新器改用系统自带的 PowerShell 绝对路径，并为安装脚本补全系统目录环境变量，不再依赖 PATH。\r\n- 启动静默安装脚本时增加错误监听与失败提示：脚本无法启动时会直接显示原因，不再弹出主进程异常窗口或卡在安装状态。\r\n- 安装器等待进程退出的超时放宽到 90 秒，下载完成 → 校验 → 退出 → 静默覆盖 → 自动重启全流程在真实安装环境中实测通过。",
-  "publishedAt": "2026-12-21T04:26:10.966Z",
-  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.71.1/Fairy-Music-Setup-5.71.1-x64.exe",
-  "installerSha256": "00cdc4335c1601a1c3544e3a3a2bf772538d37a9aa7c2c4c39677de0723a3677",
-  "installerSize": 143332035
+  "version": "5.71.2",
+  "notes": "v5.71.2：一键更新不再依赖 PowerShell 或任何外部脚本，修复部分环境下静默安装无法启动的问题。\r\n\r\n- 移除更新流程中的 PowerShell 脚本与更新助手进程：点击更新后直接启动安装器，由安装器关闭旧版本、静默覆盖安装，并在安装完成后自动拉起新版本。\r\n- 整个流程不依赖 PATH、脚本执行策略或后台常驻进程，也不再有助手进程被安装器一并关闭的问题。\r\n- 下载完成 → SHA-256 校验 → 退出旧版本 → 静默覆盖安装 → 自动重启的完整流程保持不变。",
+  "publishedAt": "2026-12-21T05:15:23.582Z",
+  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.71.2/Fairy-Music-Setup-5.71.2-x64.exe",
+  "installerSha256": "e1598c6a43ec50b8488e28b4bcfd295f590e343bbcdb342d5db8bf191a01e4f1",
+  "installerSize": 143346376
 }
