@@ -1131,6 +1131,15 @@ async function bootstrap() {
       try { if (win && !win.isDestroyed()) win.webContents.send('update:state', info); } catch { /* ignore */ }
     },
   });
+  // v5.71.2：更新完成后清理临时更新助手及其可执行文件（硬链接/副本），释放占用
+  setTimeout(() => {
+    const tmpDir = path.join(os.tmpdir(), 'FairyMusic-Update');
+    for (const f of [
+      path.join(tmpDir, 'FairyMusic-Update-Helper.exe'),
+      path.join(tmpDir, 'update-helper.js'),
+      path.join(path.dirname(process.execPath), 'FairyMusic-Update-Helper.exe'),
+    ]) { try { fs.rmSync(f, { force: true }); } catch { /* ignore */ } }
+  }, 5000);
   streamServer.setRenderer({
     overlayDir: updater.overlayDir(),
     bundledDir: path.join(__dirname, '..', 'renderer'),

@@ -1,11 +1,11 @@
 ; ============================================================
 ;  Fairy Music 安装脚本（Inno Setup 6.7+）
-;  编译：ISCC.exe /DAppVersion=5.71.1 /DProjectRoot=<项目根> installer\FairyMusic.iss
+;  编译：ISCC.exe /DAppVersion=5.71.2 /DProjectRoot=<项目根> installer\FairyMusic.iss
 ;  或直接：npm run installer
 ; ============================================================
 
 #ifndef AppVersion
-  #define AppVersion "5.71.1"
+  #define AppVersion "5.71.2"
 #endif
 #ifndef ProjectRoot
   #define ProjectRoot ".."
@@ -99,6 +99,8 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\runtime\{#AppExeName}"; Worki
 
 [Run]
 Filename: "{app}\runtime\{#AppExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; WorkingDir: "{app}\runtime"; Flags: nowait postinstall skipifsilent
+; v5.71.2：一键更新静默安装完成后由安装器直接拉起新版本（仅带 /AUTOSTART=1 参数时执行）
+Filename: "{app}\runtime\{#AppExeName}"; WorkingDir: "{app}\runtime"; Flags: nowait; Check: ShouldAutoStart
 
 [UninstallDelete]
 ; 仅清理运行期可能产生的日志/缓存，用户数据目录（%APPDATA%）不动
@@ -112,6 +114,11 @@ var
   DrivePage: TInputOptionWizardPage;
   DriveRoots: array[0..25] of String;
   DriveCount: Integer;
+
+function ShouldAutoStart(): Boolean;
+begin
+  Result := ExpandConstant('{param:AUTOSTART|0}') = '1';
+end;
 
 procedure InitializeWizard;
 var
