@@ -65,6 +65,12 @@ if (superPerfBoot) {
 try { app.commandLine.appendSwitch('try-supported-channel-layouts'); } catch { /* ignore */ }
 
 let win = null;
+/* v5.72：主窗口首帧主题预热与“渲染完成后再显示”，消除启动时先闪深色界面的问题 */
+let bootThemeCache = null;
+let mainPaintReady = false;
+let mainRendererReady = false;
+let mainWindowRevealed = false;
+let mainRevealTimer = 0;
 let lyricWin = null;
 let lyricDisposeTimer = 0;
 let tray = null;
@@ -865,6 +871,8 @@ function maybeShowTrayHint() {
 /** 显示并唤醒主窗口（托盘左键 / 托盘「显示主界面」/ 托盘平台入口 / 第二实例） */
 function showMainWindow() {
   if (!win || win.isDestroyed()) return;
+  // v5.72：首次启动渲染尚未完成时不允许提前显示，等 revealMainIfReady 统一显示，避免闪出半成品
+  if (!mainWindowRevealed) return;
   trayPanelBlurHideAt = 0;
   widgetDismissed = false;
   hideWidget();
@@ -1095,6 +1103,10 @@ async function bootstrap() {
     settings.downloadDir = path.join(app.getPath('music'), 'FairyMusic');
     store.set('settings', settings);
   }
+  // v5.72：首帧主题（preload 同步读取）与首屏渲染完成信号
+  bootThemeCache = computeBootTheme();
+  ipcMain.on('boot:theme', (e) => { e.returnValue = bootThemeCache || computeBootTheme(); });
+  ipcMain.on('app:ready', () => { mainRendererReady = true; revealMainIfReady(); });
 
   /* v5.61：智能资源调度器（CPU 并发配额 + 内存压力回收） */
   governor = new ResourceGovernor({
@@ -1572,8 +1584,130 @@ function setDesktopLyricVisible(on) {
   return !!on;
 }
 
+/* ------------------------------------------------------------------ v5.72：启动首帧主题预热
+ * 主界面此前固定以 data-theme="dark" 和深色窗口底图启动，等页面脚本异步取回设置后才切到
+ * 用户保存的主题，因此每次打开都会先闪一下深色界面。这里在主进程同步解析已保存的
+ * 明暗 / 主题风格 / 主题色（扁平风还包含皮肤配色与背景图），通过 preload 同步交给
+ * renderer/theme-boot.js，在样式表解析前就设好 <html> 属性与窗口底色。
+ */
+const BOOT_FLAT_PRESETS = [
+  { id: 'sand', legacyId: 'pa-preset-sand', bg: '#f3ece1', bg2: '#e8dece', accent: '#c8553d', accent2: '#e07a5f', card: '#fbf6ec', border: '#d5c7b2', text: '#2b2620', text2: '#6f6252', radius: 12, light: true },
+  { id: 'amber', legacyId: 'pa-preset-amber', bg: '#121110', bg2: '#1c1916', accent: '#ff9f1c', accent2: '#ffc857', card: '#1d1a16', border: '#3a332a', text: '#f5efe2', text2: '#b3a68f', radius: 14, light: false },
+  { id: 'ocean', legacyId: 'pa-preset-ocean', bg: '#0c1420', bg2: '#112033', accent: '#3da9fc', accent2: '#7fd4ff', card: '#132235', border: '#27415f', text: '#eaf4ff', text2: '#8fa9c4', radius: 12, light: false },
+  { id: 'mono', legacyId: 'pa-preset-mono', bg: '#0f0f10', bg2: '#17171a', accent: '#f2f2f2', accent2: '#bdbdbd', card: '#1a1a1d', border: '#34343a', text: '#fafafa', text2: '#a0a0a8', radius: 6, light: false },
+];
+function bootHex(v, fb) { return /^#[0-9a-fA-F]{6}$/.test(String(v || '')) ? String(v).toLowerCase() : fb; }
+function bootMix(a, b, t) {
+  const pa = (h) => ({ r: parseInt(h.slice(1, 3), 16), g: parseInt(h.slice(3, 5), 16), b: parseInt(h.slice(5, 7), 16) });
+  const x = pa(a); const y = pa(b);
+  const ch = (m, n) => Math.max(0, Math.min(255, Math.round(m + (n - m) * t))).toString(16).padStart(2, '0');
+  return '#' + ch(x.r, y.r) + ch(x.g, y.g) + ch(x.b, y.b);
+}
+function bootRgb(hex) {
+  const h = bootHex(hex, '#fa2d48');
+  return `${parseInt(h.slice(1, 3), 16)}, ${parseInt(h.slice(3, 5), 16)}, ${parseInt(h.slice(5, 7), 16)}`;
+}
+function bootLum(hex) {
+  const h = bootHex(hex, '#000000');
+  return (0.2126 * parseInt(h.slice(1, 3), 16) + 0.7152 * parseInt(h.slice(3, 5), 16) + 0.0722 * parseInt(h.slice(5, 7), 16)) / 255;
+}
+function bootFlatSkin(s) {
+  const imported = (Array.isArray(s.flatSkins) ? s.flatSkins : [])
+    .filter((x) => x && typeof x === 'object' && /^[a-zA-Z0-9_-]{2,40}$/.test(String(x.id || '')) && bootHex(x.bg, '') === String(x.bg || '').toLowerCase())
+    .map((x) => Object.assign({}, x));
+  const list = BOOT_FLAT_PRESETS.concat(imported);
+  const styleKey = String(s.themeStyle || '');
+  let key = String(s.flatSkin || '');
+  if (!key && styleKey && styleKey !== 'flat') key = styleKey;
+  return list.find((x) => x.id === key || x.legacyId === key) || BOOT_FLAT_PRESETS[0];
+}
+function computeBootTheme() {
+  let s = {};
+  try { s = (store && store.get('settings')) || {}; } catch { /* ignore */ }
+  const prefRaw = String(s.theme || 'dark');
+  const pref = ['dark', 'light', 'auto'].includes(prefRaw) ? prefRaw : 'dark';
+  let theme = pref === 'auto' ? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light') : pref;
+  const styleRaw = String(s.themeStyle || 'glass');
+  const isFlat = styleRaw === 'flat' || /^pa-/.test(styleRaw);
+  const vars = {};
+  let bg = theme === 'light' ? '#eceef4' : '#0b0b0e';
+  let flatSkin = '';
+  if (isFlat) {
+    const raw = bootFlatSkin(s);
+    const sk = {
+      id: raw.id, legacyId: raw.legacyId || '',
+      bg: bootHex(raw.bg, '#101114'), bg2: bootHex(raw.bg2, '') || '#1a1a1e',
+      accent: bootHex(raw.accent, '#ff9f1c'), accent2: bootHex(raw.accent2, '') || bootMix(bootHex(raw.accent, '#ff9f1c'), '#ffffff', 0.25),
+      card: bootHex(raw.card, '') || '#1b1b20', border: bootHex(raw.border, '') || '#34343a',
+      text: bootHex(raw.text, '') || '#f3f4f6', text2: bootHex(raw.text2, '') || '#a0a0a8',
+      radius: Math.max(0, Math.min(28, parseInt(raw.radius, 10) || 12)),
+      light: typeof raw.light === 'boolean' ? raw.light : bootLum(raw.bg) > 0.55,
+      bgImage: /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]{64,}$/.test(String(raw.bgImage || '')) && String(raw.bgImage).length <= 900000 ? raw.bgImage : '',
+    };
+    theme = sk.light ? 'light' : 'dark';
+    bg = sk.bg;
+    flatSkin = sk.id;
+    const onAccent = bootLum(sk.accent) > 0.62 ? '#111214' : '#ffffff';
+    const softA = sk.light ? 0.13 : 0.18;
+    vars['--pa-bg'] = sk.bg;
+    vars['--pa-bg2'] = sk.bg2;
+    vars['--pa-accent'] = sk.accent;
+    vars['--pa-accent2'] = sk.accent2;
+    vars['--pa-card'] = sk.card;
+    vars['--pa-border'] = sk.border;
+    vars['--pa-text'] = sk.text;
+    vars['--pa-text2'] = sk.text2;
+    vars['--pa-on-accent'] = onAccent;
+    vars['--pa-radius'] = sk.radius + 'px';
+    vars['--pa-accent-soft'] = `rgba(${bootRgb(sk.accent)}, ${softA})`;
+    vars['--pa-accent-glow'] = `rgba(${bootRgb(sk.accent)}, 0.32)`;
+    vars['--pa-bg-image'] = sk.bgImage ? `url("${sk.bgImage}")` : 'none';
+    vars['--accent'] = sk.accent;
+    vars['--accent-2'] = sk.accent2;
+    vars['--accent-rgb'] = bootRgb(sk.accent);
+    vars['--accent-soft'] = `rgba(${bootRgb(sk.accent)}, ${softA})`;
+    vars['--accent-glow'] = `rgba(${bootRgb(sk.accent)}, 0.32)`;
+    vars['--accent-deep'] = bootMix(sk.accent, '#000000', 0.22);
+    vars['--text'] = sk.text;
+    vars['--text-2'] = sk.text2;
+  } else {
+    const p = bootHex(s.accentPrimary, '#fa2d48');
+    const q = bootHex(s.accentSecondary, '#ff5f73');
+    const dark = theme !== 'light';
+    vars['--accent'] = p;
+    vars['--accent-2'] = q;
+    vars['--accent-rgb'] = bootRgb(p);
+    vars['--accent-2-rgb'] = bootRgb(q);
+    vars['--accent-soft'] = `rgba(${bootRgb(p)}, ${dark ? 0.17 : 0.11})`;
+    vars['--accent-glow'] = `rgba(${bootRgb(p)}, ${dark ? 0.42 : 0.34})`;
+  }
+  return { pref, theme, style: isFlat ? 'flat' : 'glass', flatSkin, bg, vars };
+}
+
+/** v5.72：等首帧绘制完成且渲染层首屏 UI 就绪后再显示主窗口（带超时兜底），避免露出空白/旧主题画面 */
+function revealMainIfReady(force) {
+  if (!win || win.isDestroyed() || mainWindowRevealed || appQuitting) return;
+  if (!force && (!mainPaintReady || !mainRendererReady)) return;
+  mainWindowRevealed = true;
+  clearTimeout(mainRevealTimer);
+  mainRevealTimer = 0;
+  try {
+    if (!win.isVisible()) win.show();
+    win.focus();
+  } catch { /* ignore */ }
+  // v5.59：悬浮小组件开启时随软件启动即显示，不依赖收进托盘
+  setTimeout(() => { try { if (widgetEnabled() && !widgetDismissed) showWidget(); } catch { /* ignore */ } }, 700);
+}
+
 function createWindow() {
   glassEnabled = detectWindowGlass();
+  // v5.72：窗口底色跟随已保存主题，首帧就是正确明暗（不再固定深色底）
+  bootThemeCache = computeBootTheme();
+  mainPaintReady = false;
+  mainRendererReady = false;
+  mainWindowRevealed = false;
+  clearTimeout(mainRevealTimer);
+  mainRevealTimer = 0;
   const opts = {
     width: 1360,
     height: 870,
@@ -1582,7 +1716,7 @@ function createWindow() {
     frame: false,
     // v5.37：窗口用不透明底色。页面本身铺满不透明 / 半透明背景，DWM 亚克力（acrylic）被完全盖住，
     // 之前却让 GPU 进程常驻 300MB+ 合成纹理并为每帧多付一层系统模糊，这里直接去掉
-    backgroundColor: '#0b0b0e',
+    backgroundColor: bootThemeCache.bg || '#0b0b0e',
     title: 'Fairy Music',
     icon: path.join(__dirname, '..', 'assets', 'icon.png'),
     webPreferences: {
@@ -1605,11 +1739,14 @@ function createWindow() {
     try { if (governor) win.webContents.send('resource:state', governor.getStatus()); } catch { /* ignore */ }
   });
   win.once('ready-to-show', () => {
-    if (!win) return;
-    if (!win.isVisible()) win.show();
-    win.focus();
-    // v5.59：悬浮小组件开启时随软件启动即显示，不依赖收进托盘
-    setTimeout(() => { try { if (widgetEnabled() && !widgetDismissed) showWidget(); } catch { /* ignore */ } }, 700);
+    if (!win || win.isDestroyed()) return;
+    mainPaintReady = true;
+    // 首帧已按保存的主题绘制；再等渲染层首屏 UI 完成（或 2.5s 超时兜底）后显示窗口
+    if (mainRendererReady) revealMainIfReady();
+    else {
+      clearTimeout(mainRevealTimer);
+      mainRevealTimer = setTimeout(() => revealMainIfReady(true), 2500);
+    }
   });
   win.on('maximize', () => win.webContents.send('win:maximized', true));
   win.on('unmaximize', () => win.webContents.send('win:maximized', false));
@@ -2852,6 +2989,12 @@ function registerIpc() {
 
   // ---------- 窗口控制 ----------
   h('win:min', () => { win?.minimize(); return ok(); });
+  // v5.72：主题切换后同步窗口底色，避免缩放窗口时露出旧底色
+  ipcMain.on('win:setBg', (_e, color) => {
+    try {
+      if (win && !win.isDestroyed() && /^#[0-9a-fA-F]{6}$/.test(String(color || ''))) win.setBackgroundColor(String(color));
+    } catch { /* ignore */ }
+  });
   h('win:maxToggle', () => {
     if (!win) return ok();
     if (win.isMaximized()) win.unmaximize();

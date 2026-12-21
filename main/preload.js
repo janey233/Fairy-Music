@@ -3,6 +3,11 @@
 const { contextBridge, ipcRenderer, webFrame } = require('electron');
 
 const invoke = (channel, ...args) => ipcRenderer.invoke(channel, ...args);
+// v5.72：同步读取主进程保存的首帧主题（由 renderer/theme-boot.js 在任何样式表之前应用）
+let bootTheme = null;
+try { bootTheme = ipcRenderer.sendSync('boot:theme'); } catch { bootTheme = null; }
+contextBridge.exposeInMainWorld('__fairyBootTheme', bootTheme || null);
+
 const on = (channel, cb) => {
   const listener = (_event, data) => cb(data);
   ipcRenderer.on(channel, listener);
@@ -11,6 +16,8 @@ const on = (channel, cb) => {
 
 contextBridge.exposeInMainWorld('sona', {
   bootstrap: () => invoke('app:bootstrap'),
+  // v5.72：首屏已渲染完成，通知主进程显示主窗口
+  appReady: () => ipcRenderer.send('app:ready'),
 
   search: (platform, keyword, page = 1, limit) => invoke('search', { platform, keyword, page, limit }),
   // v5.41：搜索词联想（首页搜索框下拉）
@@ -169,6 +176,8 @@ contextBridge.exposeInMainWorld('sona', {
     maxToggle: () => invoke('win:maxToggle'),
     close: () => invoke('win:close'),
     isMax: () => invoke('win:isMax'),
+    // v5.72：主题切换后同步窗口底色，避免缩放 / 调整大小时露出旧底色
+    setBackground: (color) => ipcRenderer.send('win:setBg', color),
     onMaximized: (cb) => on('win:maximized', cb),
   },
 

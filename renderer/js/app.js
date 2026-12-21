@@ -579,6 +579,13 @@
     applyAccentColors();
     applyUiFont();
     pushDesktopLyric(false);
+    // v5.72：主题切换后同步主窗口底色，避免缩放 / 调整窗口时露出旧明暗底色
+    try {
+      const cs = getComputedStyle(root);
+      const flatBg = root.dataset.fairyThemeKind === 'poweramp' ? cs.getPropertyValue('--pa-bg').trim() : '';
+      const wbg = /^#[0-9a-fA-F]{6}$/.test(flatBg) ? flatBg : (root.dataset.theme === 'light' ? '#eceef4' : '#0b0b0e');
+      if (api.win && typeof api.win.setBackground === 'function') api.win.setBackground(wbg);
+    } catch { /* ignore */ }
   }
 
   /* ------------------------------------------------------------------ v5.53：全局字体 & 桌面歌词独立字体 */
@@ -18422,6 +18429,8 @@
     }
     refreshDevices();
     refreshAllRowStates();
+    // v5.72：首屏界面已按保存主题渲染完成，通知主进程可以显示窗口（避免先露出空白或错误的主题）
+    try { if (api.appReady) api.appReady(); } catch { /* ignore */ }
 
     try {
       if (state.route === 'search' && !state.keyword.trim()) $('#searchInput').focus({ preventScroll: true });

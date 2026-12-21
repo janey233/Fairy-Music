@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:*; media-src 'self' blob: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-eval'; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* wss://0.peerjs.com https://0.peerjs.com">
   <title>Fairy Music</title>
+  <!-- v5.72：首帧主题引导。必须在任何样式表之前同步执行，避免启动时先闪出默认深色界面 -->
+  <script src="theme-boot.js"></script>
   <link rel="stylesheet" href="motion.css">
 <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="glass.css">
@@ -1113,7 +1115,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">更新内容</div>
-                      <div class="set-desc">v5.71.2：一键更新彻底移除 PowerShell 与外部脚本依赖，由安装器静默覆盖安装并自动拉起新版本，修复部分环境下安装无法启动的问题。</div>
+                      <div class="set-desc">v5.72.0：修复启动时先闪一下深色界面的问题，首帧即按上次保存的主题显示。</div>
                     </div>
                   </div>
                   <div class="set-row about-repo-row">
