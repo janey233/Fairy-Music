@@ -1,8 +1,8 @@
 {
-  "version": "5.71.2",
-  "notes": "v5.71.2：一键更新不再依赖 PowerShell 或任何外部脚本，修复部分环境下静默安装无法启动的问题。\r\n\r\n- 移除更新流程中的 PowerShell 脚本与更新助手进程：点击更新后直接启动安装器，由安装器关闭旧版本、静默覆盖安装，并在安装完成后自动拉起新版本。\r\n- 整个流程不依赖 PATH、脚本执行策略或后台常驻进程，也不再有助手进程被安装器一并关闭的问题。\r\n- 下载完成 → SHA-256 校验 → 退出旧版本 → 静默覆盖安装 → 自动重启的完整流程保持不变。",
-  "publishedAt": "2026-12-21T05:15:23.582Z",
-  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.71.2/Fairy-Music-Setup-5.71.2-x64.exe",
-  "installerSha256": "e1598c6a43ec50b8488e28b4bcfd295f590e343bbcdb342d5db8bf191a01e4f1",
-  "installerSize": 143346376
+  "version": "5.72.0",
+  "notes": "v5.72.0：修复打开软件时先闪一下深色界面的问题。\r\n\r\n- 主窗口启动底色改为跟随上次保存的主题，不再固定使用深色底。\r\n- 新增首帧主题引导：样式表解析前就同步应用上次的明暗、主题风格、主题色与扁平风皮肤，第一帧就是正确画面。\r\n- 首屏界面完整渲染后再显示窗口，不再先露出空白或旧主题画面；主题切换时同步更新窗口底色，缩放窗口也不会露出旧底色。",
+  "publishedAt": "2026-12-21T05:32:24.957Z",
+  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.72.0/Fairy-Music-Setup-5.72.0-x64.exe",
+  "installerSha256": "0ce8a2f24e855885c1425fcb00cf6125c3c489ddc054057229c2d242470d1fa8",
+  "installerSize": 143352261
 }
