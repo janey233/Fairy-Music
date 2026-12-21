@@ -33,6 +33,12 @@ contextBridge.exposeInMainWorld('sona', {
   // v5.36：平台歌曲评论
   getComments: (platform, song, opts) => invoke('song:comments', { platform, song, ...(opts || {}) }),
   resolveStream: (song) => invoke('stream:resolve', song),
+  // v5.73：MV / B 站视频检索与解析
+  media: {
+    mvSearch: (opts) => invoke('media:mvSearch', opts || {}),
+    mvResolve: (item, opts) => invoke('media:mvResolve', item || {}, opts || {}),
+    mvForSong: (song, opts) => invoke('media:mvForSong', song || {}, opts || {}),
+  },
   getLyric: (song) => invoke('lyric', song),
   saveCover: (payload) => invoke('cover:save', payload),
   // v5.69：一起听临时 TURN 中继凭据

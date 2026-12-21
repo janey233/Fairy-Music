@@ -24,6 +24,7 @@ const { LocalLibrary } = require('./local-library');
 const lyricMatch = require('./lyric-match');
 const powerampSkin = require('./poweramp-skin');
 const { suggest } = require('./suggest');
+const mediaVideo = require('./media-video');
 const { ResourceGovernor } = require('./resource-governor');
 
 app.setAppUserModelId('com.sona.music');
@@ -2337,6 +2338,52 @@ function registerIpc() {
         topTier: r.topTier || '',
         available: Array.isArray(r.available) ? r.available : null,
       },
+    });
+  });
+
+  // ---------- v5.73：MV / B 站视频 ----------
+  h('media:mvSearch', async (_e, opts = {}) => {
+    const r = await mediaVideo.searchMV({
+      keyword: opts.keyword,
+      platforms: Array.isArray(opts.platforms) ? opts.platforms : undefined,
+      limit: opts.limit,
+    });
+    return ok({ items: r.items || [], errors: r.errors || [] });
+  });
+  h('media:mvResolve', async (_e, item = {}, opts = {}) => {
+    if (!item || !item.platform || !item.id) throw new Error('无效的视频信息');
+    let cookie = '';
+    try { cookie = accounts ? accounts.getCookie(item.platform) : ''; } catch { cookie = ''; }
+    const r = await mediaVideo.resolveMV(item, { prefer: opts.prefer || 'high', cookie });
+    const url = streamServer.registerStream({ url: r.url, headers: r.headers || {} });
+    return ok({
+      stream: {
+        url,
+        platform: item.platform,
+        id: item.id,
+        quality: r.quality || '',
+        title: r.title || item.title || '',
+        artist: r.artist || item.artist || '',
+        cover: r.cover || item.cover || '',
+        duration: r.duration || item.duration || 0,
+      },
+    });
+  });
+  h('media:mvForSong', async (_e, song = {}, opts = {}) => {
+    if (!song || !song.title) return ok({ found: false });
+    let cookie = '';
+    const tryCookie = (p) => { try { return accounts && p ? accounts.getCookie(p) || '' : ''; } catch { return ''; } };
+    cookie = tryCookie(song.platform) || tryCookie('bilibili');
+    const prefer = opts.prefer === 'high' ? 'high' : 'normal';
+    const r = await mediaVideo.findSongMV(song, { prefer, cookie });
+    if (!r) return ok({ found: false });
+    // 如果歌曲本身来自 B 站，直接用它自己的登录 Cookie
+    if (!cookie && r.item.platform === 'bilibili') cookie = tryCookie('bilibili');
+    const url = streamServer.registerStream({ url: r.resolved.url, headers: r.resolved.headers || {} });
+    return ok({
+      found: true,
+      item: { ...r.item, title: r.resolved.title || r.item.title, artist: r.resolved.artist || r.item.artist },
+      stream: { url, quality: r.resolved.quality || '' },
     });
   });
 

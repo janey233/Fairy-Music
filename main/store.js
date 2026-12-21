@@ -279,6 +279,12 @@ const DEFAULTS = {
     // v5.59：歌曲界面封面形状（square / circle / vinyl / bg）与收起布局
     coverShape: 'square',
     npFocusLayout: 'classic',
+    // v5.73：歌词频谱（内置）开关 / 形态 / 透明度 / 高度 / 收起界面显示
+    lyricsSpec: true,
+    lyricsSpecMode: 'bottom',
+    lyricsSpecOpacity: 0.92,
+    lyricsSpecHeight: 1,
+    lyricsSpecFocus: true,
     // v5.59：超级性能模式（低 CPU / 低内存，重启后关闭硬件加速）
     superPerf: false,
     // v5.61：智能资源调度（按 CPU / 内存实时收紧并发与线程预算，偏高时自动释放缓存）
@@ -451,7 +457,16 @@ function normalizeSettings(raw, base) {
     out.widgetOpacity = Number.isFinite(op) ? Math.max(0.55, Math.min(1, op)) : 1;
     const b = out.widgetBounds;
     out.widgetBounds = b && Number.isFinite(b.x) && Number.isFinite(b.y) ? { x: Math.round(b.x), y: Math.round(b.y) } : null;
-    if (!['square', 'circle', 'vinyl', 'bg'].includes(out.coverShape)) out.coverShape = 'square';
+    if (!['square', 'circle', 'vinyl', 'bg', 'mv'].includes(out.coverShape)) out.coverShape = 'square';
+    if (!['bottom', 'cover', 'bar'].includes(out.lyricsSpecMode)) out.lyricsSpecMode = 'bottom';
+    if (typeof out.lyricsSpec !== 'boolean') out.lyricsSpec = out.lyricsSpec !== false;
+    if (typeof out.lyricsSpecFocus !== 'boolean') out.lyricsSpecFocus = out.lyricsSpecFocus !== false;
+    {
+      const op = Number(out.lyricsSpecOpacity);
+      out.lyricsSpecOpacity = Number.isFinite(op) ? Math.max(0.15, Math.min(1, op)) : 0.92;
+      const ht = Number(out.lyricsSpecHeight);
+      out.lyricsSpecHeight = Number.isFinite(ht) ? Math.max(0.5, Math.min(1.8, ht)) : 1;
+    }
     if (!['classic', 'left', 'axis', 'corner', 'side'].includes(out.npFocusLayout)) out.npFocusLayout = 'classic';
     if (typeof out.superPerf !== 'boolean') out.superPerf = out.superPerf === true;
     if (typeof out.smartResource !== 'boolean') out.smartResource = out.smartResource !== false;

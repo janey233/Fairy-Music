@@ -93,6 +93,11 @@ class StreamServer {
   /** 注册远程音频流，返回给 <audio> 使用的本地地址 */
   registerStream({ url, headers }) {
     const token = crypto.randomBytes(12).toString('hex');
+    // v5.73：限制代理表体积，避免长时间播放 MV / 切歌后已失效的签名地址常驻内存
+    if (this.streams.size >= 500) {
+      const first = this.streams.keys().next().value;
+      this.streams.delete(first);
+    }
     this.streams.set(token, { url, headers: headers || {} });
     return `${this.base}/s/${token}`;
   }

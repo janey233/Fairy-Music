@@ -35,6 +35,7 @@
   <link rel="stylesheet" href="v564.css">
   <link rel="stylesheet" href="v565.css">
   <link rel="stylesheet" href="v566.css">
+  <link rel="stylesheet" href="v573.css">
 <link rel="stylesheet" href="v570.css">
 <link rel="stylesheet" href="v571.css">
 </head>
@@ -610,6 +611,28 @@
                     <button type="button" data-cover-shape="circle">圆形</button>
                     <button type="button" data-cover-shape="vinyl">唱片</button>
                     <button type="button" data-cover-shape="bg">全屏封面</button>
+                    <button type="button" data-cover-shape="mv" title="播放歌曲时在封面内静音循环歌曲 MV，没有 MV 时显示缓慢呼吸的动态封面">动态 MV</button>
+                  </div>
+                </div>
+                <!-- v5.73：歌词频谱转为内置功能，设置移到外观分组 -->
+                <div class="set-group set-group-spec" id="setLyricsSpecGroup">
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">歌词频谱 <span class="set-state" id="setLyricsSpecState">开启</span></div>
+                      <div class="set-desc">播放歌曲时随声音律动的频谱，无背景无边框，可调形态、透明度与高度。</div>
+                    </div>
+                    <button class="switch" id="setLyricsSpec" role="switch" aria-checked="true" title="开启 / 关闭歌词频谱"><span class="switch-knob"></span></button>
+                  </div>
+                  <div class="spec-panel" id="lyricsSpecPanel">
+                    <div class="spec-modes" role="group" aria-label="频谱形态">
+                      <button class="spec-mode" type="button" data-spec-mode="bottom">底部沉浸</button>
+                      <button class="spec-mode" type="button" data-spec-mode="cover">封面内</button>
+                      <button class="spec-mode" type="button" data-spec-mode="bar">播放条</button>
+                    </div>
+                    <div class="spec-hint" id="specHint"></div>
+                    <label class="spec-switch-row"><span>收起界面频谱</span><span class="spec-switch"><input type="checkbox" id="setSpecFocus" aria-label="在收起后的歌词界面显示频谱"><i aria-hidden="true"></i></span></label>
+                    <label class="spec-row"><span>透明度</span><input class="spec-range" id="setSpecOpacity" type="range" min="15" max="100" step="5" aria-label="频谱透明度"><em id="setSpecOpacityVal">92%</em></label>
+                    <label class="spec-row"><span>高度</span><input class="spec-range" id="setSpecHeight" type="range" min="50" max="180" step="5" aria-label="频谱高度"><em id="setSpecHeightVal">100%</em></label>
                   </div>
                 </div>
                 <div class="set-group">
@@ -1115,7 +1138,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">更新内容</div>
-                      <div class="set-desc">v5.72.0：修复启动时先闪一下深色界面的问题，首帧即按上次保存的主题显示。</div>
+                      <div class="set-desc">v5.73.0：歌词频谱转为内置功能，新增「看 MV · 哔哩哔哩」插件与动态 MV 封面。</div>
                     </div>
                   </div>
                   <div class="set-row about-repo-row">
@@ -1234,6 +1257,9 @@
               <img id="npCover" alt="" draggable="false">
               <div class="np-art-rim" aria-hidden="true"></div>
             </span>
+            <video id="npMvVideo" class="np-mv-video" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"></video>
+            <span class="np-mv-shade" aria-hidden="true"></span>
+            <span class="np-mv-badge" id="npMvBadge" hidden><i aria-hidden="true"></i>MV</span>
             <span class="np-art-open" aria-hidden="true"></span>
           </button>
           <!-- v5.62：拟物唱臂（仅唱片封面显示；播放时落到黑胶上，暂停时回到右侧支架） -->
@@ -1630,6 +1656,7 @@
   <script src="js/glass.js"></script>
   <script src="js/flat-skins.js"></script>
   <script src="js/themes.js"></script>
+  <script src="js/spectrum.js"></script>
   <script src="js/app.js"></script>
   <script src="js/plugins.js"></script>
 </body>

@@ -205,7 +205,7 @@ class PluginManager {
   /** 首次启动 / 升级时把应用自带的示例 / 内置插件复制到用户插件目录 */
   syncBuiltin() {
     /* v5.58：桌面悬浮小组件、Poweramp 皮肤已正式并入应用，清理旧插件目录并迁移数据 */
-    const RETIRED = ['fairy-theme-flat', 'fairy-desktop-widget', 'fairy-theme-poweramp'];
+    const RETIRED = ['fairy-theme-flat', 'fairy-desktop-widget', 'fairy-theme-poweramp', 'fairy-lyrics-spectrum'];
     const s = this.store.get('settings') || {};
     const pluginData = this.store.get('pluginData') || {};
     let dirty = false;
@@ -257,6 +257,26 @@ class PluginManager {
       dirty = true;
     } else if (s.themeStyle === 'flat' && !s.flatSkin) {
       s.flatSkin = 'sand';
+      dirty = true;
+    }
+    // 2.6) v5.73：歌词频谱插件转正 —— 旧插件配置迁入正式设置（仅迁一次，随后旧插件目录与数据会被清理）
+    const oldSpec = pluginData['fairy-lyrics-spectrum'];
+    if (oldSpec && typeof oldSpec === 'object') {
+      const mode = String(oldSpec.mode || '');
+      if (['bottom', 'cover', 'bar'].includes(mode)) { s.lyricsSpecMode = mode; dirty = true; }
+      const op = Number(oldSpec.opacity);
+      if (Number.isFinite(op) && op >= 0.15 && op <= 1) { s.lyricsSpecOpacity = op; dirty = true; }
+      const ht = Number(oldSpec.height);
+      if (Number.isFinite(ht) && ht >= 0.5 && ht <= 1.8) { s.lyricsSpecHeight = ht; dirty = true; }
+      if (typeof oldSpec.focus === 'boolean') { s.lyricsSpecFocus = oldSpec.focus; dirty = true; }
+      s.lyricsSpec = true;
+    }
+    // 2.7) v5.73：新内置「看 MV · 哔哩哔哩」插件首次升级自动开启一次，之后尊重用户在设置里的开关
+    if (s.mvPluginIntro !== true && this.builtinDir && fs.existsSync(path.join(this.builtinDir, 'fairy-mv-video', 'plugin.json'))) {
+      const em = { ...(s.pluginsEnabled && typeof s.pluginsEnabled === 'object' ? s.pluginsEnabled : {}) };
+      if (!Object.prototype.hasOwnProperty.call(em, 'fairy-mv-video')) em['fairy-mv-video'] = true;
+      s.pluginsEnabled = em;
+      s.mvPluginIntro = true;
       dirty = true;
     }
     for (const rid of RETIRED) {

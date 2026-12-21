@@ -248,6 +248,11 @@
       widgetStyle: 'card',
       coverShape: 'square',
       npFocusLayout: 'classic',
+      lyricsSpec: true,
+      lyricsSpecMode: 'bottom',
+      lyricsSpecOpacity: 0.92,
+      lyricsSpecHeight: 1,
+      lyricsSpecFocus: true,
       superPerf: false,
     },
     // v5.38：本地音乐（主进程 LocalLibrary 的镜像）
@@ -4140,6 +4145,10 @@
     syncQueueCurrentMarker();
     if (state.route === 'home') syncHomeContinueLive();
     if (window.Visual) window.Visual.setPlaying(!!(state.isPlaying && !state.loading));
+    if (window.FairySpectrum) {
+      try { window.FairySpectrum.setPlaying(!!(state.isPlaying && !state.loading)); } catch { /* ignore */ }
+    }
+    syncNpMvPlayback();
     // v5.37：歌词逐字进度只在「歌词页打开 + 正在播放」时跑 rAF；暂停 / 切歌加载时立刻停下
     if (state.npOpen) {
       if (state.isPlaying && !state.loading) startLyricTick();
@@ -4687,6 +4696,7 @@
         else closeSongInfo();
       }
     }
+    syncNpMv();
     updatePlayUI();
     updateProgressUI();
     if (state.route === 'home') refreshHomeContinue();
@@ -5852,6 +5862,7 @@
     state.npOpen = true;
     // 背景虚化层与封面取色都在打开时才真正落地（切歌时不重绘整屏模糊层）
     setNpBackdrop(state.current, true);
+    syncNpMv();
     document.body.classList.add('np-open');
     npLastActivity = performance.now();
     scheduleNpChromeHide();
@@ -5904,6 +5915,7 @@
     if (restoreBtn) { restoreBtn.setAttribute('aria-hidden', 'true'); restoreBtn.tabIndex = -1; }
     el.setAttribute('aria-hidden', 'true');
     state.npOpen = false;
+    syncNpMv();
     stopNpChromeIdle();
     stopNpSideDockTimer();
     el.classList.remove('np-side-idle');
@@ -8593,6 +8605,7 @@
     renderGlassSetting();
     renderStartRouteSetting();
     renderCoverShapeSetting();
+    renderLyricsSpecSetting();
   }
   /* v5.71：一键更新面板 */
   const upState = { info: null, busy: false };
@@ -8888,10 +8901,142 @@
   }
 
   /* v5.59：封面形状（方形 / 圆形 / 唱片 / 全屏封面） */
-  const COVER_SHAPE_LABEL = { square: '方形', circle: '圆形', vinyl: '唱片', bg: '全屏封面' };
+  /* ------------------------------------------------------------------ v5.73 封面形状：新增「动态 MV」 */
+  const COVER_SHAPE_LABEL = { square: '方形', circle: '圆形', vinyl: '唱片', bg: '全屏封面', mv: '动态 MV' };
   function applyCoverShape() {
     const shape = COVER_SHAPE_LABEL[state.settings.coverShape] ? state.settings.coverShape : 'square';
-    document.documentElement.dataset.coverShape = shape;
+    // 动态 MV 沿用方形的版式与收起布局（data-cover-shape="square"），另用 data-cover-mode="mv" 开启 MV 封面层
+    document.documentElement.dataset.coverShape = shape === 'mv' ? 'square' : shape;
+    if (shape === 'mv') document.documentElement.dataset.coverMode = 'mv';
+    else document.documentElement.removeAttribute('data-cover-mode');
+    if (window.FairySpectrum) {
+      try { window.FairySpectrum.refresh(); } catch { /* ignore */ }
+    }
+    syncNpMv(true);
+  }
+
+  /* v5.73 动态 MV 封面：播放歌曲时在封面内静音循环歌曲 MV；没有 MV 时保留缓慢呼吸的动态封面 */
+  function songMvKey(s) {
+    if (!s) return '';
+    return [s.platform || '', s.id || s.bvid || s.uid || '', s.title || '', s.artist || '', Math.round(Number(s.duration) || 0)].join('|');
+  }
+  function setNpMvBadge(text) {
+    const badge = $('#npMvBadge');
+    if (!badge) return;
+    if (!text) { badge.hidden = true; return; }
+    if (badge.dataset.text !== text) {
+      badge.dataset.text = text;
+      badge.innerHTML = `<i aria-hidden="true"></i>${U.esc(text)}`;
+    }
+    badge.hidden = false;
+  }
+  function stopNpMv() {
+    const mv = state.npMv;
+    if (mv) { mv.token = (mv.token || 0) + 1; mv.key = ''; mv.ready = false; mv.item = null; }
+    const art = $('#npArt');
+    const video = $('#npMvVideo');
+    if (art) art.classList.remove('np-mv-ready', 'np-mv-fallback');
+    if (video) {
+      try { video.pause(); } catch { /* ignore */ }
+      if (video.getAttribute('src')) {
+        video.removeAttribute('src');
+        try { video.load(); } catch { /* ignore */ }
+      }
+    }
+    const badge = $('#npMvBadge');
+    if (badge) { badge.hidden = true; badge.dataset.text = ''; }
+  }
+  function syncNpMvPlayback() {
+    const video = $('#npMvVideo');
+    if (!video) return;
+    const mv = state.npMv;
+    const isMv = state.settings.coverShape === 'mv';
+    const canPlay = !!(isMv && mv && mv.ready && video.getAttribute('src') && state.npOpen && !document.hidden && state.isPlaying && !state.loading);
+    if (canPlay) {
+      try {
+        const pr = video.play();
+        if (pr && typeof pr.catch === 'function') pr.catch(() => {});
+      } catch { /* ignore */ }
+    } else {
+      try { video.pause(); } catch { /* ignore */ }
+    }
+  }
+  function syncNpMv(force) {
+    const video = $('#npMvVideo');
+    const art = $('#npArt');
+    if (!video || !art) return;
+    const s = state.current;
+    const isMv = state.settings.coverShape === 'mv';
+    if (!isMv || !s) { stopNpMv(); return; }
+    if (!state.npOpen) { try { video.pause(); } catch { /* ignore */ } return; }
+    if (!state.npMv) state.npMv = { key: '', token: 0, ready: false, item: null };
+    const mv = state.npMv;
+    const key = songMvKey(s);
+    if (!force && mv.key === key && (mv.loading || mv.ready || mv.missed)) {
+      syncNpMvPlayback();
+      return;
+    }
+    mv.key = key;
+    mv.token = (mv.token || 0) + 1;
+    mv.ready = false;
+    mv.loading = false;
+    mv.missed = false;
+    mv.item = null;
+    const token = mv.token;
+    // 先把旧 MV 淡出，回到呼吸动态封面兜底
+    art.classList.remove('np-mv-ready');
+    art.classList.add('np-mv-fallback');
+    try { video.pause(); } catch { /* ignore */ }
+    if (video.getAttribute('src')) {
+      video.removeAttribute('src');
+      try { video.load(); } catch { /* ignore */ }
+    }
+    setNpMvBadge('动态');
+    const media = window.sona && window.sona.media;
+    if (!media || typeof media.mvForSong !== 'function') return;
+    mv.loading = true;
+    const payload = { title: s.title || '', artist: s.artist || '', duration: Number(s.duration) || 0, platform: s.platform || '', id: s.id || s.bvid || '', cover: s.cover || '', album: s.album || '' };
+    media.mvForSong(payload, { prefer: 'normal' }).then((r) => {
+      if (mv.token !== token) return;
+      mv.loading = false;
+      if (!r || !r.ok || !r.found || !r.stream || !r.stream.url) {
+        mv.missed = true;
+        setNpMvBadge('动态');
+        return;
+      }
+      mv.item = r.item || null;
+      video.muted = true;
+      video.loop = true;
+      video.playsInline = true;
+      video.preload = 'auto';
+      video.setAttribute('muted', '');
+      const onReady = () => {
+        if (mv.token !== token) return;
+        mv.ready = true;
+        art.classList.add('np-mv-ready');
+        art.classList.remove('np-mv-fallback');
+        setNpMvBadge('MV');
+        syncNpMvPlayback();
+      };
+      video.addEventListener('loadeddata', onReady, { once: true });
+      video.addEventListener('canplay', onReady, { once: true });
+      video.addEventListener('error', () => {
+        if (mv.token !== token) return;
+        mv.ready = false;
+        mv.missed = true;
+        art.classList.remove('np-mv-ready');
+        art.classList.add('np-mv-fallback');
+        setNpMvBadge('动态');
+      }, { once: true });
+      video.src = r.stream.url;
+      try { video.load(); } catch { /* ignore */ }
+      syncNpMvPlayback();
+    }).catch(() => {
+      if (mv.token !== token) return;
+      mv.loading = false;
+      mv.missed = true;
+      setNpMvBadge('动态');
+    });
   }
   function renderCoverShapeSetting() {
     const shape = COVER_SHAPE_LABEL[state.settings.coverShape] ? state.settings.coverShape : 'square';
@@ -8902,6 +9047,7 @@
       b.classList.toggle('is-active', on);
       b.setAttribute('aria-checked', String(on));
     });
+    if (typeof renderLyricsSpecSetting === 'function') renderLyricsSpecSetting();
   }
   function setCoverShape(shape) {
     if (!COVER_SHAPE_LABEL[shape]) return;
@@ -8909,6 +9055,71 @@
     applyCoverShape();
     renderCoverShapeSetting();
     persistSettings({ coverShape: shape }).catch(() => {});
+  }
+
+  /* v5.73：歌词频谱（内置）设置面板 */
+  function lyricsSpecCoverAllowed() {
+    const shape = COVER_SHAPE_LABEL[state.settings.coverShape] ? state.settings.coverShape : 'square';
+    return !(shape === 'vinyl' || shape === 'bg' || shape === 'mv');
+  }
+  function renderLyricsSpecSetting() {
+    const group = $('#setLyricsSpecGroup');
+    if (!group) return;
+    const enabled = state.settings.lyricsSpec !== false;
+    const mode = ['cover', 'bar'].includes(state.settings.lyricsSpecMode) ? state.settings.lyricsSpecMode : 'bottom';
+    const focus = state.settings.lyricsSpecFocus !== false;
+    const opRaw = Number(state.settings.lyricsSpecOpacity);
+    const htRaw = Number(state.settings.lyricsSpecHeight);
+    const op = Math.round(Math.max(0.15, Math.min(1, Number.isFinite(opRaw) ? opRaw : 0.92)) * 100);
+    const ht = Math.round(Math.max(0.5, Math.min(1.8, Number.isFinite(htRaw) ? htRaw : 1)) * 100);
+    const sw = $('#setLyricsSpec');
+    if (sw) {
+      sw.classList.toggle('is-on', enabled);
+      sw.setAttribute('aria-checked', String(enabled));
+    }
+    const st = $('#setLyricsSpecState');
+    if (st) st.textContent = enabled ? '开启' : '关闭';
+    group.classList.toggle('is-off', !enabled);
+    const allowCover = lyricsSpecCoverAllowed();
+    $$('.spec-mode', group).forEach((btn) => {
+      const m = btn.dataset.specMode;
+      const on = m === mode;
+      btn.classList.toggle('is-on', on);
+      btn.setAttribute('aria-pressed', String(on));
+      const dis = m === 'cover' && !allowCover;
+      btn.disabled = dis;
+      btn.title = dis ? '当前封面形状不支持封面内频谱' : '';
+    });
+    const focusChk = $('#setSpecFocus');
+    if (focusChk) focusChk.checked = focus;
+    const opRange = $('#setSpecOpacity');
+    const opVal = $('#setSpecOpacityVal');
+    if (opRange) opRange.value = String(op);
+    if (opVal) opVal.textContent = `${op}%`;
+    const htRange = $('#setSpecHeight');
+    const htVal = $('#setSpecHeightVal');
+    if (htRange) htRange.value = String(ht);
+    if (htVal) htVal.textContent = `${ht}%`;
+    const hint = $('#specHint');
+    if (hint) {
+      let base;
+      if (!allowCover && mode === 'cover') base = '当前封面不支持封面内频谱，已临时显示在窗口底部。';
+      else if (!allowCover) base = '当前封面不支持封面内频谱（唱片 / 全屏封面 / 动态 MV），切换为方形或圆形后可用。';
+      else if (mode === 'cover') base = '频谱叠在封面底部，唱片 / 全屏封面 / 动态 MV 不可用。';
+      else if (mode === 'bar') base = '频谱吸附在播放页歌曲进度条上方。';
+      else base = '频谱铺满播放页窗口底部，无背景无边框。';
+      hint.textContent = base + (focus
+        ? ' 收起界面时排在封面下方或窗口底部安全区，不遮挡歌词。'
+        : ' 收起界面时隐藏频谱。');
+    }
+  }
+  function patchLyricsSpec(patch) {
+    Object.assign(state.settings, patch);
+    renderLyricsSpecSetting();
+    if (window.FairySpectrum) {
+      try { window.FairySpectrum.refresh(); } catch { /* ignore */ }
+    }
+    persistSettings(patch).catch(() => {});
   }
 
   /* v5.59：歌曲界面收起布局（classic / left / axis / corner / stage） */
@@ -16632,6 +16843,41 @@
         if (b) applyNpFocusLayout(b.dataset.focusLayout);
       });
     }
+    // v5.73：歌词频谱设置（内置）
+    {
+      const grp = $('#setLyricsSpecGroup');
+      const sw = $('#setLyricsSpec');
+      if (sw) sw.addEventListener('click', () => patchLyricsSpec({ lyricsSpec: state.settings.lyricsSpec === false }));
+      const focusChk = $('#setSpecFocus');
+      if (focusChk) focusChk.addEventListener('change', () => patchLyricsSpec({ lyricsSpecFocus: !!focusChk.checked }));
+      if (grp) grp.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-spec-mode]');
+        if (!b || b.disabled) return;
+        patchLyricsSpec({ lyricsSpecMode: b.dataset.specMode });
+      });
+      const opRange = $('#setSpecOpacity');
+      if (opRange) {
+        opRange.addEventListener('input', () => {
+          const v = Math.round(Math.max(15, Math.min(100, Number(opRange.value) || 92))) / 100;
+          state.settings.lyricsSpecOpacity = v;
+          const val = $('#setSpecOpacityVal');
+          if (val) val.textContent = `${Math.round(v * 100)}%`;
+          if (window.FairySpectrum) { try { window.FairySpectrum.refresh(); } catch { /* ignore */ } }
+        });
+        opRange.addEventListener('change', () => persistSettings({ lyricsSpecOpacity: state.settings.lyricsSpecOpacity }).catch(() => {}));
+      }
+      const htRange = $('#setSpecHeight');
+      if (htRange) {
+        htRange.addEventListener('input', () => {
+          const v = Math.round(Math.max(50, Math.min(180, Number(htRange.value) || 100))) / 100;
+          state.settings.lyricsSpecHeight = v;
+          const val = $('#setSpecHeightVal');
+          if (val) val.textContent = `${Math.round(v * 100)}%`;
+          if (window.FairySpectrum) { try { window.FairySpectrum.refresh(); } catch { /* ignore */ } }
+        });
+        htRange.addEventListener('change', () => persistSettings({ lyricsSpecHeight: state.settings.lyricsSpecHeight }).catch(() => {}));
+      }
+    }
     $('#setBgPlatforms').addEventListener('click', (e) => {
       const b = e.target.closest('[data-bgpf]');
       if (!b) return;
@@ -18305,6 +18551,13 @@
     syncBrandUser();
     applyGlassLevel();
     renderAppearanceSettings();
+    if (window.FairySpectrum) {
+      try {
+        window.FairySpectrum.init(() => ({ playing: !!(state.isPlaying && !state.loading), settings: state.settings }));
+      } catch { /* ignore */ }
+    }
+    window.addEventListener('fairy-visibility', syncNpMvPlayback);
+    document.addEventListener('visibilitychange', syncNpMvPlayback);
     applyLyricSettings();
     renderLyricSettings(); // 启动时把滑块 / 步进按钮 / 沉浸工具条同步到已保存的字号与歌词开关
     // 首次同步桌面歌词悬浮窗（上次退出时开着的话，主进程已重新创建窗口并等待推送）
