@@ -1964,13 +1964,21 @@ function openPlatformWebLogin(platform) {
   return { started: true };
 }
 
-/* v5.69：一起听跨网络中继 —— 向 Cloudflare 获取临时 TURN 凭据，主进程统一缓存与刷新 */
+/* v5.69：一起听跨网络中继 —— 向 Cloudflare 获取临时 TURN 凭据，主进程统一缓存与刷新
+   v5.75：补齐 Cloudflare 官方备用端口（80/tcp、443/udp、443/tcp+tls）。
+   很多公司网 / 校园网 / 移动网络会封 3478 与 5349，只给 80/443，缺失这些地址时跨网必失败。 */
+const CF_TURN_EXTRA_URLS = [
+  'turn:turn.cloudflare.com:443?transport=udp',
+  'turn:turn.cloudflare.com:80?transport=tcp',
+  'turns:turn.cloudflare.com:443?transport=tcp',
+];
 let turnCredsCache = { at: 0, data: null, inflight: null };
 function fetchTurnCredsFromCloudflare() {
   return new Promise((resolve, reject) => {
     const https = require('node:https');
     const req = https.request('https://speed.cloudflare.com/turn-creds', {
       method: 'GET',
+      family: 4,
       headers: {
         'Origin': 'https://speed.cloudflare.com',
         'Referer': 'https://speed.cloudflare.com/',
@@ -1985,7 +1993,9 @@ function fetchTurnCredsFromCloudflare() {
         try {
           if (res.statusCode !== 200) throw new Error(`HTTP ${res.statusCode}`);
           const data = JSON.parse(body || '{}');
-          const urls = Array.isArray(data.urls) ? data.urls.filter((u) => /^(turn|turns|stun):/i.test(String(u || ''))) : (data.urls ? [data.urls] : []);
+          const raw = Array.isArray(data.urls) ? data.urls : (data.urls ? [data.urls] : []);
+          const turnOnly = raw.map((u) => String(u || '').trim()).filter((u) => /^(turn|turns):/i.test(u));
+          const urls = Array.from(new Set(turnOnly.concat(CF_TURN_EXTRA_URLS)));
           if (!urls.length || !data.username || !data.credential) throw new Error('TURN 凭据格式异常');
           resolve({
             at: Date.now(),
@@ -2001,7 +2011,9 @@ function fetchTurnCredsFromCloudflare() {
 }
 function getTurnCreds(force = false) {
   const TTL = 45 * 60 * 1000;
-  if (!force && turnCredsCache.data && Date.now() - turnCredsCache.at < TTL) return Promise.resolve(turnCredsCache.data);
+  const SOFT = 20 * 60 * 1000; // 凭据 20 分钟内视为新鲜，即使强制刷新也直接复用，避免临界时刻卡在网络上
+  const age = turnCredsCache.data ? Date.now() - turnCredsCache.at : Infinity;
+  if (turnCredsCache.data && age < TTL && (!force || age < SOFT)) return Promise.resolve(turnCredsCache.data);
   if (turnCredsCache.inflight) return turnCredsCache.inflight;
   turnCredsCache.inflight = fetchTurnCredsFromCloudflare()
     .then((data) => {
@@ -2010,6 +2022,8 @@ function getTurnCreds(force = false) {
     })
     .catch((err) => {
       turnCredsCache.inflight = null;
+      // 刷新失败时退回旧凭据，避免一次网络抖动让一起听彻底失去中继
+      if (turnCredsCache.data) return turnCredsCache.data;
       throw err;
     });
   return turnCredsCache.inflight;

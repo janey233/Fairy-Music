@@ -2,7 +2,7 @@
 <html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:*; media-src 'self' blob: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-eval'; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* wss://0.peerjs.com https://0.peerjs.com">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:*; media-src 'self' blob: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-eval'; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* wss://0.peerjs.com https://0.peerjs.com wss://broker.emqx.io:8084 wss://broker.hivemq.com:8884 wss://mqtt.eclipseprojects.io">
   <title>Fairy Music</title>
   <!-- v5.72：首帧主题引导。必须在任何样式表之前同步执行，避免启动时先闪出默认深色界面 -->
   <script src="theme-boot.js"></script>
@@ -39,6 +39,7 @@
   <link rel="stylesheet" href="v574.css">
 <link rel="stylesheet" href="v570.css">
 <link rel="stylesheet" href="v571.css">
+<link rel="stylesheet" href="v575.css">
 </head>
 <body>
   <!-- 手绘笔触滤镜：给图标加一点铅笔抖动的边缘 -->
@@ -605,7 +606,7 @@
                     <button type="button" data-cover-shape="circle">圆形</button>
                     <button type="button" data-cover-shape="vinyl">唱片</button>
                     <button type="button" data-cover-shape="bg">全屏封面</button>
-                    <button type="button" data-cover-shape="mv" title="播放歌曲时在封面内静音循环歌曲 MV，没有 MV 时显示缓慢呼吸的动态封面">动态 MV</button>
+                    <button type="button" data-cover-shape="mv" title="播放歌曲时在封面内静音循环歌曲 MV，没有 MV 时显示缓慢呼吸的动态封面">动态MV</button>
                   </div>
                 </div>
                 <!-- v5.73：歌词频谱转为内置功能，设置移到外观分组 -->
@@ -1599,6 +1600,7 @@
 
   <script src="js/vendor/qrcode.js"></script>
   <script src="js/vendor/peerjs.min.js"></script>
+  <script src="js/tg-signal.js"></script>
   <script src="js/icons.js"></script>
   <script src="js/util.js"></script>
   <script src="js/engine.js"></script>

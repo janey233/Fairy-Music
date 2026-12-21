@@ -2567,9 +2567,28 @@
     }
   }
 
+  function cancelSearchSkeletonTimer() {
+    if (state._searchSkelTimer) { clearTimeout(state._searchSkelTimer); state._searchSkelTimer = 0; }
+  }
+
   async function runSearch(keyword) {
     const kw = String(keyword == null ? '' : keyword).trim();
+    const scope = state.scope;
+    const key = `${scope}|${kw}`;
+    // v5.75：同一关键词正在搜索或已有结果时直接复用，不再清空结果、重铺骨架或重复请求（消除点歌名/重复回车时的整页闪烁）
+    if (kw && state.resultsKey === key && (state.searching || state.searchStreaming)) {
+      state.keyword = kw;
+      renderSearchBody();
+      return;
+    }
+    if (kw && state.resultsKey === key && state.results !== null && !state.searchError) {
+      state.keyword = kw;
+      state.lastQuery = kw;
+      renderSearchBody();
+      return;
+    }
     state.keyword = kw;
+    cancelSearchSkeletonTimer();
     const seq = ++state.searchSeq;
     state.searchStreaming = false;
     state.searchPending = 0;
@@ -2583,8 +2602,6 @@
       renderSearchBody();
       return;
     }
-    const scope = state.scope;
-    const key = `${scope}|${kw}`;
     state.lastQuery = kw;
     state.resultsKey = key;
     if (state.cache.has(key)) {
@@ -2712,10 +2729,65 @@
     }, 220);
   }
 
+  /* v5.75：搜索结果增量更新 —— 按卡片 key 比对，只插入/替换有变化的平台区块；已显示的歌曲行、封面不动，避免流式到达时整页闪动 */
+  function seedSearchPatchSigs(root) {
+    for (const child of root.children) {
+      if (!child.dataset) continue;
+      if (child.dataset.patchZone === '1') { seedSearchPatchSigs(child); continue; }
+      if (child.dataset.pk && !child.__pkSig) child.__pkSig = child.outerHTML;
+    }
+  }
+  function reconcileSearchChildren(container, freshChildren) {
+    let changed = false;
+    const existing = new Map();
+    for (const child of container.children) {
+      const pk = child.dataset && child.dataset.pk;
+      if (pk) existing.set(pk, child);
+    }
+    const desired = [];
+    const keep = new Set();
+    for (const fresh of freshChildren) {
+      const pk = fresh.dataset ? fresh.dataset.pk : '';
+      const old = pk ? existing.get(pk) : null;
+      const isZone = fresh.dataset && fresh.dataset.patchZone === '1';
+      if (old && isZone && old.dataset.patchZone === '1') {
+        if (old.className !== fresh.className) { old.className = fresh.className; changed = true; }
+        if (reconcileSearchChildren(old, [...fresh.children])) changed = true;
+        desired.push(old);
+        keep.add(old);
+        continue;
+      }
+      const sig = fresh.outerHTML;
+      if (old && old.__pkSig === sig) { desired.push(old); keep.add(old); continue; }
+      fresh.__pkSig = sig;
+      desired.push(fresh);
+      changed = true;
+    }
+    for (const child of [...container.children]) {
+      if (!keep.has(child)) { child.remove(); changed = true; }
+    }
+    desired.forEach((node, i) => {
+      const cur = container.children[i];
+      if (cur !== node) { container.insertBefore(node, cur || null); changed = true; }
+    });
+    return changed;
+  }
+  function applySearchBodyHTML(html, stateName = 'results') {
+    const body = $('#searchBody');
+    if (!body) return false;
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    const changed = reconcileSearchChildren(body, [...tpl.content.children]);
+    seedSearchPatchSigs(body);
+    body.dataset.searchState = html ? stateName : 'blank';
+    return changed;
+  }
+
   function renderSearchBody() {
     const body = $('#searchBody');
     const kw = state.keyword.trim();
     if (!kw) {
+      body.dataset.searchState = 'idle';
       body.innerHTML = idleHTML();
       // v5.33：搜索空闲态展示「我可能喜欢的歌曲和歌手」
       const ml = $('#maybeLikeBox');
@@ -2727,47 +2799,67 @@
     }
     // 歌单 / 歌手 / 专辑单独页：只依赖对应分类结果，不被歌曲搜索阻塞
     if (state.searchType === 'playlist' || state.searchType === 'artist' || state.searchType === 'album') {
-      body.innerHTML = extSectionsHTML(state.searchType, { combined: false });
-      refreshAllRowStates();
+      cancelSearchSkeletonTimer();
+      const changed = applySearchBodyHTML(extSectionsHTML(state.searchType, { combined: false }));
+      if (changed) refreshAllRowStates();
       return;
     }
     if (state.searching) {
-      body.innerHTML = skeletonHTML(state.searchingScope || state.scope);
+      if (body.dataset.searchState === 'skeleton') return;
+      // v5.75：骨架延迟 150ms 再出现 —— 首个平台通常 100ms 内返回，点击歌名/回车时旧结果直接换新结果，不再闪一次骨架
+      const skelSeq = state.searchSeq;
+      const skelScope = state.searchingScope || state.scope;
+      const skelType = state.searchType;
+      if (!state._searchSkelTimer) {
+        state._searchSkelTimer = setTimeout(() => {
+          state._searchSkelTimer = 0;
+          if (state.searchSeq !== skelSeq || state.searchType !== skelType || !state.searching || state.results !== null || state.route !== 'search') return;
+          const b = $('#searchBody');
+          if (!b) return;
+          b.innerHTML = skeletonHTML(skelScope);
+          b.dataset.searchState = 'skeleton';
+        }, 150);
+      }
       return;
     }
+    cancelSearchSkeletonTimer();
     if (state.searchError) {
-      body.innerHTML = errorStateHTML(state.searchError);
+      applySearchBodyHTML(errorStateHTML(state.searchError), 'error');
       return;
     }
     if (state.results === null) {
-      body.innerHTML = '';
+      if (body.dataset.searchState !== 'blank' || body.children.length) {
+        body.innerHTML = '';
+        body.dataset.searchState = 'blank';
+      }
       return;
     }
     const extAny = state.searchType === 'all' && (
       extHasAny('playlist') || extHasAny('album') || extHasAny('artist') ||
       extIsLoading('playlist') || extIsLoading('album') || extIsLoading('artist')
     );
+    let html = '';
     if (state.scope === 'all') {
-      let html = aggregateHTML(state.results, { allowEmpty: extAny, streaming: state.searchStreaming && state.searchPending > 0 });
+      html = aggregateHTML(state.results, { allowEmpty: extAny, streaming: state.searchStreaming && state.searchPending > 0 });
       if (state.searchType === 'all') {
         html += extSectionsHTML('artist', { combined: true });
         html += extSectionsHTML('album', { combined: true });
         html += extSectionsHTML('playlist', { combined: true });
       }
-      body.innerHTML = html;
-      wireLists(body);
     } else if (state.searchType === 'song') {
-      body.innerHTML = singleHTML(state.results || []);
-      wireLists(body);
+      html = singleHTML(state.results || []);
     } else {
-      let html = singleHTML(state.results || [], { allowEmpty: extAny });
+      html = singleHTML(state.results || [], { allowEmpty: extAny });
       html += extSectionsHTML('artist', { combined: true });
       html += extSectionsHTML('album', { combined: true });
       html += extSectionsHTML('playlist', { combined: true });
-      body.innerHTML = html;
-      wireLists(body);
     }
-    refreshAllRowStates();
+    const changed = applySearchBodyHTML(html);
+    if (changed) {
+      wireLists(body);
+      refreshAllRowStates();
+    }
+    if (!changed) return;
     // v5.66：搜索结果同样对齐平台喜欢状态，收藏过的平台喜欢歌显示绿心而不是黄心
     const sr = state.results;
     const songResults = Array.isArray(sr)
@@ -2915,7 +3007,7 @@
     const streaming = !!opts.streaming;
     const okCount = PLATFORM_ORDER.filter((id) => results[id] && results[id].ok).length;
     if (okCount === 0) {
-      if (streaming) return `<div class="res-streaming-tip"><span class="search-live-note">正在从各平台搜索…</span></div>`;
+      if (streaming) return `<div class="res-streaming-tip" data-pk="tip"><span class="search-live-note">正在从各平台搜索…</span></div>`;
       return errorStateHTML('各平台暂时都无法连接，请检查网络后重试');
     }
     if (opts.allowEmpty && !PLATFORM_ORDER.some((id) => results[id] && results[id].ok && (results[id].list || []).length)) return '';
@@ -2927,14 +3019,14 @@
       const meta = U.PLATFORMS[id];
       const count = r.ok ? r.list.length : 0;
       total += count;
-      html += `<section class="res-section" style="animation-delay:${streaming ? Math.min(idx * 30, 120) : idx * 55}ms">`;
+      html += `<section class="res-section" data-pk="song:${id}" style="animation-delay:${Math.min(idx * 55, 330)}ms">`;
       html += `<div class="res-head"><span class="res-dot" style="background:${meta.color}"></span><h2>${meta.name}</h2><span class="res-count">${r.ok ? count + ' 条' : ''}</span>${r.ok && count ? `<button class="res-more" data-act="scope-more" data-platform="${id}">查看全部${icon('chevron-right')}</button>` : ''}</div>`;
       if (!r.ok) html += `<div class="res-error">${icon('info')}<span>${U.esc(r.error || '该平台暂时无法连接')}</span></div>`;
       else if (!count) html += `<div class="res-error">${icon('info')}<span>这个平台没有找到相关结果</span></div>`;
       else html += `<div class="song-list" data-src="${id}">${r.list.map((s, i) => songRowHTML(s, i, { showPill: false, local: false })).join('')}</div>`;
       html += '</section>';
     });
-    if (streaming) html += `<div class="res-streaming-tip"><span class="search-live-note">正在搜索其余平台…</span></div>`;
+    if (streaming) html += `<div class="res-streaming-tip" data-pk="tip"><span class="search-live-note">正在搜索其余平台…</span></div>`;
     if (okCount > 0 && total === 0 && !streaming) {
       return emptyState('没有找到相关内容', state.searchType === 'all' ? '没有搜到相关歌曲、歌手、专辑或歌单，换个关键词试试。' : '换个关键词试试，或者切换到其他平台单独搜索。', 'search');
     }
@@ -2947,7 +3039,7 @@
       if (opts.allowEmpty) return '';
       return emptyState('没有找到相关歌曲', `在${meta.name}中没有搜到「${state.lastQuery}」，换个关键词或平台试试。`, 'search');
     }
-    return `<section class="res-section"><div class="res-head"><span class="res-dot" style="background:${meta.color}"></span><h2>${meta.name}</h2><span class="res-count">${list.length} 条结果</span></div><div class="song-list" data-src="${state.scope}">${list
+    return `<section class="res-section" data-pk="song:${state.scope}"><div class="res-head"><span class="res-dot" style="background:${meta.color}"></span><h2>${meta.name}</h2><span class="res-count">${list.length} 条结果</span></div><div class="song-list" data-src="${state.scope}">${list
       .map((s, i) => songRowHTML(s, i, { showPill: false, local: false }))
       .join('')}</div>${searchFootHTML(list.length)}</section>`;
   }
@@ -3032,15 +3124,15 @@
     const title = type === 'album' ? '专辑' : type === 'artist' ? '歌手' : '歌单';
     const st = extSlot(type);
     const scope = state.scope;
-    const wrap = (inner) => `<div class="ext-zone${combined ? '' : ' ext-page'}${type === 'artist' ? ' is-artist' : ''}" data-ext-type="${type}">${inner}</div>`;
+    const wrap = (inner) => `<div class="ext-zone${combined ? '' : ' ext-page'}${type === 'artist' ? ' is-artist' : ''}" data-pk="ext:${type}" data-patch-zone="1" data-ext-type="${type}">${inner}</div>`;
     if (!st || (st.loading && !(st.results && Object.keys(st.results).length))) {
       const cards = Array.from({ length: combined ? 4 : 6 }, () => `<div class="pl-card ext-card${type === 'artist' ? ' is-artist' : ''} is-skel"><div class="pl-card-cover skel"></div><div class="pl-card-name skel-line"></div><div class="pl-card-meta skel-line short"></div></div>`).join('');
-      return wrap(`<section class="res-section ext-section is-loading"><div class="res-head"><span class="res-dot"></span><h2>${title}</h2><span class="res-count">正在搜索${title}…</span></div><div class="pl-grid ext-grid${type === 'artist' ? ' is-artist' : ''}">${cards}</div></section>`);
+      return wrap(`<section class="res-section ext-section is-loading" data-pk="loading"><div class="res-head"><span class="res-dot"></span><h2>${title}</h2><span class="res-count">正在搜索${title}…</span></div><div class="pl-grid ext-grid${type === 'artist' ? ' is-artist' : ''}">${cards}</div></section>`);
     }
     const res = st.results || {};
     if (scope !== 'all') {
       const r = res[scope] || { ok: true, list: [], unsupported: false };
-      return wrap(`<section class="res-section ext-section">${extPlatformBlock(type, scope, r)}</section>`);
+      return wrap(`<section class="res-section ext-section" data-pk="p:${scope}">${extPlatformBlock(type, scope, r)}</section>`);
     }
     let secs = '';
     PLATFORM_ORDER.forEach((id, idx) => {
@@ -3049,12 +3141,12 @@
       const list = r.ok && Array.isArray(r.list) ? r.list.filter((x) => x && x.id) : [];
       // 聚合 / 综合页只展示有结果的平台，不支持或为空的平台不占版面
       if (!list.length) return;
-      secs += `<section class="res-section ext-section" style="animation-delay:${idx * 55}ms">${extPlatformBlock(type, id, { ...r, list })}</section>`;
+      secs += `<section class="res-section ext-section" data-pk="p:${id}" style="animation-delay:${idx * 55}ms">${extPlatformBlock(type, id, { ...r, list })}</section>`;
     });
     // v5.64：还有平台没返回时保留轻量占位，已到达的结果先展示
     if (st.loading) {
       const cards = Array.from({ length: combined ? 3 : 4 }, () => `<div class="pl-card ext-card${type === 'artist' ? ' is-artist' : ''} is-skel"><div class="pl-card-cover skel"></div><div class="pl-card-name skel-line"></div><div class="pl-card-meta skel-line short"></div></div>`).join('');
-      secs += `<section class="res-section ext-section is-loading"><div class="res-head"><h2>${title}</h2><span class="res-count search-live-note">正在搜索其余平台…</span></div><div class="pl-grid ext-grid${type === 'artist' ? ' is-artist' : ''}">${cards}</div></section>`;
+      secs += `<section class="res-section ext-section is-loading" data-pk="loading"><div class="res-head"><h2>${title}</h2><span class="res-count search-live-note">正在搜索其余平台…</span></div><div class="pl-grid ext-grid${type === 'artist' ? ' is-artist' : ''}">${cards}</div></section>`;
       return wrap(secs);
     }
     if (!secs) {
@@ -3074,10 +3166,21 @@
     return `<div class="res-foot" id="resFoot">${inner}</div>`;
   }
 
+  function refreshSingleSearchSig() {
+    if (!state.scope || state.scope === 'all') return;
+    const sec = document.querySelector('#searchBody > section[data-pk^="song:"]');
+    if (!sec) return;
+    const tpl = document.createElement('template');
+    tpl.innerHTML = singleHTML(state.results || [], { allowEmpty: state.searchType !== 'song' });
+    const fresh = tpl.content.firstElementChild;
+    if (fresh) sec.__pkSig = fresh.outerHTML;
+  }
+
   function syncSearchFoot() {
     const old = $('#resFoot');
     if (!old || state.scope === 'all' || !Array.isArray(state.results)) return;
     old.outerHTML = searchFootHTML(state.results.length);
+    refreshSingleSearchSig();
   }
 
   /* 继续翻页：各平台按自己的单页上限逐页向后取，直到返回空 */
@@ -3127,6 +3230,7 @@
         renderSearchBody();
       }
       if (resCount) resCount.textContent = `${state.results.length} 条结果`;
+      refreshSingleSearchSig();
     }
     syncSearchFoot();
   }
@@ -8902,7 +9006,7 @@
 
   /* v5.59：封面形状（方形 / 圆形 / 唱片 / 全屏封面） */
   /* ------------------------------------------------------------------ v5.73 封面形状：新增「动态 MV」 */
-  const COVER_SHAPE_LABEL = { square: '方形', circle: '圆形', vinyl: '唱片', bg: '全屏封面', mv: '动态 MV' };
+  const COVER_SHAPE_LABEL = { square: '方形', circle: '圆形', vinyl: '唱片', bg: '全屏封面', mv: '动态MV' };
   function applyCoverShape() {
     const shape = COVER_SHAPE_LABEL[state.settings.coverShape] ? state.settings.coverShape : 'square';
     // 动态 MV 沿用方形的版式与收起布局（data-cover-shape="square"），另用 data-cover-mode="mv" 开启 MV 封面层
@@ -14129,16 +14233,24 @@
     if (dlg) dlg.dataset.sig = '';
     renderTogetherModal();
     try {
-      if (T.role !== 'host' || !T.room || !T.peer) {
+      if (T.role !== 'host' || !T.room) {
         await togetherHostStart();
-        if (state.together.role !== 'host' || !state.together.room || !state.together.peer) {
+        if (state.together.role !== 'host' || !state.together.room) {
           const msg = state.together.status || '创建一起听房间失败，请稍后重试';
           toast(msg, 'err', null, 3000);
           return;
         }
       }
-      const ok = await waitPeerOpen(state.together.peer, 6500);
-      if (!ok) { toast('房间正在连接信令服务器，请稍后再点一次邀请', 'info', null, 3000); return; }
+      const peerReady = await waitPeerOpen(state.together.peer, 6500);
+      if (!peerReady) {
+        const roomCode = state.together.room || '';
+        if (state.together.mqttHostReady || state.together.mqttHostBus) {
+          toast(`当前网络无法使用在线邀请，请把房间码 ${roomCode} 直接告诉好友`, 'info', null, 4200);
+        } else {
+          toast('房间正在连接信令服务器，请稍后再点一次邀请', 'info', null, 3000);
+        }
+        return;
+      }
       const room = state.together.room;
       const res = await presenceProbe(friend, { t: 'invite', from: publicProfile(), room }, 9000);
       const online = !!(res && res.online);
@@ -14181,11 +14293,15 @@
   const ICE_STUN_SERVERS = [
     { urls: 'stun:stun.cloudflare.com:3478' },
     { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun.miwifi.com:3478' },
+    { urls: 'stun:stun.chat.bilibili.com:3478' },
   ];
   const iceTurnState = { servers: [], at: 0, inflight: null };
   async function ensureIceServers(force = false) {
     const TTL = 40 * 60 * 1000;
-    if (!force && iceTurnState.servers.length && Date.now() - iceTurnState.at < TTL) return true;
+    const SOFT = 20 * 60 * 1000; // 21 分钟内拿到的凭据直接复用（force 也不例外），避免加入房间前卡在凭据请求上
+    const age = iceTurnState.at ? Date.now() - iceTurnState.at : Infinity;
+    if (iceTurnState.servers.length && age < TTL && (!force || age < SOFT)) return true;
     if (iceTurnState.inflight) return iceTurnState.inflight;
     const host = api || window.sona;
     const fetcher = host && typeof host.getTurnCreds === 'function' ? host.getTurnCreds : null;
@@ -14202,7 +14318,7 @@
           return true;
         }
       } catch (e) { /* ignore */ }
-      if (force) { iceTurnState.servers = []; iceTurnState.at = 0; }
+      // 刷新失败时保留旧缓存（仍可能在有效期内），避免一次网络抖动就让后续连接失去中继
       return false;
     })();
     try { return await iceTurnState.inflight; } finally { iceTurnState.inflight = null; }
@@ -14310,6 +14426,281 @@
   function tgPauseGuestAudio() {
     try { if (state.together.audio) state.together.audio.pause(); } catch { /* ignore */ }
   }
+  /* ---------- v5.75：一起听备用信令（公共 MQTT 总线 + 原生 RTCPeerConnection） ---------- */
+  function tgConnShim(peerId) {
+    const handlers = { open: [], data: [], close: [], error: [] };
+    let dc = null, closeEmitted = false, opened = false;
+    const shim = {
+      peer: peerId || '', open: false, _closed: false,
+      on(ev, fn) {
+        if (!handlers[ev]) handlers[ev] = [];
+        handlers[ev].push(fn);
+        if (ev === 'open' && shim.open) setTimeout(() => { try { fn(); } catch { /* ignore */ } }, 0);
+        return shim;
+      },
+      emit(ev, ...args) {
+        for (const fn of (handlers[ev] || []).slice()) { try { fn(...args); } catch { /* ignore */ } }
+      },
+      send(obj) {
+        if (!shim.open || !dc || dc.readyState !== 'open') throw new Error('data channel closed');
+        dc.send(JSON.stringify(obj));
+      },
+      close() {
+        if (shim._closed) return;
+        shim._closed = true;
+        shim.open = false;
+        try { if (dc) dc.close(); } catch { /* ignore */ }
+      },
+      _bind(channel) {
+        dc = channel;
+        try { dc.binaryType = 'arraybuffer'; } catch { /* ignore */ }
+        const fireOpen = () => {
+          if (opened || shim._closed) return;
+          opened = true;
+          shim.open = true;
+          shim.emit('open');
+        };
+        dc.onopen = fireOpen;
+        dc.onmessage = (ev) => {
+          if (shim._closed) return;
+          let msg = null;
+          try { msg = JSON.parse(typeof ev.data === 'string' ? ev.data : new TextDecoder().decode(ev.data)); } catch { return; }
+          shim.emit('data', msg);
+        };
+        dc.onclose = () => {
+          if (closeEmitted) return;
+          closeEmitted = true;
+          shim.open = false;
+          shim.emit('close');
+        };
+        dc.onerror = (e) => { shim.emit('error', e); };
+        if (dc.readyState === 'open') setTimeout(fireOpen, 0);
+      },
+    };
+    return shim;
+  }
+  function tgHostActiveFor(T, code) {
+    return !!T && state.together === T && T.role === 'host' && T.room === code;
+  }
+  function tgHostMqttStop(T) {
+    if (!T) return;
+    clearTimeout(T.peerRetryTimer);
+    T.peerRetryTimer = 0;
+    const bus = T.mqttHostBus;
+    T.mqttHostBus = null;
+    T.mqttHostReady = false;
+    if (bus) { try { bus.close(); } catch { /* ignore */ } }
+    const pcs = T.mqttHostPcs;
+    T.mqttHostPcs = new Map();
+    if (pcs) {
+      for (const s of pcs.values()) {
+        s.closed = true;
+        clearTimeout(s.deadline);
+        try { if (s.conn) s.conn.close(); } catch { /* ignore */ }
+        try { s.pc.close(); } catch { /* ignore */ }
+      }
+    }
+  }
+  function tgHostMqttDrop(T, sig) {
+    const s = T && T.mqttHostPcs ? T.mqttHostPcs.get(sig) : null;
+    if (!s) return;
+    T.mqttHostPcs.delete(sig);
+    s.closed = true;
+    clearTimeout(s.deadline);
+    s.deadline = 0;
+    try { s.pc.onicecandidate = null; s.pc.ondatachannel = null; s.pc.onconnectionstatechange = null; s.pc.close(); } catch { /* ignore */ }
+    try { if (s.conn) s.conn.close(); } catch { /* ignore */ }
+    const peerId = 'mqtt-' + sig;
+    if (T.guests && T.guests.get(peerId)) tgRemoveGuest(peerId, { silent: false });
+  }
+  async function tgHostMqttOnMessage(T, code, bus, msg) {
+    if (!msg || msg.v !== 1 || msg.to !== 'h') return;
+    if (typeof msg.from !== 'string' || msg.from.indexOf('g:') !== 0) return;
+    const sig = msg.from.slice(2);
+    if (!/^[A-Z0-9]{6,14}$/.test(sig)) return;
+    const sendTo = (to, kind, extra) => {
+      try { bus.publish(Object.assign({ v: 1, room: code, from: 'h', to, kind }, extra || {})); } catch { /* ignore */ }
+    };
+    const resendSession = (sess, to) => {
+      if (!sess || sess.closed) return;
+      if (sess.answerSdp) sendTo(to, 'answer', { sdp: sess.answerSdp });
+      for (const c of sess.cands || []) sendTo(to, 'ice', { candidate: c });
+    };
+    if (msg.kind === 'bye') { tgHostMqttDrop(T, sig); return; }
+    if (msg.kind === 'ice') {
+      const s = T.mqttHostPcs.get(sig);
+      if (!s || s.closed || !msg.candidate) return;
+      if (!s.remoteSet) { if (s.pending.length < 80) s.pending.push(msg.candidate); return; }
+      try { await s.pc.addIceCandidate(msg.candidate); } catch { /* ignore */ }
+      return;
+    }
+    if (msg.kind !== 'offer' || typeof msg.sdp !== 'string' || !msg.sdp) return;
+    const old = T.mqttHostPcs.get(sig);
+    if (old && !old.closed) {
+      // 听众没收到 answer / ICE 时会重发 offer：复用现有会话并重发应答，不重复协商、不拆已建立的连接
+      if (old.remoteSdp === msg.sdp || old.remoteSet) { resendSession(old, msg.from); return; }
+      tgHostMqttDrop(T, sig);
+    }
+    const peerId = 'mqtt-' + sig;
+    if (T.guests.size >= TG_MAX_GUESTS) {
+      sendTo(msg.from, 'busy', { msg: '房间人数已满' });
+      return;
+    }
+    let pc = null;
+    try { pc = new RTCPeerConnection(iceOptions().config); } catch { return; }
+    const sess = { sig, peerId, pc, conn: null, pending: [], remoteSet: false, remoteSdp: '', answerSdp: '', cands: [], closed: false, deadline: 0 };
+    T.mqttHostPcs.set(sig, sess);
+    const endSess = () => {
+      if (sess.closed) return;
+      sess.closed = true;
+      clearTimeout(sess.deadline);
+      sess.deadline = 0;
+      if (T.mqttHostPcs.get(sig) === sess) T.mqttHostPcs.delete(sig);
+      try { pc.onicecandidate = null; pc.ondatachannel = null; pc.onconnectionstatechange = null; pc.close(); } catch { /* ignore */ }
+      if (sess.conn) { try { sess.conn.close(); } catch { /* ignore */ } }
+      if (T.guests.get(peerId)) tgRemoveGuest(peerId, { silent: false });
+    };
+    // 半途而废的听众不会发 bye：18 秒内没连上就回收会话与音频轨，避免泄漏
+    sess.deadline = setTimeout(() => {
+      if (sess.closed) return;
+      if (pc.connectionState !== 'connected') endSess();
+    }, 18000);
+    pc.onicecandidate = (e) => {
+      if (!e.candidate || sess.closed) return;
+      const c = e.candidate.toJSON ? e.candidate.toJSON() : { candidate: e.candidate.candidate };
+      if (c && sess.cands.length < 48) sess.cands.push(c);
+      sendTo(msg.from, 'ice', { candidate: c });
+    };
+    pc.ondatachannel = (e) => {
+      const shim = tgConnShim(peerId);
+      sess.conn = shim;
+      shim._bind(e.channel);
+      tgHostOnConn(shim);
+    };
+    pc.onconnectionstatechange = () => {
+      const st = pc.connectionState;
+      if (st === 'connected') { clearTimeout(sess.deadline); sess.deadline = 0; return; }
+      if (st === 'failed' || st === 'closed') endSess();
+    };
+    try {
+      const stream = Engine.captureStream(true) || tgSilentStream();
+      const track = stream && stream.getAudioTracks()[0];
+      if (track) pc.addTrack(track, stream);
+      await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
+      sess.remoteSdp = msg.sdp;
+      sess.remoteSet = true;
+      for (const c of sess.pending.splice(0)) { try { await pc.addIceCandidate(c); } catch { /* ignore */ } }
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      if (sess.closed || !pc.localDescription) return;
+      sess.answerSdp = pc.localDescription.sdp;
+      resendSession(sess, msg.from);
+    } catch {
+      endSess();
+    }
+  }
+  function tgHostMqttStart(T, code) {
+    if (!window.TgSignal) return;
+    const old = T.mqttHostBus;
+    if (old) { try { old.close(); } catch { /* ignore */ } T.mqttHostBus = null; }
+    if (!T.mqttHostPcs || !(T.mqttHostPcs instanceof Map)) T.mqttHostPcs = new Map();
+    const bus = window.TgSignal.openRoom(code, {
+      onReady: () => {
+        if (!tgHostActiveFor(T, code) || T.mqttHostBus !== bus) return;
+        T.mqttHostReady = true;
+        updateTogetherChrome();
+        renderTogetherModal();
+      },
+      onDown: () => {
+        if (T.mqttHostBus !== bus) return;
+        T.mqttHostReady = false;
+      },
+      onMessage: (msg) => {
+        if (!tgHostActiveFor(T, code) || T.mqttHostBus !== bus) return;
+        tgHostMqttOnMessage(T, code, bus, msg).catch(() => {});
+      },
+    });
+    T.mqttHostBus = bus;
+  }
+  function tgHostSignalReissue(T, code, retry) {
+    if (!tgHostActiveFor(T, code)) return;
+    const nextCode = tgRandomCode(6);
+    T.room = nextCode;
+    T.peer = null;
+    tgHostMqttStart(T, nextCode);
+    tgHostStartPeer(T, nextCode, (retry || 0) + 1);
+    toast(`房间码已更新为 ${nextCode}`, 'info', null, 2800);
+    updateTogetherChrome();
+    renderTogetherModal();
+  }
+  function tgHostStartPeer(T, code, retry) {
+    if (!tgHostActiveFor(T, code)) return;
+    if (typeof window.Peer !== 'function') return;
+    let peer;
+    try { peer = new window.Peer(`fairylisten-v1-${code}`, iceOptions()); } catch { return; }
+    T.peer = peer;
+    const alive = () => tgHostActiveFor(T, code) && T.peer === peer;
+    peer.on('open', () => {
+      if (!alive()) return;
+      T.peerDown = false;
+      state.together.status = '';
+      updateTogetherChrome();
+      renderTogetherModal();
+      tgStartBroadcast();
+    });
+    peer.on('connection', (conn) => {
+      if (!alive()) { try { conn.close(); } catch { /* ignore */ } return; }
+      tgHostOnConn(conn);
+    });
+    peer.on('call', (call) => {
+      if (!alive()) { try { call.close(); } catch { /* ignore */ } return; }
+      const pid = call.peer || '';
+      const prev = pid ? state.together.calls.get(pid) : null;
+      if (prev && prev !== call) { try { prev.close(); } catch { /* ignore */ } }
+      if (pid) state.together.calls.set(pid, call);
+      const g = pid ? state.together.guests.get(pid) : null;
+      if (g) g.call = call;
+      tgBindCall(call);
+      const clean = () => {
+        const cur = state.together;
+        if (pid && cur.calls.get(pid) === call) cur.calls.delete(pid);
+        const gg = pid ? cur.guests.get(pid) : null;
+        if (gg && gg.call === call) gg.call = null;
+      };
+      call.on('close', clean);
+      call.on('error', () => {});
+      try {
+        const answer = Engine.captureStream(true) || tgSilentStream();
+        call.answer(answer, { sdpTransform: tgLowLatencySdp });
+      } catch { try { call.close(); } catch { /* ignore */ } clean(); }
+    });
+    peer.on('error', (err) => {
+      if (!alive()) return;
+      const type = err && err.type;
+      if (type === 'unavailable-id') {
+        try { peer.destroy(); } catch { /* ignore */ }
+        if (T.peer === peer) T.peer = null;
+        if ((retry || 0) < 2) tgHostSignalReissue(T, code, retry || 0);
+        else {
+          T.status = '房间码冲突，请关闭房间后重试';
+          T.statusType = 'err';
+          renderTogetherModal();
+        }
+        return;
+      }
+      // 主信令异常不再直接关闭房间：已建立的会话与备用信令通道不受影响
+      T.peerDown = true;
+      if (peer.destroyed || peer.disconnected) {
+        if (peer.destroyed && T.peer === peer) T.peer = null;
+        clearTimeout(T.peerRetryTimer);
+        T.peerRetryTimer = setTimeout(() => {
+          if (!tgHostActiveFor(T, code)) return;
+          if (T.peer && !T.peer.destroyed) return;
+          tgHostStartPeer(T, code, (retry || 0) + 1);
+        }, Math.min(15000, 2500 * Math.pow(1.6, Math.min(retry || 0, 4))));
+      }
+    });
+  }
   function tgFreshState(prev) {
     prev = prev || {};
     return {
@@ -14322,6 +14713,10 @@
       pingTimer: 0, watchdog: 0, hostOffline: false, reconnectAttempt: 0, reconnectTimer: 0,
       reconnecting: false, everConnected: false, gen: prev.gen || 0, linkGen: prev.linkGen || 0,
       hostId: '', selfId: '', selfName: '', lastQSig: '', lastQSigAt: 0,
+      transport: '', prefTransport: '', attempt: 0, attemptTimeout: 0,
+      peerDown: false, peerRetryTimer: 0,
+      mqttBus: null, mqttPc: null, mqttGuestSig: '',
+      mqttHostBus: null, mqttHostPcs: new Map(), mqttHostReady: false,
     };
   }
   function tgSanitizeSong(song) {
@@ -14956,6 +15351,23 @@
   function tgCloseGuestLink(sendBye) {
     const T = state.together;
     T.linkGen = (Number(T.linkGen) || 0) + 1;
+    T.attempt = (Number(T.attempt) || 0) + 1;
+    clearTimeout(T.attemptTimeout);
+    T.attemptTimeout = 0;
+    const bus = T.mqttBus;
+    T.mqttBus = null;
+    if (bus) {
+      try {
+        if (sendBye && T.mqttGuestSig) bus.publish({ v: 1, room: T.room, from: 'g:' + T.mqttGuestSig, to: 'h', kind: 'bye' });
+      } catch { /* ignore */ }
+      try { bus.close(); } catch { /* ignore */ }
+    }
+    T.mqttGuestSig = '';
+    const mpc = T.mqttPc;
+    T.mqttPc = null;
+    if (mpc) {
+      try { mpc.onicecandidate = null; mpc.ontrack = null; mpc.onconnectionstatechange = null; mpc.close(); } catch { /* ignore */ }
+    }
     const c = T.conn;
     T.conn = null;
     if (c) {
@@ -14968,16 +15380,22 @@
     const peer = T.peer;
     T.peer = null;
     if (peer) { try { peer.destroy(); } catch { /* ignore */ } }
+    clearInterval(T.pingTimer);
+    T.pingTimer = 0;
   }
   function tgResetState(keepModalStatus) {
     const T = state.together;
     clearTimeout(T.joinTimer);
     clearTimeout(T.reconnectTimer);
+    clearTimeout(T.attemptTimeout);
     clearTimeout(tgBcastTimer);
     clearInterval(T.broadcast);
     clearInterval(T.tick);
     clearInterval(T.pingTimer);
     clearInterval(T.watchdog);
+    tgHostMqttStop(T);
+    try { if (T.mqttBus) T.mqttBus.close(); } catch { /* ignore */ }
+    try { if (T.mqttPc) { T.mqttPc.onicecandidate = null; T.mqttPc.ontrack = null; T.mqttPc.onconnectionstatechange = null; T.mqttPc.close(); } } catch { /* ignore */ }
     try {
       for (const g of T.guests.values()) {
         try { if (g.conn && g.conn.open) g.conn.send({ t: 'bye' }); } catch { /* ignore */ }
@@ -15102,7 +15520,7 @@
   }
   function tgHostOnConn(conn) {
     const T = state.together;
-    if (T.role !== 'host' || !T.peer) { try { conn.close(); } catch { /* ignore */ } return; }
+    if (T.role !== 'host' || !T.room) { try { conn.close(); } catch { /* ignore */ } return; }
     const peerId = conn.peer || '';
     if (!peerId) return;
     const old = T.guests.get(peerId);
@@ -15168,7 +15586,7 @@
   async function togetherHostStart() {
     const T = state.together;
     if (T.busy || T.role) return;
-    if (typeof window.Peer !== 'function') {
+    if (typeof window.Peer !== 'function' && !window.TgSignal) {
       T.status = '一起听组件未加载，请检查安装包是否完整';
       T.statusType = 'err';
       renderTogetherModal();
@@ -15201,10 +15619,9 @@
       const stream = Engine.captureStream(true);
       if (!stream) throw new Error('音频捕获不可用，请检查音频输出设置');
       const code = tgRandomCode(6);
-      const peer = new window.Peer(`fairylisten-v1-${code}`, iceOptions());
       T.role = 'host';
       T.room = code;
-      T.peer = peer;
+      T.peer = null;
       T.conn = null;
       T.call = null;
       T.calls = new Map();
@@ -15221,53 +15638,11 @@
       T.lastQSigAt = 0;
       T.status = '';
       T.statusType = '';
-      peer.on('open', () => {
-        if (state.together.role !== 'host' || state.together.peer !== peer) return;
-        state.together.status = '';
-        updateTogetherChrome();
-        renderTogetherModal();
-        tgStartBroadcast();
-      });
-      peer.on('connection', (conn) => {
-        if (state.together.role !== 'host' || state.together.peer !== peer) { try { conn.close(); } catch { /* ignore */ } return; }
-        tgHostOnConn(conn);
-      });
-      peer.on('call', (call) => {
-        if (state.together.role !== 'host' || state.together.peer !== peer) { try { call.close(); } catch { /* ignore */ } return; }
-        const pid = call.peer || '';
-        const prev = pid ? state.together.calls.get(pid) : null;
-        if (prev && prev !== call) { try { prev.close(); } catch { /* ignore */ } }
-        if (pid) state.together.calls.set(pid, call);
-        const g = pid ? state.together.guests.get(pid) : null;
-        if (g) g.call = call;
-        tgBindCall(call);
-        const clean = () => {
-          const cur = state.together;
-          if (pid && cur.calls.get(pid) === call) cur.calls.delete(pid);
-          const gg = pid ? cur.guests.get(pid) : null;
-          if (gg && gg.call === call) gg.call = null;
-        };
-        call.on('close', clean);
-        call.on('error', () => {});
-        try {
-          const answer = Engine.captureStream(true) || tgSilentStream();
-          call.answer(answer, { sdpTransform: tgLowLatencySdp });
-        } catch { try { call.close(); } catch { /* ignore */ } clean(); }
-      });
-      peer.on('error', (err) => {
-        if (state.together.role !== 'host' || state.together.peer !== peer) return;
-        const type = err && err.type;
-        const msg = type === 'unavailable-id'
-          ? '房间码冲突，请再试一次'
-          : type === 'network'
-            ? '信令服务器连接失败，请检查网络后重试'
-            : `一起听连接出错：${type || '未知错误'}`;
-        tgResetState(false);
-        state.together.status = msg;
-        state.together.statusType = 'err';
-        updateTogetherChrome();
-        renderTogetherModal();
-      });
+      T.peerDown = false;
+      T.mqttHostReady = false;
+      // 房主同时监听主信令（PeerJS，兼容旧版与安卓端）与备用信令（MQTT），听众从任一通道进入都能连上
+      tgHostMqttStart(T, code);
+      tgHostStartPeer(T, code, 0);
       updateTogetherChrome();
       renderTogetherModal();
     } catch (err) {
@@ -15305,8 +15680,11 @@
     T.joinTimer = 0;
     clearTimeout(T.reconnectTimer);
     T.reconnectTimer = 0;
+    clearTimeout(T.attemptTimeout);
+    T.attemptTimeout = 0;
     T.connected = true;
     T.everConnected = true;
+    if (!wasConnected && T.transport) T.prefTransport = T.transport;
     T.reconnecting = false;
     T.reconnectAttempt = 0;
     T.hostOffline = false;
@@ -15460,7 +15838,7 @@
     const seq = T.gen;
     T.reconnectTimer = setTimeout(() => {
       if (state.together.role !== 'guest' || state.together.gen !== seq) return;
-      tgGuestConnect(seq, true);
+      tgGuestStartAttempt(seq, true);
     }, delay);
     updateTogetherChrome();
     renderTogetherModal();
@@ -15481,57 +15859,156 @@
     tgPauseGuestAudio();
     tgRetryLater(reason || '与房主的连接已断开，正在重新连接…');
   }
-  function tgGuestConnect(seq, isReconnect) {
+  /* v5.75：听众连接编排 —— 主信令（PeerJS）与备用信令（MQTT）依次尝试，任一通道建立即生效；
+     上次成功用的是哪条通道，重连时优先复用。 */
+  function tgGuestStartAttempt(seq, isReconnect) {
     const T = state.together;
     if (T.role !== 'guest' || T.gen !== seq) return;
-    const hostId = `fairylisten-v1-${T.room}`;
-    T.hostId = hostId;
-    tgCloseGuestLink(false);
-    const linkGen = T.linkGen;
+    clearTimeout(T.attemptTimeout);
+    T.attemptTimeout = 0;
+    const attempt = (Number(T.attempt) || 0) + 1;
+    T.attempt = attempt;
+    T.transport = '';
     T.connected = false;
     if (!isReconnect) T.reconnecting = false;
     T.status = isReconnect ? (T.status || '正在重新连接房主…') : '正在连接房主…';
     T.statusType = '';
-    const peer = new window.Peer(undefined, iceOptions());
-    T.peer = peer;
-    const isCurrent = () => state.together.role === 'guest' && state.together.gen === seq && state.together.linkGen === linkGen && state.together.peer === peer;
-    const failAttempt = (msg, initialFatal) => {
-      if (!isCurrent()) return;
-      if (initialFatal && !T.everConnected) { togetherGuestEnd(msg); return; }
-      tgRetryLater(msg);
+    const isCur = () => state.together === T && T.role === 'guest' && T.gen === seq && T.attempt === attempt;
+    let order = T.prefTransport === 'mqtt' ? ['mqtt', 'peerjs'] : ['peerjs', 'mqtt'];
+    order = order.filter((k) => (k === 'peerjs' ? typeof window.Peer === 'function' : !!window.TgSignal));
+    let idx = 0, finished = false, cleanup = null, lastFail = '';
+    const finishFail = (msg) => {
+      if (finished || !isCur()) return;
+      finished = true;
+      clearTimeout(T.attemptTimeout);
+      T.attemptTimeout = 0;
+      if (cleanup) { try { cleanup(); } catch { /* ignore */ } cleanup = null; }
+      if (T.conn) T.conn = null;
+      T.statusType = '';
+      if (T.everConnected) tgRetryLater(msg);
+      else togetherGuestEnd(msg || '连接失败，请确认房间码正确后重试');
     };
-    peer.on('open', () => {
-      if (!isCurrent()) return;
+    const tryNext = (prevMsg) => {
+      if (finished || !isCur() || T.connected) return;
+      if (cleanup) { try { cleanup(); } catch { /* ignore */ } cleanup = null; }
+      if (prevMsg) lastFail = prevMsg;
+      if (idx >= order.length) {
+        finishFail(lastFail || (T.everConnected
+          ? '重新连接超时，正在重试…'
+          : '连接超时：没有找到房主，请确认房间码正确，且双方都已打开 Fairy Music'));
+        return;
+      }
+      const kind = order[idx++];
+      if (idx > 1) {
+        T.status = kind === 'mqtt' ? '主通道未通，正在切换备用线路…' : '备用线路未通，正在切换主通道…';
+        T.statusType = '';
+        updateTogetherChrome();
+        renderTogetherModal();
+      }
+      const onTransportFail = (msg) => {
+        if (finished || !isCur()) return;
+        cleanup = null;
+        tryNext(msg || lastFail);
+      };
       try {
-        const conn = peer.connect(hostId, { reliable: true });
+        cleanup = kind === 'peerjs'
+          ? tgGuestTryPeer(seq, attempt, isReconnect, onTransportFail)
+          : tgGuestTryMqtt(seq, attempt, isReconnect, onTransportFail);
+      } catch (err) {
+        onTransportFail(`连接失败：${(err && err.message) || '未知错误'}`);
+      }
+    };
+    const totalMs = T.everConnected ? 20000 : 42000;
+    T.attemptTimeout = setTimeout(() => {
+      if (finished || !isCur() || T.connected) return;
+      finishFail(lastFail || (T.everConnected
+        ? '重新连接超时，正在重试…'
+        : '连接超时：没有找到房主，请确认房间码正确，且双方都已打开 Fairy Music'));
+    }, totalMs);
+    tryNext();
+    updateTogetherChrome();
+    renderTogetherModal();
+  }
+  function tgGuestTryPeer(seq, attempt, isReconnect, onFail) {
+    const T = state.together;
+    if (!iceTurnState.servers.length) ensureIceServers().catch(() => {});
+    const hostId = `fairylisten-v1-${T.room}`;
+    T.hostId = hostId;
+    T.transport = 'peerjs';
+    let peer = null, conn = null, call = null, deadline = 0, settled = false, done = false;
+    const isCur = () => state.together === T && T.role === 'guest' && T.gen === seq && T.attempt === attempt;
+    const cleanup = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(deadline);
+      deadline = 0;
+      if (T.peer === peer) T.peer = null;
+      if (T.conn === conn) T.conn = null;
+      if (T.call === call) T.call = null;
+      if (conn) { try { conn.close(); } catch { /* ignore */ } }
+      if (call) { try { call.close(); } catch { /* ignore */ } }
+      if (peer) { try { peer.destroy(); } catch { /* ignore */ } }
+      conn = null; call = null; peer = null;
+    };
+    const markSettled = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      deadline = 0;
+      if (peer) { try { peer.destroy(); } catch { /* ignore */ } }
+      if (T.peer === peer) T.peer = null;
+      if (T.call === call) T.call = null;
+      conn = null; call = null; peer = null;
+    };
+    const fail = (msg) => {
+      if (settled || !isCur() || T.connected) return;
+      settled = true;
+      cleanup();
+      onFail(msg);
+    };
+    try { peer = new window.Peer(undefined, iceOptions()); } catch (err) {
+      const t = setTimeout(() => onFail(`无法创建连接：${(err && err.message) || '未知错误'}`), 0);
+      return () => clearTimeout(t);
+    }
+    T.peer = peer;
+    T.conn = null;
+    T.call = null;
+    deadline = setTimeout(() => {
+      if (T.connected) return;
+      fail(isReconnect ? '直连线路超时，正在切换备用线路…' : '直连线路未通，正在切换备用线路…');
+    }, 6500);
+    peer.on('open', () => {
+      if (!isCur() || settled || done || T.peer !== peer) return;
+      try {
+        conn = peer.connect(hostId, { reliable: true });
         T.conn = conn;
         conn.on('open', () => {
-          if (!isCurrent() || T.conn !== conn) return;
+          if (!isCur() || settled || done || T.conn !== conn) return;
           try { conn.send({ t: 'hello', from: { id: T.selfId || (publicProfile().id || 'guest-local'), name: T.selfName || publicProfile().name || '听众' } }); } catch { /* ignore */ }
           T.status = isReconnect && T.everConnected ? '已连接信令，正在恢复同步…' : '已连接信令，等待房主同步…';
           updateTogetherChrome();
           renderTogetherModal();
-          tgStartGuestPing(seq, linkGen);
+          tgStartGuestPing(seq, T.linkGen);
         });
         conn.on('data', (msg) => {
-          if (!isCurrent() || T.conn !== conn) return;
+          if (!isCur() || done || T.conn !== conn) return;
           tgGuestOnData(msg, conn);
         });
         conn.on('close', () => {
-          if (!isCurrent() || T.conn !== conn) return;
+          if (!isCur() || done || T.conn !== conn) return;
           T.conn = null;
-          if (T.connected) tgGuestDrop('与房主的连接已断开，正在重新连接…');
-          else tgRetryLater('与房主的连接中断，正在重试…');
+          if (T.connected) { markSettled(); tgGuestDrop('与房主的连接已断开，正在重新连接…'); }
+          else fail('直连线路中断，正在切换备用线路…');
         });
         conn.on('error', () => {});
         const stream = tgEnsureGuestOutStream();
         if (stream) {
-          const call = peer.call(hostId, stream, { sdpTransform: tgLowLatencySdp });
+          call = peer.call(hostId, stream, { sdpTransform: tgLowLatencySdp });
           T.call = call;
           if (call) {
             tgBindCall(call);
             call.on('stream', (remote) => {
-              if (!isCurrent()) return;
+              if (!isCur() || done) return;
               try {
                 const a = T.audio;
                 if (!a) return;
@@ -15545,39 +16022,196 @@
           }
         }
       } catch (err) {
-        failAttempt(`无法连接房主：${(err && err.message) || '未知错误'}`, true);
+        fail(`无法连接房主：${(err && err.message) || '未知错误'}`);
       }
     });
     peer.on('error', (err) => {
-      if (!isCurrent()) return;
+      if (!isCur() || settled || done || T.peer !== peer) return;
       const type = err && err.type;
+      // 会话已经建立时，主信令掉线不影响现有 WebRTC 连接
+      if (T.connected && T.conn && T.conn.open) return;
       const msg = type === 'peer-unavailable'
-        ? '暂时找不到房主，正在重试…'
+        ? '找不到这个房间：房间码不对，或房主已关闭房间'
         : type === 'network'
-          ? '信令服务器连接失败，请检查网络'
-          : `一起听连接出错：${type || '未知错误'}`;
-      if (!T.everConnected) {
-        const fatal = type === 'peer-unavailable'
-          ? '找不到这个房间：房间码不对，或房主已关闭房间'
-          : msg;
-        togetherGuestEnd(fatal);
-      } else {
-        tgRetryLater(msg);
-      }
+          ? '主信令服务器连接失败，正在切换备用线路…'
+          : `主通道连接出错：${type || '未知错误'}，正在切换备用线路…`;
+      fail(msg);
     });
-    clearTimeout(T.joinTimer);
-    T.joinTimer = setTimeout(() => {
-      if (state.together.role !== 'guest' || state.together.gen !== seq || state.together.linkGen !== linkGen || state.together.connected) return;
-      if (T.everConnected) tgRetryLater('重新连接超时，正在重试…');
-      else togetherGuestEnd('连接超时：没有找到房主，请确认房间码是否正确');
-    }, T.everConnected ? 15000 : 26000);
-    updateTogetherChrome();
-    renderTogetherModal();
+    return cleanup;
+  }
+  function tgGuestTryMqtt(seq, attempt, isReconnect, onFail) {
+    const T = state.together;
+    if (!window.TgSignal) {
+      const t = setTimeout(() => onFail('备用信令组件不可用'), 0);
+      return () => clearTimeout(t);
+    }
+    if (!iceTurnState.servers.length) ensureIceServers().catch(() => {});
+    T.transport = 'mqtt';
+    T.peer = null;
+    T.call = null;
+    let bus = null, pc = null, conn = null, deadline = 0, settled = false, done = false, remoteSet = false;
+    let offerSdp = '', offerTimer = 0, answerGot = false;
+    const pendingIce = [];
+    const sentCands = [];
+    const sig = 'G' + tgRandomCode(8);
+    const isCur = () => state.together === T && T.role === 'guest' && T.gen === seq && T.attempt === attempt;
+    const pub = (obj) => { try { if (bus) bus.publish(obj); } catch { /* ignore */ } };
+    const sendOffer = () => {
+      if (settled || done || answerGot || !offerSdp || !bus) return;
+      pub({ v: 1, room: T.room, from: 'g:' + sig, to: 'h', kind: 'offer', sdp: offerSdp });
+      for (const c of sentCands) pub({ v: 1, room: T.room, from: 'g:' + sig, to: 'h', kind: 'ice', candidate: c });
+    };
+    const cleanup = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(deadline);
+      deadline = 0;
+      clearInterval(offerTimer);
+      offerTimer = 0;
+      if (T.mqttBus === bus) T.mqttBus = null;
+      if (T.mqttPc === pc) T.mqttPc = null;
+      if (T.mqttGuestSig === sig) T.mqttGuestSig = '';
+      if (T.conn === conn) T.conn = null;
+      if (conn) { try { conn.close(); } catch { /* ignore */ } }
+      if (pc) {
+        try { pc.onicecandidate = null; pc.ontrack = null; pc.onconnectionstatechange = null; pc.close(); } catch { /* ignore */ }
+      }
+      if (bus) { try { bus.close(); } catch { /* ignore */ } }
+      conn = null; pc = null; bus = null;
+    };
+    const markSettled = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      deadline = 0;
+      clearInterval(offerTimer);
+      offerTimer = 0;
+    };
+    const fail = (msg) => {
+      if (settled || !isCur() || T.connected) return;
+      settled = true;
+      cleanup();
+      onFail(msg);
+    };
+    T.mqttGuestSig = sig;
+    deadline = setTimeout(() => {
+      if (T.connected) return;
+      fail(isReconnect ? '备用线路超时，正在重试…' : '备用线路未通，请确认网络后重试');
+    }, 20000);
+    bus = window.TgSignal.openRoom(T.room, {
+      onUnavailable: () => {
+        // Broker 握手偏慢时继续在后台重试，由上面的总超时兜底
+        if (settled || done || T.connected || !isCur()) return;
+        T.status = '备用信令连接较慢，仍在重试…';
+        updateTogetherChrome();
+        renderTogetherModal();
+      },
+      onMessage: (msg) => {
+        if (!isCur() || done) return;
+        if (!msg || msg.v !== 1 || msg.from !== 'h' || msg.to !== 'g:' + sig) return;
+        if (msg.kind === 'busy') {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          togetherGuestEnd((msg && msg.msg) || '房间人数已满');
+          return;
+        }
+        if (!pc) return;
+        (async () => {
+          try {
+            if (msg.kind === 'answer') {
+              if (!pc || pc.signalingState !== 'have-local-offer') return;
+              await pc.setRemoteDescription({ type: 'answer', sdp: String(msg.sdp || '') });
+              remoteSet = true;
+              answerGot = true;
+              clearInterval(offerTimer);
+              offerTimer = 0;
+              for (const c of pendingIce.splice(0)) { try { await pc.addIceCandidate(c); } catch { /* ignore */ } }
+            } else if (msg.kind === 'ice') {
+              if (!msg.candidate) return;
+              if (!remoteSet) { if (pendingIce.length < 80) pendingIce.push(msg.candidate); return; }
+              try { await pc.addIceCandidate(msg.candidate); } catch { /* ignore */ }
+            }
+          } catch { /* ignore */ }
+        })();
+      },
+    });
+    T.mqttBus = bus;
+    conn = tgConnShim('host');
+    T.conn = conn;
+    try { pc = new RTCPeerConnection(iceOptions().config); } catch (err) {
+      fail('备用线路初始化失败，正在重试…');
+      return cleanup;
+    }
+    T.mqttPc = pc;
+    const dc = pc.createDataChannel('tg', { ordered: true });
+    conn._bind(dc);
+    conn.on('open', () => {
+      if (!isCur() || done || T.conn !== conn) return;
+      try { conn.send({ t: 'hello', from: { id: T.selfId || (publicProfile().id || 'guest-local'), name: T.selfName || publicProfile().name || '听众' } }); } catch { /* ignore */ }
+      T.status = isReconnect && T.everConnected ? '已连接备用线路，正在恢复同步…' : '已连接备用线路，等待房主同步…';
+      updateTogetherChrome();
+      renderTogetherModal();
+      tgStartGuestPing(seq, T.linkGen);
+    });
+    conn.on('data', (msg) => {
+      if (!isCur() || done || T.conn !== conn) return;
+      tgGuestOnData(msg, conn);
+    });
+    conn.on('close', () => {
+      if (!isCur() || done || T.conn !== conn) return;
+      T.conn = null;
+      if (T.connected) { markSettled(); tgGuestDrop('与房主的连接已断开，正在重新连接…'); }
+      else fail('备用线路中断，正在重试…');
+    });
+    const sstream = tgEnsureGuestOutStream();
+    const strack = sstream && sstream.getAudioTracks()[0];
+    if (strack) { try { pc.addTrack(strack, sstream); } catch { /* ignore */ } }
+    pc.onicecandidate = (e) => {
+      if (!isCur() || done || !e.candidate || !bus) return;
+      const c = e.candidate.toJSON ? e.candidate.toJSON() : { candidate: e.candidate.candidate };
+      if (c && sentCands.length < 48) sentCands.push(c);
+      pub({ v: 1, room: T.room, from: 'g:' + sig, to: 'h', kind: 'ice', candidate: c });
+    };
+    pc.ontrack = (ev) => {
+      if (!isCur() || done) return;
+      try {
+        const remote = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
+        const a = T.audio;
+        if (!a) return;
+        a.srcObject = remote;
+        a.volume = effectiveVolume();
+        if (T.connected && T.state && T.state.playing && !T.hostOffline) tgSetGuestPlaying(true);
+      } catch { /* ignore */ }
+    };
+    pc.onconnectionstatechange = () => {
+      if (!isCur() || done || !pc) return;
+      const st = pc.connectionState;
+      if (st === 'failed' || st === 'closed') {
+        if (T.connected) { markSettled(); tgGuestDrop('与房主的连接已断开，正在重新连接…'); }
+        else fail('备用线路连接失败，正在重试…');
+      }
+    };
+    (async () => {
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        if (!isCur() || done || !pc || !bus) return;
+        offerSdp = pc.localDescription.sdp;
+        sendOffer();
+        // 信令走公共 Broker（QoS0），offer / ICE 可能偶发丢失：未收到 answer 前每 2.6 秒重发一次
+        clearInterval(offerTimer);
+        offerTimer = setInterval(sendOffer, 2600);
+      } catch {
+        fail('备用线路协商失败，正在重试…');
+      }
+    })();
+    return cleanup;
   }
   async function togetherGuestJoin(rawCode) {
     const T = state.together;
     if (T.busy || T.role) return;
-    if (typeof window.Peer !== 'function') {
+    if (typeof window.Peer !== 'function' && !window.TgSignal) {
       T.status = '一起听组件未加载，请检查安装包是否完整';
       T.statusType = 'err';
       renderTogetherModal();
@@ -15595,7 +16229,7 @@
     T.statusType = '';
     renderTogetherModal();
     try {
-      await ensureIceServers().catch(() => {});
+      await ensureIceServers(true).catch(() => {});
       if (!T.busy) return;
       // 停止本机播放，避免两路声音叠加
       stopPlayback();
@@ -15639,13 +16273,15 @@
       T.selfId = me.id || 'guest-local';
       T.selfName = me.name || '听众';
       T.peerName = '';
+      T.prefTransport = '';
+      T.transport = '';
       T.busy = false;
       state.togetherInvite = null;
       T.status = '正在连接房主…';
       T.statusType = '';
       tgStartGuestTick();
       tgStartGuestWatchdog(seq);
-      tgGuestConnect(seq, false);
+      tgGuestStartAttempt(seq, false);
     } catch (err) {
       T.busy = false;
       const cur = state.together;
