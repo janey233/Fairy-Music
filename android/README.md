@@ -1,8 +1,8 @@
 # Fairy Music · Android
 
-以桌面端 Fairy Music v5.79 为模板的手机 / 平板端：Android WebView 承载界面，原生 Java 宿主负责网络请求、本地音乐扫描、MediaPlayer 播放、歌曲下载、一起听音频采集、平台账号凭证存储与官方登录 WebView、MediaSession 与后台通知，不依赖 Gradle、AndroidX、Kotlin 或 ExoPlayer。
+以桌面端 Fairy Music v5.80 为模板的手机 / 平板端：Android WebView 承载界面，原生 Java 宿主负责网络请求、本地音乐扫描、MediaPlayer 播放、歌曲下载、一起听音频采集、平台账号凭证存储与官方登录 WebView、MediaSession 与后台通知，不依赖 Gradle、AndroidX、Kotlin 或 ExoPlayer。
 
-安装包：`dist/android/FairyMusic-Android-v2.5.0.apk`（约 0.85 MB，minSdk 26 / Android 8.0+，targetSdk 35，versionCode 16）。
+安装包：`dist/android/FairyMusic-Android-v2.6.0.apk`（约 0.86 MB，minSdk 26 / Android 8.0+，targetSdk 35，versionCode 17）。
 
 ## 功能
 
@@ -131,7 +131,7 @@ $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 pwsh -File .\android\build-apk.ps1 -VersionName 2.4.0 -VersionCode 15 -JdkBin "$env:JAVA_HOME\bin"
 ```
 
-不传版本参数时脚本默认构建 `2.5.0 / VersionCode 16`。`d8` 依赖 `JAVA_HOME` 来定位 JDK 工具，构建前请同时设置环境变量。
+不传版本参数时脚本默认构建 `2.6.0 / VersionCode 17`。`d8` 依赖 `JAVA_HOME` 来定位 JDK 工具，构建前请同时设置环境变量。
 
 可选参数：`-SdkDir`、`-BuildToolsDir`、`-AndroidJar`、`-JdkBin`、`-KeyStore`、`-KeyAlias`、`-KeyStorePass`。
 
@@ -143,7 +143,7 @@ pwsh -File .\android\build-apk.ps1 -VersionName 2.4.0 -VersionCode 15 -JdkBin "$
 
 ## 安装与权限
 
-- 将 `dist/android/FairyMusic-Android-v2.5.0.apk` 传到手机或平板覆盖安装（与 v1.4.0–v2.4.0 使用同一签名，可直接升级），或在模拟器中执行 `adb install -r <apk>`。首次安装需要允许「安装未知来源应用」。
+- 将 `dist/android/FairyMusic-Android-v2.6.0.apk` 传到手机或平板覆盖安装（与 v1.4.0–v2.5.0 使用同一签名，可直接升级），或在模拟器中执行 `adb install -r <apk>`。首次安装需要允许「安装未知来源应用」。
 - 一起听房主：首次创建房间时依次允许「录音」权限与系统「录制或投射」授权弹窗（用于采集本机播放声音，不会保存或上传画面）；Android 10 以下仅支持作为听众。
 - 桌面小组件：Android 8.0+ 可在「设置 → 添加桌面小组件」按提示固定，或长按桌面空白处从「小组件 → Fairy Music」添加 4×2 组件。
 - 本地音乐：首次点击「本地音乐」时申请 `READ_MEDIA_AUDIO`（Android 13+）或 `READ_EXTERNAL_STORAGE`（Android 8–12）。
@@ -172,3 +172,4 @@ pwsh -File .\android\build-apk.ps1 -VersionName 2.4.0 -VersionCode 15 -JdkBin "$
 - **v2.4.0 打包验证**：`dist/android/FairyMusic-Android-v2.4.0.apk`（879,301 字节，约 0.84 MB，versionCode 15 / versionName 2.4.0，minSdk 26，targetSdk 35）使用 JDK 17 重新构建并通过 `apksigner verify`（v2 / v3 签名），APK 内 `assets/www/app.js` 哈希与源码一致，SHA-256 `b8c4b2735dedb1c58f8456bb825e547e3c8fb979d6e623e45c690e539388cd33`。MediaProjection 授权弹窗、`AudioPlaybackCapture` 实际采集效果（不同 ROM 可能限制）、通知栏常驻与长时间后台共享仍建议在 Android 10+ 真机上最终确认。
 - **v2.5 平台账号 / 平板与触控专项**：`v25_test.js` 46/46 通过、`v24_test.js` 34/34 通过（Electron 390×844 与 1180×820 平板视口，触摸通过 CDP `Input.dispatchTouchEvent` 注入），覆盖导航方式识别（手势 / 三键）、安全区、触控输入模式与热区、左右滑切页与开关禁用、首页 / 我的 / 设置三处平台账号入口、原生官方登录等待态与取消、登录完成写入原生存储、网易云资料与个人歌单、歌单详情打开、Cookie 手动绑定无效拒绝与 QQ 有效绑定（昵称 / UIN）、QQ 解析自动携带 Cookie 与 uin、解绑确认与原生清除、刷新后从原生持久化恢复、平板首页触摸滚动、侧栏返回按钮、弹层触摸滚动与下滑关闭、边缘右滑返回、双栏播放页显示与下滑收起、关闭播放页后主界面可滚动、我的三列账号卡片与全程零页面错误。
 - **v2.5.0 打包与真机验证**：`dist/android/FairyMusic-Android-v2.5.0.apk`（约 0.85 MB，versionCode 16 / versionName 2.5.0，minSdk 26，targetSdk 35）使用 JDK 17 构建并通过 `apksigner verify`（v2 / v3 签名）。另在 MuMu 模拟器（Android 12）上安装真实 APK 验证：276dp 窄屏手机首页 / 滚动 / 搜索 / 左右滑切页、每日推荐播放与系统 MediaSession 元数据（「两 难 / 加木」）、播放页开关与上滑收起、原生官方登录 WebView 弹窗加载与取消、系统返回键逐层关闭，以及 1067×667dp 平板布局下首页触摸滚动、设置弹层触摸滚动、平台账号面板、双栏播放页显示与封面下滑关闭均正常。
+- **v2.6 竖屏紧凑化与设置导航**：`v26_test.js` 30/30 通过、`v25_test.js` 46/46 回归通过（Electron 390×844 手机、320px 窄屏、1000×700 平板）。覆盖竖屏尺寸指标（tabbar 54 / 顶栏 44 / 标题 25 / 每日推荐封面 98 / 电台 84 / 榜单封面 58 / 菜单行 47 / 右侧留白 14）、设置四分类导航（外观 / 歌词 / 播放 / 系统）与图标、点击滚动到位并高亮、手动滚动 scroll-spy、滚到底高亮最后一项、重开设置回顶部、29 个旧设置控件 id 全部保留、设置行触控高度 ≥44px、歌词翻译字号 18.5px（相对旧版 12.5px 为 1.48 倍）、320px 首页无溢出且平台胶囊单行、设置导航不裁切、1000×700 平板布局回归与全程零页面错误。

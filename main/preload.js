@@ -246,6 +246,9 @@ contextBridge.exposeInMainWorld('sona', {
     setScale: (scale) => invoke('dl:setScale', scale),
     setOpacity: (opacity) => invoke('dl:setOpacity', opacity),
     setFont: (font) => invoke('dl:setFont', font),
+    // v5.80：落点（center / top / bottom / custom）与固定位置模式
+    setPlacement: (place) => invoke('dl:setPlacement', place),
+    setFixed: (on) => invoke('dl:setFixed', !!on),
     // v5.36：桌面歌词文字颜色（mode: 'cover' | 'custom'，color: '#rrggbb'）
     setColor: (mode, color) => invoke('dl:setColor', mode, color),
     update: (payload) => ipcRenderer.send('dl:update', payload),

@@ -230,6 +230,9 @@ const DEFAULTS = {
     desktopLyricOpacity: 1,
     desktopLyricFont: '',
     desktopLyricPos: null,
+    // v5.80：桌面歌词默认落点（bottom / center / top / custom）与固定位置模式（歌词变化时窗口不移动）
+    desktopLyricPlacement: 'bottom',
+    desktopLyricFixed: false,
     // v5.36：桌面歌词文字颜色（cover 跟随封面 / custom 自定义 desktopLyricColor）
     desktopLyricColorMode: 'cover',
     desktopLyricColor: '#ffffff',
@@ -396,6 +399,19 @@ function normalizeSettings(raw, base) {
   }
   const pos = out.desktopLyricPos;
   if (!(pos && Number.isFinite(pos.x) && Number.isFinite(pos.y))) out.desktopLyricPos = null;
+  // v5.80：旧存档没有落点设置时，有自由坐标的沿用自由位置，否则默认底部中间
+  {
+    const rawPlace = raw ? raw.desktopLyricPlacement : undefined;
+    if (rawPlace === undefined || rawPlace === null || rawPlace === '') {
+      out.desktopLyricPlacement = out.desktopLyricPos ? 'custom' : 'bottom';
+    } else if (!['center', 'top', 'bottom', 'custom'].includes(rawPlace)) {
+      out.desktopLyricPlacement = 'bottom';
+    } else {
+      out.desktopLyricPlacement = rawPlace;
+    }
+    if (out.desktopLyricPlacement === 'custom' && !out.desktopLyricPos) out.desktopLyricPlacement = 'bottom';
+    out.desktopLyricFixed = out.desktopLyricFixed === true;
+  }
   // v5.20：侧边栏排序 / 移除列表（补齐缺失项、过滤未知项与重复项）
   out.navOrder = normalizeNavOrder(raw && raw.navOrder);
   out.navHidden = normalizeNavHidden(raw && raw.navHidden);

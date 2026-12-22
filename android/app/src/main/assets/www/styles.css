@@ -835,7 +835,7 @@ html[data-cover="circle"] .plain-cover { border-radius: 50%; }
   transform-origin: center center;
 }
 .ly-line b { display: block; font-weight: inherit; }
-.ly-line .ly-tr { display: none; margin-top: 6px; font-size: calc(12.5px * var(--lyric-scale)); font-weight: 500; line-height: 1.5; color: rgba(255, 255, 255, .56); transition: color var(--motion-base); }
+.ly-line .ly-tr { display: none; margin-top: 6px; font-size: calc(18.5px * var(--lyric-scale)); font-weight: 500; line-height: 1.45; color: rgba(255, 255, 255, .62); transition: color var(--motion-base); }
 html[data-show-trans="1"] .ly-line.has-tr .ly-tr { display: block; }
 .ly-line.near { color: rgba(255, 255, 255, .62); }
 .ly-line.active { color: #fff; transform: scale(1.07); text-shadow: 0 4px 18px rgba(0, 0, 0, .5); }
@@ -2035,7 +2035,7 @@ html[data-np-open="1"] .tablet-bar { display: none !important; }
     padding: 0 6px; text-align: left; transform-origin: left center;
     font-size: calc(21px * var(--lyric-scale)); line-height: 1.5;
   }
-  .ly-line .ly-tr { margin-top: 7px; font-size: calc(13.5px * var(--lyric-scale)); }
+  .ly-line .ly-tr { margin-top: 7px; font-size: calc(20px * var(--lyric-scale)); }
   .ly-line.active { transform: scale(1.025); }
   .ly-empty { margin-top: 8vh; padding-left: 8px; text-align: left; }
   .np-bottom { grid-area: bottom; position: relative; left: auto; right: auto; bottom: auto; width: 100%; padding: 4px 0 0; }
@@ -2694,3 +2694,236 @@ html[data-input="touch"] .sheet-head .icon-btn { min-width: 38px; min-height: 38
 html[data-nav-mode="three"] .tabbar { padding-bottom: max(6px, env(safe-area-inset-bottom)); }
 html[data-nav-mode="three"] .sheet { padding-bottom: max(4px, env(safe-area-inset-bottom)); }
 html[data-nav-mode="gesture"] .sheet-grab { margin-top: 11px; }
+
+/* ============================ v2.6：设置统一分类导航与卡片分组 ============================ */
+.settings-nav { flex: none; display: flex; gap: 5px; padding: 2px 16px 10px; }
+.settings-nav button {
+  flex: 1 1 0; min-width: 0; height: 38px;
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  padding: 0 4px; border-radius: 13px;
+  background: var(--surface); border: 1px solid var(--border);
+  color: var(--text2); font-size: 12px; font-weight: 650; white-space: nowrap;
+  transition: background-color var(--motion-base), color var(--motion-base), border-color var(--motion-base), transform var(--motion-fast);
+}
+.settings-nav button .ic { flex: none; opacity: .78; }
+.settings-nav button b { font-weight: 650; }
+.settings-nav button:active { transform: scale(.96); }
+.settings-nav button.active {
+  background: rgba(var(--accent-rgb), .15);
+  border-color: rgba(var(--accent-rgb), .42);
+  color: var(--accent);
+  box-shadow: 0 4px 12px rgba(var(--accent-rgb), .12);
+}
+.settings-nav button.active .ic { opacity: 1; }
+html[data-theme="flat"] .settings-nav button.active { background: var(--surface3); border-color: var(--accent); color: var(--accent); box-shadow: none; }
+html[data-theme="flat"][data-mode="dark"] .settings-nav button.active { color: var(--text); }
+
+.settings-body { padding: 2px 14px 22px; }
+.set-sec {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 20px; padding: 12px 14px 4px; margin-bottom: 10px;
+}
+.set-sec:last-child { margin-bottom: 2px; }
+.set-sec-title {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  padding-bottom: 9px; margin-bottom: 2px; border-bottom: 1px solid var(--border);
+}
+.set-sec-title span { font-size: 13px; font-weight: 750; color: var(--text); letter-spacing: .1px; }
+.set-sec-title small { font-size: 10px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.set-sec .set-group { margin-bottom: 11px; }
+.set-sec .set-label { margin-bottom: 7px; font-size: 12.5px; }
+.set-sec .set-row { padding: 11px 0; }
+.set-sec .set-tools { margin: 0; border-top: 1px solid var(--border); }
+.set-sec .set-link { padding: 11px 0; }
+.set-sec .set-link:last-child { border-bottom: none; }
+.set-sec .about-line { margin-top: 2px; padding: 12px 0 13px; border-top: 1px solid var(--border); }
+
+/* ============================ v2.6：手机竖屏紧凑排版 ============================ */
+@media (max-width: 759px) {
+  :root { --tab-h: 54px; --mini-h: 52px; }
+  body { font-size: 14px; }
+
+  /* 顶栏与页面基底 */
+  .topbar { padding: 6px 14px 4px; }
+  .brand { gap: 8px; }
+  .brand-avatar { width: 31px; height: 31px; border-radius: 10px; }
+  .brand-text b { font-size: 13px; }
+  .brand-text small { font-size: 9.5px; }
+  .top-actions { gap: 6px; }
+  .icon-btn { width: 34px; height: 34px; border-radius: 11px; }
+  .view { padding: 2px 14px 94px; }
+  body.has-track .view { padding-bottom: 158px; }
+
+  .eyebrow { font-size: 11px; gap: 5px; }
+  .eyebrow .dot { width: 5px; height: 5px; }
+  .home-head { padding: 2px 2px 9px; }
+  .home-head h1, .page-head h1 { margin: 4px 0 3px; font-size: 25px; letter-spacing: -.4px; }
+  .page-head { padding: 3px 2px 3px; }
+  .page-head h1 { font-size: 22px; }
+  .home-sub { font-size: 11.5px; line-height: 1.45; }
+  .section-head { margin: 15px 2px 8px; gap: 8px; }
+  .section-head h2 { font-size: 15px; }
+  .section-head .sub { margin-top: 2px; font-size: 10.5px; }
+  .link-btn { padding: 5px 9px; border-radius: 10px; font-size: 11px; gap: 3px; }
+
+  /* 首页 */
+  .search-entry { height: 44px; padding: 0 11px 0 13px; gap: 8px; border-radius: 14px; font-size: 12.5px; }
+  .search-entry-tag { padding: 2px 6px; border-radius: 6px; font-size: 9.5px; }
+  .home-accounts { margin: 8px 0 2px; gap: 6px; }
+  .home-acct-chip { padding: 6px 6px; gap: 5px; border-radius: 13px; min-height: 42px; }
+  .home-acct-chip .acct-dot { width: 18px; height: 18px; border-radius: 6px; box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--pc) 55%, transparent); }
+  .home-acct-tx b { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .home-acct-tx small { font-size: 9.5px; }
+  .daily-scroll { gap: 9px; margin: 0 -14px; padding: 1px 14px 5px; scroll-padding-left: 14px; scroll-padding-right: 14px; }
+  .daily-card { flex-basis: 98px; width: 98px; }
+  .daily-cover { width: 98px; height: 98px; border-radius: 16px; }
+  .daily-rank { top: 5px; left: 5px; padding: 2px 5px; font-size: 9px; border-radius: 6px; }
+  .daily-now { right: 5px; bottom: 5px; width: 19px; height: 19px; }
+  .daily-card b { margin: 5px 1px 1px; font-size: 11.5px; }
+  .daily-card span.artist { font-size: 9.5px; margin: 0 1px; }
+  .radio-card { padding: 10px; gap: 10px; border-radius: 19px; }
+  .radio-visual { width: 62px; height: 62px; }
+  .radio-cover { width: 36px; height: 36px; }
+  .radio-info b { font-size: 13.5px; }
+  .radio-info p { margin-top: 3px; font-size: 10.5px; line-height: 1.4; }
+  .radio-play { width: 38px; height: 38px; }
+  .charts { gap: 8px; }
+  .chart-card { padding: 9px 10px; gap: 10px; border-radius: 18px; }
+  .chart-art { width: 58px; height: 58px; border-radius: 15px; }
+  .chart-badge { left: 5px; bottom: 5px; font-size: 8.5px; padding: 1px 5px; border-radius: 6px; }
+  .chart-title-row b { font-size: 13.5px; }
+  .chart-title-row span { font-size: 9.5px; }
+  .chart-tracks { margin-top: 4px; gap: 2px; }
+  .chart-track { font-size: 10.5px; }
+  .chart-track i { width: 13px; font-size: 9.5px; }
+  .chart-play-ico { width: 27px; height: 27px; }
+  .recent-row { gap: 8px; margin: 0 -14px; padding: 1px 14px 6px; scroll-padding-left: 14px; scroll-padding-right: 14px; }
+  .recent-item { flex-basis: 58px; width: 58px; }
+  .recent-item img, .recent-item .recent-ph { width: 58px; height: 58px; border-radius: 14px; }
+  .recent-item b { margin-top: 4px; font-size: 10.5px; }
+  .recent-item span { font-size: 9px; }
+
+  /* 搜索页 */
+  .search-form { height: 44px; gap: 8px; padding: 0 9px 0 12px; margin: 8px 0 10px; border-radius: 14px; }
+  .search-form input { font-size: 13px; }
+  .input-clear { width: 25px; height: 25px; }
+  .hint-title { margin: 8px 2px 6px; font-size: 10.5px; }
+  .search-mode-row { margin-top: 7px; gap: 6px; }
+  .search-tabs { flex-basis: 130px; border-radius: 11px; }
+  .search-tabs button { padding: 6px 9px; font-size: 11.5px; border-radius: 8px; }
+  .sort-chips { padding: 2px; border-radius: 10px; gap: 1px; }
+  .sort-chip { padding: 4px 8px; font-size: 10.5px; }
+  .album-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 9px; padding: 2px 0 10px; }
+  .album-art { border-radius: 14px; }
+  .album-name { margin-top: 5px; font-size: 11.5px; }
+  .album-sub { margin-top: 2px; font-size: 10px; }
+  .album-year { display: none; }
+  .album-count { right: 5px; bottom: 5px; padding: 2px 5px; font-size: 9px; border-radius: 6px; }
+  .chips { gap: 6px; }
+  .chip-btn { padding: 6px 11px; font-size: 11px; border-radius: 10px; }
+  .song-list { gap: 1px; }
+  .song-row { gap: 9px; padding: 5px 3px; border-radius: 13px; }
+  .row-cover { width: 42px; height: 42px; border-radius: 11px; }
+  .row-title { font-size: 12.5px; gap: 5px; }
+  .row-sub { font-size: 10.5px; }
+  .row-fav { width: 32px; height: 32px; }
+  .row-dur { font-size: 9.5px; min-width: 26px; }
+  html[data-input="touch"] .song-row { min-height: 44px; }
+
+  /* 我的 */
+  .profile-card { margin-top: 5px; padding: 12px; border-radius: 20px; }
+  .profile-top { gap: 10px; }
+  .profile-avatar { width: 46px; height: 46px; border-radius: 15px; }
+  .profile-text b { font-size: 15.5px; }
+  .profile-text span { font-size: 10.5px; }
+  .stat-row { margin-top: 10px; padding-top: 9px; }
+  .stat-row b { font-size: 14.5px; }
+  .stat-row span { font-size: 9.5px; }
+  .account-mini-list { gap: 6px; margin-bottom: 12px; }
+  .account-mini-row { padding: 8px 10px; gap: 9px; border-radius: 14px; }
+  .acct-logo { width: 30px; height: 30px; border-radius: 10px; }
+  .playlist-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .pl-cover { border-radius: 15px; }
+  .pl-letter { font-size: 28px; }
+  .pl-count { right: 5px; bottom: 5px; padding: 2px 5px; font-size: 8.5px; border-radius: 6px; }
+  .pl-name { margin: 6px 1px 0; font-size: 11.5px; }
+  .pl-sub { margin: 1px 1px 0; font-size: 9.5px; }
+  .pl-card.new .pl-cover { gap: 4px; }
+  .pl-card.new .pl-cover span { font-size: 10px; }
+  .local-card { padding: 10px 11px; gap: 10px; border-radius: 16px; }
+  .local-ico { width: 36px; height: 36px; border-radius: 11px; }
+  .local-main b { font-size: 12.5px; }
+  .local-main span { margin-top: 2px; font-size: 10px; }
+  .pill-btn { padding: 6px 11px; border-radius: 10px; font-size: 11.5px; }
+  .menu-card { border-radius: 17px; }
+  .menu-row { gap: 9px; padding: 8px 11px; }
+  html[data-input="touch"] .menu-row { min-height: 44px; }
+  .menu-ico { width: 30px; height: 30px; border-radius: 9px; }
+  .menu-main b { font-size: 12.5px; }
+  .menu-main small { font-size: 9.5px; }
+  .footnote { margin: 12px 8px 2px; font-size: 9.5px; }
+
+  /* 迷你播放栏 + 底部导航 */
+  .mini { left: 10px; right: 10px; bottom: calc(var(--tab-h) + 13px + env(safe-area-inset-bottom, 0px)); height: var(--mini-h); padding: 0 6px; border-radius: 24px; }
+  .mini-hit { gap: 8px; padding: 4px 2px 4px 0; }
+  .mini-cover { width: 38px; height: 38px; border-radius: 11px; }
+  .mini-text { gap: 1px; }
+  .mini-text b { font-size: 12px; }
+  .mini-text small { font-size: 9.5px; }
+  .mini-btn { width: 34px; height: 34px; }
+  #miniPlay { width: 32px; height: 32px; }
+  .mini-progress { left: 16px; right: 16px; }
+  .tabbar { left: 10px; right: 10px; bottom: calc(7px + env(safe-area-inset-bottom, 0px)); height: var(--tab-h); padding: 4px 5px; border-radius: 27px; }
+  .tab-ind { top: 4px; bottom: 4px; left: 5px; width: calc((100% - 10px) / 3); }
+  .tab-ind i { border-radius: 20px; }
+  .tab { gap: 2px; border-radius: 20px; }
+  .tab b { font-size: 9.5px; }
+  .tab .ic { width: 20px; height: 20px; }
+
+  /* 手机弹层紧凑化 */
+  .sheet { max-height: 90vh; border-radius: 22px 22px 0 0; }
+  .small-sheet { max-height: 68vh; }
+  .sheet-grab { margin: 7px auto 0; }
+  .sheet-head { padding: 6px 12px 8px 16px; gap: 8px; }
+  .sheet-head-main h2 { font-size: 17px; }
+  .sheet-head-main span { margin-top: 2px; font-size: 10.5px; }
+  .sheet-extra { padding: 0 16px 6px; }
+  .sheet-body { padding: 3px 12px 18px; }
+  .sheet-body .menu-row { padding: 10px 10px; }
+
+  /* 设置分类导航与卡片 */
+  .settings-nav { padding: 1px 12px 8px; gap: 4px; }
+  .settings-nav button { height: 35px; border-radius: 11px; gap: 4px; font-size: 11.5px; }
+  .settings-nav button .ic { width: 14px; height: 14px; }
+  .settings-body { padding: 2px 12px 18px; }
+  .set-sec { padding: 10px 12px 4px; border-radius: 17px; margin-bottom: 8px; }
+  .set-sec-title { padding-bottom: 7px; }
+  .set-sec-title span { font-size: 12.5px; }
+  .set-sec-title small { font-size: 9.5px; }
+  .set-sec .set-group { margin-bottom: 10px; }
+  .set-sec .set-label { margin-bottom: 6px; font-size: 12px; }
+  .set-sublabel { margin: 7px 2px 4px; font-size: 10.5px; }
+  .set-value { font-size: 10.5px; }
+  .seg { padding: 2px; border-radius: 12px; }
+  .seg button, .seg.three button { padding: 7px 4px; border-radius: 9px; font-size: 11.5px; }
+  .cover-seg button { padding: 7px 3px; font-size: 10.5px; }
+  .set-hint { margin-top: 5px; font-size: 9.5px; line-height: 1.5; }
+  .swatches { gap: 8px; padding: 2px 1px; }
+  .swatch { width: 27px; height: 27px; }
+  .set-sec .set-row { padding: 7px 0; gap: 10px; }
+  html[data-input="touch"] .set-row { min-height: 44px; }
+  .set-row > div { gap: 1px; }
+  .set-row b { font-size: 12.5px; line-height: 1.25; }
+  .set-row span { font-size: 9.5px; line-height: 1.4; }
+  .switch { width: 42px; height: 25px; }
+  .switch::after { left: 3px; top: 3px; width: 19px; height: 19px; }
+  .switch.on::after { transform: translateX(17px); }
+  .pill-on { font-size: 9.5px !important; padding: 3px 8px; }
+  .set-sec .set-link { padding: 9px 0; gap: 9px; }
+  .set-link .menu-ico { width: 29px; height: 29px; border-radius: 9px; }
+  .set-link-main b { font-size: 12.5px; }
+  .set-link-main small { font-size: 9.5px; }
+  .set-sec .about-line { padding: 10px 0 11px; font-size: 9.5px; }
+  .toast { bottom: calc(var(--tab-h) + var(--mini-h) + 24px); font-size: 11.5px; padding: 8px 14px; }
+  .sheet-open .toast { top: 60px; }
+}

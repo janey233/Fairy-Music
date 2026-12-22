@@ -239,7 +239,7 @@
         </button>
         <button class="menu-row" id="mineAbout">
           <span class="menu-ico" data-icon="info" data-size="19"></span>
-          <span class="menu-main"><b>关于与更新</b><small>Android 2.5.0 · 桌面端 v5.79.0 模板</small></span>
+          <span class="menu-main"><b>关于与更新</b><small>Android 2.6.0 · 桌面端 v5.80.0 模板</small></span>
           <span data-icon="chevronRight" data-size="18"></span>
         </button>
       </div>
@@ -501,10 +501,19 @@
   <section class="sheet" id="sheetSettings" aria-hidden="true">
     <div class="sheet-grab"></div>
     <div class="sheet-head">
-      <div class="sheet-head-main"><h2>设置</h2><span>外观、播放与歌词</span></div>
+      <div class="sheet-head-main"><h2>设置</h2><span>外观、歌词、播放与系统，一栏直达</span></div>
       <button class="icon-btn soft" id="setClose" aria-label="关闭" data-icon="close"></button>
     </div>
-    <div class="sheet-body settings-body">
+    <!-- v2.6：设置统一分类导航（外观 / 歌词 / 播放 / 系统），点击滚动到对应分区，滚动时自动高亮 -->
+    <nav class="settings-nav" id="setNav" aria-label="设置分类">
+      <button type="button" class="active" data-setsec="look"><span data-icon="sun" data-size="16"></span><b>外观</b></button>
+      <button type="button" data-setsec="lyric"><span data-icon="musicNote" data-size="16"></span><b>歌词</b></button>
+      <button type="button" data-setsec="play"><span data-icon="play" data-size="16"></span><b>播放</b></button>
+      <button type="button" data-setsec="system"><span data-icon="settings" data-size="16"></span><b>系统</b></button>
+    </nav>
+    <div class="sheet-body settings-body" id="settingsBody">
+      <div class="set-sec" data-sec="look" id="setSecLook">
+      <div class="set-sec-title"><span>外观</span><small>主题、配色与封面</small></div>
       <div class="set-group">
         <div class="set-label">主题风格</div>
         <div class="seg" id="setTheme">
@@ -544,113 +553,126 @@
         </div>
         <p class="set-hint">黑胶形态带旋转唱片与落针动画；全屏封面铺满屏幕宽度；动态 MV 会自动匹配 B 站 MV 作为播放页动态封面（使用流量，找不到时降级为呼吸动效封面）。</p>
       </div>
-      <div class="set-group">
-        <div class="set-label">音质与下载 <span class="set-value" id="qualityHint">网易云 · 在线 320k · 下载 320k</span></div>
-        <div class="seg three quality-platform-seg" id="setQualityPlatform" role="tablist" aria-label="音质设置平台">
-          <button type="button" data-plat="netease">网易云</button>
-          <button type="button" data-plat="qq">QQ音乐</button>
-          <button type="button" data-plat="kugou">酷狗音乐</button>
+      </div>
+      <!-- 歌词 -->
+      <div class="set-sec" data-sec="lyric" id="setSecLyric">
+        <div class="set-sec-title"><span>歌词</span><small>字号、翻译与显示效果</small></div>
+        <div class="set-group">
+          <div class="set-label">歌词字号 <span class="set-value" id="lyricSizeHint">100%</span></div>
+          <input class="range" type="range" id="setLyricSize" min="0.85" max="1.3" step="0.05" value="1">
         </div>
-        <div class="set-sublabel">在线播放音质</div>
-        <div class="seg three" id="setOnlineQuality" role="radiogroup" aria-label="在线播放音质">
-          <button type="button" data-v="standard">标准 128k</button>
-          <button type="button" data-v="higher">较高 192k</button>
-          <button type="button" data-v="exhigh">极高 320k</button>
-        </div>
-        <div class="set-sublabel">下载音质</div>
-        <div class="seg three" id="setDownloadQuality" role="radiogroup" aria-label="下载音质">
-          <button type="button" data-v="standard">标准 128k</button>
-          <button type="button" data-v="higher">较高 192k</button>
-          <button type="button" data-v="exhigh">极高 320k</button>
-        </div>
-        <p class="set-hint">各平台的在线播放与下载音质独立设置；所选音质不可用时会自动回退到该平台可用的音质。</p>
-      </div>
-      <div class="set-group">
-        <div class="set-label">歌词字号 <span class="set-value" id="lyricSizeHint">100%</span></div>
-        <input class="range" type="range" id="setLyricSize" min="0.85" max="1.3" step="0.05" value="1">
-      </div>
-      <div class="set-group">
-        <div class="set-label">歌词时间校准 <span class="set-value" id="lyricOffsetHint">0.0s</span></div>
-        <input class="range" type="range" id="setLyricOffset" min="-2" max="2" step="0.1" value="0">
-        <p class="set-hint">歌词比歌声早出现时调大（歌词延后显示），歌词落后于歌声时调小；实时生效并自动保存。</p>
-      </div>
-      <div class="set-row">
-        <div><b>显示歌词翻译</b><span>自动合并在线歌词的中文翻译</span></div>
-        <button class="switch" id="setTrans" role="switch" aria-checked="true"></button>
-      </div>
-      <div class="set-row">
-        <div><b>封面光晕</b><span>播放时背景封面缓慢明暗流动</span></div>
-        <button class="switch" id="setGlow" role="switch" aria-checked="true"></button>
-      </div>
-      <div class="set-row">
-        <div><b>歌词呼吸</b><span>当前歌词轻微呼吸发光</span></div>
-        <button class="switch" id="setBreath" role="switch" aria-checked="true"></button>
-      </div>
-      <div class="set-row">
-        <div><b>歌词页频谱</b><span>在歌词页底部显示律动频谱</span></div>
-        <button class="switch" id="setSpectrum" role="switch" aria-checked="true"></button>
-      </div>
-      <div class="set-row">
-        <div><b>仅 Wi‑Fi 下载</b><span>使用移动网络时不开始新的下载任务</span></div>
-        <button class="switch" id="setWifiOnly" role="switch" aria-checked="true"></button>
-      </div>
-      <div class="set-row">
-        <div><b>移动网络播放提醒</b><span>使用流量播放在线歌曲时轻提示一次</span></div>
-        <button class="switch" id="setMobileTip" role="switch" aria-checked="true"></button>
-      </div>
-      <div class="set-row">
-        <div><b>后台播放</b><span>切到后台或锁屏后继续播放，通知栏可控制</span></div>
-        <span class="pill-on">已开启</span>
-      </div>
-      <div class="set-group touch-nav-group">
-        <div class="set-label">操作与导航 <span class="set-value" id="navModeHint">手势导航</span></div>
-        <div class="set-row">
-          <div><b>系统导航方式</b><span id="navModeDesc">自动识别系统手势 / 三键导航并适配</span></div>
-          <span class="pill-on" id="navModeValue">手势导航</span>
+        <div class="set-group">
+          <div class="set-label">歌词时间校准 <span class="set-value" id="lyricOffsetHint">0.0s</span></div>
+          <input class="range" type="range" id="setLyricOffset" min="-2" max="2" step="0.1" value="0">
+          <p class="set-hint">歌词比歌声早出现时调大（歌词延后显示），歌词落后于歌声时调小；实时生效并自动保存。</p>
         </div>
         <div class="set-row">
-          <div><b>滑动手势</b><span>左右滑动切换页面 · 下滑收起面板 · 边缘右滑返回</span></div>
-          <button class="switch on" id="setTouchGestures" role="switch" aria-checked="true"></button>
+          <div><b>显示歌词翻译</b><span>自动合并在线歌词的中文翻译（字幕已加大 45%）</span></div>
+          <button class="switch" id="setTrans" role="switch" aria-checked="true"></button>
         </div>
         <div class="set-row">
-          <div><b>触感反馈</b><span>点击按钮与切换页面时轻微振动</span></div>
-          <button class="switch on" id="setHaptic" role="switch" aria-checked="true"></button>
+          <div><b>封面光晕</b><span>播放时背景封面缓慢明暗流动</span></div>
+          <button class="switch" id="setGlow" role="switch" aria-checked="true"></button>
         </div>
-        <p class="set-hint" id="navAdaptHint">触控设备会自动放大点击区域并启用滑动操作；三键导航下可用返回键逐层关闭弹层。</p>
+        <div class="set-row">
+          <div><b>歌词呼吸</b><span>当前歌词轻微呼吸发光</span></div>
+          <button class="switch" id="setBreath" role="switch" aria-checked="true"></button>
+        </div>
+        <div class="set-row">
+          <div><b>歌词页频谱</b><span>在歌词页底部显示律动频谱</span></div>
+          <button class="switch" id="setSpectrum" role="switch" aria-checked="true"></button>
+        </div>
       </div>
-      <div class="set-tools">
-        <button class="set-link" id="setAccountLink">
-          <span class="menu-ico" data-icon="link" data-size="18"></span>
-          <span class="set-link-main"><b>平台账号绑定</b><small id="setAccountSub">网易云 · QQ音乐 · 酷狗音乐</small></span>
-          <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
-        </button>
-        <button class="set-link" id="setTogetherLink">
-          <span class="menu-ico" data-icon="cupPhone" data-size="18"></span>
-          <span class="set-link-main"><b>一起听</b><small id="setTogetherSub">输入电脑端房间码，同步听歌</small></span>
-          <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
-        </button>
-        <button class="set-link" id="setDownloadLink">
-          <span class="menu-ico" data-icon="download" data-size="18"></span>
-          <span class="set-link-main"><b>下载管理</b><small id="setDownloadSub">暂无下载</small></span>
-          <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
-        </button>
-        <button class="set-link" id="setFxLink">
-          <span class="menu-ico" data-icon="equalizer" data-size="18"></span>
-          <span class="set-link-main"><b>音效均衡器</b><small id="setFxSub">未开启</small></span>
-          <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
-        </button>
-        <button class="set-link" id="setSleepLink">
-          <span class="menu-ico" data-icon="clock" data-size="18"></span>
-          <span class="set-link-main"><b>睡眠定时</b><small id="setSleepSub">未开启</small></span>
-          <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
-        </button>
-        <button class="set-link" id="setWidgetLink">
-          <span class="menu-ico" data-icon="home" data-size="18"></span>
-          <span class="set-link-main"><b>添加桌面小组件</b><small id="setWidgetSub">在桌面显示正在播放与快捷控制</small></span>
-          <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
-        </button>
+      <!-- 播放 -->
+      <div class="set-sec" data-sec="play" id="setSecPlay">
+        <div class="set-sec-title"><span>播放</span><small>音质、流量与后台</small></div>
+        <div class="set-group">
+          <div class="set-label">音质与下载 <span class="set-value" id="qualityHint">网易云 · 在线 320k · 下载 320k</span></div>
+          <div class="seg three quality-platform-seg" id="setQualityPlatform" role="tablist" aria-label="音质设置平台">
+            <button type="button" data-plat="netease">网易云</button>
+            <button type="button" data-plat="qq">QQ音乐</button>
+            <button type="button" data-plat="kugou">酷狗音乐</button>
+          </div>
+          <div class="set-sublabel">在线播放音质</div>
+          <div class="seg three" id="setOnlineQuality" role="radiogroup" aria-label="在线播放音质">
+            <button type="button" data-v="standard">标准 128k</button>
+            <button type="button" data-v="higher">较高 192k</button>
+            <button type="button" data-v="exhigh">极高 320k</button>
+          </div>
+          <div class="set-sublabel">下载音质</div>
+          <div class="seg three" id="setDownloadQuality" role="radiogroup" aria-label="下载音质">
+            <button type="button" data-v="standard">标准 128k</button>
+            <button type="button" data-v="higher">较高 192k</button>
+            <button type="button" data-v="exhigh">极高 320k</button>
+          </div>
+          <p class="set-hint">各平台的在线播放与下载音质独立设置；所选音质不可用时会自动回退到该平台可用的音质。</p>
+        </div>
+        <div class="set-row">
+          <div><b>仅 Wi‑Fi 下载</b><span>使用移动网络时不开始新的下载任务</span></div>
+          <button class="switch" id="setWifiOnly" role="switch" aria-checked="true"></button>
+        </div>
+        <div class="set-row">
+          <div><b>移动网络播放提醒</b><span>使用流量播放在线歌曲时轻提示一次</span></div>
+          <button class="switch" id="setMobileTip" role="switch" aria-checked="true"></button>
+        </div>
+        <div class="set-row">
+          <div><b>后台播放</b><span>切到后台或锁屏后继续播放，通知栏可控制</span></div>
+          <span class="pill-on">已开启</span>
+        </div>
       </div>
-      <div class="about-line">Fairy Music · Android 2.5.0 · 桌面端 v5.79.0 模板</div>
+      <!-- 系统 -->
+      <div class="set-sec" data-sec="system" id="setSecSystem">
+        <div class="set-sec-title"><span>系统</span><small>导航、账号与工具</small></div>
+        <div class="set-group touch-nav-group">
+          <div class="set-label">操作与导航 <span class="set-value" id="navModeHint">手势导航</span></div>
+          <div class="set-row">
+            <div><b>系统导航方式</b><span id="navModeDesc">自动识别系统手势 / 三键导航并适配</span></div>
+            <span class="pill-on" id="navModeValue">手势导航</span>
+          </div>
+          <div class="set-row">
+            <div><b>滑动手势</b><span>左右滑动切换页面 · 下滑收起面板 · 边缘右滑返回</span></div>
+            <button class="switch on" id="setTouchGestures" role="switch" aria-checked="true"></button>
+          </div>
+          <div class="set-row">
+            <div><b>触感反馈</b><span>点击按钮与切换页面时轻微振动</span></div>
+            <button class="switch on" id="setHaptic" role="switch" aria-checked="true"></button>
+          </div>
+          <p class="set-hint" id="navAdaptHint">触控设备会自动放大点击区域并启用滑动操作；三键导航下可用返回键逐层关闭弹层。</p>
+        </div>
+        <div class="set-tools">
+          <button class="set-link" id="setAccountLink">
+            <span class="menu-ico" data-icon="link" data-size="18"></span>
+            <span class="set-link-main"><b>平台账号绑定</b><small id="setAccountSub">网易云 · QQ音乐 · 酷狗音乐</small></span>
+            <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
+          </button>
+          <button class="set-link" id="setTogetherLink">
+            <span class="menu-ico" data-icon="cupPhone" data-size="18"></span>
+            <span class="set-link-main"><b>一起听</b><small id="setTogetherSub">输入电脑端房间码，同步听歌</small></span>
+            <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
+          </button>
+          <button class="set-link" id="setDownloadLink">
+            <span class="menu-ico" data-icon="download" data-size="18"></span>
+            <span class="set-link-main"><b>下载管理</b><small id="setDownloadSub">暂无下载</small></span>
+            <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
+          </button>
+          <button class="set-link" id="setFxLink">
+            <span class="menu-ico" data-icon="equalizer" data-size="18"></span>
+            <span class="set-link-main"><b>音效均衡器</b><small id="setFxSub">未开启</small></span>
+            <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
+          </button>
+          <button class="set-link" id="setSleepLink">
+            <span class="menu-ico" data-icon="clock" data-size="18"></span>
+            <span class="set-link-main"><b>睡眠定时</b><small id="setSleepSub">未开启</small></span>
+            <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
+          </button>
+          <button class="set-link" id="setWidgetLink">
+            <span class="menu-ico" data-icon="home" data-size="18"></span>
+            <span class="set-link-main"><b>添加桌面小组件</b><small id="setWidgetSub">在桌面显示正在播放与快捷控制</small></span>
+            <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
+          </button>
+        </div>
+        <div class="about-line">Fairy Music · Android 2.6.0 · 桌面端 v5.80.0 模板</div>
+      </div>
     </div>
   </section>
 

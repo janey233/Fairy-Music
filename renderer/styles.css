@@ -1634,6 +1634,11 @@ img {
   color: var(--text);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22), inset 0 1px 0 var(--hi);
 }
+/* v5.80：桌面歌词落点四段选择（屏幕中间 / 顶部中间 / 底部中间 / 自由） */
+.dl-place-seg button {
+  padding: 0 10px;
+  white-space: nowrap;
+}
 
 /* 开关 */
 .switch {
@@ -2366,7 +2371,8 @@ img {
 .lyric-line .trans {
   display: block;
   margin-top: 4px;
-  font-size: 0.62em;
+  /* v5.80：翻译字幕放大 45% */
+  font-size: 0.9em;
   font-weight: 500;
   letter-spacing: 0;
   color: rgba(255, 255, 255, 0.5);
@@ -3652,7 +3658,8 @@ img {
 #nowplaying .lyric-line .trans {
   display: block;
   margin-top: 3px;
-  font-size: 0.56em;
+  /* v5.80：翻译字幕放大 45% */
+  font-size: 0.81em;
   font-weight: 560;
   letter-spacing: 0.01em;
   color: rgba(255, 255, 255, 0.44);
@@ -5436,7 +5443,8 @@ html[data-theme="dark"] .q-opt[data-dq="dsd"].active .q-opt-name {
 .lp-trans {
   display: block;
   margin-top: 5px;
-  font-size: 0.58em;
+  /* v5.80：翻译字幕放大 45% */
+  font-size: 0.84em;
   font-weight: 560;
   letter-spacing: 0.01em;
   color: rgba(244, 140, 190, 0.92);

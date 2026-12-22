@@ -208,6 +208,8 @@
       desktopLyricScale: 1,
       desktopLyricOpacity: 1,
       desktopLyricFont: '',
+      desktopLyricPlacement: 'bottom',
+      desktopLyricFixed: false,
       desktopLyricColorMode: 'cover',
       desktopLyricColor: '#ffffff',
       updateFeed: '',
@@ -9851,6 +9853,48 @@
     const raw = state.settings.desktopLyricOpacity;
     return raw === undefined || raw === null || raw === '' ? 1 : clampDlOpacity(raw);
   }
+  /* v5.80：桌面歌词落点（屏幕中间 / 顶部中间 / 底部中间 / 自由）与固定位置模式 */
+  function dlPlacement() {
+    const p = state.settings.desktopLyricPlacement;
+    if (p === 'center' || p === 'top' || p === 'bottom' || p === 'custom') return p;
+    return state.settings.desktopLyricPos ? 'custom' : 'bottom';
+  }
+  function dlPlacementLabel(p) {
+    return { center: '屏幕中间', top: '顶部中间', bottom: '底部中间', custom: '自由位置' }[p] || '底部中间';
+  }
+  async function setDlPlacement(place) {
+    if (!['center', 'top', 'bottom', 'custom'].includes(place)) return;
+    try {
+      const r = await api.desktopLyric.setPlacement(place);
+      if (r && r.ok) {
+        state.settings.desktopLyricPlacement = r.placement || place;
+        if (state.settings.desktopLyricPlacement !== 'custom') state.settings.desktopLyricPos = null;
+      } else {
+        state.settings.desktopLyricPlacement = place;
+      }
+      syncDlControls();
+      pushDesktopLyric(true);
+      toast(`桌面歌词位置：${dlPlacementLabel(state.settings.desktopLyricPlacement)}`, 'ok', null, 1800);
+    } catch (err) {
+      toast('桌面歌词位置切换失败，请重试', 'err');
+    }
+  }
+  async function setDlFixed(on) {
+    try {
+      const r = await api.desktopLyric.setFixed(!!on);
+      if (r && r.ok) {
+        state.settings.desktopLyricFixed = !!r.fixed;
+        if (r.placement) state.settings.desktopLyricPlacement = r.placement;
+      } else {
+        state.settings.desktopLyricFixed = !!on;
+      }
+      syncDlControls();
+      pushDesktopLyric(true);
+      toast(state.settings.desktopLyricFixed ? '已开启固定位置：歌词切换时窗口不再移动' : '已关闭固定位置：窗口随歌词内容贴合', 'ok', null, 2200);
+    } catch (err) {
+      toast('固定位置切换失败，请重试', 'err');
+    }
+  }
   /* v5.36：桌面歌词文字颜色 —— cover 跟随封面取色 / custom 自定义 #rrggbb */
   function dlColorMode() {
     return state.settings.desktopLyricColorMode === 'custom' ? 'custom' : 'cover';
@@ -9919,6 +9963,21 @@
     const ov = $('#setDlOpacityVal');
     if (ov) ov.textContent = `${op}%`;
 
+    const place = dlPlacement();
+    $$('#setDlPlacement button').forEach((b) => {
+      const on = b.dataset.place === place;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    const fixed = state.settings.desktopLyricFixed === true;
+    const fx = $('#setDlFixed');
+    if (fx) {
+      fx.classList.toggle('on', fixed);
+      fx.setAttribute('aria-checked', String(fixed));
+    }
+    const fxs = $('#setDlFixedState');
+    if (fxs) fxs.textContent = fixed ? '已开启' : '已关闭';
+
     const fname = $('#dlFontName');
     const curFont = desktopLyricFontName();
     const globalFont = uiFontName();
@@ -9985,7 +10044,7 @@
       state.settings.desktopLyricLock = false;
       renderDesktopLyricSettings();
       pushDesktopLyric(true);
-      toast(visible ? '桌面歌词已开启，按住歌词可拖动' : '桌面歌词已关闭', 'ok', null, 2200);
+      toast(visible ? `桌面歌词已开启（${dlPlacementLabel(dlPlacement())}）` : '桌面歌词已关闭', 'ok', null, 2200);
     } catch (err) {
       toast('桌面歌词切换失败，请重试', 'err');
     }
@@ -17732,6 +17791,17 @@
     });
     $('#setDesktopLyric').addEventListener('click', () => toggleDesktopLyric(!state.settings.desktopLyric));
     $('#dlUnlockBtn').addEventListener('click', (e) => unlockDesktopLyric(e.currentTarget));
+    {
+      const placeEl = $('#setDlPlacement');
+      if (placeEl) placeEl.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-place]');
+        if (!b) return;
+        if (b.dataset.place === dlPlacement()) return;
+        setDlPlacement(b.dataset.place);
+      });
+      const fixedEl = $('#setDlFixed');
+      if (fixedEl) fixedEl.addEventListener('click', () => setDlFixed(!(state.settings.desktopLyricFixed === true)));
+    }
     // v5.15：桌面歌词字号（50%–140%，与歌词界面一致）、不透明度、本机字体
     $('#setDlScaleDown').addEventListener('click', () => stepDlScale(-1));
     $('#setDlScaleUp').addEventListener('click', () => stepDlScale(1));
@@ -18618,6 +18688,14 @@
         }
         if (typeof aux.font === 'string' && desktopLyricFontName() !== cleanFontName(aux.font)) {
           state.settings.desktopLyricFont = cleanFontName(aux.font);
+          changed = true;
+        }
+        if (typeof aux.placement === 'string' && ['center', 'top', 'bottom', 'custom'].includes(aux.placement) && state.settings.desktopLyricPlacement !== aux.placement) {
+          state.settings.desktopLyricPlacement = aux.placement;
+          changed = true;
+        }
+        if (typeof aux.fixed === 'boolean' && (state.settings.desktopLyricFixed === true) !== aux.fixed) {
+          state.settings.desktopLyricFixed = aux.fixed;
           changed = true;
         }
         if (changed) {

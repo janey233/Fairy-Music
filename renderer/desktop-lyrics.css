@@ -189,7 +189,8 @@ body {
   line-height: 1.1;
 }
 .dl-trans {
-  font-size: clamp(12px, calc(var(--dl-fs) * 0.364), 22px);
+  /* v5.80：翻译字幕比旧版放大 45%，与主歌词保持清晰层级 */
+  font-size: clamp(17px, calc(var(--dl-fs) * 0.528), 32px);
   font-weight: 600;
   color: var(--dl-trans);
   line-height: 1.35;
@@ -214,6 +215,65 @@ body {
 }
 .dl.is-idle .dl-idle {
   display: block;
+}
+
+/* ---------- v5.80：固定位置模式 ----------
+   窗口是一块稳定的透明画布，歌词长度变化不改变窗口边界；
+   各槽位预留固定高度并始终按当前落点对齐，避免上一行/下一行/翻译出现或消失时整块文字跳动 */
+.dl.is-fixed {
+  justify-content: center;
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+.dl.is-fixed[data-place="top"] {
+  justify-content: flex-start;
+}
+.dl.is-fixed[data-place="bottom"] {
+  justify-content: flex-end;
+}
+.dl.is-fixed .dl-lines {
+  width: max-content !important;
+  max-width: 100% !important;
+  flex: none;
+  justify-content: center;
+}
+.dl.is-fixed .dl-line,
+.dl.is-fixed .dl-trans {
+  max-width: 100%;
+}
+.dl.is-fixed .dl-cur {
+  min-height: calc(var(--dl-fs) * 1.32);
+}
+.dl.is-fixed .dl-cur:empty {
+  display: block;
+  visibility: hidden;
+}
+.dl.is-fixed .dl-prev:empty,
+.dl.is-fixed .dl-next:empty {
+  display: block;
+  visibility: hidden;
+  min-height: 1.3em;
+}
+.dl.is-fixed .dl-trans:empty {
+  display: block;
+  visibility: hidden;
+  min-height: 1.35em;
+}
+.dl.is-fixed.is-one-line .dl-prev,
+.dl.is-fixed.is-one-line .dl-next {
+  display: none !important;
+}
+.dl.is-fixed.is-idle .dl-prev,
+.dl.is-fixed.is-idle .dl-next,
+.dl.is-fixed.is-idle .dl-cur,
+.dl.is-fixed.is-idle .dl-trans {
+  display: none !important;
+}
+/* 锁定只是让控制条不可点，仍占住同样的高度，避免锁定/解锁时歌词上下跳动 */
+.dl.is-fixed.is-locked .dl-bar {
+  display: flex;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* ---------- 量尺寸状态：临时解除换行与宽度上限，量出单行自然宽度 ---------- */
@@ -242,12 +302,24 @@ body {
   overflow: visible;
 }
 
-/* ---------- v5.15：锁定后在歌词右侧显示的小解锁按钮 ----------
-   只在 .is-locked 时出现；窗口仍对除它以外的区域完全穿透，命中它时主进程才临时放行点击 */
+/* ---------- v5.80：歌词下方的控制区（控制条 / 解锁按钮共用同一槽位，锁定时不改变歌词位置） ---------- */
+.dl-controls {
+  position: relative;
+  flex: none;
+  width: 100%;
+  min-height: 38px;
+  margin-top: 6px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+/* ---------- 锁定后的解锁按钮：位于歌词正下方，仅当鼠标指到歌词时才浮现 ----------
+   窗口仍对除按钮以外的区域完全穿透，指针命中按钮时主进程才临时放行点击 */
 .dl-unlock-mini {
   position: absolute;
-  right: 5px;
-  top: 50%;
+  left: 50%;
+  top: 0;
   z-index: 5;
   width: 26px;
   height: 26px;
@@ -263,8 +335,8 @@ body {
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
-  transform: translateY(-50%) scale(0.78);
-  transition: opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) cubic-bezier(0.22, 1, 0.36, 1), background var(--motion-slow) var(--ease-standard);
+  transform: translate(-50%, -3px) scale(0.78);
+  transition: opacity var(--motion-fast) var(--ease-standard), transform var(--motion-slow) cubic-bezier(0.22, 1, 0.36, 1), background var(--motion-base) var(--ease-standard);
   -webkit-app-region: no-drag;
 }
 .dl-unlock-mini .ic {
@@ -272,25 +344,24 @@ body {
   height: 14px;
   display: block;
 }
-.dl.is-locked .dl-unlock-mini {
-  opacity: 0.62;
+.dl.is-locked.is-lock-hover .dl-unlock-mini {
+  opacity: 1;
   pointer-events: auto;
-  transform: translateY(-50%) scale(1);
-  transition-delay: var(--motion-base);
+  transform: translate(-50%, 0) scale(1);
 }
-.dl.is-locked .dl-unlock-mini:hover,
+.dl.is-locked.is-lock-hover .dl-unlock-mini:hover,
 .dl.is-locked.is-unlock-hot .dl-unlock-mini {
   opacity: 1;
-  transform: translateY(-50%) scale(1.12);
+  transform: translate(-50%, 0) scale(1.1);
+  background: var(--dl-ctrl-hover);
 }
-.dl.is-locked .dl-unlock-mini:active {
-  transform: translateY(-50%) scale(0.94);
+.dl.is-locked.is-lock-hover .dl-unlock-mini:active {
+  transform: translate(-50%, 0) scale(0.94);
 }
 
 /* ---------- 控制条：歌词下方的一条薄胶囊，仅在鼠标悬停歌词时浮现 ---------- */
 .dl-bar {
   flex: none;
-  margin-top: 6px;
   display: flex;
   align-items: center;
   justify-content: center;

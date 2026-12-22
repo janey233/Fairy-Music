@@ -1,6 +1,6 @@
 'use strict';
 /* ==========================================================================
-   Fairy Music Android 2.5.0
+   Fairy Music Android 2.6.0
    以桌面端 v5.77.0 为模板的移动端单页应用（手机 + 平板自适应）
    原生桥：window.FairyNative（HTTP / 本地音乐 / 播放服务 / 系统栏）
    ========================================================================== */
@@ -111,8 +111,8 @@
   let deviceState = { tablet: false, sdk: 0, model: '', navMode: 'three', navModeCode: 0, gestureNav: false, insetTop: 0, insetBottom: 0, insetLeft: 0, insetRight: 0, imeBottom: 0 };
   let inputMode = 'mouse';
 
-  const APP_VERSION = '2.5.0';
-  const DESKTOP_VERSION = '5.79.0';
+  const APP_VERSION = '2.6.0';
+  const DESKTOP_VERSION = '5.80.0';
   const GITHUB_REPO = 'janey233/Fairy-Music';
   const RELEASE_API = 'https://api.github.com/repos/' + GITHUB_REPO + '/releases/latest';
   const RELEASE_PAGE = 'https://github.com/' + GITHUB_REPO + '/releases/latest';
@@ -2283,7 +2283,7 @@
       '<div class="about-grid">' +
         '<div><span>应用版本</span><b>v' + APP_VERSION + '</b></div>' +
         '<div><span>桌面模板</span><b>v' + DESKTOP_VERSION + '</b></div>' +
-        '<div><span>当前版本号</span><b>2.5.0 (16)</b></div>' +
+        '<div><span>当前版本号</span><b>2.6.0 (17)</b></div>' +
         '<div><span>开源仓库</span><b>janey233/Fairy-Music</b></div>' +
       '</div>' +
       '<p class="profile-note">' + icon('info', 14) + '<span>本版本新增：桌面小组件（封面 / 进度 / 播放控制）、任意歌曲操作面板与下一首播放、播放队列管理、本地音乐搜索排序、歌词时间校准。</span></p>';
@@ -2955,7 +2955,45 @@
     syncSettingsUI();
     vibrate(6);
   }
-  function openSettings() { syncSettingsUI(); showSheet('sheetSettings'); }
+  function setSettingsNavActive(key) {
+    const nav = $('#setNav');
+    if (!nav) return;
+    $$('button[data-setsec]', nav).forEach((b) => {
+      const on = b.dataset.setsec === key;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-current', on ? 'true' : 'false');
+    });
+  }
+  function scrollSettingsTo(key, smooth = true) {
+    const body = $('#settingsBody');
+    const sec = document.getElementById('setSec' + String(key || '').charAt(0).toUpperCase() + String(key || '').slice(1));
+    if (!body || !sec) return;
+    setSettingsNavActive(key);
+    const delta = sec.getBoundingClientRect().top - body.getBoundingClientRect().top;
+    body.scrollTo({ top: Math.max(0, body.scrollTop + delta - 2), behavior: smooth ? 'smooth' : 'auto' });
+  }
+  function updateSettingsNavSpy() {
+    const body = $('#settingsBody');
+    if (!body || !body.offsetParent) return;
+    const secs = $$('.set-sec', body);
+    if (!secs.length) return;
+    const bodyTop = body.getBoundingClientRect().top;
+    let cur = secs[0].dataset.sec || 'look';
+    secs.forEach((sec) => { if (sec.getBoundingClientRect().top - bodyTop <= 42) cur = sec.dataset.sec || cur; });
+    if (body.scrollTop + body.clientHeight >= body.scrollHeight - 4) cur = secs[secs.length - 1].dataset.sec || cur;
+    setSettingsNavActive(cur);
+  }
+  function openSettings() {
+    syncSettingsUI();
+    showSheet('sheetSettings');
+    const body = $('#settingsBody');
+    if (body) {
+      body.scrollTop = 0;
+      requestAnimationFrame(() => { body.scrollTop = 0; setSettingsNavActive('look'); updateSettingsNavSpy(); });
+    } else {
+      setSettingsNavActive('look');
+    }
+  }
   function lyricOffsetLabel(v) {
     const n = Number(v) || 0;
     return (n > 0 ? '+' : '') + n.toFixed(1) + 's';
@@ -8464,6 +8502,24 @@ function togetherRandomSig() {
 
     // 设置
     $('#setClose').addEventListener('click', hideSheet);
+    const setNavEl = $('#setNav');
+    if (setNavEl) {
+      hydrateIcons(setNavEl);
+      setNavEl.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-setsec]');
+        if (!b) return;
+        scrollSettingsTo(b.dataset.setsec, true);
+        vibrate(5);
+      });
+    }
+    const settingsBodyEl = $('#settingsBody');
+    if (settingsBodyEl) {
+      let setSpyRaf = 0;
+      settingsBodyEl.addEventListener('scroll', () => {
+        if (setSpyRaf) return;
+        setSpyRaf = requestAnimationFrame(() => { setSpyRaf = 0; updateSettingsNavSpy(); });
+      }, { passive: true });
+    }
     $('#setTheme').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-v]'); if (!b) return;
       state.settings.theme = b.dataset.v; saveState(); applyTheme(); syncSettingsUI();

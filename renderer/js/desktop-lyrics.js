@@ -29,11 +29,11 @@
   const MIN_W = 150;
   const MIN_W_HOT = 296; // 未锁定时窗口至少放得下控制条（约 280px + 内边距）
   const MAX_TEXT_W = 1180;
-  /* v5.15：桌面歌词字号改为 50%–140% 比例（基准 44px，与旧「中」一致）；锁定时右侧给解锁小按钮留 30px */
+  /* v5.15：桌面歌词字号改为 50%–140% 比例（基准 44px，与旧「中」一致）；
+     v5.80：解锁按钮移到歌词下方，与控制条共用同一槽位，不再额外预留右侧宽度 */
   const BASE_FS = 44;
   const SCALE_MIN = 0.5;
   const SCALE_MAX = 1.4;
-  const UNLOCK_W = 30;
   const FONT_FALLBACK = '"SF Pro Display", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Segoe UI", sans-serif';
 
   const S = {
@@ -45,6 +45,9 @@
     locked: false,
     scale: 1,
     opacity: 1,
+    // v5.80：当前落点（center / top / bottom / custom）与固定位置模式（稳定画布，不随歌词长短改窗口）
+    placement: 'bottom',
+    fixed: false,
     // v5.53：font 为桌面歌词独立字体覆盖（空 = 跟随全局 globalFont），appliedFont 为当前实际渲染字体
     font: '',
     globalFont: '',
@@ -53,6 +56,7 @@
     accel: '',
     hot: false,
     unlockHot: false,
+    lockHover: false,
     dragging: false,
     fitW: 0,
     fitH: 0,
@@ -291,6 +295,8 @@
 
   function fitNow() {
     if (S.dragging) return;
+    // 固定位置模式：由主进程维持稳定画布，这里不再量文字尺寸，也不请求改变窗口边界
+    if (S.fixed) return;
     // 1) 量出「不换行、不限宽」时文字块的自然宽度（先清掉上一次写上的内联 max-width）
     lines.style.maxWidth = 'none';
     dl.classList.add('measure');
@@ -304,9 +310,9 @@
     lines.style.maxWidth = textW + 'px';
     const linesH = Math.ceil(lines.getBoundingClientRect().height);
 
-    const barBlock = S.locked ? 0 : BAR_H + BAR_GAP + 2;
-    const unlockW = S.locked ? UNLOCK_W : 0;
-    const wantW = Math.max(PADX * 2 + textW + unlockW, S.locked ? MIN_W : MIN_W_HOT);
+    // 控制条槽位固定占位（锁定时用来放歌词下方的解锁按钮），锁定/解锁不会让歌词上下跳动
+    const barBlock = BAR_H + BAR_GAP + 2;
+    const wantW = Math.max(PADX * 2 + textW, S.locked ? MIN_W : MIN_W_HOT);
     const wantH = PAD_TOP + linesH + barBlock + PAD_BOTTOM;
     const W = Math.round(wantW);
     const H = Math.max(36, Math.round(wantH));
@@ -340,15 +346,35 @@
     return false;
   }
 
-  /** 锁定状态下：指针是否落在歌词右侧的小解锁按钮上 */
+  /** 锁定状态下：指针是否落在歌词文字上（或解锁按钮已经浮现后，指针移到按钮/过渡区上） */
+  function lockHoverHitTest(x, y) {
+    if (!S.locked) return false;
+    const lr = lines.getBoundingClientRect();
+    if (x >= lr.left - 10 && x <= lr.right + 10 && y >= lr.top - 6 && y <= lr.bottom + 6) return true;
+    if (!S.lockHover || !elUnlock) return false;
+    const ur = elUnlock.getBoundingClientRect();
+    if (x >= ur.left - 8 && x <= ur.right + 8 && y >= ur.top - 8 && y <= ur.bottom + 8) return true;
+    // 歌词与解锁按钮之间的竖直缝隙也保持显示，避免鼠标向下移动时闪断
+    if (x >= ur.left - 6 && x <= ur.right + 6 && y >= lr.bottom - 2 && y <= ur.bottom + 8) return true;
+    return false;
+  }
+
+  /** 锁定状态下：指针是否落在歌词下方的解锁按钮上（必须先由悬停歌词唤出，直接碰巧指到按钮不会触发） */
   function unlockHitTest(x, y) {
-    if (!S.locked || !elUnlock) return false;
+    if (!S.locked || !elUnlock || !S.lockHover) return false;
     const r = elUnlock.getBoundingClientRect();
     return x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4;
   }
 
+  function setLockHover(hover) {
+    hover = !!hover && S.locked;
+    if (hover === S.lockHover) return;
+    S.lockHover = hover;
+    dl.classList.toggle('is-lock-hover', hover);
+  }
+
   function setUnlockHot(hot) {
-    hot = !!hot && S.locked;
+    hot = !!hot && S.locked && S.lockHover;
     if (hot === S.unlockHot) return;
     S.unlockHot = hot;
     dl.classList.toggle('is-unlock-hot', hot);
@@ -377,18 +403,29 @@
   }
 
   window.addEventListener('mousemove', (e) => {
-    // 锁定时窗口整体穿透，但系统仍会把鼠标移动转发进来：只对解锁小按钮放行点击
+    // 锁定时窗口整体穿透，但系统仍会把鼠标移动转发进来：
+    // 只有指针指到歌词时解锁按钮才浮现，移到按钮上后临时放行点击
     if (S.locked) {
-      setUnlockHot(unlockHitTest(e.clientX, e.clientY));
+      const overUnlock = unlockHitTest(e.clientX, e.clientY);
+      const hover = overUnlock || lockHoverHitTest(e.clientX, e.clientY);
+      setLockHover(hover);
+      setUnlockHot(overUnlock && hover);
       return;
     }
+    if (S.lockHover) setLockHover(false);
     if (S.unlockHot) setUnlockHot(false);
     if (S.dragging) return;
     scheduleHot(hitTest(e.clientX, e.clientY));
   });
-  document.documentElement.addEventListener('mouseleave', () => {
+  document.documentElement.addEventListener('mouseleave', (e) => {
     if (S.locked) {
+      // 锁定态窗口在「整窗穿透(forward)」与「临时放行解锁按钮点击」之间切换时，Chromium 可能在指针仍位于窗口内时
+      // 连续补发 mouseleave（实测切到解锁按钮的瞬间会连发数次）。此时坐标仍在窗口内，不能当作真正离开，
+      // 否则解锁按钮会在指针移到它上面的瞬间被隐藏，导致永远点不到。只有坐标真正越出窗口才复位。
+      const inside = e && e.clientX >= 0 && e.clientY >= 0 && e.clientX < innerWidth && e.clientY < innerHeight;
+      if (inside) return;
       setUnlockHot(false);
+      setLockHover(false);
       return;
     }
     if (S.dragging) return;
@@ -437,6 +474,7 @@
       S.locked = aux.locked;
       dl.classList.toggle('is-locked', S.locked);
       setUnlockHot(false);
+      setLockHover(false);
       if (S.locked) {
         clearTimeout(hotTimer);
         setHot(false, true);
@@ -462,6 +500,25 @@
     if (typeof aux.accel === 'string' && aux.accel) {
       S.accel = aux.accel;
       updateLockTitle();
+    }
+    // v5.80：落点与固定位置模式
+    if (typeof aux.placement === 'string' && aux.placement) {
+      S.placement = aux.placement;
+      dl.dataset.place = aux.placement;
+    }
+    if (typeof aux.fixed === 'boolean' && aux.fixed !== S.fixed) {
+      S.fixed = aux.fixed;
+      dl.classList.toggle('is-fixed', S.fixed);
+      // 切换模式时清掉旧的贴合尺寸记录，保证切回动态模式一定会重新发 dl:fit
+      S.fitW = 0;
+      S.fitH = 0;
+      if (S.fixed) {
+        // 固定模式由宽度 100% 的画布控制换行，清掉动态模式写入的内联最大宽度
+        lines.style.maxWidth = '';
+        needFit = false;
+      } else {
+        needFit = true;
+      }
     }
     if (needFit) scheduleFit();
   }
@@ -575,6 +632,8 @@
       elUnlock.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        setUnlockHot(false);
+        setLockHover(false);
         try { api && api.action && api.action('unlock'); } catch { /* ignore */ }
       });
     }

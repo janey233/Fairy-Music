@@ -865,10 +865,30 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">桌面歌词 <span class="set-state" id="setDesktopLyricState">已关闭</span></div>
-                      <div class="set-desc">置顶悬浮歌词，按住可拖动；锁定后点小按钮或按 <span class="dl-key" id="dlShortcutHint">Ctrl+Alt+L</span> 解锁</div>
+                      <div class="set-desc">置顶悬浮歌词，按住可拖动；锁定后把鼠标移到歌词上，点歌词下方的小按钮解锁（或按 <span class="dl-key" id="dlShortcutHint">Ctrl+Alt+L</span>）</div>
                     </div>
                     <button class="btn dl-unlock-btn" id="dlUnlockBtn" hidden>解除锁定</button>
                     <button class="switch" id="setDesktopLyric" role="switch" aria-checked="false" title="开启 / 关闭桌面歌词"><span class="switch-knob"></span></button>
+                  </div>
+                  <!-- v5.80：开启时的默认落点 + 不随歌词长短移动的固定位置方案 -->
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">默认显示位置</div>
+                      <div class="set-desc">每次开启桌面歌词时回到所选位置；拖动歌词后会自动切换为自由位置</div>
+                    </div>
+                    <div class="segmented dl-place-seg" id="setDlPlacement" role="group" aria-label="桌面歌词显示位置">
+                      <button data-place="center">屏幕中间</button>
+                      <button data-place="top">顶部中间</button>
+                      <button data-place="bottom">底部中间</button>
+                      <button data-place="custom">自由</button>
+                    </div>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">固定位置（不随歌词长短移动）<span class="set-state" id="setDlFixedState">已关闭</span></div>
+                      <div class="set-desc">使用固定透明画布排版：上一行、下一行和翻译出现或消失时，窗口与歌词位置都保持不动</div>
+                    </div>
+                    <button class="switch" id="setDlFixed" role="switch" aria-checked="false" title="开启 / 关闭固定位置模式"><span class="switch-knob"></span></button>
                   </div>
                   <div class="set-row">
                     <div class="set-grow">

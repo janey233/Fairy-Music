@@ -2377,7 +2377,8 @@ html[data-theme] #nowplaying {
   margin-top: 10px;
   padding: 0;
   font-family: inherit;
-  font-size: calc(clamp(15px, 1.55vw, 23px) * var(--lyr-scale, 0.9));
+  /* v5.80：翻译字幕放大 45% */
+  font-size: calc(clamp(22px, 2.25vw, 33px) * var(--lyr-scale, 0.9));
   font-weight: 500;
   line-height: 1.45;
   letter-spacing: 0.005em;
@@ -3382,7 +3383,8 @@ html[data-motion="reduced"] #nowplaying .np-top-actions .np-focus-fab {
   margin-top: 6px;
   padding: 0;
   font-family: inherit;
-  font-size: calc(clamp(13px, 1.25vw, 18px) * var(--lyr-scale, 0.9));
+  /* v5.80：翻译字幕放大 45% */
+  font-size: calc(clamp(19px, 1.8vw, 26px) * var(--lyr-scale, 0.9));
   font-weight: 500;
   line-height: 1.42;
   letter-spacing: 0.005em;
@@ -3393,7 +3395,7 @@ html[data-motion="reduced"] #nowplaying .np-top-actions .np-focus-fab {
 }
 #nowplaying .np-lyrics.lyrics-three .lyric-line.active .trans {
   margin-top: 9px;
-  font-size: calc(clamp(15px, 1.55vw, 23px) * var(--lyr-scale, 0.9));
+  font-size: calc(clamp(22px, 2.25vw, 33px) * var(--lyr-scale, 0.9));
   color: rgba(255, 255, 255, 0.66);
 }
 #nowplaying .np-lyrics.lyrics-three .lyric-line .trans::before {
@@ -6835,7 +6837,8 @@ html[data-motion="reduced"] .cmt-dialog {
   display: block;
   margin-top: 5px;
   padding: 0;
-  font-size: 0.58em;
+  /* v5.80：翻译字幕放大 45% */
+  font-size: 0.84em;
   font-weight: 500;
   line-height: 1.42;
   color: rgba(255, 255, 255, 0.5);
@@ -6844,7 +6847,7 @@ html[data-motion="reduced"] .cmt-dialog {
 }
 #nowplaying .np-lyrics.lyrics-multi .lyric-line.active .trans {
   margin-top: 9px;
-  font-size: 0.52em;
+  font-size: 0.754em;
   color: rgba(255, 255, 255, 0.68);
 }
 #nowplaying .np-lyrics.lyrics-multi .lyric-line .trans::before {

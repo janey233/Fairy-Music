@@ -1356,7 +1356,48 @@ function clampDlOpacity(v) {
   return Math.max(DL_OPACITY_MIN, Math.min(1, n));
 }
 
-/** 渲染层辅助状态：锁定 / 字号 / 透明度 / 字体 / 文字颜色 / 当前可用的解锁快捷键 */
+/** v5.80：桌面歌词落点 —— 屏幕中间 / 顶部中间 / 底部中间 / 自由拖动 */
+const DL_PLACEMENTS = ['center', 'top', 'bottom', 'custom'];
+function dlPlacement(s) {
+  const p = s && s.desktopLyricPlacement;
+  if (p === 'center' || p === 'top' || p === 'bottom') return p;
+  if (p === 'custom' && s && s.desktopLyricPos) return 'custom';
+  return s && s.desktopLyricPos ? 'custom' : 'bottom';
+}
+
+/** 预设落点（动态贴合模式：窗口按文字大小伸缩，但锚点永远固定在预设位置） */
+function presetLyricBounds(place, w, h, area) {
+  const ax = area.x;
+  const ay = area.y;
+  const aw = area.width;
+  const ah = area.height;
+  const cx = Math.round(ax + (aw - w) / 2);
+  if (place === 'top') return { x: cx, y: Math.round(ay + 24), width: w, height: h };
+  if (place === 'center') return { x: cx, y: Math.round(ay + (ah - h) / 2), width: w, height: h };
+  return { x: cx, y: Math.round(ay + ah - h - 72), width: w, height: h };
+}
+
+/** 固定位置模式：窗口使用一块稳定的透明画布，歌词长短变化时窗口完全不动 */
+function fixedCanvasSize(area) {
+  const w = Math.max(360, Math.min(1600, Math.round(area.width * 0.92)));
+  const h = Math.max(240, Math.min(440, Math.round(area.height * 0.42)));
+  return { w, h };
+}
+function fixedLyricBounds(s, area) {
+  const { w, h } = fixedCanvasSize(area);
+  let place = dlPlacement(s);
+  const pos = s && s.desktopLyricPos;
+  if (place === 'custom' && pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
+    return { x: Math.round(pos.x), y: Math.round(pos.y), width: w, height: h };
+  }
+  if (place === 'custom') place = 'bottom';
+  const cx = Math.round(area.x + (area.width - w) / 2);
+  if (place === 'top') return { x: cx, y: Math.round(area.y + 14), width: w, height: h };
+  if (place === 'center') return { x: cx, y: Math.round(area.y + (area.height - h) / 2), width: w, height: h };
+  return { x: cx, y: Math.round(area.y + area.height - h - 14), width: w, height: h };
+}
+
+/** 渲染层辅助状态：锁定 / 字号 / 透明度 / 字体 / 文字颜色 / 当前可用的解锁快捷键 / 落点与固定模式 */
 function dlAux() {
   const s = store.get('settings');
   return {
@@ -1370,6 +1411,8 @@ function dlAux() {
     color: /^#[0-9a-fA-F]{6}$/.test(String(s.desktopLyricColor || '')) ? s.desktopLyricColor : '#ffffff',
     lines: s.desktopLyricLines === 'one' ? 'one' : 'three',
     accel: lyricUnlockAccel,
+    placement: dlPlacement(s),
+    fixed: !!s.desktopLyricFixed,
   };
 }
 
@@ -1403,12 +1446,43 @@ function saveDesktopPos() {
   dlSaveTimer = setTimeout(() => {
     try {
       if (!lyricWin || lyricWin.isDestroyed()) return;
-      const [x, y] = lyricWin.getPosition();
       const s = store.get('settings');
+      // 预设落点（中间 / 顶部 / 底部）下，贴合尺寸引起的窗口移动不写入自由坐标
+      if (dlPlacement(s) !== 'custom') return;
+      const [x, y] = lyricWin.getPosition();
       s.desktopLyricPos = { x, y };
       store.set('settings', s);
     } catch { /* ignore */ }
   }, 400);
+}
+
+/** 按当前设置重新摆放桌面歌词窗口（切换落点 / 固定模式 / 开关桌面歌词时调用） */
+function relayoutLyricForSettings() {
+  if (!lyricWin || lyricWin.isDestroyed()) return null;
+  const s = store.get('settings');
+  const area = screen.getPrimaryDisplay().workArea;
+  if (s.desktopLyricFixed) {
+    const b = fixedLyricBounds(s, area);
+    setLyricBounds(b);
+    return b;
+  }
+  const place = dlPlacement(s);
+  const cur = lyricWin.getBounds();
+  if (place === 'custom') {
+    const pos = s.desktopLyricPos;
+    if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
+      const u = unionWorkArea();
+      const x = Math.round(Math.min(Math.max(pos.x, u.x - cur.width + 120), u.x + u.width - 120));
+      const y = Math.round(Math.min(Math.max(pos.y, u.y - 40), u.y + u.height - 60));
+      const b = { x, y, width: cur.width, height: cur.height };
+      setLyricBounds(b);
+      return b;
+    }
+    return cur;
+  }
+  const b = presetLyricBounds(place, cur.width, cur.height, area);
+  setLyricBounds(b);
+  return b;
 }
 
 function pushLyricAux() {
@@ -1488,12 +1562,29 @@ function createLyricWindow(show = true) {
   lyricDisposeTimer = 0;
   const s = store.get('settings');
   const area = screen.getPrimaryDisplay().workArea;
-  // 初始只给一个小窗，加载完成后渲染层会按歌词文字的实际尺寸发 dl:fit 精确贴合
-  const w = 320;
-  const h = 110;
-  const pos = s.desktopLyricPos;
-  const x = pos ? Math.min(Math.max(pos.x, area.x - w + 120), area.x + area.width - 120) : Math.round(area.x + (area.width - w) / 2);
-  const y = pos ? Math.min(Math.max(pos.y, area.y - 40), area.y + area.height - 60) : area.y + area.height - h - 72;
+  // 初始只给一个小窗，加载完成后渲染层会按歌词文字的实际尺寸发 dl:fit 精确贴合；
+  // 固定位置模式直接使用稳定的透明画布，后续歌词长短变化不再改窗口尺寸与坐标。
+  let init;
+  if (s.desktopLyricFixed) {
+    init = fixedLyricBounds(s, area);
+  } else {
+    const w = 320;
+    const h = 110;
+    const place = dlPlacement(s);
+    const pos = s.desktopLyricPos;
+    if (place === 'custom' && pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
+      const u = unionWorkArea();
+      init = {
+        x: Math.round(Math.min(Math.max(pos.x, u.x - w + 120), u.x + u.width - 120)),
+        y: Math.round(Math.min(Math.max(pos.y, u.y - 40), u.y + u.height - 60)),
+        width: w,
+        height: h,
+      };
+    } else {
+      init = presetLyricBounds(place === 'custom' ? 'bottom' : place, w, h, area);
+    }
+  }
+  const { x, y, width: w, height: h } = init;
   lyricWin = new BrowserWindow({
     width: w,
     height: h,
@@ -1565,6 +1656,8 @@ function setDesktopLyricVisible(on) {
     s.desktopLyricLock = false;
     store.set('settings', s);
     createLyricWindow(true);
+    // 每次开启都回到所选落点（中间 / 顶部中间 / 底部中间，或保留上次自由拖动位置）
+    relayoutLyricForSettings();
     if (lastDlPayload && lyricWin && !lyricWin.isDestroyed()) {
       lyricWin.webContents.send('desktop:update', lastDlPayload);
     }
@@ -2441,6 +2534,53 @@ function registerIpc() {
     pushLyricAux();
     return ok({ scale: s.desktopLyricScale });
   });
+  // v5.80：桌面歌词落点（屏幕中间 / 顶部中间 / 底部中间 / 自由）与固定位置模式
+  h('dl:setPlacement', (_e, place) => {
+    if (!DL_PLACEMENTS.includes(place)) return ok();
+    const s = store.get('settings');
+    s.desktopLyricPlacement = place;
+    if (place !== 'custom') {
+      s.desktopLyricPos = null;
+    } else if (lyricWin && !lyricWin.isDestroyed()) {
+      const b = lyricWin.getBounds();
+      s.desktopLyricPos = { x: b.x, y: b.y };
+    }
+    store.set('settings', s);
+    relayoutLyricForSettings();
+    pushLyricAux();
+    return ok({ placement: place, fixed: !!s.desktopLyricFixed });
+  });
+  h('dl:setFixed', (_e, on) => {
+    const s = store.get('settings');
+    const next = !!on;
+    if (!!s.desktopLyricFixed === next) return ok({ fixed: next });
+    if (lyricWin && !lyricWin.isDestroyed()) {
+      const b = lyricWin.getBounds();
+      if (next) {
+        // 动态贴合窗切到固定画布时，以当前文字窗口的中心作为画布中心，视觉位置不跳变
+        if (dlPlacement(s) === 'custom' || s.desktopLyricPlacement === 'custom') {
+          const area = screen.getPrimaryDisplay().workArea;
+          const { w, h } = fixedCanvasSize(area);
+          const u = unionWorkArea();
+          const x = Math.round(b.x + b.width / 2 - w / 2);
+          const y = Math.round(b.y + b.height / 2 - h / 2);
+          s.desktopLyricPos = {
+            x: Math.min(Math.max(x, u.x - w + 120), u.x + u.width - 120),
+            y: Math.min(Math.max(y, u.y - 40), u.y + u.height - 60),
+          };
+          s.desktopLyricPlacement = 'custom';
+        }
+      } else if (dlPlacement(s) === 'custom') {
+        // 固定画布切回动态贴合窗时，把画布中心换算为紧贴窗的中心，后续由渲染层量尺寸
+        s.desktopLyricPos = { x: b.x + Math.round(b.width / 2 - 160), y: b.y + Math.round(b.height / 2 - 55) };
+      }
+    }
+    s.desktopLyricFixed = next;
+    store.set('settings', s);
+    relayoutLyricForSettings();
+    pushLyricAux();
+    return ok({ fixed: next, placement: dlPlacement(s) });
+  });
   h('dl:setOpacity', (_e, opacity) => {
     const s = store.get('settings');
     s.desktopLyricOpacity = clampDlOpacity(opacity);
@@ -2525,17 +2665,38 @@ function registerIpc() {
   // 渲染层量出的贴合尺寸：主进程按文字实际大小收紧窗口，并以水平中心为锚点伸缩
   h('dl:fit', (_e, box = {}) => {
     if (!lyricWin || lyricWin.isDestroyed()) return ok();
+    const s = store.get('settings');
     const b = lyricWin.getBounds();
+    // 固定位置模式：窗口边界保持不变，渲染层只在固定画布内排版
+    if (s.desktopLyricFixed) return ok({ w: b.width, h: b.height, x: b.x, y: b.y, fixed: true });
     const u = unionWorkArea();
+    const area = screen.getPrimaryDisplay().workArea;
     const maxW = Math.min(1280, Math.max(300, u.width - 60));
     const w = Math.max(160, Math.min(Math.round(Number(box.w) || 0), maxW));
     const hh = Math.max(36, Math.min(Math.round(Number(box.h) || 0), 420));
-    if (Math.abs(b.width - w) < 2 && Math.abs(b.height - hh) < 2) return ok({ w: b.width, h: b.height, x: b.x, y: b.y });
-    const cx = b.x + b.width / 2;
-    let nx = Math.round(cx - w / 2);
-    nx = Math.min(Math.max(nx, u.x + 4), u.x + u.width - w - 4);
-    let ny = Math.round(b.y);
-    ny = Math.min(Math.max(ny, u.y), u.y + u.height - hh);
+    if (Math.abs(b.width - w) < 2 && Math.abs(b.height - hh) < 2 && !['center', 'top', 'bottom'].includes(dlPlacement(s))) {
+      return ok({ w: b.width, h: b.height, x: b.x, y: b.y });
+    }
+    const place = dlPlacement(s);
+    let nx;
+    let ny;
+    if (place === 'center' || place === 'top' || place === 'bottom') {
+      // 预设落点：不继承上一次被拖动或旧尺寸影响的位置，始终精确对齐所选锚点
+      const nb = presetLyricBounds(place, w, hh, area);
+      nx = Math.min(Math.max(nb.x, area.x), area.x + area.width - w);
+      ny = Math.min(Math.max(nb.y, area.y), area.y + area.height - hh);
+    } else {
+      // 自由模式：以窗口中心为锚点伸缩，歌词长短变化时不再左右或上下跳动
+      const cx = b.x + b.width / 2;
+      const cy = b.y + b.height / 2;
+      nx = Math.round(cx - w / 2);
+      ny = Math.round(cy - hh / 2);
+      nx = Math.min(Math.max(nx, u.x + 4), u.x + u.width - w - 4);
+      ny = Math.min(Math.max(ny, u.y), u.y + u.height - hh);
+    }
+    if (Math.abs(b.width - w) < 1 && Math.abs(b.height - hh) < 1 && Math.abs(b.x - nx) < 1 && Math.abs(b.y - ny) < 1) {
+      return ok({ w, h: hh, x: nx, y: ny });
+    }
     setLyricBounds({ x: nx, y: ny, width: w, height: hh });
     return ok({ w, h: hh, x: nx, y: ny });
   });
@@ -2548,10 +2709,27 @@ function registerIpc() {
     const ny = Math.round(Math.min(Math.max(Number(pos.y) || 0, u.y - 10), u.y + u.height - 36));
     lyricDragging = true;
     try { lyricWin.setPosition(nx, ny, false); } catch { /* ignore */ }
+    // 一旦手动拖动即进入「自由位置」，不再被预设锚点拉回
+    const s = store.get('settings');
+    if (s.desktopLyricPlacement !== 'custom') {
+      s.desktopLyricPlacement = 'custom';
+      s.desktopLyricPos = { x: nx, y: ny };
+      store.set('settings', s);
+      pushLyricAux();
+    }
   });
   ipcMain.on('dl:moveEnd', () => {
     if (!lyricDragging) return;
     lyricDragging = false;
+    try {
+      if (lyricWin && !lyricWin.isDestroyed()) {
+        const [x, y] = lyricWin.getPosition();
+        const s = store.get('settings');
+        s.desktopLyricPlacement = 'custom';
+        s.desktopLyricPos = { x, y };
+        store.set('settings', s);
+      }
+    } catch { /* ignore */ }
     saveDesktopPos();
   });
   ipcMain.on('dl:action', (_e, action, data) => {
