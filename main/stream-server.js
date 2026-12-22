@@ -252,6 +252,13 @@ class StreamServer {
     const size = stat.size;
     const range = req.headers.range;
     const common = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*' };
+    const pipeFile = (opts) => {
+      const rs = fs.createReadStream(filePath, opts);
+      rs.on('error', () => { try { res.destroy(); } catch { /* ignore */ } });
+      // 拖动进度条/切歌会提前关闭连接：及时销毁读流，避免大文件继续空读到结束占用 fd 与磁盘
+      res.on('close', () => { try { rs.destroy(); } catch { /* ignore */ } });
+      rs.pipe(res);
+    };
     if (range) {
       const m = /bytes=(\d*)-(\d*)/.exec(range) || [];
       let start = m[1] ? parseInt(m[1], 10) : 0;
@@ -264,11 +271,11 @@ class StreamServer {
       }
       res.writeHead(206, { ...common, 'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${size}` });
       if (req.method === 'HEAD') return res.end();
-      fs.createReadStream(filePath, { start, end }).pipe(res);
+      pipeFile({ start, end });
     } else {
       res.writeHead(200, { ...common, 'Content-Length': size });
       if (req.method === 'HEAD') return res.end();
-      fs.createReadStream(filePath).pipe(res);
+      pipeFile({});
     }
   }
 
@@ -281,8 +288,11 @@ class StreamServer {
         signal: AbortSignal.timeout(15000),
       });
       if (!r.ok) throw new Error(`image http ${r.status}`);
+      const declared = Number(r.headers.get('content-length') || 0);
+      if (declared > 20 * 1024 * 1024) throw new Error('image too large');
       const buf = Buffer.from(await r.arrayBuffer());
       if (!buf.length) throw new Error('empty image');
+      if (buf.length > 20 * 1024 * 1024) throw new Error('image too large');
       const item = { buf, type: guessImageType(buf) };
       this.imageCache.set(key, item);
       if (this.imageCache.size > 600) {

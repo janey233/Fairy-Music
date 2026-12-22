@@ -322,9 +322,11 @@ function normalizeQualityMap(raw, fallback) {
 
 function normalizeSettings(raw, base) {
   const out = { ...base, ...(raw || {}) };
-  const eq = { ...defaultEq(), ...((raw && raw.eq) || {}) };
+  const rawEq = raw && raw.eq;
+  const eq = { ...defaultEq(), ...(rawEq && typeof rawEq === 'object' ? rawEq : {}) };
+  const rawBands = Array.isArray(eq.bands) ? eq.bands : [];
   eq.bands = Array.from({ length: EQ_BANDS }, (_, i) => {
-    const v = Number(eq.bands[i]);
+    const v = Number(rawBands[i]);
     return Number.isFinite(v) ? Math.max(-12, Math.min(12, v)) : 0;
   });
   eq.preamp = Math.max(-12, Math.min(12, Number(eq.preamp) || 0));
@@ -512,35 +514,67 @@ function normalizeSettings(raw, base) {
 class Store {
   constructor(file) {
     this.file = file;
+    this.bakFile = `${file}.bak`;
+    this.tmpFile = `${file}.tmp`;
     this.data = this.load();
     this.timer = null;
   }
 
+  _normalize(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    return {
+      ...JSON.parse(JSON.stringify(DEFAULTS)),
+      ...raw,
+      settings: normalizeSettings(raw.settings, DEFAULTS.settings),
+      localPlaylists: normalizeLocalPlaylists(raw.localPlaylists),
+      stats: normalizeStats(raw.stats),
+      accounts: raw.accounts && typeof raw.accounts === 'object' ? raw.accounts : {},
+    };
+  }
+
   load() {
+    let raw = null;
+    let recoveredFromBackup = false;
     try {
-      const raw = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-      return {
-        ...DEFAULTS,
-        ...raw,
-        settings: normalizeSettings(raw.settings, DEFAULTS.settings),
-        localPlaylists: normalizeLocalPlaylists(raw.localPlaylists),
-        stats: normalizeStats(raw.stats),
-        accounts: raw.accounts && typeof raw.accounts === 'object' ? raw.accounts : {},
-      };
-    } catch {
-      return JSON.parse(JSON.stringify(DEFAULTS));
+      raw = this._normalize(JSON.parse(fs.readFileSync(this.file, 'utf8')));
+    } catch { raw = null; }
+    if (!raw) {
+      try {
+        raw = this._normalize(JSON.parse(fs.readFileSync(this.bakFile, 'utf8')));
+        if (raw) recoveredFromBackup = true;
+      } catch { raw = null; }
     }
+    if (!raw) return JSON.parse(JSON.stringify(DEFAULTS));
+    if (recoveredFromBackup) {
+      // 主存档损坏时用上一次的备份恢复；不覆盖损坏文件，便于排查，也避免把损坏内容写回 .bak
+      try {
+        fs.mkdirSync(path.dirname(this.file), { recursive: true });
+        fs.copyFileSync(this.file, `${this.file}.corrupt-${Date.now()}`);
+      } catch { /* ignore */ }
+      try { fs.writeFileSync(this.file, JSON.stringify(raw), 'utf8'); } catch { /* ignore */ }
+    }
+    return raw;
   }
 
   saveNow() {
     clearTimeout(this.timer);
+    this.timer = null;
+    let ok = false;
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      // v5.68：紧凑写入，减少每次保存的序列化与磁盘写入耗时
-      fs.writeFileSync(this.file, JSON.stringify(this.data), 'utf8');
+      const payload = JSON.stringify(this.data);
+      // 原子写入：先写 .tmp，再轮换 .bak，最后 rename 覆盖主存档，避免写入中断留下半截 JSON
+      fs.writeFileSync(this.tmpFile, payload, 'utf8');
+      if (fs.existsSync(this.file)) {
+        try { fs.copyFileSync(this.file, this.bakFile); } catch { /* ignore */ }
+      }
+      fs.renameSync(this.tmpFile, this.file);
+      ok = true;
     } catch (e) {
       console.error('[store] save failed:', e.message);
+      try { if (fs.existsSync(this.tmpFile)) fs.rmSync(this.tmpFile, { force: true }); } catch { /* ignore */ }
     }
+    return ok;
   }
 
   save() {

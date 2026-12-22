@@ -196,7 +196,7 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(true);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
-        s.setUserAgentString(s.getUserAgentString() + " FairyMusicAndroid/2.0");
+        s.setUserAgentString(s.getUserAgentString() + " FairyMusicAndroid/2.1");
         s.setTextZoom(100);
 
         web.addJavascriptInterface(new Bridge(), "FairyNative");
@@ -751,7 +751,10 @@ public class MainActivity extends Activity {
                 c.setConnectTimeout(15000);
                 c.setReadTimeout(30000);
                 c.setRequestProperty("User-Agent", UA);
-                c.setRequestProperty("Referer", "https://music.163.com/");
+                String referer = "https://music.163.com/";
+                if (t.id.startsWith("qq:")) referer = "https://y.qq.com/";
+                else if (t.id.startsWith("kugou:")) referer = "https://www.kugou.com/";
+                c.setRequestProperty("Referer", referer);
                 c.setRequestProperty("Accept", "*/*");
                 int code = c.getResponseCode();
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
@@ -800,7 +803,10 @@ public class MainActivity extends Activity {
                 FileOutputStream fos = new FileOutputStream(target);
                 byte[] b = new byte[32768];
                 int r;
-                while ((r = fis.read(b)) > 0) fos.write(b, 0, r);
+                while ((r = fis.read(b)) > 0) {
+                    if (t.cancelled) throw new InterruptedException("已取消");
+                    fos.write(b, 0, r);
+                }
                 fos.flush();
                 fos.close();
                 fis.close();
@@ -808,6 +814,8 @@ public class MainActivity extends Activity {
             }
             if (t.cancelled) {
                 deleteQuietly(target);
+                DlTask cur = dlActive.get(t.id);
+                if (cur == t) dlActive.remove(t.id);
                 return;
             }
             long now = System.currentTimeMillis();
@@ -821,17 +829,29 @@ public class MainActivity extends Activity {
             rec.put("total", sum);
             rec.put("path", target.getAbsolutePath());
             rec.put("url", "file://" + target.getAbsolutePath());
+            boolean dropped = false;
             synchronized (dlLock) {
-                JSONArray old = readCompletedLocked();
-                JSONArray next = new JSONArray();
-                next.put(rec);
-                for (int i = 0; i < old.length(); i++) {
-                    JSONObject o = old.optJSONObject(i);
-                    if (o == null) continue;
-                    if (t.id.equals(o.optString("id", ""))) continue;
-                    next.put(o);
+                // 落盘前在锁内复查取消标记，避免取消与完成同时发生时残留一条“已完成”记录
+                if (t.cancelled) {
+                    dropped = true;
+                } else {
+                    JSONArray old = readCompletedLocked();
+                    JSONArray next = new JSONArray();
+                    next.put(rec);
+                    for (int i = 0; i < old.length(); i++) {
+                        JSONObject o = old.optJSONObject(i);
+                        if (o == null) continue;
+                        if (t.id.equals(o.optString("id", ""))) continue;
+                        next.put(o);
+                    }
+                    writeCompletedLocked(next);
                 }
-                writeCompletedLocked(next);
+            }
+            if (dropped) {
+                deleteQuietly(target);
+                DlTask cur = dlActive.get(t.id);
+                if (cur == t) dlActive.remove(t.id);
+                return;
             }
             DlTask cur = dlActive.get(t.id);
             if (cur == t) dlActive.remove(t.id);
@@ -845,6 +865,7 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             deleteQuietly(tmp);
             if (t.cancelled) {
+                deleteQuietly(target);
                 DlTask cur = dlActive.get(t.id);
                 if (cur == t) dlActive.remove(t.id);
                 return;
@@ -1050,7 +1071,7 @@ public class MainActivity extends Activity {
                 }
                 if ("device".equals(method)) {
                     JSONObject o = new JSONObject();
-                    o.put("version", "2.0.0");
+                    o.put("version", "2.1.0");
                     o.put("sdk", Build.VERSION.SDK_INT);
                     o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
                     int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;

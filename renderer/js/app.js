@@ -541,6 +541,7 @@
   // v5.54：音效调节采用 240ms 防抖持久化；期间若发生其他设置写入，必须把待保存的 eq 一并带上，
   // 否则服务端返回的旧 eq 会覆盖本地尚未落盘的音效改动（调完音效马上动音量/切页时必现）。
   let eqRev = 0;
+  let persistSeq = 0;
   function persistSettings(patch) {
     const outPatch = patch ? { ...patch } : {};
     if (!('eq' in outPatch) && commitEq.timer) {
@@ -549,8 +550,10 @@
       outPatch.eq = JSON.parse(JSON.stringify(ensureEq()));
     }
     const revAt = eqRev;
+    const seq = ++persistSeq;
     return api.settings.set(outPatch).then((r) => {
-      if (r && r.ok) {
+      // 连续快速切换多个设置时，旧请求的响应可能晚到；只有最后一次请求才回写服务端规范化结果
+      if (r && r.ok && seq === persistSeq) {
         const serverSettings = r.settings || {};
         const newerLocalEq = eqRev !== revAt ? state.settings.eq : null;
         state.settings = { ...state.settings, ...serverSettings };
@@ -15401,6 +15404,9 @@
   function closeTogetherModal() {
     const layer = $('#togetherLayer');
     if (!layer) return;
+    // 关闭前先移走弹窗内的焦点，避免隐藏 aria-hidden 容器时浏览器报焦点可访问性警告
+    const ae = document.activeElement;
+    if (ae && layer.contains(ae) && typeof ae.blur === 'function') { try { ae.blur(); } catch { /* ignore */ } }
     layer.classList.remove('open');
     layer.setAttribute('aria-hidden', 'true');
     clearInterval(state.presence.pollTimer);

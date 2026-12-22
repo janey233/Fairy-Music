@@ -202,8 +202,9 @@ contextBridge.exposeInMainWorld('sona', {
   // v5.61：智能资源调度状态与内存压力回调
   resource: {
     get: () => invoke('resource:get'),
-    onState: (cb) => on('resource:state', (_e, st) => { try { cb(st); } catch { /* ignore */ } }),
-    onPressure: (cb) => on('resource:pressure', (_e, p) => { try { cb(p); } catch { /* ignore */ } }),
+    // on() 已将事件第一参数解包为 data，这里不能再按 Electron 的 (_event, data) 签名接参
+    onState: (cb) => on('resource:state', (st) => { try { cb(st); } catch { /* ignore */ } }),
+    onPressure: (cb) => on('resource:pressure', (p) => { try { cb(p); } catch { /* ignore */ } }),
   },
   tray: {
     setState: (payload) => ipcRenderer.send('tray:state', payload),

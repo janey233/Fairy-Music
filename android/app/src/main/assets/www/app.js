@@ -1,7 +1,7 @@
 'use strict';
 /* ==========================================================================
-   Fairy Music Android 2.0.0
-   以桌面端 v5.76 为模板的移动端单页应用（手机 + 平板自适应）
+   Fairy Music Android 2.1.0
+   以桌面端 v5.77.0 为模板的移动端单页应用（手机 + 平板自适应）
    原生桥：window.FairyNative（HTTP / 本地音乐 / 播放服务 / 系统栏）
    ========================================================================== */
 (function () {
@@ -105,6 +105,22 @@
   const TABLET_MQ = window.matchMedia ? window.matchMedia('(min-width: 760px)') : null;
   const isTabletLayout = () => !!(TABLET_MQ && TABLET_MQ.matches);
 
+  const APP_VERSION = '2.1.0';
+  const DESKTOP_VERSION = '5.77.0';
+  const GITHUB_REPO = 'janey233/Fairy-Music';
+  const RELEASE_API = 'https://api.github.com/repos/' + GITHUB_REPO + '/releases/latest';
+  const RELEASE_PAGE = 'https://github.com/' + GITHUB_REPO + '/releases/latest';
+  const AVATARS = ['🎧', '🌙', '🍀', '🐱', '🦊', '🌊', '⭐', '🎹', '🦋', '☁️', '🔥', '🍑'];
+  function cmpVer(a, b) {
+    const pa = String(a || '0').split(/[.\-+]/).map((x) => parseInt(x, 10) || 0);
+    const pb = String(b || '0').split(/[.\-+]/).map((x) => parseInt(x, 10) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const d = (pa[i] || 0) - (pb[i] || 0);
+      if (d) return d > 0 ? 1 : -1;
+    }
+    return 0;
+  }
+
   /* ============================ 原生桥 ============================ */
   const NF = {
     seq: 1,
@@ -184,7 +200,7 @@
     exhigh: { br: 320000, label: '极高 320k' }
   };
   const COVER_SHAPES = ['vinyl', 'rounded', 'circle', 'full', 'mv'];
-  const DEFAULT_SETTINGS = { theme: 'glass', mode: 'dark', accent: 'coral', accentCustom: '#ff4d6d', accentRecent: ['#ff4d6d', '#4f9dff', '#22c997', '#9b7bff'], coverShape: 'vinyl', quality: 'exhigh', lyricSize: 1, showTrans: true, nickname: 'Fairy', searchSource: 'netease', wifiOnlyDownload: true, mobileDataTip: true, glowCover: true, lyricBreath: true, showSpectrum: true };
+  const DEFAULT_SETTINGS = { theme: 'glass', mode: 'dark', accent: 'coral', accentCustom: '#ff4d6d', accentRecent: ['#ff4d6d', '#4f9dff', '#22c997', '#9b7bff'], coverShape: 'vinyl', quality: 'exhigh', lyricSize: 1, showTrans: true, nickname: 'Fairy', avatar: '', searchSource: 'netease', wifiOnlyDownload: true, mobileDataTip: true, glowCover: true, lyricBreath: true, showSpectrum: true };
   const SOURCE_NAMES = { netease: '网易云', qq: 'QQ音乐', kugou: '酷狗音乐', local: '本地音乐', remote: '一起听' };
   const SOURCE_TAGS = { qq: 'QQ', kugou: '酷狗' };
   const SEARCH_SOURCES = [
@@ -291,7 +307,8 @@
   };
 
   /* 下载管理状态（v1.4） */
-  const downloads = { items: [], tab: 'done', pollTimer: 0, starting: new Set(), structSig: '' };
+  const downloads = { items: [], tab: 'done', pollTimer: 0, starting: new Set(), structSig: '', clearing: false };
+  const aboutState = { checking: false, status: 'idle', release: null, error: '', fetchedAt: 0 };
 
   const localCoverCache = new Map();
   const coverQueue = [];
@@ -419,6 +436,7 @@
     if (!COVER_SHAPES.includes(state.settings.coverShape)) state.settings.coverShape = 'vinyl';
     if (!QUALITY[state.settings.quality]) state.settings.quality = 'exhigh';
     if (!SEARCH_SOURCES.some((x) => x.id === state.settings.searchSource)) state.settings.searchSource = 'netease';
+    if (!AVATARS.includes(state.settings.avatar)) state.settings.avatar = '';
     ['wifiOnlyDownload', 'mobileDataTip', 'glowCover', 'lyricBreath', 'showSpectrum'].forEach((k) => {
       if (typeof state.settings[k] !== 'boolean') state.settings[k] = !!DEFAULT_SETTINGS[k];
     });
@@ -860,7 +878,15 @@
     const ht = $('#historyTitle');
     const hb = $('#searchHistory');
     if (ht) ht.style.display = h.length ? '' : 'none';
-    if (hb) hb.innerHTML = h.map((w) => '<button class="chip-btn" data-word="' + esc(w) + '">' + esc(w) + '</button>').join('');
+    if (hb) {
+      hb.innerHTML = h.map((w) => '<span class="history-chip"><button class="chip-btn" data-word="' + esc(w) + '">' + esc(w) + '</button>' +
+        '<button class="chip-del" type="button" data-del-word="' + esc(w) + '" aria-label="删除搜索记录 ' + esc(w) + '">' + icon('close', 10) + '</button></span>').join('');
+    }
+  }
+  function removeSearchHistory(word) {
+    state.historySearch = (state.historySearch || []).filter((w) => w !== word);
+    saveState();
+    renderSearchHints();
   }
   function syncSearchInput() {
     const form = $('#searchForm');
@@ -1677,11 +1703,150 @@
     const tn = $('#topNick'); if (tn) tn.textContent = nick;
     const rn = $('#railNick'); if (rn) rn.textContent = nick;
     const pn = $('#profileName'); if (pn) pn.textContent = nick;
+    const pa = $('#profileAvatar');
+    if (pa) {
+      const av = AVATARS.includes(state.settings.avatar) ? state.settings.avatar : '';
+      pa.innerHTML = av ? '<span class="avatar-emoji">' + esc(av) + '</span>' : '<img src="app-icon.png" alt="">';
+    }
     updateStatsUI();
     renderPlaylistGrid();
     renderLocalCard();
     updateTogetherSubtitles();
     updateDownloadSubtitles();
+  }
+
+  /* 我的资料弹层：本地头像 + 昵称 */
+  function promptEditNickname() {
+    const cur = state.settings.nickname || 'Fairy';
+    openDialog({
+      title: '修改昵称',
+      message: '输入新的显示昵称',
+      value: cur,
+      placeholder: '最多 16 个字符',
+      confirmText: '保存',
+      validate: (v) => (v.length > 16 ? '昵称最多 16 个字符' : ''),
+    }).then((name) => {
+      if (!name) return;
+      state.settings.nickname = name;
+      saveState();
+      renderMine();
+      if (openSheetId === 'sheetProfile') renderProfileSheet();
+      toast('昵称已更新');
+    });
+  }
+  function renderProfileSheet() {
+    const body = $('#profileBody');
+    if (!body) return;
+    const cur = state.settings.nickname || 'Fairy';
+    const av = AVATARS.includes(state.settings.avatar) ? state.settings.avatar : '';
+    const preview = av ? '<span class="avatar-emoji big">' + esc(av) + '</span>' : '<img src="app-icon.png" alt="">';
+    body.innerHTML =
+      '<div class="profile-hero">' +
+        '<span class="profile-avatar preview">' + preview + '</span>' +
+        '<div class="profile-hero-main"><b>' + esc(cur) + '</b><span>Fairy Music · Android ' + APP_VERSION + '</span>' +
+          '<button class="pill-btn ghost sm" id="profileEditName" type="button">' + icon('edit', 14) + '<span>修改昵称</span></button></div>' +
+      '</div>' +
+      '<div class="profile-sec-title">选择头像</div>' +
+      '<div class="avatar-grid" role="radiogroup" aria-label="选择头像">' +
+        '<button class="avatar-opt' + (!av ? ' active' : '') + '" type="button" data-avatar="" aria-label="默认图标"><img src="app-icon.png" alt=""></button>' +
+        AVATARS.map((a) => '<button class="avatar-opt' + (av === a ? ' active' : '') + '" type="button" data-avatar="' + esc(a) + '" aria-label="头像 ' + esc(a) + '">' + esc(a) + '</button>').join('') +
+      '</div>' +
+      '<p class="profile-note">' + icon('info', 14) + '<span>头像与昵称只保存在本机，不会上传到云端，也不会影响一起听房间。</span></p>';
+  }
+  function openProfileSheet() {
+    renderProfileSheet();
+    showSheet('sheetProfile');
+  }
+
+  /* 关于与更新：读取 GitHub 最新 Release，与当前版本做语义化比较 */
+  function renderAboutSheet() {
+    const body = $('#aboutBody');
+    if (!body) return;
+    const rel = aboutState.release;
+    let statusHtml = '';
+    if (aboutState.checking) {
+      statusHtml = '<div class="upd-card checking"><div class="upd-ico">' + icon('refresh', 20) + '</div><div class="upd-main"><b>正在检查更新…</b><span>正在连接 GitHub 获取最新版本</span></div></div>';
+    } else if (aboutState.status === 'error') {
+      statusHtml = '<div class="upd-card error"><div class="upd-ico">' + icon('wifiOff', 20) + '</div><div class="upd-main"><b>检查更新失败</b><span>' + esc(aboutState.error || '网络不可用，请稍后再试') + '</span></div>' +
+        '<button class="pill-btn sm" id="aboutRetry" type="button">重试</button></div>';
+    } else if (aboutState.status === 'latest') {
+      statusHtml = '<div class="upd-card ok"><div class="upd-ico">' + icon('check', 20) + '</div><div class="upd-main"><b>已是最新版本</b><span>当前 v' + APP_VERSION + ' · 最新发布 ' + esc(rel.tag || '') +
+        (rel.androidVersion ? ' · Android v' + esc(rel.androidVersion) : '') + '</span></div></div>';
+    } else if (aboutState.status === 'available' && rel) {
+      const asset = rel.asset;
+      statusHtml = '<div class="upd-card new"><div class="upd-ico">' + icon('download', 20) + '</div><div class="upd-main"><b>发现新版本 Android v' + esc(rel.androidVersion || rel.tag) + '</b>' +
+        '<span>' + (rel.name ? esc(rel.name) + ' · ' : '') + '最新发布 ' + esc(rel.tag) + ' · ' + (asset && asset.size ? (asset.size / 1048576).toFixed(1) + ' MB' : '前往 GitHub 查看') + '</span></div>' +
+        '<div class="upd-actions">' +
+          (asset && asset.url ? '<button class="pill-btn accent sm" id="aboutDownload" type="button">' + icon('download', 14) + '<span>下载 APK</span></button>' : '') +
+          '<button class="pill-btn sm" id="aboutRelease" type="button">打开发布页</button>' +
+        '</div>' +
+        (rel.notes ? '<div class="upd-notes">' + esc(rel.notes.slice(0, 420)) + (rel.notes.length > 420 ? '…' : '') + '</div>' : '') +
+      '</div>';
+    } else {
+      statusHtml = '<div class="upd-card idle"><div class="upd-ico">' + icon('cloud', 20) + '</div><div class="upd-main"><b>检查是否有新版本</b><span>从 GitHub Release 获取最新安装包</span></div>' +
+        '<button class="pill-btn accent sm" id="aboutCheck" type="button">检查更新</button></div>';
+    }
+    body.innerHTML =
+      '<div class="about-hero">' +
+        '<img src="app-icon.png" alt="">' +
+        '<div class="about-hero-main"><b>Fairy Music</b><span>Android ' + APP_VERSION + ' · 桌面端 v' + DESKTOP_VERSION + ' 模板</span></div>' +
+      '</div>' +
+      statusHtml +
+      '<div class="about-grid">' +
+        '<div><span>应用版本</span><b>v' + APP_VERSION + '</b></div>' +
+        '<div><span>桌面模板</span><b>v' + DESKTOP_VERSION + '</b></div>' +
+        '<div><span>当前版本号</span><b>2.1.0 (12)</b></div>' +
+        '<div><span>开源仓库</span><b>janey233/Fairy-Music</b></div>' +
+      '</div>' +
+      '<p class="profile-note">' + icon('info', 14) + '<span>本版本新增：我的资料卡、关于与更新、下载管理清空已完成、搜索历史管理，并修复下载 Referer 与取消落盘竞态。</span></p>';
+  }
+  function openAboutSheet() {
+    renderAboutSheet();
+    showSheet('sheetAbout');
+    if (aboutState.status === 'idle' && !aboutState.checking) checkAppUpdate();
+  }
+  function openReleaseUrl(url) {
+    const u = url || RELEASE_PAGE;
+    if (window.FairyNative && typeof window.FairyNative.call === 'function') {
+      NF.call('openUrl', { url: u }).catch(() => { try { window.open(u, '_blank'); } catch (e) {} });
+    } else {
+      try { window.open(u, '_blank'); } catch (e) {}
+    }
+  }
+  async function checkAppUpdate() {
+    if (aboutState.checking) return;
+    aboutState.checking = true;
+    aboutState.status = 'checking';
+    aboutState.error = '';
+    renderAboutSheet();
+    try {
+      const data = await httpJson(RELEASE_API, { headers: { Accept: 'application/vnd.github+json' } }, 12000);
+      if (!data || !data.tag_name) throw new Error('没有找到发布信息');
+      const tag = String(data.tag_name).replace(/^v/i, '');
+      const assets = Array.isArray(data.assets) ? data.assets : [];
+      const apk = assets.find((a) => /\.apk$/i.test(a.name || '')) || assets.find((a) => /android/i.test(a.name || '') && /download/i.test(a.browser_download_url || ''));
+      const picked = apk && apk.browser_download_url ? { name: apk.name, size: Number(apk.size) || 0, url: apk.browser_download_url } : null;
+      // 桌面端 Release 使用 v5.x 版本号，安卓包版本写在 APK 文件名里（如 FairyMusic-Android-v2.1.0.apk），
+      // 因此优先从 APK 文件名提取安卓版本做比较，避免拿 5.77.0 和 2.1.0 直接比较而永远提示有新版本。
+      const apkMatch = picked && /Android[-_ ]?v?(\d+(?:\.\d+){1,3})/i.exec(picked.name || '');
+      const androidVersion = apkMatch ? apkMatch[1] : (Number(tag.split('.')[0]) <= 4 ? tag : '');
+      aboutState.release = {
+        tag: 'v' + tag,
+        androidVersion,
+        name: String(data.name || ''),
+        notes: String(data.body || ''),
+        page: String(data.html_url || RELEASE_PAGE),
+        asset: picked,
+      };
+      aboutState.fetchedAt = Date.now();
+      aboutState.status = androidVersion && cmpVer(androidVersion, APP_VERSION) > 0 ? 'available' : 'latest';
+    } catch (e) {
+      aboutState.status = 'error';
+      aboutState.error = (e && e.message ? e.message : '网络异常') + ' · 可稍后重试或打开发布页';
+    } finally {
+      aboutState.checking = false;
+      renderAboutSheet();
+    }
   }
 
   function enqueueCover(track) {
@@ -3665,12 +3830,45 @@ function togetherRandomSig() {
     if (sub) sub.textContent = running || failed
       ? ('已完成 ' + done.length + ' 首 · 正在下载 ' + running + ' 首' + (failed ? ' · 失败 ' + failed + ' 首' : ''))
       : ('已完成 ' + done.length + ' 首 · 保存在手机应用目录');
+    const clearBtn = $('#dlClearDone');
+    if (clearBtn) {
+      clearBtn.hidden = !(downloads.tab === 'done' && done.length > 0);
+      clearBtn.disabled = !!downloads.clearing;
+      clearBtn.textContent = downloads.clearing ? '清空中…' : '清空已完成';
+    }
     const body = $('#dlBody');
     if (!body) return;
     if (downloads.tab === 'done') {
       body.innerHTML = done.length ? done.map(dlDoneRow).join('') : dlEmpty('download', '还没有下载的歌曲', '在播放页点击「更多」→「下载当前歌曲」，保存后没有网络也能听');
     } else {
       body.innerHTML = active.length ? active.map(dlActiveRow).join('') : dlEmpty('cloud', '当前没有下载任务', '下载中的歌曲会显示在这里，可查看进度、取消或重试');
+    }
+  }
+  async function clearCompletedDownloads() {
+    if (downloads.clearing) return;
+    const before = downloadDone().length;
+    if (!before) return;
+    const ok = await openDialog({
+      title: '清空已完成下载',
+      message: '将删除 ' + before + ' 首已下载歌曲及其本地文件，此操作不可恢复。',
+      confirmText: '清空',
+      cancelText: '取消',
+      danger: true,
+    });
+    if (!ok) return;
+    downloads.clearing = true;
+    renderDownloadSheet();
+    try {
+      await NF.call('download', { action: 'clearDone' });
+      downloads.structSig = '';
+      refreshDownloads(false);
+      renderDownloadSheet();
+      toast('已清空 ' + before + ' 首已下载歌曲');
+    } catch (e) {
+      toast('清空失败：' + ((e && e.message) || '请稍后再试'));
+    } finally {
+      downloads.clearing = false;
+      if (openSheetId === 'sheetDownloads') renderDownloadSheet();
     }
   }
   function updateDownloadProgress() {
@@ -5520,12 +5718,28 @@ function togetherRandomSig() {
       vibrate(5);
     });
     $('#searchSuggest').addEventListener('click', (e) => {
+      const del = e.target.closest('[data-del-word]');
+      if (del) {
+        e.stopPropagation();
+        removeSearchHistory(del.dataset.delWord);
+        vibrate(5);
+        return;
+      }
       const chip = e.target.closest('.chip-btn[data-word]');
       if (!chip) return;
       const w = chip.dataset.word;
       $('#searchInput').value = w;
       syncSearchInput();
       runSearch(w, true);
+    });
+    const clearHistoryBtn = $('#clearHistory');
+    if (clearHistoryBtn) clearHistoryBtn.addEventListener('click', () => {
+      const n = (state.historySearch || []).length;
+      if (!n) return;
+      state.historySearch = [];
+      saveState();
+      renderSearchHints();
+      toast('已清空 ' + n + ' 条搜索记录');
     });
     $('#searchResults').addEventListener('click', (e) => {
       const album = e.target.closest('.album-card[data-album]');
@@ -5562,13 +5776,8 @@ function togetherRandomSig() {
       else if (type) openListSheet(type);
     });
     $('#btnNewPlaylist').addEventListener('click', promptNewPlaylist);
-    $('#editName').addEventListener('click', () => {
-      openDialog({ title: '修改昵称', value: state.settings.nickname || 'Fairy', placeholder: '输入昵称（最多 12 字）', confirmText: '保存', validate: (v) => (v.length > 12 ? '昵称最多 12 个字' : '') }).then((name) => {
-        if (!name) return;
-        state.settings.nickname = name;
-        saveState(); renderMine(); toast('昵称已更新');
-      });
-    });
+    $('#editName').addEventListener('click', promptEditNickname);
+    $('#profileAvatar').addEventListener('click', openProfileSheet);
     $('#btnScanLocal').addEventListener('click', () => scanLocal({ thenOpen: true }));
     $('#localCard').addEventListener('click', (e) => {
       const b = e.target.closest('[data-local-action]');
@@ -5582,14 +5791,35 @@ function togetherRandomSig() {
     $('#mineStats').addEventListener('click', openStatsSheet);
     $('#mineVideo').addEventListener('click', () => openVideoSheet());
     $('#mineSettings').addEventListener('click', openSettings);
-    $('#mineAbout').addEventListener('click', () => {
-      openDialog({
-        title: 'Fairy Music',
-        message: 'Android 2.0.0 · 以桌面端 v5.76 为模板\n\n玻璃风格 / 扁平风 · 桌面端同款拟物黑胶、金属唱臂与默认无封面美术 · NeriPlayer 风格悬浮胶囊导航与播放页 · 平板模式（侧边导航栏、桌面式底部播放条、双栏播放页、多列推荐、双栏设置与居中弹层，横竖屏与分屏自适应）· 播放记忆与断点续听 · 同步歌词 · 底部频谱 · 歌手 / 专辑 / 歌单搜索与详情 · 歌曲评论 · 全屏与动态 MV 封面 · 自定义主题色与最近色卡 · 多平台搜索（网易云 / QQ 音乐 / 酷狗音乐）· 看 MV / B站视频 · 听歌统计 · 音效均衡器 · 睡眠定时 · 下载管理 · 一起听（直连 + 备用线路）\n在线曲库来自各平台公开接口，仅供个人学习与体验。',
-        confirmText: '好的', cancelText: null
-      });
+    $('#mineAbout').addEventListener('click', openAboutSheet);
+    $('#profileClose').addEventListener('click', hideSheet);
+    $('#aboutClose').addEventListener('click', hideSheet);
+    $('#profileBody').addEventListener('click', (e) => {
+      const opt = e.target.closest('.avatar-opt[data-avatar]');
+      if (opt) {
+        const next = opt.dataset.avatar || '';
+        state.settings.avatar = AVATARS.includes(next) ? next : '';
+        saveState();
+        renderMine();
+        renderProfileSheet();
+        vibrate(6);
+        return;
+      }
+      if (e.target.closest('#profileEditName')) promptEditNickname();
+    });
+    $('#aboutBody').addEventListener('click', (e) => {
+      if (e.target.closest('#aboutCheck') || e.target.closest('#aboutRetry')) { checkAppUpdate(); return; }
+      if (e.target.closest('#aboutDownload')) {
+        const asset = aboutState.release && aboutState.release.asset;
+        if (asset && asset.url) openReleaseUrl(asset.url);
+        return;
+      }
+      if (e.target.closest('#aboutRelease')) {
+        openReleaseUrl((aboutState.release && aboutState.release.page) || RELEASE_PAGE);
+      }
     });
     $('#dlClose').addEventListener('click', hideSheet);
+    $('#dlClearDone').addEventListener('click', clearCompletedDownloads);
     $('#setDownloadLink').addEventListener('click', openDownloadSheet);
     $('#dlTabs').addEventListener('click', (e) => {
       const b = e.target.closest('[data-dltab]');

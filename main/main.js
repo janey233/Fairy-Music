@@ -2772,7 +2772,8 @@ function registerIpc() {
       try { await fsp.rm(target.filePath, { force: true }); } catch { /* ignore */ }
       try { if (target.song?.coverFile) await fsp.rm(path.join(coversDir, target.song.coverFile), { force: true }); } catch { /* ignore */ }
     }
-    store.set('library', lib.filter((x) => x.uid !== uid));
+    // 删除文件期间可能又完成了其他下载或删除，写回时重新读取当前曲库，避免并发读改写互相覆盖
+    store.set('library', readLibrary().filter((x) => x.uid !== uid));
     return ok({ library: readLibrary() });
   });
   h('library:openFolder', async (_e, filePath) => {
@@ -2950,12 +2951,13 @@ function registerIpc() {
   });
 
   h('settings:set', async (_e, patch) => {
-    const cur = store.get('settings');
-    const merged = { ...cur, ...(patch || {}) };
-    const settings = normalizeSettings(merged, DEFAULTS.settings);
+    // 先完成异步目录创建，再同步读取-合并-写回，避免并发设置互相覆盖（例如选目录时同时切主题）
     if (patch && typeof patch.downloadDir === 'string' && patch.downloadDir) {
       await fsp.mkdir(patch.downloadDir, { recursive: true });
     }
+    const cur = store.get('settings');
+    const merged = { ...cur, ...(patch || {}) };
+    const settings = normalizeSettings(merged, DEFAULTS.settings);
     store.set('settings', settings);
     refreshTrayMenu();
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'smartResource') && governor) {

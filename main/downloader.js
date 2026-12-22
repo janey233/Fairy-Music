@@ -33,7 +33,10 @@ class DownloadManager {
     this.coversDir = coversDir;
     this.onChange = onChange || (() => {});
     this.tasks = store.get('downloads') || [];
-    this.runtime = new Map(); // id -> { controller, cancel, pause }
+    // 已完成但本地文件已被外部删除的记录自动清理，避免之后重复下载被“已完成”记录挡住
+    const beforeClean = this.tasks.length;
+    this.tasks = this.tasks.filter((t) => !(t && t.status === 'done' && (!t.filePath || !fs.existsSync(t.filePath))));
+    this.runtime = new Map(); // id -> { controller, cancel, pause, removed }
     this.streamCache = new Map(); // id -> { url, ext, headers, quality }
     this.activeCount = 0;
     this.maxActive = 2;
@@ -45,7 +48,7 @@ class DownloadManager {
         t.speed = 0;
       }
     }
-    this.persist();
+    if (this.tasks.length !== beforeClean) this.persist();
   }
 
   get dir() {
@@ -73,9 +76,13 @@ class DownloadManager {
   }
 
   add(song, opts = {}) {
-    const existing = this.tasks.find(
+    let existing = this.tasks.find(
       (t) => t.song.uid === song.uid && ['done', 'downloading', 'queued', 'paused'].includes(t.status)
     );
+    if (existing && existing.status === 'done' && (!existing.filePath || !fs.existsSync(existing.filePath))) {
+      this.tasks = this.tasks.filter((t) => t !== existing);
+      existing = null;
+    }
     if (existing) {
       if (existing.status === 'paused') this.resume(existing.id);
       return { ok: true, task: this.publicTask(existing), existed: true };
@@ -126,7 +133,7 @@ class DownloadManager {
 
   async start(task) {
     this.activeCount++;
-    const rt = { controller: new AbortController(), cancel: false, pause: false };
+    const rt = { controller: new AbortController(), cancel: false, pause: false, removed: false };
     this.runtime.set(task.id, rt);
     task.status = 'downloading';
     task.error = '';
@@ -149,6 +156,8 @@ class DownloadManager {
         }
         this.streamCache.set(task.id, stream);
       }
+      if (rt.cancel) throw new Error('已取消');
+      if (rt.pause) throw new Error('已暂停');
       const ext = (stream.ext || 'mp3').toLowerCase();
       task.ext = ext;
       if (!task.filePath) {
@@ -161,12 +170,23 @@ class DownloadManager {
         }
         task.filePath = fp;
       }
-      const headers = { 'User-Agent': DEFAULT_UA, 'Accept-Encoding': 'identity', ...(stream.headers || {}) };
-      const resumeAt = task.received;
-      if (resumeAt > 0) headers.Range = `bytes=${resumeAt}-`;
-      const res = await fetch(stream.url, { headers, signal: rt.controller.signal });
-      if (!res.ok || !res.body) {
-        throw new Error(res.status === 403 || res.status === 404 || res.status === 416 ? '资源地址已失效，请重试' : `下载失败（HTTP ${res.status}）`);
+      const baseHeaders = { 'User-Agent': DEFAULT_UA, 'Accept-Encoding': 'identity', ...(stream.headers || {}) };
+      let resumeAt = Number(task.received) || 0;
+      let res = null;
+      // 本地已下载长度与服务端文件不一致时，部分 CDN 会返回 416；自动丢弃旧进度从头下载一次
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const headers = resumeAt > 0 ? { ...baseHeaders, Range: `bytes=${resumeAt}-` } : baseHeaders;
+        res = await fetch(stream.url, { headers, signal: rt.controller.signal });
+        if (res.status === 416 && resumeAt > 0 && attempt === 0) {
+          try { if (res.body) await res.body.cancel(); } catch { /* ignore */ }
+          resumeAt = 0;
+          task.received = 0;
+          continue;
+        }
+        break;
+      }
+      if (!res || !res.ok || !res.body) {
+        throw new Error(res && (res.status === 403 || res.status === 404 || res.status === 416) ? '资源地址已失效，请重试' : `下载失败（HTTP ${res ? res.status : '无响应'}）`);
       }
       let received = resumeAt;
       if (res.status === 200 && resumeAt > 0) {
@@ -176,12 +196,23 @@ class DownloadManager {
       const cl = Number(res.headers.get('content-length') || 0);
       task.total = res.status === 206 ? received + cl : cl;
       const ws = fs.createWriteStream(task.filePath, { flags: received > 0 ? 'a' : 'w' });
+      let wsError = null;
+      ws.on('error', (e) => { wsError = e; });
+      const waitDrain = () => new Promise((resolve, reject) => {
+        const cleanup = () => { ws.removeListener('drain', onDrain); ws.removeListener('error', onErr); };
+        const onDrain = () => { cleanup(); resolve(); };
+        const onErr = (e) => { cleanup(); reject(e); };
+        ws.once('drain', onDrain);
+        ws.once('error', onErr);
+      });
       let lastTick = Date.now();
       let lastBytes = received;
       let lastEmit = 0;
       try {
         for await (const chunk of res.body) {
-          if (!ws.write(chunk)) await new Promise((r) => ws.once('drain', r));
+          if (rt.cancel || rt.pause) throw new Error('aborted');
+          if (wsError) throw wsError;
+          if (!ws.write(chunk)) await waitDrain();
           received += chunk.length;
           task.received = received;
           const now = Date.now();
@@ -195,11 +226,21 @@ class DownloadManager {
             this.emit();
           }
         }
-        await new Promise((resolve, reject) => ws.end((err) => (err ? reject(err) : resolve())));
+        if (rt.cancel || rt.pause) throw new Error('aborted');
+        if (wsError) throw wsError;
+        await new Promise((resolve, reject) => {
+          const cleanup = () => { ws.removeListener('finish', onFinish); ws.removeListener('error', onErr); };
+          const onFinish = () => { cleanup(); resolve(); };
+          const onErr = (e) => { cleanup(); reject(e); };
+          ws.once('finish', onFinish);
+          ws.once('error', onErr);
+          ws.end();
+        });
       } catch (err) {
         try { ws.destroy(); } catch { /* ignore */ }
         throw err;
       }
+      if (rt.cancel || rt.pause) throw new Error('aborted');
       task.status = 'done';
       task.speed = 0;
       task.total = task.total || task.received;
@@ -209,9 +250,13 @@ class DownloadManager {
       this.emit();
     } catch (err) {
       task.speed = 0;
-      if (rt.cancel) {
+      if (rt.cancel || rt.removed) {
         task.status = 'cancelled';
         task.error = '已取消';
+        task.received = 0;
+        if (task.filePath) {
+          try { await fsp.rm(task.filePath, { force: true }); } catch { /* ignore */ }
+        }
       } else if (rt.pause) {
         task.status = 'paused';
         task.error = '';
@@ -300,6 +345,8 @@ class DownloadManager {
       t.status = 'cancelled';
       t.error = '已取消';
       t.speed = 0;
+      t.received = 0;
+      if (t.filePath) { try { fs.rmSync(t.filePath, { force: true }); } catch { /* ignore */ } }
       this.persist();
       this.emit();
     }
@@ -326,7 +373,10 @@ class DownloadManager {
     const rt = this.runtime.get(id);
     if (rt) {
       rt.cancel = true;
+      rt.removed = true;
       rt.controller.abort();
+    } else if (t.status !== 'done' && t.filePath) {
+      try { fs.rmSync(t.filePath, { force: true }); } catch { /* ignore */ }
     }
     this.tasks = this.tasks.filter((x) => x.id !== id);
     this.streamCache.delete(id);

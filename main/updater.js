@@ -14,6 +14,8 @@ const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { Readable } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 const { spawn } = require('node:child_process');
 
 const DEFAULT_REPO = 'janey233/Fairy-Music';
@@ -42,6 +44,8 @@ class Updater {
     this.state = { status: 'idle', message: '', latest: null, hasUpdate: false, error: '', progress: 0 };
     this.remote = null;
     this.lastEmit = 0;
+    this._busy = false;
+    this._handedOff = false;
     this.cleanupLegacyHotpatch();
   }
 
@@ -216,13 +220,31 @@ class Updater {
 
   /** 一键更新：自动检查 → 下载完整安装包 → 校验 → 退出后静默覆盖安装并重启 */
   async autoUpdate(input) {
-    await this.check(input);
-    if (this.state.status === 'latest') return this.setState({ message: '当前已是最新版本' }, true);
-    if (this.state.status !== 'available' || !this.remote) return this.info();
-    return this.downloadAndInstall();
+    if (this._busy) return this.info();
+    this._busy = true;
+    this._handedOff = false;
+    try {
+      await this.check(input);
+      if (this.state.status === 'latest') return this.setState({ message: '当前已是最新版本' }, true);
+      if (this.state.status !== 'available' || !this.remote) return this.info();
+      return await this._downloadAndInstallLocked();
+    } finally {
+      if (!this._handedOff) this._busy = false;
+    }
   }
 
   async downloadAndInstall() {
+    if (this._busy) return this.info();
+    this._busy = true;
+    this._handedOff = false;
+    try {
+      return await this._downloadAndInstallLocked();
+    } finally {
+      if (!this._handedOff) this._busy = false;
+    }
+  }
+
+  async _downloadAndInstallLocked() {
     const remote = this.remote;
     if (!remote || !remote.installerUrl) {
       return this.setState({ status: 'error', message: '更新失败', error: '最新发布里没有找到完整安装包', hasUpdate: true }, true);
@@ -249,8 +271,12 @@ class Updater {
       } catch (e) { throw new Error('安装包下载不完整'); }
       this.setState({ status: 'installing', message: '下载完成，正在启动安装器…', error: '', progress: 100 }, true);
       await this.launchSilentInstaller(exe);
+      this._handedOff = true;
       this.setState({ status: 'installing', message: '下载完成，正在自动安装并重启…', error: '', progress: 100 }, true);
-      setTimeout(() => { try { this.onWillRestart(); } catch { /* ignore */ } }, 650);
+      setTimeout(() => {
+        try { this.onWillRestart(); } catch { /* ignore */ }
+        this._busy = false;
+      }, 650);
       return this.info();
     } catch (err) {
       return this.setState({ status: 'error', message: '更新失败', error: (err && err.message) || '未知错误', progress: 0 }, true);
@@ -312,28 +338,29 @@ class Updater {
     const total = Number(r.headers.get('content-length') || 0);
     const hash = crypto.createHash('sha256');
     const tmp = `${file}.download`;
-    const out = fs.createWriteStream(tmp);
     let got = 0;
-    const reader = r.body.getReader();
     try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (!value) continue;
-        got += value.byteLength;
-        hash.update(value);
-        if (!out.write(Buffer.from(value.buffer, value.byteOffset, value.byteLength))) {
-          await new Promise((res) => out.once('drain', res));
-        }
-        if (onProgress) onProgress(got, total);
-      }
+      // pipeline 统一接管读流/写流的错误与关闭，磁盘写满等错误不会成为未捕获异常
+      await pipeline(
+        Readable.fromWeb(r.body),
+        async function* (source) {
+          for await (const chunk of source) {
+            const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+            got += buf.length;
+            hash.update(buf);
+            if (onProgress) onProgress(got, total);
+            yield buf;
+          }
+        },
+        fs.createWriteStream(tmp)
+      );
     } catch (err) {
-      try { out.destroy(); await fsp.rm(tmp, { force: true }); } catch { /* ignore */ }
+      try { await fsp.rm(tmp, { force: true }); } catch { /* ignore */ }
       throw err;
     }
-    await new Promise((res) => out.end(res));
     const sha = hash.digest('hex');
-    if (expectedSha && sha !== expectedSha) {
+    const want = String(expectedSha || '').trim().toLowerCase();
+    if (want && sha !== want) {
       try { await fsp.rm(tmp, { force: true }); } catch { /* ignore */ }
       throw new Error('安装包校验失败（sha256 不匹配），已取消更新');
     }

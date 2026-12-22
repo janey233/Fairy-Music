@@ -153,7 +153,10 @@
       <div id="searchSuggest" class="hint-block">
         <div class="hint-title">热门搜索</div>
         <div class="chips" id="searchHot"></div>
-        <div class="hint-title" id="historyTitle" style="display:none">最近搜索</div>
+        <div class="hint-title hint-title-row" id="historyTitle" style="display:none">
+          <span>最近搜索</span>
+          <button class="link-btn tiny" id="clearHistory" type="button">清空</button>
+        </div>
         <div class="chips" id="searchHistory"></div>
       </div>
       <div id="searchMeta" class="list-meta"></div>
@@ -170,12 +173,12 @@
 
       <div class="profile-card">
         <div class="profile-top">
-          <span class="profile-avatar"><img src="app-icon.png" alt=""></span>
+          <button class="profile-avatar" id="profileAvatar" type="button" aria-label="编辑我的资料"><img src="app-icon.png" alt=""></button>
           <div class="profile-text">
             <b id="profileName">Fairy</b>
-            <span>昵称与听歌记录保存在本机</span>
+            <span>头像、昵称与听歌记录仅保存在本机</span>
           </div>
-          <button class="icon-btn soft" id="editName" aria-label="修改昵称" data-icon="edit"></button>
+          <button class="icon-btn soft" id="editName" aria-label="编辑我的资料" data-icon="edit"></button>
         </div>
         <div class="stat-row">
           <div><b id="statPlays">0</b><span>累计播放</span></div>
@@ -228,7 +231,7 @@
         </button>
         <button class="menu-row" id="mineAbout">
           <span class="menu-ico" data-icon="info" data-size="19"></span>
-          <span class="menu-main"><b>关于 Fairy Music</b><small>Android 2.0.0 · 以桌面端 v5.76 为模板</small></span>
+          <span class="menu-main"><b>关于与更新</b><small>Android 2.1.0 · 桌面端 v5.77.0 模板</small></span>
           <span data-icon="chevronRight" data-size="18"></span>
         </button>
       </div>
@@ -585,7 +588,7 @@
           <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
         </button>
       </div>
-      <div class="about-line">Fairy Music · Android 2.0.0 · 桌面端 v5.76 模板</div>
+      <div class="about-line">Fairy Music · Android 2.1.0 · 桌面端 v5.77.0 模板</div>
     </div>
   </section>
 
@@ -640,7 +643,10 @@
     <div class="sheet-grab"></div>
     <div class="sheet-head">
       <div class="sheet-head-main"><h2>下载管理</h2><span id="dlSub">已完成与正在下载</span></div>
-      <button class="icon-btn soft" id="dlClose" aria-label="关闭" data-icon="close"></button>
+      <div class="sheet-head-actions">
+        <button class="link-btn tiny" id="dlClearDone" type="button" hidden>清空已完成</button>
+        <button class="icon-btn soft" id="dlClose" aria-label="关闭" data-icon="close"></button>
+      </div>
     </div>
     <div class="sheet-extra">
       <div class="dl-tabs" id="dlTabs" data-tab="done">
@@ -687,6 +693,26 @@
       </form>
     </div>
     <div class="sheet-body video-body" id="videoBody"></div>
+  </section>
+
+  <!-- 我的资料 -->
+  <section class="sheet small-sheet profile-sheet" id="sheetProfile" aria-hidden="true">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head">
+      <div class="sheet-head-main"><h2>我的资料</h2><span>头像与昵称仅保存在本机</span></div>
+      <button class="icon-btn soft" id="profileClose" aria-label="关闭" data-icon="close"></button>
+    </div>
+    <div class="sheet-body profile-body" id="profileBody"></div>
+  </section>
+
+  <!-- 关于与更新 -->
+  <section class="sheet about-sheet" id="sheetAbout" aria-hidden="true">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head">
+      <div class="sheet-head-main"><h2>关于与更新</h2><span>版本信息与 GitHub 发布</span></div>
+      <button class="icon-btn soft" id="aboutClose" aria-label="关闭" data-icon="close"></button>
+    </div>
+    <div class="sheet-body about-body" id="aboutBody"></div>
   </section>
 
   <audio id="tgAudio" playsinline></audio>
