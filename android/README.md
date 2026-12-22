@@ -1,8 +1,8 @@
 # Fairy Music · Android
 
-以桌面端 Fairy Music v5.77 为模板的手机 / 平板端：Android WebView 承载界面，原生 Java 宿主负责网络请求、本地音乐扫描、MediaPlayer 播放、歌曲下载、MediaSession 与后台通知，不依赖 Gradle、AndroidX、Kotlin 或 ExoPlayer。
+以桌面端 Fairy Music v5.78 为模板的手机 / 平板端：Android WebView 承载界面，原生 Java 宿主负责网络请求、本地音乐扫描、MediaPlayer 播放、歌曲下载、一起听音频采集、MediaSession 与后台通知，不依赖 Gradle、AndroidX、Kotlin 或 ExoPlayer。
 
-安装包：`dist/android/FairyMusic-Android-v2.3.0.apk`（858,821 字节，约 0.82 MB，minSdk 26 / Android 8.0+，targetSdk 35，versionCode 14）。
+安装包：`dist/android/FairyMusic-Android-v2.4.0.apk`（879,301 字节，约 0.84 MB，minSdk 26 / Android 8.0+，targetSdk 35，versionCode 15）。
 
 ## 功能
 
@@ -39,6 +39,12 @@
   - 播放队列管理：队列弹层每首歌带移除按钮（一起听听众端禁用队列编辑），可移除当前曲目（自动播放队列中下一首）、移除最后一首（停止播放并清空）或清空队列；「下一首播放」插入当前歌曲之后，已存在时移动到对应位置；「加入播放队列」追加到末尾并去重。队列变化通过原生 `setQueue` 同步，当前曲目未变化时只更新队列与索引，不重启 `MediaPlayer`。
   - 本地音乐搜索与排序：本地音乐列表顶部新增搜索框（按歌名 / 歌手 / 专辑过滤，输入时保留焦点）与「默认 / 歌名 / 歌手 / 时长」分段排序（歌名、歌手按中文排序规则，时长降序），实时显示匹配数量；无结果时给出空态提示；重新打开本地列表时自动重置搜索与排序。
   - 歌词时间校准：设置页新增「歌词时间校准」滑块（-2.0s 至 +2.0s，步进 0.1s），正值使歌词延后，拖动时实时预览高亮行，松手保存。
+- **v2.4 手机端一起听房主**：
+  - 创建房间：一起听空闲面板分为「我是房主 · 创建房间」与「我是听众 · 输入房间码加入」；创建时先申请录音权限，再弹出系统「录制或投射」授权，授权通过后生成 6 位房间码并进入房主面板（房间码一键复制、实时共享状态、当前播放卡片、成员列表、房间设置与房间歌单）；拒绝授权、系统版本低于 Android 10 或采集启动失败时给出明确中文提示并清理。
+  - 原生音频采集：`TogetherCaptureService`（`mediaProjection` 前台服务）使用 `AudioPlaybackCaptureConfiguration` + `AudioRecord` 采集本机播放输出（48kHz 16bit，立体声优先、不可用时单声道并上混为立体声），经 `127.0.0.1` 随机端口上的分块 HTTP `/capture.pcm` 推送到 WebView；WebView 用 `AudioContext(48000)` + `ScriptProcessor` 转为 `MediaStream` 交给 WebRTC 发送，超过约 0.55s 的积压会丢弃最旧分片以保持实时；分享期间通知栏常驻「Fairy Music · 一起听」。
+  - 双信令：同时启动 PeerJS 直连（房间 ID `fairylisten-v1-<房间码>`）与 MQTT 备用信令房间；PeerJS 不可用或房间码冲突（`unavailable-id`）时自动切换备用线路或换码重试；PeerJS 通话与 MQTT 备用会话统一用 `togetherLowLatencySdp`（`ptime=10` / `maxaveragebitrate=160000`）与 48k 采样发送采集音频。
+  - 房主控制：房主可暂停 / 播放 / 切歌 / 在房间歌单点歌；听众可发 `toggle / play / pause / seek / next / prev / playAt` 指令（70ms 节流）；三个房间开关「成员可控制播放」「共享房间歌单」「成员进出自动暂停」，关闭成员控制时回 `denied`，关闭歌单共享时队列消息 `share=false`；队列变化在 1.2s 节流后推送给听众，播放状态每 400ms 广播并在本地播放变化时立即补发。
+  - 清理与容错：退出房间、关闭房间或采集流被系统中断时自动关闭 PeerJS、MQTT 会话、所有 WebRTC 连接并停止原生采集服务；采集流中断会提示并回到空闲面板，本地播放不中断。
 - **首页**：基于网易云公开曲库的每日推荐（热歌榜 3778678，30 首）、心动电波随机播放、精选榜单（新歌榜、飙升榜）、最近播放；榜单带本地缓存与离线兜底。
 - **多平台搜索（v1.5，v2.0 扩展）**：搜索页可切换「网易云 / QQ 音乐 / 酷狗音乐」三个公开曲库，结果带平台标签，并可按歌曲 / 歌手 / 专辑 / 歌单分类查看。
   - 网易云：歌曲、歌手、专辑、歌单四类搜索（综合 / 最新 / 曲目多排序）、专辑详情、歌手详情、歌单详情与歌曲评论。
@@ -58,7 +64,7 @@
 - **听歌统计（v1.5）**：「我的 → 听歌统计」展示累计播放、累计时长、听歌天数、连续天数、24 小时听歌分布、平台偏好（按次数与时长）与常听歌曲 Top 8；数据只保存在本机。
 - **播放页更多**：音效均衡器（系统级 5 段均衡器，7 套预设 + 自定义，超低音 / 虚拟环绕 / 响度增强滑杆）；睡眠定时（15 / 30 / 45 / 60 / 90 分钟或播完当前歌曲自动暂停）；一起听；下载当前歌曲 / 播放已下载歌曲；看 MV / B站视频；歌曲信息查看与复制。
 - **下载管理**：支持多平台免费歌曲下载（标准 / 较高 / 极高 320k），下载到手机应用专属目录并可离线播放；下载管理内分为「已完成」和「正在下载」两个分类，用滑块切换；支持进度与速度显示、取消、失败重试、删除单曲，启动时自动清理未完成的临时文件。
-- **一起听（听众端）**：在「我的」、设置或播放页更多里打开，输入电脑端 6 位房间码加入房间；通过 PeerJS WebRTC 同步房主的歌曲、进度、歌词与实时音频；主信令不可用时自动切换 MQTT 备用信令（仅交换 SDP / ICE，媒体与播控仍走 WebRTC）；支持在手机播放页暂停、切歌、拖动进度（指令发回房主），断线自动重连。
+- **一起听（房主 / 听众，v2.4）**：在「我的」、设置或播放页更多里打开。听众端输入电脑端或安卓端 6 位房间码加入，通过 PeerJS WebRTC 同步房主的歌曲、进度、歌词与实时音频，主信令不可用时自动切换 MQTT 备用信令（仅交换 SDP / ICE，媒体与播控仍走 WebRTC），支持暂停、切歌、拖动进度（指令发回房主），断线自动重连；房主端（Android 10+）可自己创建房间，采集本机播放声音共享给房间听众并同步状态与队列，房间内提供成员控制、歌单共享与成员进出自动暂停三个开关。
 - **我的歌**：我喜欢的音乐、最近播放、自建歌单（新建、重命名、删除、移除歌曲、播放全部）、本地音乐扫描。
 - **后台播放**：`PlaybackService` 前台服务 + MediaStyle 通知 + MediaSession（锁屏 / 通知栏 / 耳机按键上一首、暂停、下一首）；通知栏显示封面与实时进度；处理音频焦点与耳机拔出。
 - **系统集成**：状态栏 / 导航栏留白适配、返回键逐级处理（弹窗 → 弹层 → 播放页 → 搜索清空 → 回首页 → 退到后台）、深浅色同步状态栏图标、震动反馈。
@@ -68,7 +74,7 @@
 - 汽水音乐需要外部签名服务和账号 token，暂未匿名接入；YouTube Music / Spotify 等账号平台也未接入。
 - 各平台个人账号登录、个人歌单同步、VIP / 付费歌曲播放未包含；当前仅支持公开曲库搜索与免费歌曲匿名播放。
 - 桌面专属能力不在手机端照搬：WASAPI / ASIO / 多声道输出、桌面歌词、Windows 桌面悬浮窗、系统托盘、全局快捷键、文件关联、超级性能模式（安卓端另提供桌面小组件）。
-- 一起听目前仅支持手机作为听众加入电脑端房间，手机端做房主尚未实现；B 站内嵌播放器在部分 WebView 机型上可能受内核限制，可点「在浏览器打开」。
+- 一起听房主需要 Android 10 及以上系统（系统 `AudioPlaybackCapture` 限制），且部分定制系统可能限制应用采集自身播放输出；不支持的设备仍可作为听众加入房间。B 站内嵌播放器在部分 WebView 机型上可能受内核限制，可点「在浏览器打开」。
 
 ## 目录结构
 
@@ -79,20 +85,23 @@ android/
 │  ├─ java/com/fairy/music/
 │  │  ├─ FairyApp.java          # Application 入口
 │  │  ├─ FairyWidgetProvider.java # 桌面小组件（4×2 封面 / 进度 / 控制）
-│  │  ├─ MainActivity.java      # 全屏 WebView、资源拦截、原生桥
-│  │  └─ PlaybackService.java   # MediaPlayer + MediaSession + 前台通知 + 多平台地址解析 + 小组件状态同步
+│  │  ├─ MainActivity.java      # 全屏 WebView、资源拦截、原生桥（含 togetherCapture 授权桥）
+│  │  ├─ PlaybackService.java   # MediaPlayer + MediaSession + 前台通知 + 多平台地址解析 + 小组件状态同步
+│  │  └─ TogetherCaptureService.java # 一起听房主：AudioPlaybackCapture 采集 + 127.0.0.1 PCM 流
 │  ├─ res/                      # 主题、颜色、字符串、通知、启动图标、小组件布局与 drawable
 │  └─ assets/www/               # index.html / styles.css / app.js / peerjs.min.js / tg-signal.js / app-icon.png
 ├─ keystore/fairy-music.keystore
-└─ build-apk.ps1                # 手动构建链（aapt2 / javac / d8 / zipalign / apksigner），默认 2.3.0 / 14
+└─ build-apk.ps1                # 手动构建链（aapt2 / javac / d8 / zipalign / apksigner），默认 2.4.0 / 15
 ```
 
 ## 架构
 
 - WebView 通过 `shouldInterceptRequest` 将 `https://fairy.local/...` 映射到 `assets/www/...`，为页面提供稳定安全上下文与 localStorage。
 - 前端通过 `window.FairyNative` 调用原生桥：
-  - 同步：`sync('playerState' | 'volume' | 'hasAudioPermission' | 'device' | 'downloads' | 'networkInfo')`（`networkInfo` 返回 `connected/wifi/cellular/ethernet/vpn/metered/type`；`device` 返回 `version: 2.3.0`、`widthDp`、`heightDp`、`tablet` 等字段）
-  - 异步：`call(method, args)`，支持 `http`、`turnCreds`、`scanLocal`、`localCover`、`requestAudioPermission`、`requestNotifications`、`player`（含 `sleep` 定时指令与 `setQueue` 队列同步）、`audioFx`、`volumeSet`、`download`（start / cancel / remove / clearDone）、`setUi`、`toast`、`vibrate`、`openUrl`、`requestPinWidget`（请求系统添加桌面小组件）
+  - 同步：`sync('playerState' | 'volume' | 'hasAudioPermission' | 'device' | 'downloads' | 'networkInfo')`（`networkInfo` 返回 `connected/wifi/cellular/ethernet/vpn/metered/type`；`device` 返回 `version: 2.4.0`、`widthDp`、`heightDp`、`tablet` 等字段）
+  - 异步：`call(method, args)`，支持 `http`、`turnCreds`、`scanLocal`、`localCover`、`requestAudioPermission`、`requestNotifications`、`player`（含 `sleep` 定时指令与 `setQueue` 队列同步）、`audioFx`、`volumeSet`、`download`（start / cancel / remove / clearDone）、`setUi`、`toast`、`vibrate`、`openUrl`、`requestPinWidget`（请求系统添加桌面小组件）、`togetherCapture`（`prepare / stop / status`，请求录音权限与 MediaProjection 授权并启动 / 停止采集服务，返回本地 PCM 流端口）
+- 一起听房主采集链路：`MainActivity.togetherCapture(prepare)` 在 UI 线程检查 Android 10+、申请 `RECORD_AUDIO`，再调 `MediaProjectionManager.createScreenCaptureIntent()`；`TogetherCaptureService` 以 `mediaProjection` 前台服务类型启动，注册 `MediaProjection.Callback`，用 `AudioPlaybackCaptureConfiguration` 匹配 `USAGE_MEDIA / USAGE_GAME / USAGE_UNKNOWN` 构建 48kHz 16bit `AudioRecord`，采集线程（`THREAD_PRIORITY_URGENT_AUDIO`）每 20ms 广播分片到 `127.0.0.1` 随机端口上的 `/capture.pcm` 分块 HTTP 流（带 CORS 与 `Access-Control-Allow-Private-Network: true`，客户端队列 80 片满时丢弃最旧分片）；前端 `AudioContext` + `ScriptProcessor` 读取该流生成 `MediaStream` 供 PeerJS / MQTT 会话发送，采集流 EOF 时自动退出房间。
+- `PlaybackService` 的 `MediaPlayer` 使用 `AudioAttributes.USAGE_MEDIA / CONTENT_TYPE_MUSIC`，Android 10+ 显式设置 `ALLOW_CAPTURE_BY_ALL`，确保本应用输出可被一起听采集。
 - 桌面小组件：`PlaybackService` 在发布播放状态、切歌、停止与每约 10 秒进度刷新时调用 `FairyWidgetProvider.sync()`，把状态写入 `fairy_widget` SharedPreferences，并将封面圆角裁切缓存为 `filesDir/widget_cover.png`；小组件按钮通过服务 Intent 控制上一首 / 播放暂停 / 下一首，服务未存活时点击打开应用。
 - 音效使用系统 `Equalizer` / `BassBoost` / `Virtualizer` / `LoudnessEnhancer`，参数保存在 `fairy_fx` SharedPreferences；初始化在后台线程完成，音频焦点恢复后重新绑定。
 - 网络请求统一走原生 `HttpURLConnection`（4 线程池），避免 WebView CORS / Referer 差异；封面等图片由 WebView 直接加载。
@@ -113,10 +122,10 @@ android/
 ```powershell
 $env:JAVA_HOME = "C:\Users\y\.tools\jdk17\extract\jdk-17.0.21.1+2"
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-pwsh -File .\android\build-apk.ps1 -VersionName 2.3.0 -VersionCode 14 -JdkBin "$env:JAVA_HOME\bin"
+pwsh -File .\android\build-apk.ps1 -VersionName 2.4.0 -VersionCode 15 -JdkBin "$env:JAVA_HOME\bin"
 ```
 
-不传版本参数时脚本默认构建 `2.3.0 / VersionCode 14`。`d8` 依赖 `JAVA_HOME` 来定位 JDK 工具，构建前请同时设置环境变量。
+不传版本参数时脚本默认构建 `2.4.0 / VersionCode 15`。`d8` 依赖 `JAVA_HOME` 来定位 JDK 工具，构建前请同时设置环境变量。
 
 可选参数：`-SdkDir`、`-BuildToolsDir`、`-AndroidJar`、`-JdkBin`、`-KeyStore`、`-KeyAlias`、`-KeyStorePass`。
 
@@ -128,11 +137,12 @@ pwsh -File .\android\build-apk.ps1 -VersionName 2.3.0 -VersionCode 14 -JdkBin "$
 
 ## 安装与权限
 
-- 将 `dist/android/FairyMusic-Android-v2.3.0.apk` 传到手机或平板覆盖安装（与 v1.4.0–v2.2.0 使用同一签名，可直接升级），或在模拟器中执行 `adb install -r <apk>`。首次安装需要允许「安装未知来源应用」。
+- 将 `dist/android/FairyMusic-Android-v2.4.0.apk` 传到手机或平板覆盖安装（与 v1.4.0–v2.3.0 使用同一签名，可直接升级），或在模拟器中执行 `adb install -r <apk>`。首次安装需要允许「安装未知来源应用」。
+- 一起听房主：首次创建房间时依次允许「录音」权限与系统「录制或投射」授权弹窗（用于采集本机播放声音，不会保存或上传画面）；Android 10 以下仅支持作为听众。
 - 桌面小组件：Android 8.0+ 可在「设置 → 添加桌面小组件」按提示固定，或长按桌面空白处从「小组件 → Fairy Music」添加 4×2 组件。
 - 本地音乐：首次点击「本地音乐」时申请 `READ_MEDIA_AUDIO`（Android 13+）或 `READ_EXTERNAL_STORAGE`（Android 8–12）。
 - 通知：Android 13+ 首次播放时申请 `POST_NOTIFICATIONS`，用于显示后台播放控制通知。
-- 网络：`INTERNET`、`ACCESS_NETWORK_STATE`（用于仅 Wi‑Fi 下载与移动网络提示）；前台服务：`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`。
+- 网络：`INTERNET`、`ACCESS_NETWORK_STATE`（用于仅 Wi‑Fi 下载与移动网络提示）；前台服务：`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`、`FOREGROUND_SERVICE_MEDIA_PROJECTION`；一起听房主：`RECORD_AUDIO`（运行时申请）。
 
 ## 验证
 
@@ -148,7 +158,9 @@ pwsh -File .\android\build-apk.ps1 -VersionName 2.3.0 -VersionCode 14 -JdkBin "$
 - **v2.1 资料 / 更新 / 管理专项**：`v21_test.js` 23/23 通过，覆盖版本 2.3.0 与新入口、资料头像与昵称修改及持久化、非法头像回退、搜索历史单条删除与清空、下载管理清空已完成（按钮显隐、取消保留、确认删除、空态）、关于与更新（APK 版本解析优先于桌面标签、下载 APK / 打开发布页、最新版本判断、错误重试、安卓标签兜底）、手机与平板弹层截图及无 JS 错误。
 - **v2.2 音质 / 本地匹配专项**：`v22_test.js` 16/16 通过，覆盖版本 2.3.0 与三平台在线 / 下载音质控件、分平台独立切换与持久化、旧版单一音质设置自动迁移、网易云 `br` 与 QQ 分档文件名、下载音质写入记录、原生播放队列逐曲 `br`、本地匹配评分（正确 / 同歌名不同歌手 / 无关）、本地歌曲自动匹配网易云歌词与缺失封面、QQ 音乐搜索与歌词回退、无匹配降级、本地「更多」重新匹配与隐藏下载项、匹配缓存重载持久化、原生 / 前端静态接线，以及手机与平板截图、无 JS 错误。
 - **v2.3 小组件 / 操作面板 / 本地工具专项**：`v23_test.js` 16/16 通过，覆盖版本 2.3.0 与歌词校准 / 小组件入口、歌词校准保存与实际切换高亮行、本地扫描、歌曲操作面板 6 项操作（下一首播放、加入队列、加入歌单、喜欢、本地重新匹配、歌曲信息）、下一首播放插入与原生 `setQueue` 同步、队列移除与同步、末尾添加与去重、移除当前曲目 / 最后一首清空停止、收藏 / 歌单 / 歌曲信息、本地搜索与四种排序、重新打开重置搜索、小组件添加入口、原生 Manifest / `FairyWidgetProvider` / `setQueue` / `requestPinAppWidget` 静态接线、平板居中本地工具弹层与无页面错误；配套截图覆盖手机操作面板、队列弹层、本地工具、设置小组件入口与平板本地弹层。
-- **回归基线**：v2.3 改动后重跑 `main.js` 59/59、`v15_test.js` 20/20、`v16_test.js` 12/12、`v17_test.js` 10/10、`v18_test.js` 14/14、`v19_test.js` 13/13、`v20_test.js` 27/27、`v21_test.js` 23/23、`v22_test.js` 16/16、`v23_test.js` 16/16 全部通过（共 210 项）。
+- **v2.4 手机房主专项**：`v24_test.js` 34/34 通过（Electron 390×844 + 平板 1180×820，mock 原生桥 + 本地 48k 立体声 PCM 模拟流 + 页面内真实 `RTCPeerConnection` 环路），覆盖空闲面板双入口、本地播放、拒绝采集授权提示与清理、创建房间（PeerJS 房间 ID / MQTT 房间 / ICE 配置 / 采集流与 48k 上下文 / 房主 UI 与 3 个开关）、原生 PCM 流经 WebAudio 管线输出可测信号（peak≈0.43）、PeerJS 听众 welcome 与队列、hello 成员更新与周期状态广播、通话应答采集流与 `ptime=10 / maxaveragebitrate=160000` SDP 转换、听众 pause / toggle / seek / playAt / next 指令、队列新增推送、三个房间开关（成员控制拒绝与恢复、歌单共享关闭与恢复、成员进出自动暂停）、MQTT offer→answer→ICE 真实环路连通并收到候选、welcome 与宿主音频 RTP（inbound bytes 持续增长）、MQTT 听众 hello / 状态同步 / seek 指令、采集流中断自动关闭房间与全部资源清理、关闭后听众加入表单回归、平板房主面板视口内与可滚动、Manifest / `TogetherCaptureService` / `MainActivity` 静态接线与 APK 存在性、无页面错误与 peer 回调异常；截图覆盖空闲、授权拒绝、房主面板、房主含听众、歌单未共享、MQTT 听众、关闭后空闲与平板房主面板。
+- **回归基线**：v2.3 改动后重跑 `main.js` 59/59、`v15_test.js` 20/20、`v16_test.js` 12/12、`v17_test.js` 10/10、`v18_test.js` 14/14、`v19_test.js` 13/13、`v20_test.js` 27/27、`v21_test.js` 23/23、`v22_test.js` 16/16、`v23_test.js` 16/16 全部通过（共 210 项）。v2.4 改动后重跑听众端 `together_test.js` 20/20、`mqtt_test.js` 10/10 全部通过。
 - **下载管理**：`download_test.js` 13/13 通过。
 - **一起听**：`together_test.js` 20/20 通过（真实 PeerJS 房主端到端；首轮曾出现一次 `together_seek_seconds` 跨进程时序未收到 seek 的偶发失败，单独复测 20/20 通过，一起听逻辑未改动）；`mqtt_test.js` 10/10 通过（强制禁用 PeerJS，验证公共 MQTT 备用信令）。
 - **打包验证**：v2.3.0 APK（858,821 字节，约 0.82 MB）已通过 `aapt2` 信息检查（versionCode 14 / versionName 2.3.0、`screenOrientation=unspecified`、`resizeableActivity=true`、Manifest 注册 `FairyWidgetProvider` 与 `APPWIDGET_UPDATE` / `android.appwidget.provider` 元数据，APK 含 `res/layout/widget_fairy.xml`、`res/xml/fairy_widget_info.xml` 与 5 个小组件 drawable）、APK 内 `www/index.html` / `www/app.js` / `www/styles.css` / `tg-signal.js` / `peerjs.min.js` 哈希与源码一致性校验，以及 `apksigner verify`（v2 / v3 签名），SHA-256 `C3F27F979D603FC0831045042C34E1F65E6163AF4EBE948105460645251DEA51`。桌面小组件按钮控制与进度刷新、原生 `setQueue` 不重启播放、系统均衡器、通知栏封面与后台长时间播放建议在真机上继续确认。
+- **v2.4.0 打包验证**：`dist/android/FairyMusic-Android-v2.4.0.apk`（879,301 字节，约 0.84 MB，versionCode 15 / versionName 2.4.0，minSdk 26，targetSdk 35）使用 JDK 17 重新构建并通过 `apksigner verify`（v2 / v3 签名），APK 内 `assets/www/app.js` 哈希与源码一致，SHA-256 `b8c4b2735dedb1c58f8456bb825e547e3c8fb979d6e623e45c690e539388cd33`。MediaProjection 授权弹窗、`AudioPlaybackCapture` 实际采集效果（不同 ROM 可能限制）、通知栏常驻与长时间后台共享仍建议在 Android 10+ 真机上最终确认。

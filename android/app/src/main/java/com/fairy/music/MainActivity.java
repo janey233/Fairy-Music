@@ -19,6 +19,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.media.MediaMetadataRetriever;
+import android.media.projection.MediaProjectionManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -86,6 +87,8 @@ public class MainActivity extends Activity {
     private static final String ASSET_HOST = "fairy.local";
     private static final int REQ_AUDIO = 1001;
     private static final int REQ_NOTIF = 1002;
+    private static final int REQ_RECORD = 1003;
+    private static final int REQ_PROJ = 1004;
     private static final String UA = "Mozilla/5.0 (Linux; Android 14; Fairy Music) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36";
 
     private FrameLayout root;
@@ -97,6 +100,7 @@ public class MainActivity extends Activity {
     private final ConcurrentHashMap<String, String> coverCache = new ConcurrentHashMap<>();
     private volatile String pendingAudioCb = null;
     private volatile String pendingNotifCb = null;
+    private volatile String pendingTogetherCb = null;
 
     /* v1.4：离线下载（应用专属目录，不申请存储权限；MediaPlayer 可直接播放 file://） */
     private final Object dlLock = new Object();
@@ -198,7 +202,7 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(true);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
-        s.setUserAgentString(s.getUserAgentString() + " FairyMusicAndroid/2.1");
+        s.setUserAgentString(s.getUserAgentString() + " FairyMusicAndroid/2.4");
         s.setTextZoom(100);
 
         web.addJavascriptInterface(new Bridge(), "FairyNative");
@@ -407,6 +411,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         try {
+            TogetherCaptureService.setListener(null);
+            TogetherCaptureService.stopCapture(getApplicationContext());
+        } catch (Exception ignored) {
+        }
+        try {
             io.shutdownNow();
         } catch (Exception ignored) {
         }
@@ -436,6 +445,33 @@ public class MainActivity extends Activity {
         return checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED;
     }
 
+    private void respondTogetherError(String code, String message) {
+        String cb = pendingTogetherCb;
+        pendingTogetherCb = null;
+        try {
+            JSONObject out = new JSONObject();
+            out.put("ok", false);
+            out.put("code", code == null ? "unknown" : code);
+            out.put("message", message == null ? "无法创建一起听房间" : message);
+            respond(cb, true, out.toString());
+        } catch (Exception ignored) {
+            respond(cb, true, "{\"ok\":false,\"code\":\"unknown\"}");
+        }
+    }
+
+    private void requestTogetherProjection() {
+        try {
+            MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+            if (mpm == null) {
+                respondTogetherError("os", "当前系统不支持音频共享");
+                return;
+            }
+            startActivityForResult(mpm.createScreenCaptureIntent(), REQ_PROJ);
+        } catch (Exception e) {
+            respondTogetherError("unknown", "无法打开音频共享授权窗口");
+        }
+    }
+
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
@@ -448,7 +484,74 @@ public class MainActivity extends Activity {
             String cb = pendingNotifCb;
             pendingNotifCb = null;
             respond(cb, true, "{\"granted\":" + granted + "}");
+        } else if (requestCode == REQ_RECORD) {
+            if (granted) {
+                requestTogetherProjection();
+            } else {
+                respondTogetherError("permission", "需要授予录音权限，才能采集本机正在播放的歌曲声音");
+            }
         }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_PROJ) return;
+        final String cb = pendingTogetherCb;
+        pendingTogetherCb = null;
+        if (resultCode != RESULT_OK || data == null) {
+            try {
+                JSONObject out = new JSONObject();
+                out.put("ok", false);
+                out.put("code", "denied");
+                out.put("message", "未允许共享音频授权，无法创建一起听房间");
+                respond(cb, true, out.toString());
+            } catch (Exception ignored) {
+            }
+            return;
+        }
+        TogetherCaptureService.setListener(new TogetherCaptureService.Listener() {
+            private boolean settled = false;
+
+            @Override
+            public void onReady(int port) {
+                if (settled) return;
+                settled = true;
+                respond(cb, true, "{\"ok\":true,\"port\":" + port + ",\"sampleRate\":48000,\"channels\":2}");
+            }
+
+            @Override
+            public void onError(String message) {
+                if (settled) return;
+                settled = true;
+                TogetherCaptureService.setListener(null);
+                try {
+                    JSONObject out = new JSONObject();
+                    out.put("ok", false);
+                    out.put("code", "engine");
+                    out.put("message", message == null ? "启动音频采集失败" : message);
+                    respond(cb, true, out.toString());
+                } catch (Exception ignored) {
+                }
+                TogetherCaptureService.stopCapture(getApplicationContext());
+            }
+
+            @Override
+            public void onStopped() {
+                if (!settled) {
+                    settled = true;
+                    try {
+                        JSONObject out = new JSONObject();
+                        out.put("ok", false);
+                        out.put("code", "stopped");
+                        out.put("message", "音频共享已停止");
+                        respond(cb, true, out.toString());
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        });
+        TogetherCaptureService.start(getApplicationContext(), resultCode, data);
     }
 
     private String httpCall(JSONObject args) throws Exception {
@@ -1073,7 +1176,7 @@ public class MainActivity extends Activity {
                 }
                 if ("device".equals(method)) {
                     JSONObject o = new JSONObject();
-                    o.put("version", "2.3.0");
+                    o.put("version", "2.4.0");
                     o.put("sdk", Build.VERSION.SDK_INT);
                     o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
                     int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
@@ -1290,6 +1393,52 @@ public class MainActivity extends Activity {
                     } catch (Exception ignored) {
                     }
                     respond(cb, true, "{}");
+                    break;
+                case "togetherCapture":
+                    {
+                        String tca = a.optString("action", "status");
+                        if ("stop".equals(tca)) {
+                            TogetherCaptureService.setListener(null);
+                            TogetherCaptureService.stopCapture(getApplicationContext());
+                            respond(cb, true, "{\"ok\":true}");
+                        } else if ("status".equals(tca)) {
+                            try {
+                                JSONObject out = new JSONObject();
+                                out.put("ok", true);
+                                out.put("running", TogetherCaptureService.isRunning());
+                                out.put("port", TogetherCaptureService.getPort());
+                                out.put("sdk", Build.VERSION.SDK_INT);
+                                out.put("supported", Build.VERSION.SDK_INT >= 29);
+                                respond(cb, true, out.toString());
+                            } catch (Exception e) {
+                                respond(cb, false, String.valueOf(e.getMessage()));
+                            }
+                        } else {
+                            ui.post(() -> {
+                                if (Build.VERSION.SDK_INT < 29) {
+                                    try {
+                                        JSONObject out = new JSONObject();
+                                        out.put("ok", false);
+                                        out.put("code", "os");
+                                        out.put("message", "手机端当房主需要 Android 10 及以上系统");
+                                        respond(cb, true, out.toString());
+                                    } catch (Exception ignored) {
+                                    }
+                                    return;
+                                }
+                                if (TogetherCaptureService.isRunning() && TogetherCaptureService.getPort() > 0) {
+                                    respond(cb, true, "{\"ok\":true,\"port\":" + TogetherCaptureService.getPort() + ",\"sampleRate\":48000,\"channels\":2}");
+                                    return;
+                                }
+                                pendingTogetherCb = cb;
+                                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_RECORD);
+                                    return;
+                                }
+                                requestTogetherProjection();
+                            });
+                        }
+                    }
                     break;
                 case "openUrl":
                     ui.post(() -> {

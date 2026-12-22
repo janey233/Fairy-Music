@@ -490,10 +490,14 @@ public class PlaybackService extends Service {
         }
         try {
             MediaPlayer mp = new MediaPlayer();
-            AudioAttributes attrs = new AudioAttributes.Builder()
+            AudioAttributes.Builder attrsBuilder = new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build();
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC);
+            if (Build.VERSION.SDK_INT >= 29) {
+                // v2.4：允许系统 AudioPlaybackCapture 采集本机播放的声音（一起听房主共享音频）
+                attrsBuilder.setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_ALL);
+            }
+            AudioAttributes attrs = attrsBuilder.build();
             mp.setAudioAttributes(attrs);
             try {
                 mp.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
