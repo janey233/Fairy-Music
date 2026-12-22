@@ -1,6 +1,6 @@
 'use strict';
 /* ==========================================================================
-   Fairy Music Android 2.4.0
+   Fairy Music Android 2.5.0
    以桌面端 v5.77.0 为模板的移动端单页应用（手机 + 平板自适应）
    原生桥：window.FairyNative（HTTP / 本地音乐 / 播放服务 / 系统栏）
    ========================================================================== */
@@ -69,7 +69,10 @@
     download: '<path d="M12 3.5v11.2M7.2 10.2 12 15l4.8-4.8"/><path d="M4.5 19.8h15"/>',
     music: '<path d="M9 18V5l10-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
     video: '<rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="m10 9.2 5 2.8-5 2.8z"/>',
-    chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'
+    chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    link: '<path d="M10.2 13.8a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2"/><path d="M13.8 10.2a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/>',
+    arrowLeft: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+    musicNote: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>'
   };
   function icon(name, size = 22, cls = '') {
     const body = ICONS[name] || ICONS.music;
@@ -104,9 +107,12 @@
   /* 平板断点与手机端保持同一套逻辑：≥760dp 启用桌面式侧栏 / 底部播放条 / 双栏播放页 */
   const TABLET_MQ = window.matchMedia ? window.matchMedia('(min-width: 760px)') : null;
   const isTabletLayout = () => !!(TABLET_MQ && TABLET_MQ.matches);
+  /* v2.5：系统导航方式（金刚键 / 双键 / 全面屏手势）与触控输入判定 */
+  let deviceState = { tablet: false, sdk: 0, model: '', navMode: 'three', navModeCode: 0, gestureNav: false, insetTop: 0, insetBottom: 0, insetLeft: 0, insetRight: 0, imeBottom: 0 };
+  let inputMode = 'mouse';
 
-  const APP_VERSION = '2.4.0';
-  const DESKTOP_VERSION = '5.77.0';
+  const APP_VERSION = '2.5.0';
+  const DESKTOP_VERSION = '5.79.0';
   const GITHUB_REPO = 'janey233/Fairy-Music';
   const RELEASE_API = 'https://api.github.com/repos/' + GITHUB_REPO + '/releases/latest';
   const RELEASE_PAGE = 'https://github.com/' + GITHUB_REPO + '/releases/latest';
@@ -205,7 +211,13 @@
     { id: 'kugou', name: '酷狗音乐' }
   ];
   const COVER_SHAPES = ['vinyl', 'rounded', 'circle', 'full', 'mv'];
-  const DEFAULT_SETTINGS = { theme: 'glass', mode: 'dark', accent: 'coral', accentCustom: '#ff4d6d', accentRecent: ['#ff4d6d', '#4f9dff', '#22c997', '#9b7bff'], coverShape: 'vinyl', quality: 'exhigh', onlineQuality: { netease: 'exhigh', qq: 'exhigh', kugou: 'exhigh' }, downloadQuality: { netease: 'exhigh', qq: 'exhigh', kugou: 'exhigh' }, lyricSize: 1, lyricOffset: 0, showTrans: true, nickname: 'Fairy', avatar: '', searchSource: 'netease', wifiOnlyDownload: true, mobileDataTip: true, glowCover: true, lyricBreath: true, showSpectrum: true };
+  const DEFAULT_SETTINGS = { theme: 'glass', mode: 'dark', accent: 'coral', accentCustom: '#ff4d6d', accentRecent: ['#ff4d6d', '#4f9dff', '#22c997', '#9b7bff'], coverShape: 'vinyl', quality: 'exhigh', onlineQuality: { netease: 'exhigh', qq: 'exhigh', kugou: 'exhigh' }, downloadQuality: { netease: 'exhigh', qq: 'exhigh', kugou: 'exhigh' }, lyricSize: 1, lyricOffset: 0, showTrans: true, nickname: 'Fairy', avatar: '', searchSource: 'netease', wifiOnlyDownload: true, mobileDataTip: true, glowCover: true, lyricBreath: true, showSpectrum: true, touchGestures: true, hapticFeedback: true };
+  /* v2.5：平台账号（在应用内官方网页登录，凭证存于原生 SharedPreferences） */
+  const ACCOUNT_PLATFORMS = [
+    { id: 'netease', name: '网易云音乐', short: '网易云', color: '#e5423e', loginUrl: 'https://music.163.com/m/login', hint: '绑定后会员曲库解析与个人歌单可用' },
+    { id: 'qq', name: 'QQ音乐', short: 'QQ音乐', color: '#1fb56f', loginUrl: 'https://y.qq.com/n/ryqq/login', hint: '绑定后解析歌曲与下载时自动携带账号凭证' },
+    { id: 'kugou', name: '酷狗音乐', short: '酷狗', color: '#2f8fff', loginUrl: 'https://m.kugou.com/', hint: '绑定后解析歌曲与下载时自动携带账号凭证' }
+  ];
   const SOURCE_NAMES = { netease: '网易云', qq: 'QQ音乐', kugou: '酷狗音乐', local: '本地音乐', remote: '一起听' };
   const SOURCE_TAGS = { qq: 'QQ', kugou: '酷狗' };
   const SEARCH_SOURCES = [
@@ -240,7 +252,8 @@
     historySearch: [],
     stats: { plays: 0, listeningMs: 0, days: {}, hours: new Array(24).fill(0), sources: {}, sourceMs: {}, songs: {}, completed: 0 },
     playMode: 1,
-    session: null
+    session: null,
+    accounts: { netease: null, qq: null, kugou: null }
   };
   const registry = new Map();
   let currentView = 'home';
@@ -328,6 +341,7 @@
   /* 下载管理状态（v1.4） */
   const downloads = { items: [], tab: 'done', pollTimer: 0, starting: new Set(), structSig: '', clearing: false };
   const aboutState = { checking: false, status: 'idle', release: null, error: '', fetchedAt: 0 };
+  const accountsState = { loaded: false, busy: '', cookies: {}, loginSeq: 0, manual: null, playlists: { netease: { loading: false, loaded: false, error: '', list: [] } }, verifyError: '' };
   let qualityPanelPlatform = 'netease';
 
   const localCoverCache = new Map();
@@ -488,7 +502,7 @@
     state.settings.quality = state.settings.onlineQuality.netease;
     if (!SEARCH_SOURCES.some((x) => x.id === state.settings.searchSource)) state.settings.searchSource = 'netease';
     if (!AVATARS.includes(state.settings.avatar)) state.settings.avatar = '';
-    ['wifiOnlyDownload', 'mobileDataTip', 'glowCover', 'lyricBreath', 'showSpectrum'].forEach((k) => {
+    ['wifiOnlyDownload', 'mobileDataTip', 'glowCover', 'lyricBreath', 'showSpectrum', 'touchGestures', 'hapticFeedback'].forEach((k) => {
       if (typeof state.settings[k] !== 'boolean') state.settings[k] = !!DEFAULT_SETTINGS[k];
     });
     searchState.platform = state.settings.searchSource;
@@ -531,6 +545,21 @@
         };
       }
     }
+    state.accounts = { netease: null, qq: null, kugou: null };
+    if (s.accounts && typeof s.accounts === 'object') {
+      ACCOUNT_PLATFORMS.forEach((pf) => {
+        const a = s.accounts[pf.id];
+        if (a && a.loggedIn) {
+          state.accounts[pf.id] = {
+            loggedIn: true,
+            nickname: String(a.nickname || (pf.short + '账号')),
+            avatar: String(a.avatar || ''),
+            uid: String(a.uid || ''),
+            at: Number(a.at) || 0
+          };
+        }
+      });
+    }
     state.session = savedSession;
   }
   function buildSessionSnapshot() {
@@ -566,6 +595,7 @@
         recent: state.recent.slice(0, 60).map(cleanTrack),
         historySearch: state.historySearch.slice(0, 10),
         stats: state.stats,
+        accounts: state.accounts,
         playMode: player.mode,
         session: sess ? {
           queue: sess.queue.map(cleanTrack).filter(Boolean),
@@ -631,7 +661,73 @@
     toastTimer = setTimeout(() => el.classList.remove('show'), ms);
   }
   function vibrate(ms = 8) {
+    if (!state.settings || state.settings.hapticFeedback === false) return;
     try { NF.call('vibrate', { ms }).catch(() => {}); } catch (e) { /* ignore */ }
+  }
+  function setInputMode(mode) {
+    const m = mode === 'touch' ? 'touch' : 'mouse';
+    if (inputMode === m && document.documentElement.dataset.input === m) return;
+    inputMode = m;
+    document.documentElement.dataset.input = m;
+  }
+  function initInputDetection() {
+    const markTouch = () => setInputMode('touch');
+    window.addEventListener('touchstart', markTouch, { passive: true, capture: true });
+    window.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch' || e.pointerType === 'pen') markTouch();
+      else if (e.pointerType === 'mouse' && !isTabletLayout()) setInputMode('mouse');
+    }, true);
+    if (window.matchMedia && matchMedia('(hover: none) and (pointer: coarse)').matches) setInputMode('touch');
+    if (!document.documentElement.dataset.input) setInputMode(isTabletLayout() ? 'touch' : 'mouse');
+  }
+  function navModeLabel(mode) {
+    return mode === 'gesture' ? '手势导航' : (mode === 'two' ? '双键导航' : '三键导航');
+  }
+  /* 读取原生设备信息：导航方式（金刚键 / 手势）、系统栏安全距离、设备形态，并同步到 CSS / 设置页 */
+  function applyDeviceInfo(dev) {
+    dev = dev || {};
+    const codeRaw = Number(dev.navModeCode);
+    const navCode = Number.isFinite(codeRaw) ? codeRaw : (dev.gestureNav ? 2 : 0);
+    const navMode = (dev.navMode === 'gesture' || dev.navMode === 'two' || dev.navMode === 'three')
+      ? dev.navMode : (navCode >= 2 ? 'gesture' : (navCode === 1 ? 'two' : 'three'));
+    const tabletLayout = isTabletLayout();
+    deviceState = {
+      tablet: !!dev.tablet || tabletLayout,
+      sdk: Number(dev.sdk) || 0,
+      model: String(dev.model || ''),
+      navMode: navMode,
+      navModeCode: navCode,
+      gestureNav: navMode === 'gesture',
+      insetTop: Number(dev.insetTop) || 0,
+      insetBottom: Number(dev.insetBottom) || 0,
+      insetLeft: Number(dev.insetLeft) || 0,
+      insetRight: Number(dev.insetRight) || 0,
+      imeBottom: Number(dev.imeBottom) || 0
+    };
+    const root = document.documentElement;
+    root.dataset.navMode = navMode;
+    root.dataset.device = deviceState.tablet ? 'tablet' : 'phone';
+    root.style.setProperty('--safe-top', deviceState.insetTop + 'px');
+    root.style.setProperty('--safe-bottom', deviceState.insetBottom + 'px');
+    root.style.setProperty('--safe-left', deviceState.insetLeft + 'px');
+    root.style.setProperty('--safe-right', deviceState.insetRight + 'px');
+    const label = navModeLabel(navMode);
+    const nv = $('#navModeValue'); if (nv) nv.textContent = label;
+    const nh = $('#navModeHint'); if (nh) nh.textContent = label;
+    const nd = $('#navModeDesc');
+    if (nd) {
+      nd.textContent = navMode === 'gesture'
+        ? '已识别全面屏手势：屏幕边缘右滑返回，内容区左右滑动切换页面'
+        : (navMode === 'two' ? '已识别双键导航：返回键逐层关闭弹层与页面' : '已识别三键导航（金刚键）：返回键逐层关闭弹层与页面');
+    }
+    const na = $('#navAdaptHint');
+    if (na) {
+      na.textContent = navMode === 'gesture'
+        ? '触控设备已放大点击区域并启用滑动手势：左右滑切换页面、下滑收起面板、左边缘右滑返回。'
+        : '已适配三键导航：底部预留系统栏安全距离，返回键逐层关闭弹层与页面；同时保留左右滑切换与下滑关闭手势。';
+    }
+    if (tabletLayout) setInputMode('touch');
+    else setInputMode((window.matchMedia && matchMedia('(pointer: coarse)').matches) ? 'touch' : 'mouse');
   }
   function copyText(text) {
     try {
@@ -738,9 +834,345 @@
     stopDownloadPollIfIdle();
   }
 
+  /* ============================ 平台账号绑定（v2.5） ============================ */
+  function accountPlatform(id) {
+    return ACCOUNT_PLATFORMS.find((p) => p.id === id) || ACCOUNT_PLATFORMS[0];
+  }
+  function accountMeta(id) {
+    const a = state.accounts && state.accounts[id];
+    return (a && a.loggedIn) ? a : null;
+  }
+  function isAccountBound(id) { return !!accountMeta(id); }
+  function cookieLooksValid(platform, cookie) {
+    const c = String(cookie || '');
+    if (!c) return false;
+    if (platform === 'netease') return c.includes('MUSIC_U=');
+    if (platform === 'qq') return /(?:^|;\s*)(uin|p_uin|luin|qqmusic_key|qm_keystones|skey)=/.test(c);
+    if (platform === 'kugou') return c.includes('userid=') || c.includes('token=');
+    return false;
+  }
+  function accountCookieForUrl(url) {
+    let host = '';
+    try { host = new URL(url, location.href).hostname.toLowerCase(); } catch (e) { host = ''; }
+    if (!host) return '';
+    let pid = '';
+    if (/(^|\.)(music\.163\.com|163\.com|126\.net)$/.test(host)) pid = 'netease';
+    else if (/(^|\.)(qq\.com|gtimg\.cn)$/.test(host)) pid = 'qq';
+    else if (/(^|\.)kugou\.com$/.test(host)) pid = 'kugou';
+    return pid ? (accountsState.cookies[pid] || '') : '';
+  }
+  function updateAccountEntryUI() {
+    const homeEl = $('#homeAccounts');
+    if (homeEl) {
+      homeEl.innerHTML = ACCOUNT_PLATFORMS.map((pf) => {
+        const a = accountMeta(pf.id);
+        return '<button class="home-acct-chip' + (a ? ' bound' : '') + '" type="button" data-acct-jump="' + pf.id + '" style="--pc:' + pf.color + '">' +
+          '<span class="acct-dot"></span>' +
+          '<span class="home-acct-tx"><b>' + esc(pf.short) + '</b><small>' + (a ? esc(a.nickname) : '未绑定') + '</small></span>' +
+          '<span class="home-acct-mark">' + icon(a ? 'check' : 'chevronRight', 13) + '</span>' +
+        '</button>';
+      }).join('');
+    }
+    const mineEl = $('#mineAccounts');
+    if (mineEl) {
+      mineEl.innerHTML = ACCOUNT_PLATFORMS.map((pf) => {
+        const a = accountMeta(pf.id);
+        return '<button class="account-mini-row' + (a ? ' bound' : '') + '" type="button" data-acct-jump="' + pf.id + '" style="--pc:' + pf.color + '">' +
+          '<span class="acct-logo">' + icon('musicNote', 18) + '</span>' +
+          '<span class="acct-mini-main"><b>' + esc(pf.name) + '</b><small>' + (a ? '已绑定 · ' + esc(a.nickname) : pf.hint) + '</small></span>' +
+          '<span class="acct-state' + (a ? ' on' : '') + '">' + (a ? '已绑定' : '去绑定') + '</span>' +
+        '</button>';
+      }).join('');
+    }
+    const bound = ACCOUNT_PLATFORMS.filter((pf) => isAccountBound(pf.id));
+    const setSub = $('#setAccountSub');
+    if (setSub) setSub.textContent = bound.length ? ('已绑定 ' + bound.length + ' 个平台 · ' + bound.map((p) => p.short).join('、')) : '网易云 · QQ音乐 · 酷狗音乐';
+  }
+  function updateAccountUI() {
+    updateAccountEntryUI();
+    if (openSheetId === 'sheetAccounts') renderAccountsSheet();
+  }
+  async function loadAccounts() {
+    if (accountsState.loaded) { updateAccountEntryUI(); return; }
+    let nativeOk = false;
+    try {
+      const res = await NF.call('platformAuth', { action: 'all' }, 8000);
+      if (res && res.accounts && typeof res.accounts === 'object') {
+        nativeOk = true;
+        state.accounts = { netease: null, qq: null, kugou: null };
+        ACCOUNT_PLATFORMS.forEach((pf) => {
+          const item = res.accounts[pf.id];
+          if (item && item.loggedIn) {
+            state.accounts[pf.id] = {
+              loggedIn: true,
+              nickname: String(item.nickname || (pf.short + '账号')),
+              avatar: String(item.avatar || ''),
+              uid: String(item.uid || ''),
+              at: Number(item.at) || 0
+            };
+            if (item.cookie && cookieLooksValid(pf.id, item.cookie)) accountsState.cookies[pf.id] = String(item.cookie);
+          }
+        });
+      }
+    } catch (e) { /* 旧版原生桥或浏览器预览：退回本地存储 */ }
+    if (!nativeOk) {
+      try {
+        const raw = JSON.parse(localStorage.getItem('fairy_accounts_fallback_v1') || '{}');
+        ACCOUNT_PLATFORMS.forEach((pf) => {
+          const item = raw[pf.id];
+          if (item && item.cookie && cookieLooksValid(pf.id, item.cookie)) {
+            accountsState.cookies[pf.id] = String(item.cookie);
+            if (!state.accounts[pf.id]) {
+              state.accounts[pf.id] = { loggedIn: true, nickname: String(item.nickname || (pf.short + '账号')), avatar: '', uid: String(item.uid || ''), at: Number(item.at) || 0 };
+            }
+          }
+        });
+      } catch (e) { /* ignore */ }
+    }
+    accountsState.loaded = true;
+    saveState();
+    updateAccountUI();
+    ACCOUNT_PLATFORMS.forEach((pf) => { if (isAccountBound(pf.id) && pf.id !== 'netease') refreshAccountProfile(pf.id); });
+  }
+  async function saveAccountCredentials(platform, cookie, metaPatch) {
+    const pf = accountPlatform(platform);
+    const ck = String(cookie || '').trim();
+    if (!cookieLooksValid(platform, ck)) throw new Error('未检测到有效的登录凭证，请先完成登录');
+    accountsState.cookies[platform] = ck;
+    const meta = Object.assign({ loggedIn: true, nickname: pf.short + '账号', avatar: '', uid: '', at: Date.now() }, metaPatch || {});
+    state.accounts[platform] = { loggedIn: true, nickname: String(meta.nickname), avatar: String(meta.avatar || ''), uid: String(meta.uid || ''), at: Number(meta.at) || Date.now() };
+    saveState();
+    try {
+      await NF.call('platformAuth', { action: 'save', platform, cookie: ck, meta }, 8000);
+    } catch (e) {
+      try {
+        const raw = JSON.parse(localStorage.getItem('fairy_accounts_fallback_v1') || '{}');
+        raw[platform] = Object.assign({}, meta, { cookie: ck });
+        localStorage.setItem('fairy_accounts_fallback_v1', JSON.stringify(raw));
+      } catch (err) { /* ignore */ }
+    }
+    updateAccountUI();
+  }
+  async function refreshAccountProfile(platform) {
+    if (!isAccountBound(platform)) return;
+    const pf = accountPlatform(platform);
+    let patch = {};
+    const cur = state.accounts[platform] || {};
+    try {
+      if (platform === 'netease') {
+        const data = await httpJson('https://music.163.com/api/nuser/account/get', {
+          method: 'POST', headers: { Referer: 'https://music.163.com/' }, timeout: 8000
+        });
+        const prof = (data && (data.profile || (data.data && data.data.profile))) || null;
+        if (prof && (prof.userId || prof.nickname)) {
+          patch = { uid: String(prof.userId || cur.uid || ''), nickname: String(prof.nickname || pf.short + '账号'), avatar: String(prof.avatarUrl || '') };
+        }
+      } else if (platform === 'qq') {
+        const m = /(?:^|;\s*)(?:uin|p_uin|luin)=o?(\d+)/.exec(accountsState.cookies.qq || '');
+        if (m) patch = { uid: m[1], nickname: 'QQ音乐 · ' + m[1].slice(-4) };
+      } else if (platform === 'kugou') {
+        const m = /(?:^|;\s*)userid=(\d+)/.exec(accountsState.cookies.kugou || '');
+        if (m) patch = { uid: m[1], nickname: '酷狗音乐 · ' + m[1].slice(-4) };
+      }
+    } catch (e) { /* 资料接口失败不影响绑定状态 */ }
+    if (!isAccountBound(platform)) return;
+    if (!patch.nickname) patch.nickname = cur.nickname || (pf.short + '账号');
+    state.accounts[platform] = Object.assign({}, state.accounts[platform], patch, { loggedIn: true });
+    saveState();
+    const ck = accountsState.cookies[platform] || '';
+    if (ck) {
+      try { await NF.call('platformAuth', { action: 'save', platform, cookie: ck, meta: state.accounts[platform] }, 8000); } catch (e) { /* ignore */ }
+    }
+    updateAccountUI();
+  }
+  function openAccountManual(platform) {
+    accountsState.manual = { platform, value: '' };
+    if (openSheetId !== 'sheetAccounts') openAccountSheet();
+    else renderAccountsSheet();
+    setTimeout(() => { const ta = $('#acctManualInput'); if (ta) ta.focus(); }, 60);
+  }
+  async function submitAccountManual(platform) {
+    const ta = $('#acctManualInput');
+    const val = ta ? String(ta.value || '').trim() : '';
+    if (!cookieLooksValid(platform, val)) {
+      toast('Cookie 不完整：需要包含登录态字段（如网易云 MUSIC_U）', 2600);
+      return;
+    }
+    try {
+      await saveAccountCredentials(platform, val);
+      accountsState.manual = null;
+      toast(accountPlatform(platform).name + ' 已绑定');
+      vibrate(10);
+      renderAccountsSheet();
+      refreshAccountProfile(platform);
+    } catch (e) {
+      toast(String((e && e.message) || '保存失败，请重试'), 2400);
+    }
+  }
+  async function bindPlatform(platform) {
+    const pf = accountPlatform(platform);
+    if (accountsState.busy) return;
+    accountsState.busy = platform;
+    accountsState.manual = null;
+    renderAccountsSheet();
+    const seq = ++accountsState.loginSeq;
+    try {
+      let res = null;
+      let unsupported = false;
+      try {
+        res = await NF.call('platformLogin', { platform, url: pf.loginUrl, title: '登录' + pf.name }, 300000);
+      } catch (e) {
+        if (/unknown method/i.test(String((e && e.message) || e))) unsupported = true;
+        else throw e;
+      }
+      if (seq !== accountsState.loginSeq) return;
+      accountsState.busy = '';
+      if (unsupported) {
+        openAccountManual(platform);
+        toast('当前系统版本不支持内置登录，请使用 Cookie 绑定', 2600);
+        return;
+      }
+      if (!res || res.cancelled) { updateAccountUI(); return; }
+      if (!res.ok || !cookieLooksValid(platform, res.cookie || '')) {
+        throw new Error(res && res.message ? res.message : '未检测到登录凭证，请确认已完成登录后重试');
+      }
+      await saveAccountCredentials(platform, res.cookie);
+      toast(pf.name + ' 已绑定');
+      vibrate(10);
+      renderAccountsSheet();
+      refreshAccountProfile(platform);
+    } catch (e) {
+      accountsState.busy = '';
+      updateAccountUI();
+      toast(String((e && e.message) || '绑定失败，请重试'), 2600);
+    }
+  }
+  async function unbindPlatform(platform) {
+    const pf = accountPlatform(platform);
+    const ok = await openDialog({
+      title: '解除' + pf.name + '绑定？',
+      message: '将清除本机保存的登录凭证，会员歌曲解析与个人歌单将不再使用该账号。',
+      confirmText: '解除绑定'
+    });
+    if (!ok) return;
+    accountsState.busy = platform;
+    try { await NF.call('platformAuth', { action: 'remove', platform }, 6000); } catch (e) { /* ignore */ }
+    delete accountsState.cookies[platform];
+    state.accounts[platform] = null;
+    if (platform === 'netease') accountsState.playlists.netease = { loading: false, loaded: false, error: '', list: [] };
+    try {
+      const raw = JSON.parse(localStorage.getItem('fairy_accounts_fallback_v1') || '{}');
+      delete raw[platform];
+      localStorage.setItem('fairy_accounts_fallback_v1', JSON.stringify(raw));
+    } catch (e) { /* ignore */ }
+    accountsState.busy = '';
+    accountsState.manual = null;
+    accountsState.loginSeq++;
+    saveState();
+    updateAccountUI();
+    toast('已解除' + pf.name + '绑定');
+    vibrate(8);
+  }
+  function renderAccountPlaylistsHtml() {
+    const st = accountsState.playlists.netease;
+    if (st.loading) return '<div class="acct-pl-empty"><span class="tg-spinner"></span>正在读取歌单…</div>';
+    if (st.error) return '<div class="acct-pl-empty">' + esc(st.error) + ' <button class="link-btn tiny" type="button" data-acct-pl-refresh="1">重试</button></div>';
+    if (!st.loaded) return '<div class="acct-pl-empty">正在准备歌单列表…</div>';
+    if (!st.list.length) return '<div class="acct-pl-empty">账号里还没有公开歌单</div>';
+    return '<div class="acct-pl-grid">' + st.list.slice(0, 12).map((pl) =>
+      '<button class="acct-pl-item" type="button" data-acct-pl="' + esc(pl.id) + '" data-acct-pl-name="' + esc(pl.name) + '">' +
+        '<span class="acct-pl-cover"><img src="' + esc(pl.cover || PLACEHOLDER) + '" alt="" loading="lazy" onerror="this.onerror=null;this.style.opacity=0"></span>' +
+        '<span class="acct-pl-name">' + esc(pl.name) + '</span><small>' + (Number(pl.songCount) || 0) + ' 首</small>' +
+      '</button>').join('') + '</div>';
+  }
+  async function loadAccountPlaylists(force) {
+    const st = accountsState.playlists.netease;
+    if (!isAccountBound('netease')) { st.loading = false; st.loaded = false; st.list = []; st.error = ''; return; }
+    if (st.loading) return;
+    if (st.loaded && !force) return;
+    st.loading = true;
+    st.error = '';
+    if (openSheetId === 'sheetAccounts') renderAccountsSheet();
+    try {
+      let uid = (state.accounts.netease && state.accounts.netease.uid) || '';
+      if (!uid) {
+        await refreshAccountProfile('netease');
+        uid = (state.accounts.netease && state.accounts.netease.uid) || '';
+      }
+      if (!isAccountBound('netease')) { st.loading = false; return; }
+      if (!uid) throw new Error('未获取到网易云账号 UID，请重新登录');
+      const data = await httpJson('https://music.163.com/api/user/playlist?uid=' + encodeURIComponent(uid) + '&limit=30&offset=0&includeVideo=false', {
+        headers: { Referer: 'https://music.163.com/' }, timeout: 10000
+      });
+      const raw = (data && Array.isArray(data.playlist)) ? data.playlist : ((data && data.data && Array.isArray(data.data.playlist)) ? data.data.playlist : []);
+      st.list = raw.map((p) => normalizePlaylist(p, 'netease')).filter(Boolean);
+      st.loaded = true;
+      accountsState.verifyError = '';
+    } catch (e) {
+      st.error = String((e && e.message) || '歌单加载失败，请检查网络后重试');
+      st.loaded = true;
+    }
+    st.loading = false;
+    if (openSheetId === 'sheetAccounts') renderAccountsSheet();
+  }
+  function renderAccountsSheet() {
+    const body = $('#acctBody');
+    if (!body) return;
+    const bound = ACCOUNT_PLATFORMS.filter((pf) => isAccountBound(pf.id));
+    const sub = $('#acctSub');
+    if (sub) sub.textContent = bound.length ? ('已绑定 ' + bound.length + ' / 3 个平台 · 凭证仅保存在本机') : '凭证仅保存在本机，用于解析会员歌曲与个人歌单';
+    let html = '<div class="acct-overview"><div class="acct-ov-main"><b>' + (bound.length ? '已绑定 ' + bound.length + ' 个平台账号' : '还没有绑定平台账号') + '</b><span>' +
+      (bound.length ? '会员曲目解析、下载与个人歌单会自动使用对应账号凭证。' : '在应用内打开官方登录页完成登录，也可以手动粘贴 Cookie 绑定。') +
+      '</span></div><span class="acct-ov-badge">' + bound.length + ' / 3</span></div>';
+    ACCOUNT_PLATFORMS.forEach((pf) => {
+      const a = accountMeta(pf.id);
+      const busy = accountsState.busy === pf.id;
+      html += '<div class="acct-card' + (a ? ' bound' : '') + '" style="--pc:' + pf.color + '" data-acct-card="' + pf.id + '">' +
+        '<div class="acct-card-head">' +
+          '<span class="acct-logo big">' + icon('musicNote', 20) + '</span>' +
+          '<div class="acct-card-main"><b>' + esc(pf.name) + '</b><span>' + (a ? '已绑定 · ' + esc(a.nickname) + (a.uid ? ' · UID ' + esc(String(a.uid).slice(-8)) : '') : '未绑定 · ' + esc(pf.hint)) + '</span></div>' +
+          '<span class="acct-badge' + (a ? ' on' : '') + '">' + (a ? '已绑定' : '未绑定') + '</span>' +
+        '</div>' +
+        '<div class="acct-actions">' +
+          '<button class="pill-btn ' + (a ? 'ghost' : 'accent') + ' sm" type="button" data-acct-bind="' + pf.id + '"' + (busy ? ' disabled' : '') + '>' + (busy ? '等待登录完成…' : (a ? '重新登录' : '绑定账号')) + '</button>' +
+          '<button class="pill-btn ghost sm" type="button" data-acct-manual="' + pf.id + '"' + (busy ? ' disabled' : '') + '>用 Cookie 绑定</button>' +
+          (a ? '<button class="pill-btn ghost sm danger-soft" type="button" data-acct-unbind="' + pf.id + '"' + (busy ? ' disabled' : '') + '>解除绑定</button>' : '') +
+        '</div>';
+      if (accountsState.manual && accountsState.manual.platform === pf.id) {
+        html += '<div class="acct-manual"><textarea id="acctManualInput" placeholder="粘贴该平台登录后的完整 Cookie（包含 MUSIC_U / uin / qqmusic_key 或 userid / token 等字段）" spellcheck="false" autocomplete="off">' + esc(accountsState.manual.value || '') + '</textarea>' +
+          '<div class="acct-manual-actions"><button class="pill-btn accent sm" type="button" data-acct-manual-save="' + pf.id + '">保存并绑定</button><button class="pill-btn ghost sm" type="button" data-acct-manual-cancel="1">取消</button></div>' +
+          '<small class="acct-manual-tip">不会复制或上传：凭证只写入本机应用私有存储，用于给官方接口签名。</small></div>';
+      }
+      if (pf.id === 'netease' && a) {
+        html += '<div class="acct-playlists"><div class="acct-pl-head"><b>我的网易云歌单</b><button class="link-btn tiny" type="button" data-acct-pl-refresh="1"' + (accountsState.playlists.netease.loading ? ' disabled' : '') + '>' + (accountsState.playlists.netease.loading ? '加载中…' : '刷新歌单') + '</button></div>' + renderAccountPlaylistsHtml() + '</div>';
+      }
+      html += '</div>';
+    });
+    html += '<p class="profile-note acct-note">' + icon('info', 14) + '<span>登录在应用内的官方网页完成，凭证仅保存在本机并用于签名请求，不会上传到任何服务器；可随时解除绑定并清除凭证。</span></p>';
+    body.innerHTML = html;
+    const isNt = isAccountBound('netease');
+    const pst = accountsState.playlists.netease;
+    if (isNt && !pst.loading && !pst.loaded) {
+      setTimeout(() => { if (openSheetId === 'sheetAccounts') loadAccountPlaylists(false); }, 0);
+    }
+    updateAccountEntryUI();
+  }
+  function openAccountSheet(focusPlatform) {
+    if (focusPlatform) accountsState.manual = accountsState.manual && accountsState.manual.platform === focusPlatform ? accountsState.manual : null;
+    renderAccountsSheet();
+    showSheet('sheetAccounts');
+    vibrate(6);
+    if (!accountsState.loaded) loadAccounts().then(() => { if (openSheetId === 'sheetAccounts') renderAccountsSheet(); });
+  }
+
   /* ============================ 首页数据 ============================ */
   async function httpJson(url, opts = {}) {
     const headers = Object.assign({ 'User-Agent': UA, 'Referer': 'https://music.163.com/' }, opts.headers || {});
+    // v2.5：对已绑定平台的接口请求自动附带 Cookie（显式传入的 Cookie 优先）
+    if (!headers.Cookie && !headers.cookie) {
+      const autoCookie = accountCookieForUrl(url);
+      if (autoCookie) headers.Cookie = autoCookie;
+    }
     const r = await NF.call('http', { url, method: opts.method || 'GET', headers, body: opts.body, timeout: opts.timeout || 14000 });
     if (!r || r.status < 200 || r.status >= 300) throw new Error('网络请求失败（' + (r ? r.status : '无响应') + '）');
     try { return JSON.parse(r.body); } catch (e) { throw new Error('返回数据格式错误'); }
@@ -1851,7 +2283,7 @@
       '<div class="about-grid">' +
         '<div><span>应用版本</span><b>v' + APP_VERSION + '</b></div>' +
         '<div><span>桌面模板</span><b>v' + DESKTOP_VERSION + '</b></div>' +
-        '<div><span>当前版本号</span><b>2.4.0 (15)</b></div>' +
+        '<div><span>当前版本号</span><b>2.5.0 (16)</b></div>' +
         '<div><span>开源仓库</span><b>janey233/Fairy-Music</b></div>' +
       '</div>' +
       '<p class="profile-note">' + icon('info', 14) + '<span>本版本新增：桌面小组件（封面 / 进度 / 播放控制）、任意歌曲操作面板与下一首播放、播放队列管理、本地音乐搜索排序、歌词时间校准。</span></p>';
@@ -2564,13 +2996,14 @@
     const lo = $('#setLyricOffset'); if (lo) lo.value = String(Number(s.lyricOffset) || 0);
     const loh = $('#lyricOffsetHint'); if (loh) loh.textContent = lyricOffsetLabel(s.lyricOffset);
     const tr = $('#setTrans'); if (tr) { tr.classList.toggle('on', !!s.showTrans); tr.setAttribute('aria-checked', s.showTrans ? 'true' : 'false'); }
-    [['setGlow', 'glowCover'], ['setBreath', 'lyricBreath'], ['setSpectrum', 'showSpectrum'], ['setWifiOnly', 'wifiOnlyDownload'], ['setMobileTip', 'mobileDataTip']].forEach(([id, key]) => {
+    [['setGlow', 'glowCover'], ['setBreath', 'lyricBreath'], ['setSpectrum', 'showSpectrum'], ['setWifiOnly', 'wifiOnlyDownload'], ['setMobileTip', 'mobileDataTip'], ['setTouchGestures', 'touchGestures'], ['setHaptic', 'hapticFeedback']].forEach(([id, key]) => {
       const el = document.getElementById(id);
       if (el) { el.classList.toggle('on', !!s[key]); el.setAttribute('aria-checked', s[key] ? 'true' : 'false'); }
     });
     updateFxSubtitles();
     updateSleepSubtitles();
     updateTogetherSubtitles();
+    updateAccountEntryUI();
   }
 
   /* ============================ 音效均衡器（v1.1 原生桥） ============================ */
@@ -5743,9 +6176,14 @@ function togetherRandomSig() {
       ? [['M800', 'mp3'], ['C400', 'm4a'], ['M500', 'mp3']]
       : (q.br >= 192000 ? [['C400', 'm4a'], ['M500', 'mp3']] : [['M500', 'mp3']]);
     const filenames = tiers.map(([p, ext]) => p + mid + mediaMid + '.' + ext);
+    let qqUin = '';
+    if (isAccountBound('qq')) {
+      const m = /(?:^|;\s*)(?:uin|p_uin|luin)=o?(\d+)/.exec(accountsState.cookies.qq || '');
+      if (m) qqUin = m[1];
+    }
     const payload = {
-      req_0: { module: 'vkey.GetVkeyServer', method: 'CgiGetVkey', param: { guid: '10000', songmid: filenames.map(() => mid), songtype: filenames.map(() => 0), filename: filenames, uin: '0', loginflag: 1, platform: '20' } },
-      comm: { uin: 0, format: 'json', ct: 24, cv: 0 }
+      req_0: { module: 'vkey.GetVkeyServer', method: 'CgiGetVkey', param: { guid: '10000', songmid: filenames.map(() => mid), songtype: filenames.map(() => 0), filename: filenames, uin: qqUin || '0', loginflag: 1, platform: '20' } },
+      comm: { uin: qqUin ? Number(qqUin) : 0, format: 'json', ct: 24, cv: 0 }
     };
     const data = await httpJson('https://u.y.qq.com/cgi-bin/musicu.fcg?format=json', {
       method: 'POST', headers: { Referer: 'https://y.qq.com/', 'Content-Type': 'application/json' },
@@ -5784,10 +6222,11 @@ function togetherRandomSig() {
     if (track.source === 'kugou') return resolveKugouUrl(track, qualityFor('kugou', kind));
     const q = qualityFor('netease', kind);
     const id = encodeURIComponent(track.id);
+    const bound = isAccountBound('netease');
     try {
       const data = await Promise.race([
-        httpJson('https://music.163.com/api/song/enhance/player/url?id=' + id + '&ids=%5B' + id + '%5D&br=' + q.br, { timeout: 6000 }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('resolve timeout')), 1900))
+        httpJson('https://music.163.com/api/song/enhance/player/url?id=' + id + '&ids=%5B' + id + '%5D&br=' + q.br, { timeout: bound ? 5600 : 6000 }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('resolve timeout')), bound ? 5200 : 1900))
       ]);
       const item = data && data.data && data.data[0];
       if (item && item.url) return String(item.url);
@@ -7013,6 +7452,13 @@ function togetherRandomSig() {
 
   /* ============================ 视图切换 ============================ */
   const VIEW_ORDER = ['home', 'search', 'mine'];
+  function updateRailBack() {
+    const rb = $('#railBack');
+    if (!rb) return;
+    const show = isTabletLayout() && currentView !== 'home' && !(openSheetId && openSheetId !== 'sheetSettings');
+    rb.hidden = !show;
+    rb.classList.toggle('show', show);
+  }
   function switchView(name, focusSearch = false) {
     if (!VIEW_ORDER.includes(name)) name = 'home';
     const prev = currentView;
@@ -7033,6 +7479,7 @@ function togetherRandomSig() {
       t.setAttribute('aria-selected', on ? 'true' : 'false');
     });
     if (name === 'mine') renderMine();
+    updateRailBack();
     if (name === 'search') {
       renderSearchHints();
       if (!searchState.q) renderSearchIdle();
@@ -7054,6 +7501,8 @@ function togetherRandomSig() {
     if (railMode) railMode.addEventListener('click', toggleQuickMode);
     const railSettings = $('#railSettings');
     if (railSettings) railSettings.addEventListener('click', openSettings);
+    const railBack = $('#railBack');
+    if (railBack) railBack.addEventListener('click', () => { if (window.__handleBack()) vibrate(6); });
     const railNow = $('#railNow');
     if (railNow) railNow.addEventListener('click', () => {
       if (!player.queue.length || !currentTrack()) { toast('先挑一首歌开始播放吧'); return; }
@@ -7062,6 +7511,11 @@ function togetherRandomSig() {
     const resumeCard = $('#resumeCard');
     if (resumeCard) resumeCard.addEventListener('click', resumeRestoredSession);
     $('#homeSearch').addEventListener('click', () => switchView('search', true));
+    const homeAccountsEl = $('#homeAccounts');
+    if (homeAccountsEl) homeAccountsEl.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-acct-jump]');
+      if (b) openAccountSheet(b.dataset.acctJump);
+    });
 
     // 首页
     $('#dailyScroll').addEventListener('click', (e) => {
@@ -7232,6 +7686,40 @@ function togetherRandomSig() {
     });
     $('#mineTogether').addEventListener('click', openTogetherSheet);
     $('#mineDownloads').addEventListener('click', openDownloadSheet);
+    const manageAcctBtn = $('#btnManageAccounts');
+    if (manageAcctBtn) manageAcctBtn.addEventListener('click', () => openAccountSheet());
+    const mineAcctEl = $('#mineAccounts');
+    if (mineAcctEl) mineAcctEl.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-acct-jump]');
+      if (b) openAccountSheet(b.dataset.acctJump);
+    });
+    const acctCloseBtn = $('#acctClose');
+    if (acctCloseBtn) acctCloseBtn.addEventListener('click', hideSheet);
+    const setAcctLink = $('#setAccountLink');
+    if (setAcctLink) setAcctLink.addEventListener('click', () => { hideSheet(); openAccountSheet(); });
+    const acctBody = $('#acctBody');
+    if (acctBody) {
+      acctBody.addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.dataset.acctBind) { bindPlatform(b.dataset.acctBind); return; }
+        if (b.dataset.acctManual) { openAccountManual(b.dataset.acctManual); return; }
+        if (b.dataset.acctUnbind) { unbindPlatform(b.dataset.acctUnbind); return; }
+        if (b.dataset.acctManualSave) { submitAccountManual(b.dataset.acctManualSave); return; }
+        if (b.dataset.acctManualCancel) { accountsState.manual = null; renderAccountsSheet(); return; }
+        if (b.dataset.acctPlRefresh) { loadAccountPlaylists(true); return; }
+        if (b.dataset.acctPl) {
+          const pl = accountsState.playlists.netease.list.find((p) => String(p.id) === String(b.dataset.acctPl));
+          if (!pl) return;
+          hideSheet();
+          openPlaylist(pl.id, 'netease', pl);
+          vibrate(6);
+        }
+      });
+      acctBody.addEventListener('input', (e) => {
+        if (e.target && e.target.id === 'acctManualInput' && accountsState.manual) accountsState.manual.value = e.target.value;
+      });
+    }
     $('#mineStats').addEventListener('click', openStatsSheet);
     $('#mineVideo').addEventListener('click', () => openVideoSheet());
     $('#mineSettings').addEventListener('click', openSettings);
@@ -7380,13 +7868,15 @@ function togetherRandomSig() {
     $('#npLyricsScroll').addEventListener('touchstart', () => { lyricsUserScrollUntil = Date.now() + 4500; }, { passive: true });
     $('#npLyricsScroll').addEventListener('wheel', () => { lyricsUserScrollUntil = Date.now() + 4500; }, { passive: true });
 
-    // 舞台手势：左右滑动切换封面 / 歌词，上滑收起播放页，双击播放 / 暂停
+    // 舞台手势（v2.5 平板触控适配）：手机左右滑切换封面 / 歌词、上滑收起；平板双栏下滑收起；均支持双击播放 / 暂停
     let swipe = null;
     let lastStageTap = 0;
     const stage = $('.np-stage');
+    const stageNp = $('#nowPlaying');
     const resetStageDrag = () => {
       if (!stage) return;
       stage.classList.remove('swiping');
+      if (stageNp) stageNp.style.transform = '';
       [$('#npCoverPanel'), $('#npLyricsPanel')].forEach((panel) => {
         if (!panel) return;
         panel.style.transform = '';
@@ -7394,28 +7884,43 @@ function togetherRandomSig() {
       });
     };
     stage.addEventListener('touchstart', (e) => {
-      if (isTabletLayout()) { swipe = null; return; }
       if (e.touches.length !== 1) { swipe = null; return; }
-      swipe = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), target: e.target, axis: '' };
+      const t = e.touches[0];
+      if (state.settings.touchGestures !== false && t.clientX < 26) { swipe = null; return; }
+      swipe = { x: t.clientX, y: t.clientY, t: Date.now(), target: e.target, axis: '' };
     }, { passive: true });
     stage.addEventListener('touchmove', (e) => {
-      if (isTabletLayout()) { swipe = null; return; }
       if (!swipe || e.touches.length !== 1) return;
       const t = e.touches[0];
       const dx = t.clientX - swipe.x;
       const dy = t.clientY - swipe.y;
-      const np = $('#nowPlaying');
+      const np = stageNp;
       if (!np || !np.classList.contains('open')) return;
-      const page = np.dataset.page;
+      const tablet = isTabletLayout();
       if (!swipe.axis) {
-        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.35) swipe.axis = 'x';
-        else if (page === 'cover' && dy < -12 && Math.abs(dy) > Math.abs(dx) * 1.35) swipe.axis = 'y';
-        else return;
+        if (tablet) {
+          const interactive = swipe.target && swipe.target.closest && swipe.target.closest('button, input, a, .np-lyrics-scroll');
+          if (interactive) return;
+          if (dy > 16 && dy > Math.abs(dx) * 1.25) swipe.axis = 'ydown';
+          else return;
+        } else {
+          const page = np.dataset.page;
+          if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.35) swipe.axis = 'x';
+          else if (page === 'cover' && dy < -12 && Math.abs(dy) > Math.abs(dx) * 1.35) swipe.axis = 'y';
+          else return;
+        }
         stage.classList.add('swiping');
+      }
+      if (swipe.axis === 'ydown') {
+        try { e.preventDefault(); } catch (err) {}
+        np.style.transform = 'translateY(' + Math.max(0, dy * .82).toFixed(1) + 'px)';
+        return;
       }
       const cover = $('#npCoverPanel');
       const lyr = $('#npLyricsPanel');
+      const page = np.dataset.page;
       if (swipe.axis === 'x') {
+        try { e.preventDefault(); } catch (err) {}
         const w = stage.clientWidth || 1;
         if (page === 'cover') {
           const eff = Math.min(0, dx);
@@ -7433,7 +7938,7 @@ function togetherRandomSig() {
         cover.style.transform = 'translateY(' + (eff * .85).toFixed(1) + 'px)';
         cover.style.opacity = String(Math.max(.25, 1 + eff / 380).toFixed(3));
       }
-    }, { passive: true });
+    }, { passive: false });
     stage.addEventListener('touchend', (e) => {
       if (!swipe) return;
       const t = e.changedTouches[0];
@@ -7443,7 +7948,19 @@ function togetherRandomSig() {
       const startTarget = swipe.target;
       swipe = null;
       resetStageDrag();
-      const page = $('#nowPlaying').dataset.page;
+      const np = stageNp;
+      if (!np || !np.classList.contains('open')) return;
+      const page = np.dataset.page;
+      const tablet = isTabletLayout();
+      if (tablet) {
+        if (dt < 1200 && dy > 74 && Math.abs(dy) > Math.abs(dx) * 1.3) { closeNowPlaying(); return; }
+        if (dt < 300 && Math.abs(dx) < 14 && Math.abs(dy) < 14 && !(startTarget && startTarget.closest && startTarget.closest('button, input, .ly-line, .np-lyrics-scroll'))) {
+          const now = Date.now();
+          if (now - lastStageTap < 320) { lastStageTap = 0; togglePlay(); vibrate(8); }
+          else lastStageTap = now;
+        }
+        return;
+      }
       if (dt < 700 && Math.abs(dx) > 58 && Math.abs(dx) > Math.abs(dy) * 1.6) {
         setNpPage(page === 'cover' ? 'lyrics' : 'cover');
         return;
@@ -7465,10 +7982,10 @@ function togetherRandomSig() {
     }, { passive: true });
     stage.addEventListener('touchcancel', () => { swipe = null; resetStageDrag(); }, { passive: true });
 
-    // 弹层下滑关闭：在把手或标题区域向下拖动，超过阈值后跟随手势收起
+    // 弹层下滑关闭（v2.5：手机与平板触控都支持；平板保持居中位移）
     let sheetSwipe = null;
     document.addEventListener('touchstart', (e) => {
-      if (isTabletLayout()) { sheetSwipe = null; return; }
+      if (state.settings.touchGestures === false) { sheetSwipe = null; return; }
       if (e.touches.length !== 1) { sheetSwipe = null; return; }
       if (!e.target.closest) return;
       if (e.target.closest('button, input, select, textarea')) return;
@@ -7476,7 +7993,7 @@ function togetherRandomSig() {
       if (!handle) return;
       const sheet = handle.closest('.sheet.show');
       if (!sheet) return;
-      sheetSwipe = { sheet, x: e.touches[0].clientX, y: e.touches[0].clientY, dy: 0, moved: false };
+      sheetSwipe = { sheet, x: e.touches[0].clientX, y: e.touches[0].clientY, dy: 0, moved: false, tablet: isTabletLayout() };
     }, { passive: true });
     document.addEventListener('touchmove', (e) => {
       if (!sheetSwipe || e.touches.length !== 1) return;
@@ -7489,9 +8006,12 @@ function togetherRandomSig() {
         sheetSwipe.moved = true;
         sheetSwipe.sheet.classList.add('dragging');
       }
+      try { e.preventDefault(); } catch (err) {}
       sheetSwipe.dy = Math.max(0, dy);
-      sheetSwipe.sheet.style.transform = 'translateY(' + sheetSwipe.dy.toFixed(1) + 'px)';
-    }, { passive: true });
+      sheetSwipe.sheet.style.transform = sheetSwipe.tablet
+        ? 'translate(-50%, ' + sheetSwipe.dy.toFixed(1) + 'px) scale(' + Math.max(.94, 1 - sheetSwipe.dy / 2600).toFixed(3) + ')'
+        : 'translateY(' + sheetSwipe.dy.toFixed(1) + 'px)';
+    }, { passive: false });
     const finishSheetSwipe = () => {
       if (!sheetSwipe) return;
       const s = sheetSwipe;
@@ -7502,6 +8022,98 @@ function togetherRandomSig() {
     };
     document.addEventListener('touchend', finishSheetSwipe, { passive: true });
     document.addEventListener('touchcancel', finishSheetSwipe, { passive: true });
+
+    // 主视图左右滑动切换页面（v2.5：手机 / 平板触控均可；可在设置内关闭）
+    let viewSwipe = null;
+    const viewsEl = $('#views');
+    if (viewsEl) {
+      viewsEl.addEventListener('touchstart', (e) => {
+        viewSwipe = null;
+        if (state.settings.touchGestures === false) return;
+        if (e.touches.length !== 1) return;
+        const t = e.touches[0];
+        if (t.clientX < 26) return;
+        if (openSheetId || dialogState || document.body.classList.contains('sheet-open')) return;
+        const npOpen = $('#nowPlaying');
+        if (npOpen && npOpen.classList.contains('open')) return;
+        const target = e.target;
+        if (target && target.closest && target.closest('input, textarea, select, .source-row, .cover-row, .cover-seg, .daily-scroll, .recent-row, .tablet-bar, .tablet-rail, .tabbar, .sheet, .dialog')) return;
+        viewSwipe = { x: t.clientX, y: t.clientY, t: Date.now(), axis: '', dx: 0, dy: 0 };
+      }, { passive: true });
+      viewsEl.addEventListener('touchmove', (e) => {
+        if (!viewSwipe || e.touches.length !== 1) return;
+        const t = e.touches[0];
+        const dx = t.clientX - viewSwipe.x;
+        const dy = t.clientY - viewSwipe.y;
+        viewSwipe.dx = dx; viewSwipe.dy = dy;
+        if (!viewSwipe.axis) {
+          if (Math.abs(dx) > 18 && Math.abs(dx) > Math.abs(dy) * 1.35) viewSwipe.axis = 'x';
+          else if (Math.abs(dy) > 18) { viewSwipe = null; return; }
+          else return;
+        }
+        if (viewSwipe.axis === 'x') {
+          try { e.preventDefault(); } catch (err) {}
+        }
+      }, { passive: false });
+      viewsEl.addEventListener('touchend', (e) => {
+        if (!viewSwipe) return;
+        const sw = viewSwipe;
+        viewSwipe = null;
+        if (sw.axis !== 'x') return;
+        const dx = sw.dx;
+        const dy = sw.dy;
+        const dt = Date.now() - sw.t;
+        if (dt > 700 || Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
+        const idx = VIEW_ORDER.indexOf(currentView);
+        if (dx < 0 && idx < VIEW_ORDER.length - 1) {
+          switchView(VIEW_ORDER[idx + 1]);
+          vibrate(7);
+        } else if (dx > 0 && idx > 0) {
+          switchView(VIEW_ORDER[idx - 1]);
+          vibrate(7);
+        }
+      }, { passive: true });
+      viewsEl.addEventListener('touchcancel', () => { viewSwipe = null; });
+    }
+
+    // 左边缘右滑返回：适配全面屏手势与平板触控（三键导航同样可用屏幕手势）
+    let edgeSwipe = null;
+    document.addEventListener('touchstart', (e) => {
+      edgeSwipe = null;
+      if (state.settings.touchGestures === false) return;
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      if (t.clientX > 26) return;
+      const target = e.target;
+      if (target && target.closest && target.closest('input[type="range"], textarea, .fx-track')) return;
+      edgeSwipe = { x: t.clientX, y: t.clientY, t: Date.now(), active: false };
+    }, { passive: true });
+    document.addEventListener('touchmove', (e) => {
+      if (!edgeSwipe || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - edgeSwipe.x;
+      const dy = t.clientY - edgeSwipe.y;
+      if (!edgeSwipe.active) {
+        if (dx > 14 && dx > Math.abs(dy) * 1.5) edgeSwipe.active = true;
+        else if (Math.abs(dy) > 18 && !edgeSwipe.active) { edgeSwipe = null; return; }
+        else return;
+      }
+      try { e.preventDefault(); } catch (err) {}
+    }, { passive: false });
+    document.addEventListener('touchend', (e) => {
+      if (!edgeSwipe) return;
+      const sw = edgeSwipe;
+      edgeSwipe = null;
+      if (!sw.active) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - sw.x;
+      const dt = Date.now() - sw.t;
+      if (dx > 56 && dt < 650) {
+        if (typeof window.__handleBack === 'function') window.__handleBack();
+        vibrate(8);
+      }
+    }, { passive: true });
+    document.addEventListener('touchcancel', () => { edgeSwipe = null; }, { passive: true });
 
     // 浮层
     $('#backdrop').addEventListener('click', () => {
@@ -7943,13 +8555,15 @@ function togetherRandomSig() {
     $('#setTrans').addEventListener('click', () => {
       state.settings.showTrans = !state.settings.showTrans; saveState(); applyTheme(); syncSettingsUI();
     });
-    [['setGlow', 'glowCover'], ['setBreath', 'lyricBreath'], ['setSpectrum', 'showSpectrum'], ['setWifiOnly', 'wifiOnlyDownload'], ['setMobileTip', 'mobileDataTip']].forEach(([id, key]) => {
+    [['setGlow', 'glowCover'], ['setBreath', 'lyricBreath'], ['setSpectrum', 'showSpectrum'], ['setWifiOnly', 'wifiOnlyDownload'], ['setMobileTip', 'mobileDataTip'], ['setTouchGestures', 'touchGestures'], ['setHaptic', 'hapticFeedback']].forEach(([id, key]) => {
       const el = document.getElementById(id);
       if (!el) return;
       el.addEventListener('click', () => {
         state.settings[key] = !state.settings[key];
         saveState(); applyTheme(); syncSettingsUI(); vibrate(6);
         if (key === 'wifiOnlyDownload') toast(state.settings[key] ? '已开启仅 Wi‑Fi 下载' : '已关闭仅 Wi‑Fi 下载，移动网络也可下载');
+        if (key === 'touchGestures') toast(state.settings[key] ? '已开启滑动手势' : '已关闭滑动手势');
+        if (key === 'hapticFeedback') toast(state.settings[key] ? '已开启触感反馈' : '已关闭触感反馈');
       });
     });
     $('#statsClose').addEventListener('click', hideSheet);
@@ -8026,6 +8640,9 @@ function togetherRandomSig() {
     document.documentElement.dataset.layout = tablet ? 'tablet' : 'phone';
     const pop = $('#volumePop');
     if (pop) toggleVolumePop(false);
+    const dev = NF.sync('device') || {};
+    applyDeviceInfo(Object.assign({}, dev, { tablet: !!dev.tablet || tablet }));
+    updateRailBack();
   }
   function startPolling() {
     if (pollTimer) clearInterval(pollTimer);
@@ -8048,8 +8665,10 @@ function togetherRandomSig() {
     hydrateIcons();
     loadState();
     loadLocalMatchCache();
-    const dev = NF.sync('device');
+    initInputDetection();
+    const dev = NF.sync('device') || {};
     if (dev && typeof dev.night === 'boolean') deviceNight = dev.night;
+    applyDeviceInfo(dev);
     buildSpectrum();
     bindEvents();
     syncLayoutMode();
@@ -8078,6 +8697,7 @@ function togetherRandomSig() {
     loadHome();
     startPolling();
     syncPlayerState();
+    loadAccounts();
     setTimeout(() => {
       if (!localAutoTried && localScanned === false) {
         localAutoTried = true;
@@ -8108,8 +8728,13 @@ function togetherRandomSig() {
     togetherHostCreate, togetherHostOnConn, togetherHostCommand, togetherHostSnapshot, togetherHostRemoveGuest,
     togetherHostBroadcastNow, togetherHostMqttOnMessage, togetherHostSetSetting, togetherConnShim, togetherStartHostBroadcast,
     refreshDownloads, openDownloadSheet, downloadTrack, playDownloaded, cancelDownload, retryDownload,
-    syncPlayerState, updatePlayerUI, isTabletLayout, refreshAll() { renderMine(); renderSearchSubtitles && renderSearchSubtitles(); renderSearchHints(); applyTheme(); updatePlayerUI(); refreshDownloads(false); }
+    syncPlayerState, updatePlayerUI, isTabletLayout, applyDeviceInfo, loadAccounts, openAccountSheet, bindPlatform, unbindPlatform,
+    submitAccountManual, loadAccountPlaylists, openAccountManual, setInputMode,
+    refreshAll() { renderMine(); renderSearchSubtitles && renderSearchSubtitles(); renderSearchHints(); applyTheme(); updatePlayerUI(); refreshDownloads(false); updateAccountEntryUI(); }
   };
+  Object.defineProperty(window.__app, 'deviceState', { get() { return deviceState; } });
+  Object.defineProperty(window.__app, 'inputMode', { get() { return inputMode; } });
+  Object.defineProperty(window.__app, 'accountsState', { get() { return accountsState; } });
   Object.defineProperty(window.__app, 'localTracks', { get() { return localTracks; } });
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

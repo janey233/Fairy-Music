@@ -340,6 +340,8 @@
     document.body.classList.add('ob2-open');
     const $ = (id) => layer.querySelector('#' + id);
     layer.addEventListener('click', (e) => {
+      // v5.79：点击引导卡片以外的窗口空白区域即结束引导（等同「跳过引导」）
+      if (!e.target.closest('.ob2-shell')) { close(true); return; }
       const stepBtn = e.target.closest('[data-step]');
       if (stepBtn) { const n = Number(stepBtn.dataset.step); if (n !== idx && n >= 0 && n < STEPS.length) { const d = n > idx ? 1 : -1; idx = n; render(d); } return; }
       const dot = e.target.closest('[data-dot]');

@@ -20,6 +20,7 @@
     <button class="rail-tab" data-rail-tab="search" role="tab" aria-label="搜索"><span data-icon="search" data-size="21"></span><b>搜索</b></button>
     <button class="rail-tab" data-rail-tab="mine" role="tab" aria-label="我的音乐"><span data-icon="user" data-size="21"></span><b>我的</b></button>
   </div>
+  <button class="rail-back" id="railBack" aria-label="返回上一页" hidden><span data-icon="arrowLeft" data-size="20"></span><b>返回</b></button>
   <div class="rail-spacer"></div>
   <div class="rail-foot">
     <button class="rail-util rail-now" id="railNow" aria-label="打开正在播放">
@@ -74,8 +75,9 @@
       <button class="search-entry" id="homeSearch" aria-label="搜索歌曲">
         <span data-icon="search" data-size="19"></span>
         <span class="search-entry-text">搜索歌曲、歌手、专辑</span>
-        <span class="search-entry-tag">网易云</span>
+        <span class="search-entry-tag" id="homeSourceTag">网易云</span>
       </button>
+      <div class="home-accounts" id="homeAccounts" aria-label="平台账号绑定"></div>
 
       <div class="section-head">
         <div><h2>每日推荐</h2><span class="sub" id="dailySub">每天 6:00 更新</span></div>
@@ -189,6 +191,12 @@
       </div>
 
       <div class="section-head">
+        <div><h2>平台账号</h2><span class="sub">绑定后解锁会员曲库与个人歌单</span></div>
+        <button class="link-btn" id="btnManageAccounts" type="button"><span data-icon="link" data-size="13"></span>管理</button>
+      </div>
+      <div class="account-mini-list" id="mineAccounts"></div>
+
+      <div class="section-head">
         <div><h2>我的歌单</h2><span class="sub">收藏、最近播放和自建歌单</span></div>
         <button class="link-btn" id="btnNewPlaylist"><span data-icon="plus" data-size="14"></span>新建</button>
       </div>
@@ -231,7 +239,7 @@
         </button>
         <button class="menu-row" id="mineAbout">
           <span class="menu-ico" data-icon="info" data-size="19"></span>
-          <span class="menu-main"><b>关于与更新</b><small>Android 2.4.0 · 桌面端 v5.78.0 模板</small></span>
+          <span class="menu-main"><b>关于与更新</b><small>Android 2.5.0 · 桌面端 v5.79.0 模板</small></span>
           <span data-icon="chevronRight" data-size="18"></span>
         </button>
       </div>
@@ -594,7 +602,28 @@
         <div><b>后台播放</b><span>切到后台或锁屏后继续播放，通知栏可控制</span></div>
         <span class="pill-on">已开启</span>
       </div>
+      <div class="set-group touch-nav-group">
+        <div class="set-label">操作与导航 <span class="set-value" id="navModeHint">手势导航</span></div>
+        <div class="set-row">
+          <div><b>系统导航方式</b><span id="navModeDesc">自动识别系统手势 / 三键导航并适配</span></div>
+          <span class="pill-on" id="navModeValue">手势导航</span>
+        </div>
+        <div class="set-row">
+          <div><b>滑动手势</b><span>左右滑动切换页面 · 下滑收起面板 · 边缘右滑返回</span></div>
+          <button class="switch on" id="setTouchGestures" role="switch" aria-checked="true"></button>
+        </div>
+        <div class="set-row">
+          <div><b>触感反馈</b><span>点击按钮与切换页面时轻微振动</span></div>
+          <button class="switch on" id="setHaptic" role="switch" aria-checked="true"></button>
+        </div>
+        <p class="set-hint" id="navAdaptHint">触控设备会自动放大点击区域并启用滑动操作；三键导航下可用返回键逐层关闭弹层。</p>
+      </div>
       <div class="set-tools">
+        <button class="set-link" id="setAccountLink">
+          <span class="menu-ico" data-icon="link" data-size="18"></span>
+          <span class="set-link-main"><b>平台账号绑定</b><small id="setAccountSub">网易云 · QQ音乐 · 酷狗音乐</small></span>
+          <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
+        </button>
         <button class="set-link" id="setTogetherLink">
           <span class="menu-ico" data-icon="cupPhone" data-size="18"></span>
           <span class="set-link-main"><b>一起听</b><small id="setTogetherSub">输入电脑端房间码，同步听歌</small></span>
@@ -621,7 +650,7 @@
           <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
         </button>
       </div>
-      <div class="about-line">Fairy Music · Android 2.4.0 · 桌面端 v5.78.0 模板</div>
+      <div class="about-line">Fairy Music · Android 2.5.0 · 桌面端 v5.79.0 模板</div>
     </div>
   </section>
 
@@ -726,6 +755,16 @@
       </form>
     </div>
     <div class="sheet-body video-body" id="videoBody"></div>
+  </section>
+
+  <!-- 平台账号绑定（v2.5） -->
+  <section class="sheet acct-sheet" id="sheetAccounts" aria-hidden="true">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head">
+      <div class="sheet-head-main"><h2>平台账号绑定</h2><span id="acctSub">凭证仅保存在本机，用于解析会员歌曲与个人歌单</span></div>
+      <button class="icon-btn soft" id="acctClose" aria-label="关闭" data-icon="close"></button>
+    </div>
+    <div class="sheet-body acct-body" id="acctBody"></div>
   </section>
 
   <!-- 我的资料 -->

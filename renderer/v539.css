@@ -29,7 +29,7 @@
 }
 .row-actions .row-fav:not(.is-on):not(.is-platform):hover { color: var(--text); }
 
-/* 2. 底部播放栏左侧：仅封面 + 歌手名 + 心形，排版更宽松 */
+/* 2. 底部播放栏左侧：封面 + 双行信息（上行歌名粗体 / 下行歌手细体）+ 心形 */
 #playerbar .pb-left {
   gap: 14px;
   align-items: center;
@@ -39,19 +39,31 @@
   flex-direction: column;
   justify-content: center;
   min-width: 0;
-  gap: 2px;
+  flex: 0 1 auto;
+  max-width: min(260px, 24vw);
+  gap: 1px;
+  overflow: hidden;
+}
+#playerbar .pb-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.32;
+  color: var(--text, #fff);
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 #playerbar .pb-artist {
   margin-top: 0;
-  font-size: 14px;
-  font-weight: 650;
-  line-height: 1.3;
-  color: var(--text, #fff);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--text-2, rgba(255, 255, 255, 0.68));
   letter-spacing: 0.01em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 190px;
 }
 #playerbar .pb-heart {
   flex: none;
@@ -444,7 +456,8 @@ html[data-theme="light"] #nowplaying.np .np-queue.np-side-panel .np-ruby-seg but
 html[data-theme="light"] #nowplaying.np .np-queue.np-side-panel .np-ruby-seg button.active { color: #ffffff !important; background: rgba(255, 255, 255, 0.2) !important; }
 html[data-theme="light"] #nowplaying.np .np-queue.np-side-panel .np-side-chip { background: rgba(255, 255, 255, 0.08) !important; border-color: rgba(255, 255, 255, 0.14) !important; }
 html[data-theme="light"] #nowplaying.np .np-queue.np-side-panel .np-side-chip.is-on { background: rgba(255, 255, 255, 0.2) !important; }
-html[data-theme="light"] #playerbar .pb-artist { color: var(--text, #17171d) !important; }
+html[data-theme="light"] #playerbar .pb-title { color: var(--text, #17171d) !important; }
+html[data-theme="light"] #playerbar .pb-artist { color: var(--text-2, #6e6e78) !important; }
 
 /* ----------------------------------------------------------------------
  * 12. v5.39 所有主题（含 Poweramp 皮肤）的歌词页背景都随封面变色渲染

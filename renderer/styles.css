@@ -2600,10 +2600,16 @@ img {
 .pb-meta {
   min-width: 0;
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  overflow: hidden;
 }
 .pb-title {
-  font-size: 13.5px;
-  font-weight: 650;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
   letter-spacing: -0.005em;
   overflow: hidden;
   white-space: nowrap;
@@ -2611,8 +2617,10 @@ img {
   color: var(--text);
 }
 .pb-artist {
-  margin-top: 2px;
+  margin-top: 0;
   font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
   color: var(--text-2);
   overflow: hidden;
   white-space: nowrap;
@@ -3084,6 +3092,14 @@ img {
   visibility: visible;
   transform: none;
   pointer-events: auto;
+}
+/* v5.79：歌词页未打开时，页内任何侧栏面板（队列 / 歌词调节等）都不得残留可见性或拦截事件，
+   避免 .open 覆盖父级的 visibility:hidden / pointer-events:none 后形成透明遮挡层 */
+#nowplaying.np:not(.open) .np-side-panel,
+#nowplaying.np[aria-hidden="true"] .np-side-panel {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 .np-backdrop {

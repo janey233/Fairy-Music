@@ -10,12 +10,16 @@
   gap: 12px;
 }
 #playerbar .pb-meta {
-  /* 心形紧跟歌手名，不再被弹性空白推到左栏最右侧 */
+  /* 双行歌曲信息（歌名 + 歌手）紧跟封面，心形紧随其后，不再被弹性空白推到左栏最右侧 */
   flex: 0 1 auto;
   min-width: 0;
+  max-width: min(260px, 24vw);
+}
+#playerbar .pb-title {
+  font-weight: 700;
 }
 #playerbar .pb-artist {
-  max-width: 190px;
+  font-weight: 400;
 }
 #playerbar .pb-heart {
   margin-left: 0;

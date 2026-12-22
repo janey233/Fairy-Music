@@ -368,7 +368,7 @@ html[data-fairy-theme-kind="poweramp"] #playerbar {
   backdrop-filter: none !important;
 }
 html[data-fairy-theme-kind="poweramp"] .pb-title { color: var(--pa-text) !important; font-weight: 700; }
-html[data-fairy-theme-kind="poweramp"] .pb-artist { color: var(--pa-text2) !important; }
+html[data-fairy-theme-kind="poweramp"] .pb-artist { color: var(--pa-text2) !important; font-weight: 400; }
 html[data-fairy-theme-kind="poweramp"] .pb-cover { border-radius: calc(var(--pa-radius) * 0.55) !important; }
 html[data-fairy-theme-kind="poweramp"] .pb-controls .pb-play {
   background: var(--pa-accent) !important;

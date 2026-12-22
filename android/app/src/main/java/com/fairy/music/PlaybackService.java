@@ -90,6 +90,49 @@ public class PlaybackService extends Service {
 
     private static volatile PlaybackService instance;
 
+    /* v2.5：平台账号凭证提供者（由 MainActivity 注入，仅用于解析歌曲地址与媒体请求） */
+    public interface CookieProvider {
+        String cookieFor(String platform);
+    }
+
+    private static volatile CookieProvider cookieProvider;
+
+    public static void setCookieProvider(CookieProvider provider) {
+        cookieProvider = provider;
+    }
+
+    private static String cookieFor(String platform) {
+        CookieProvider p = cookieProvider;
+        if (p == null || platform == null) return "";
+        try {
+            String c = p.cookieFor(platform);
+            return c == null ? "" : c;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static String cookieValue(String cookie, String key) {
+        if (cookie == null || cookie.isEmpty() || key == null) return "";
+        for (String part : cookie.split(";")) {
+            String kv = part.trim();
+            int eq = kv.indexOf('=');
+            if (eq <= 0) continue;
+            if (key.equals(kv.substring(0, eq).trim())) return kv.substring(eq + 1).trim();
+        }
+        return "";
+    }
+
+    private static String qqUin(String cookie) {
+        String[] keys = {"uin", "p_uin", "luin"};
+        for (String k : keys) {
+            String v = cookieValue(cookie, k);
+            if (v.startsWith("o") || v.startsWith("O")) v = v.substring(1);
+            if (!v.isEmpty() && v.matches("\\d+")) return v;
+        }
+        return "";
+    }
+
     private static class Track {
         String id = "";
         String title = "";
@@ -515,6 +558,8 @@ public class PlaybackService extends Service {
                 boolean kg = "kugou".equals(t.source);
                 headers.put("User-Agent", (qq || kg) ? DESKTOP_UA : UA);
                 headers.put("Referer", qq ? "https://y.qq.com/" : (kg ? "https://www.kugou.com/" : "https://music.163.com/"));
+                String mediaCookie = cookieFor(qq ? "qq" : (kg ? "kugou" : "netease"));
+                if (!mediaCookie.isEmpty()) headers.put("Cookie", mediaCookie);
                 mp.setDataSource(getApplicationContext(), uri, headers);
             }
             mp.setOnPreparedListener(p -> {
@@ -615,6 +660,8 @@ public class PlaybackService extends Service {
         Map<String, String> h = new HashMap<>();
         h.put("User-Agent", UA);
         h.put("Referer", "https://music.163.com/");
+        String nc = cookieFor("netease");
+        if (!nc.isEmpty()) h.put("Cookie", nc);
         String body = httpText("https://music.163.com/api/song/enhance/player/url?id=" + id + "&ids=%5B" + id + "%5D&br=" + t.br, "GET", null, h, 8000);
         JSONObject j = new JSONObject(body);
         JSONArray arr = j.optJSONArray("data");
@@ -642,12 +689,14 @@ public class PlaybackService extends Service {
             songtype.put(0);
             filename.put(tier[0] + mid + mediaMid + "." + tier[1]);
         }
+        String qc = cookieFor("qq");
+        String uinStr = qqUin(qc);
         JSONObject param = new JSONObject();
         param.put("guid", "10000");
         param.put("songmid", songmid);
         param.put("songtype", songtype);
         param.put("filename", filename);
-        param.put("uin", "0");
+        param.put("uin", uinStr.isEmpty() ? "0" : uinStr);
         param.put("loginflag", 1);
         param.put("platform", "20");
         JSONObject req0 = new JSONObject();
@@ -655,7 +704,7 @@ public class PlaybackService extends Service {
         req0.put("method", "CgiGetVkey");
         req0.put("param", param);
         JSONObject comm = new JSONObject();
-        comm.put("uin", 0);
+        comm.put("uin", uinStr.isEmpty() ? 0 : Long.parseLong(uinStr));
         comm.put("format", "json");
         comm.put("ct", 24);
         comm.put("cv", 0);
@@ -666,6 +715,7 @@ public class PlaybackService extends Service {
         h.put("User-Agent", DESKTOP_UA);
         h.put("Referer", "https://y.qq.com/");
         h.put("Content-Type", "application/json");
+        if (!qc.isEmpty()) h.put("Cookie", qc);
         String body = httpText("https://u.y.qq.com/cgi-bin/musicu.fcg?format=json", "POST", payload.toString(), h, 9000);
         JSONObject j = new JSONObject(body);
         JSONObject r0 = j.optJSONObject("req_0");
@@ -693,6 +743,8 @@ public class PlaybackService extends Service {
         Map<String, String> h = new HashMap<>();
         h.put("User-Agent", DESKTOP_UA);
         h.put("Referer", "https://m.kugou.com/");
+        String kgc = cookieFor("kugou");
+        if (!kgc.isEmpty()) h.put("Cookie", kgc);
         for (String hash : hashes) {
             if (hash == null || hash.isEmpty()) continue;
             String body = httpText("https://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash=" + URLEncoder.encode(hash, "UTF-8"), "GET", null, h, 9000);

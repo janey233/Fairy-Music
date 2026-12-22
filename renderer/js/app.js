@@ -4702,11 +4702,17 @@
     const cover = s ? U.coverSrc(s) : '';
     setImg($('#pbCover'), cover);
     setImg($('#npCover'), cover);
-    // v5.39：主界面播放栏左侧只保留封面、歌手名与心形（不再显示歌名）
+    // v5.79：主界面播放栏左侧恢复双行排版 —— 上行歌名（粗体）/ 下行歌手名（细体），并同步 title 方便悬停查看完整文字
     const pbt = $('#pbTitle');
-    if (pbt) pbt.textContent = s ? s.title : '未在播放';
+    if (pbt) {
+      pbt.textContent = s ? (s.title || '未知歌曲') : '搜索一首歌开始吧';
+      pbt.title = s ? (s.title || '') : '';
+    }
     const pba = $('#pbArtist');
-    if (pba) pba.textContent = s ? (s.artist || '未知歌手') : '搜索一首歌开始吧';
+    if (pba) {
+      pba.textContent = s ? (s.artist || '未知歌手') : 'Fairy Music';
+      pba.title = s ? (s.artist || '') : '';
+    }
     /* v5.21：歌词页的歌曲名与歌手名可点击，直接去全局搜索 */
     const npTitle = $('#npTitle');
     const npArtist = $('#npArtist');
@@ -6108,15 +6114,21 @@
     const open = force === undefined ? !state.queueOpen : !!force;
     if (open && state.npToolsPanelOpen) toggleNpToolsPanel(false, true);
     state.queueOpen = open;
+    // v5.79：主界面与歌词页各自只有一份播放队列。旧逻辑同时给 #queuePanel 与 #npQueue 加 .open，
+    // 而 #npQueue 位于 #nowplaying 内并通过 .open 强行 visibility:visible / pointer-events:auto，
+    // 在歌词页关闭时仍以透明层盖在主界面队列上方，导致列表点不到、滚不动（npQpList 还是空的）。
+    const inNp = !!state.npOpen;
     const p = $('#queuePanel');
     if (p) {
-      p.classList.toggle('open', open);
-      p.setAttribute('aria-hidden', String(!open));
+      const showMain = open && !inNp;
+      p.classList.toggle('open', showMain);
+      p.setAttribute('aria-hidden', String(!showMain));
     }
     const nq = $('#npQueue');
     if (nq) {
-      nq.classList.toggle('open', open);
-      nq.setAttribute('aria-hidden', String(!open));
+      const showNp = open && inNp;
+      nq.classList.toggle('open', showNp);
+      nq.setAttribute('aria-hidden', String(!showNp));
     }
     for (const id of ['#pbQueueBtn', '#npQueueBtn']) {
       const b = $(id);
@@ -13905,8 +13917,17 @@
     $('#pfSave').addEventListener('click', finish);
     const cancel = $('#pfCancel');
     if (cancel) cancel.addEventListener('click', closeProfileDialog);
-    if (!first) layer.querySelector('.pf-backdrop').addEventListener('click', closeProfileDialog);
-    layer.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !first) { e.stopPropagation(); closeProfileDialog(); } }, true);
+    // v5.79：所有弹窗点击窗口内其余空白处均可关闭；首次引导的昵称弹窗点击空白等同「开始使用」（保留当前昵称）
+    layer.querySelector('.pf-backdrop').addEventListener('click', () => {
+      if (first) finish();
+      else closeProfileDialog();
+    });
+    layer.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      if (first) finish();
+      else closeProfileDialog();
+    }, true);
     setTimeout(() => { try { inp.focus(); inp.select(); } catch { /* ignore */ } }, 60);
   }
 
@@ -17844,6 +17865,17 @@
     }, { passive: true });
     $('#pbQueueBtn').addEventListener('click', () => toggleQueuePanel());
     $('#npQueueBtn').addEventListener('click', () => toggleQueuePanel(undefined, true));
+    // v5.79：播放队列是非模态浮层 —— 点击软件窗口内队列以外的任意位置即收起（触发按钮除外，交给 click 切换）
+    document.addEventListener('pointerdown', (e) => {
+      if (!state.queueOpen) return;
+      const t = e.target;
+      if (!t || !t.closest) return;
+      const inNp = !!state.npOpen;
+      const panel = $(inNp ? '#npQueue' : '#queuePanel');
+      if (panel && panel.contains(t)) return;
+      if (t.closest(inNp ? '#npQueueBtn' : '#pbQueueBtn')) return;
+      closeQueuePanel();
+    }, true);
     $('#npToolsBtn')?.addEventListener('click', () => toggleNpToolsPanel(undefined));
     $('#npToolsClose')?.addEventListener('click', () => toggleNpToolsPanel(false));
     $('#npToolsBackdrop')?.addEventListener('click', () => toggleNpToolsPanel(false));

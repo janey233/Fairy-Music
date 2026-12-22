@@ -2,6 +2,7 @@ package com.fairy.music;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.Dialog;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.ContentResolver;
@@ -31,6 +32,7 @@ import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.util.Base64;
 import android.util.Log;
 import android.util.TypedValue;
@@ -44,6 +46,7 @@ import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.webkit.ConsoleMessage;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -51,6 +54,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -101,6 +105,68 @@ public class MainActivity extends Activity {
     private volatile String pendingAudioCb = null;
     private volatile String pendingNotifCb = null;
     private volatile String pendingTogetherCb = null;
+    /* v2.5：系统栏与导航方式（手势 / 金刚键）自适应 */
+    private volatile int insetTop = 0, insetBottom = 0, insetLeft = 0, insetRight = 0, imeInsetBottom = 0;
+
+    private SharedPreferences accountPrefs() {
+        return getSharedPreferences("fairy_platform_accounts", MODE_PRIVATE);
+    }
+
+    /** Android 10+ 的导航方式：0=三键（金刚键），1=双键，2=全面屏手势。 */
+    private int navModeCode() {
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                return Settings.Secure.getInt(getContentResolver(), "navigation_mode", 0);
+            }
+            int resId = getResources().getIdentifier("config_navBarInteractionMode", "integer", "android");
+            if (resId > 0) return getResources().getInteger(resId);
+        } catch (Exception ignored) {
+        }
+        return 0;
+    }
+
+    private String navModeName() {
+        int code = navModeCode();
+        return code >= 2 ? "gesture" : (code == 1 ? "two" : "three");
+    }
+
+    private static String platformOfUrl(String url) {
+        if (url == null) return "";
+        String u = url.toLowerCase(Locale.ROOT);
+        if (u.contains("music.163.com") || u.contains(".163.com") || u.contains("126.net")) return "netease";
+        if (u.contains("qq.com") || u.contains("gtimg.cn")) return "qq";
+        if (u.contains("kugou.com")) return "kugou";
+        return "";
+    }
+
+    private String platformCookie(String platform) {
+        try {
+            SharedPreferences p = accountPrefs();
+            String raw = p.getString("acct_" + platform, "");
+            if (!raw.isEmpty()) {
+                JSONObject j = new JSONObject(raw);
+                return j.optString("cookie", "");
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
+    }
+
+    /** 对发往音乐平台的请求自动追加已绑定账号的 Cookie（仅本机使用，不上传）。 */
+    private String defaultCookieForUrl(String url) {
+        String platform = platformOfUrl(url);
+        if (platform.isEmpty()) return "";
+        return platformCookie(platform);
+    }
+
+    private void installCookieProvider() {
+        PlaybackService.setCookieProvider(new PlaybackService.CookieProvider() {
+            @Override
+            public String cookieFor(String platform) {
+                return platformCookie(platform);
+            }
+        });
+    }
 
     /* v1.4：离线下载（应用专属目录，不申请存储权限；MediaPlayer 可直接播放 file://） */
     private final Object dlLock = new Object();
@@ -170,6 +236,7 @@ public class MainActivity extends Activity {
         root.addView(web, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
+        installCookieProvider();
         showSplash();
         cleanupDownloadTemp();
 
@@ -182,13 +249,19 @@ public class MainActivity extends Activity {
                 top = bars.top;
                 left = bars.left;
                 right = bars.right;
+                imeInsetBottom = ime.bottom;
                 bottom = Math.max(bars.bottom, ime.bottom);
             } else {
                 top = insets.getSystemWindowInsetTop();
                 left = insets.getSystemWindowInsetLeft();
                 right = insets.getSystemWindowInsetRight();
                 bottom = insets.getSystemWindowInsetBottom();
+                imeInsetBottom = 0;
             }
+            insetTop = top;
+            insetBottom = bottom;
+            insetLeft = left;
+            insetRight = right;
             root.setPadding(left, top, right, bottom);
             return insets;
         });
@@ -202,7 +275,7 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(true);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
-        s.setUserAgentString(s.getUserAgentString() + " FairyMusicAndroid/2.4");
+        s.setUserAgentString(s.getUserAgentString() + " FairyMusicAndroid/2.5");
         s.setTextZoom(100);
 
         web.addJavascriptInterface(new Bridge(), "FairyNative");
@@ -577,6 +650,10 @@ public class MainActivity extends Activity {
                 }
             }
         }
+        if (conn.getRequestProperty("Cookie") == null) {
+            String autoCookie = defaultCookieForUrl(url);
+            if (!autoCookie.isEmpty()) conn.setRequestProperty("Cookie", autoCookie);
+        }
         String body = args.has("body") && !args.isNull("body") ? args.optString("body", null) : null;
         if (body != null && !method.equals("GET") && !method.equals("HEAD")) {
             conn.setDoOutput(true);
@@ -861,6 +938,9 @@ public class MainActivity extends Activity {
                 else if (t.id.startsWith("kugou:")) referer = "https://www.kugou.com/";
                 c.setRequestProperty("Referer", referer);
                 c.setRequestProperty("Accept", "*/*");
+                String dlPlat = t.id.startsWith("qq:") ? "qq" : (t.id.startsWith("kugou:") ? "kugou" : "netease");
+                String dlCookie = platformCookie(dlPlat);
+                if (!dlCookie.isEmpty()) c.setRequestProperty("Cookie", dlCookie);
                 int code = c.getResponseCode();
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                     String loc = c.getHeaderField("Location");
@@ -1155,6 +1235,222 @@ public class MainActivity extends Activity {
         return o.toString();
     }
 
+    /* v2.5：平台账号绑定（应用内官方网页登录，凭证仅保存在本机 SharedPreferences） */
+    private void handlePlatformAuth(final JSONObject a, final String cb) {
+        try {
+            String action = a.optString("action", "all");
+            SharedPreferences p = accountPrefs();
+            JSONObject out = new JSONObject();
+            if ("all".equals(action)) {
+                JSONObject accounts = new JSONObject();
+                for (String pf : new String[]{"netease", "qq", "kugou"}) {
+                    String raw = p.getString("acct_" + pf, "");
+                    if (raw.isEmpty()) continue;
+                    try {
+                        accounts.put(pf, new JSONObject(raw));
+                    } catch (Exception ignored) {
+                    }
+                }
+                out.put("accounts", accounts);
+            } else if ("cookie".equals(action)) {
+                out.put("cookie", platformCookie(a.optString("platform", "")));
+            } else if ("save".equals(action)) {
+                String pf = a.optString("platform", "");
+                if (!pf.matches("netease|qq|kugou")) {
+                    respond(cb, false, "未知平台");
+                    return;
+                }
+                JSONObject meta = a.optJSONObject("meta");
+                if (meta == null) meta = new JSONObject();
+                meta.put("cookie", a.optString("cookie", ""));
+                meta.put("loggedIn", true);
+                meta.put("at", System.currentTimeMillis());
+                p.edit().putString("acct_" + pf, meta.toString()).apply();
+                out.put("ok", true);
+            } else if ("remove".equals(action)) {
+                String pf = a.optString("platform", "");
+                p.edit().remove("acct_" + pf).apply();
+                out.put("ok", true);
+            } else {
+                out.put("ok", false);
+            }
+            respond(cb, true, out.toString());
+        } catch (Exception e) {
+            respond(cb, false, String.valueOf(e.getMessage()));
+        }
+    }
+
+    private static boolean cookieLooksValid(String platform, String cookie) {
+        if (cookie == null || cookie.isEmpty()) return false;
+        if ("netease".equals(platform)) return cookie.contains("MUSIC_U=");
+        if ("qq".equals(platform)) return cookie.matches("(?s).*(^|;\\s*)(uin|p_uin|luin|qqmusic_key|qm_keystones|skey)=.*");
+        if ("kugou".equals(platform)) return cookie.contains("userid=") || cookie.contains("token=");
+        return false;
+    }
+
+    private static String mergeCookies(String... sources) {
+        java.util.LinkedHashMap<String, String> map = new java.util.LinkedHashMap<>();
+        for (String src : sources) {
+            if (src == null || src.isEmpty()) continue;
+            for (String part : src.split(";")) {
+                String kv = part.trim();
+                if (kv.isEmpty()) continue;
+                int eq = kv.indexOf('=');
+                if (eq <= 0) continue;
+                map.put(kv.substring(0, eq).trim(), kv);
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String kv : map.values()) {
+            if (sb.length() > 0) sb.append("; ");
+            sb.append(kv);
+        }
+        return sb.toString();
+    }
+
+    private String collectLoginCookie(String platform) {
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            cm.flush();
+            String[] urls;
+            if ("qq".equals(platform)) {
+                urls = new String[]{"https://y.qq.com", "https://i.y.qq.com", "https://u.y.qq.com", "https://music.qq.com", "https://ptlogin2.qq.com"};
+            } else if ("kugou".equals(platform)) {
+                urls = new String[]{"https://www.kugou.com", "https://m.kugou.com", "https://login.kugou.com", "https://user.kugou.com"};
+            } else {
+                urls = new String[]{"https://music.163.com", "https://music.163.com/m/"};
+            }
+            String[] got = new String[urls.length];
+            for (int i = 0; i < urls.length; i++) got[i] = cm.getCookie(urls[i]);
+            String merged = mergeCookies(got);
+            // 通过官方登录弹窗拿到的 Cookie 往往走的是默认浏览器 UA 对应的域名，做一次全量兜底
+            if (!cookieLooksValid(platform, merged)) {
+                merged = mergeCookies(merged, cm.getCookie("https://music.163.com"), cm.getCookie("https://y.qq.com"), cm.getCookie("https://www.kugou.com"));
+            }
+            return merged;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private void openPlatformLogin(final JSONObject a, final String cb) {
+        ui.post(() -> {
+            final String platform = a.optString("platform", "netease");
+            String url = a.optString("url", "");
+            if (url.isEmpty()) {
+                if ("qq".equals(platform)) url = "https://y.qq.com/n/ryqq/login";
+                else if ("kugou".equals(platform)) url = "https://m.kugou.com/";
+                else url = "https://music.163.com/m/login";
+            }
+            final String title = a.optString("title", "平台账号登录");
+            final Dialog dlg = new Dialog(this);
+            final boolean[] answered = {false};
+            final java.util.function.Consumer<JSONObject> finish = (res) -> {
+                if (answered[0]) return;
+                answered[0] = true;
+                try {
+                    dlg.dismiss();
+                } catch (Exception ignored) {
+                }
+                respond(cb, true, res.toString());
+            };
+
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setBackgroundColor(Color.WHITE);
+
+            TextView tvTitle = new TextView(this);
+            tvTitle.setText(title);
+            tvTitle.setTextColor(Color.parseColor("#1D1D1F"));
+            tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            tvTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            tvTitle.setPadding(dp(18), dp(14), dp(18), dp(10));
+            box.addView(tvTitle, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+            final WebView lw = new WebView(this);
+            lw.setBackgroundColor(Color.WHITE);
+            WebSettings ls = lw.getSettings();
+            ls.setJavaScriptEnabled(true);
+            ls.setDomStorageEnabled(true);
+            ls.setDatabaseEnabled(true);
+            ls.setAllowFileAccess(false);
+            ls.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+            ls.setUserAgentString(UA);
+            CookieManager cm = CookieManager.getInstance();
+            cm.setAcceptCookie(true);
+            cm.setAcceptThirdPartyCookies(lw, true);
+            lw.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                    Uri u = request.getUrl();
+                    if (u == null) return false;
+                    String sch = u.getScheme();
+                    return !("http".equals(sch) || "https".equals(sch));
+                }
+            });
+            lw.setWebChromeClient(new WebChromeClient());
+            lw.loadUrl(url);
+            box.addView(lw, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(14), dp(8), dp(14), dp(10));
+            Button cancel = new Button(this);
+            cancel.setText("取消");
+            cancel.setAllCaps(false);
+            cancel.setOnClickListener(v -> {
+                JSONObject res = new JSONObject();
+                try {
+                    res.put("ok", false);
+                    res.put("cancelled", true);
+                } catch (Exception ignored) {
+                }
+                finish.accept(res);
+            });
+            Button done = new Button(this);
+            done.setText("我已完成登录");
+            done.setAllCaps(false);
+            done.setOnClickListener(v -> {
+                String cookie = collectLoginCookie(platform);
+                if (!cookieLooksValid(platform, cookie)) {
+                    Toast.makeText(getApplicationContext(), "尚未检测到登录状态，请先完成登录", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                JSONObject res = new JSONObject();
+                try {
+                    res.put("ok", true);
+                    res.put("cookie", cookie);
+                } catch (Exception ignored) {
+                }
+                finish.accept(res);
+            });
+            row.addView(cancel);
+            row.addView(done);
+            box.addView(row, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+            dlg.setOnCancelListener(d -> {
+                JSONObject res = new JSONObject();
+                try {
+                    res.put("ok", false);
+                    res.put("cancelled", true);
+                } catch (Exception ignored) {
+                }
+                finish.accept(res);
+            });
+            dlg.setContentView(box);
+            dlg.show();
+            try {
+                Window w = dlg.getWindow();
+                if (w != null) {
+                    android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                    w.setLayout(Math.round(dm.widthPixels * 0.94f), Math.round(dm.heightPixels * 0.86f));
+                }
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
     private class Bridge {
         @JavascriptInterface
         public String sync(String method, String argsJson) {
@@ -1176,7 +1472,7 @@ public class MainActivity extends Activity {
                 }
                 if ("device".equals(method)) {
                     JSONObject o = new JSONObject();
-                    o.put("version", "2.4.0");
+                    o.put("version", "2.5.0");
                     o.put("sdk", Build.VERSION.SDK_INT);
                     o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
                     int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
@@ -1186,6 +1482,15 @@ public class MainActivity extends Activity {
                     o.put("widthDp", getResources().getConfiguration().screenWidthDp);
                     o.put("heightDp", getResources().getConfiguration().screenHeightDp);
                     o.put("tablet", isLargeScreenDevice());
+                    int navCode = navModeCode();
+                    o.put("navModeCode", navCode);
+                    o.put("navMode", navModeName());
+                    o.put("gestureNav", navCode >= 2);
+                    o.put("insetTop", insetTop);
+                    o.put("insetBottom", insetBottom);
+                    o.put("insetLeft", insetLeft);
+                    o.put("insetRight", insetRight);
+                    o.put("imeBottom", imeInsetBottom);
                     return o.toString();
                 }
             } catch (Exception e) {
@@ -1448,6 +1753,12 @@ public class MainActivity extends Activity {
                         }
                     });
                     respond(cb, true, "{}");
+                    break;
+                case "platformAuth":
+                    handlePlatformAuth(a, cb);
+                    break;
+                case "platformLogin":
+                    openPlatformLogin(a, cb);
                     break;
                 default:
                     respond(cb, false, "unknown method: " + method);
