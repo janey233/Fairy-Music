@@ -522,6 +522,33 @@
       return false;
     }
   }
+  /** v5.78：在首次用户手势时提前建立并恢复共享音频上下文，避免异步加载流后 AudioContext 被自动播放策略挂起 */
+  function bindSharedAudioUnlock() {
+    if (bindSharedAudioUnlock.done) return;
+    bindSharedAudioUnlock.done = true;
+    const unlock = () => {
+      try {
+        if (state.settings.exclusive && !state.together.role) return;
+        ensureEngine();
+        Engine.resume();
+      } catch { /* ignore */ }
+    };
+    try {
+      document.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+      document.addEventListener('keydown', unlock, { capture: true });
+      window.addEventListener('focus', unlock);
+    } catch { /* ignore */ }
+  }
+  /** v5.78：共享播放开始后确认音频上下文确实在运行；若被挂起则再恢复一次并提示 */
+  function watchSharedContext(seq) {
+    if (!Engine.ctx) return;
+    Engine.ensureRunning(700).then((ok) => {
+      if (ok || seq !== state.loadSeq || state.settings.exclusive || state.together.role === 'guest') return;
+      if (!state.wantPlay || audio.paused) return;
+      try { Engine.ctx.resume().catch(() => {}); } catch { /* ignore */ }
+      toast('共享输出未能启动：请点击播放按钮重试，或在设置中切换输出设备', 'warn', null, 3800);
+    }).catch(() => {});
+  }
   function pushEngineState() {
     const eq = ensureEq();
     Engine.setEq(eq);
@@ -5147,6 +5174,7 @@
         } catch (err) {
           /* 被新的加载打断或自动播放被拦截，忽略 */
         }
+        watchSharedContext(seq);
       }
       if (seq !== state.loadSeq) return;
       renderCurrent();
@@ -11522,7 +11550,9 @@
       await a.setSinkId(sinkId || '');
       return true;
     } catch {
-      if (showToast) toast('一起听声音无法切换到所选设备，将从系统默认设备输出', 'warn', null, 3200);
+      // v5.78：切换失败时显式回退系统默认输出，避免远端音频停留在无效/静默设备
+      try { await a.setSinkId(''); } catch { /* ignore */ }
+      if (showToast) toast('一起听声音无法切换到所选设备，已回退到系统默认输出', 'warn', null, 3200);
       return false;
     }
   }
@@ -19379,6 +19409,7 @@
     api.onDownloads(handleTasksUpdate);
     bindLocalEvents();
     bindAudioHost();
+    bindSharedAudioUnlock();
     updateNavBadge();
     updateAccountBadge();
     if (api.accounts && api.accounts.onUpdate) {

@@ -1139,6 +1139,8 @@ async function bootstrap() {
     store,
     userData: app.getPath('userData'),
     appVersion: app.getVersion(),
+    resourcesPath: process.resourcesPath,
+    isPackaged: app.isPackaged,
     onWillRestart: () => quitApp(),
     onState: (info) => {
       try { if (win && !win.isDestroyed()) win.webContents.send('update:state', info); } catch { /* ignore */ }

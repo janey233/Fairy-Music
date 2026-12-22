@@ -13,6 +13,7 @@
  *   - 清掉运行期可能残留的 debug.log
  */
 import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -62,6 +63,32 @@ function dirSize(dir) {
 
 function fmt(n) {
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** v5.78：计算运行库指纹（不含 app.asar / update-base.json），用于判断能否走 app.asar 快速更新 */
+async function computeRuntimeHash(root) {
+  const files = [];
+  const walk = (d) => {
+    for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, ent.name);
+      if (ent.isDirectory()) walk(p);
+      else if (ent.isFile()) {
+        const rel = path.relative(root, p).split(path.sep).join('/');
+        if (rel === 'resources/app.asar' || rel === 'resources/update-base.json') continue;
+        files.push({ p, rel, size: fs.statSync(p).size });
+      }
+    }
+  };
+  walk(root);
+  files.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+  const h = crypto.createHash('sha256');
+  for (const f of files) {
+    h.update(`${f.rel}\0${f.size}\0`);
+    await new Promise((resolve, reject) => {
+      fs.createReadStream(f.p).on('data', (d) => h.update(d)).on('end', resolve).on('error', reject);
+    });
+  }
+  return h.digest('hex');
 }
 
 /** 在本机 electron 缓存里找已下载的 electron zip 目录，找不到就返回空（让 packager 自行下载） */
@@ -234,6 +261,12 @@ try {
   if (moved) log('许可证文件已收进 runtime/licenses');
 } catch (e) { log('整理 licenses 目录失败:', e.message || e); }
 
+// v5.78：写入运行库指纹，供后续版本判定是否可以只替换 app.asar 完成秒级更新
+const runtimeHash = await computeRuntimeHash(OUT_APP);
+const updateBasePath = path.join(OUT_APP, 'resources', 'update-base.json');
+fs.writeFileSync(updateBasePath, JSON.stringify({ version: VERSION, runtimeHash }, null, 2) + '\n', 'utf8');
+log(`运行库指纹: ${runtimeHash.slice(0, 16)}… → resources/update-base.json`);
+
 const total = dirSize(OUT_APP);
 log(`裁剪后目录大小: ${fmt(total)}  →  ${OUT_APP}`);
 const exe = path.join(OUT_APP, `${APP_NAME}.exe`);
@@ -276,6 +309,14 @@ if (wantInstaller) {
   fs.rmSync(payloadDir, { recursive: true, force: true });
   fs.rmSync(buildDir, { recursive: true, force: true });
   fs.mkdirSync(buildDir, { recursive: true });
+  // v5.78：发布 app.asar 快速更新包（与安装包一起作为 Release 资产，供后续小版本秒级更新）
+  for (const f of fs.readdirSync(installerDir)) {
+    if (/^Fairy-Music-app-.*\.asar$/i.test(f)) fs.rmSync(path.join(installerDir, f), { force: true });
+  }
+  const appAsar = path.join(OUT_APP, 'resources', 'app.asar');
+  const asarAsset = path.join(installerDir, `Fairy-Music-app-${VERSION}.asar`);
+  fs.copyFileSync(appAsar, asarAsset);
+  log('快速更新包:', asarAsset, fmt(fs.statSync(asarAsset).size));
 
   // 1) Inno 编译静默安装负载（真正落盘、快捷方式与卸载项）
   run(iscc, [`/DAppVersion=${VERSION}`, `/DProjectRoot=${ROOT}`, iss]);

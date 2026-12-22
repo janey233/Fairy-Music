@@ -6,7 +6,7 @@
 ; ============================================================
 
 #ifndef AppVersion
-  #define AppVersion "5.74.0"
+  #define AppVersion "5.78.0"
 #endif
 #ifndef ProjectRoot
   #define ProjectRoot ".."
@@ -47,8 +47,9 @@ SetupIconFile={#ProjectRoot}\assets\icon.ico
 UninstallDisplayIcon={app}\runtime\{#AppExeName}
 UninstallDisplayName={#AppName} {#AppVersion}
 WizardStyle=modern
-Compression=lzma2/max
-SolidCompression=yes
+; v5.78：非固实 + 默认覆盖判断，更新时只写入真正变化的文件（Electron/主程序等未变文件直接跳过）
+Compression=lzma2/normal
+SolidCompression=no
 CloseApplications=yes
 RestartApplications=no
 AllowUNCPath=no
@@ -85,7 +86,8 @@ Type: files; Name: "{app}\vk_swiftshader_icd.json"
 Type: files; Name: "{app}\vulkan-1.dll"
 
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}\runtime"; Flags: ignoreversion recursesubdirs createallsubdirs
+; v5.78：去掉 ignoreversion，未变化的文件（大部分 Electron 二进制）安装时直接跳过，显著加快更新
+Source: "{#SourceDir}\*"; DestDir: "{app}\runtime"; Flags: recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{app}\启动 {#AppName}"; Filename: "{app}\runtime\{#AppExeName}"; WorkingDir: "{app}\runtime"; Comment: "{#AppName} {#AppVersion}"

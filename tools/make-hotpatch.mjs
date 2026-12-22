@@ -120,9 +120,23 @@ async function main() {
 
   const abs = (name) => (baseUrl ? `${baseUrl}/${name}` : name);
 
-  // v5.51：发布资源精简为「安装包 + manifest.json」；保留 --installer-only 供默认发版使用
+  // v5.78：发布资源精简为「安装包 + manifest.json + 可选 app.asar 快速更新包」；保留 --installer-only 供默认发版使用
   if (installerOnly) {
     if (!installerName) throw new Error(`未找到安装包 dist/installer/Fairy-Music-Setup-${version}-x64.exe`);
+    let asarName = '';
+    let asarSha = '';
+    let asarSize = 0;
+    const asarPath = path.join(setupDir, `Fairy-Music-app-${version}.asar`);
+    if (fs.existsSync(asarPath)) {
+      asarName = path.basename(asarPath);
+      asarSha = await sha256File(asarPath);
+      asarSize = (await fsp.stat(asarPath)).size;
+    }
+    let runtimeHash = '';
+    try {
+      const base = JSON.parse(fs.readFileSync(path.join(ROOT, 'dist', 'Fairy Music-win32-x64', 'resources', 'update-base.json'), 'utf8'));
+      runtimeHash = String(base.runtimeHash || '').toLowerCase();
+    } catch { /* 旧构建没有指纹时仍可走完整安装包 */ }
     const manifest = {
       version,
       notes,
@@ -130,11 +144,22 @@ async function main() {
       installerUrl: abs(installerName),
       installerSha256: installerSha,
       installerSize,
+      ...(asarName && runtimeHash ? {
+        asarUrl: abs(asarName),
+        asarSha256: asarSha,
+        asarSize,
+        runtimeHash,
+      } : {}),
     };
     const manifestPath = path.join(outDir, 'manifest.json');
     await fsp.writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
     console.log(`✔ 安装包：${installerName}  (${(installerSize / 1048576).toFixed(2)} MB, sha256 ${installerSha.slice(0, 12)}…)`);
-    console.log(`✔ 清单  ：${path.relative(ROOT, manifestPath)}（仅安装包更新）`);
+    if (asarName && runtimeHash) {
+      console.log(`✔ 快速包：${asarName}  (${(asarSize / 1048576).toFixed(2)} MB, sha256 ${asarSha.slice(0, 12)}…)`);
+    } else {
+      console.log('ℹ 未找到 app.asar 快速更新包或运行库指纹，本次仅提供完整安装包更新');
+    }
+    console.log(`✔ 清单  ：${path.relative(ROOT, manifestPath)}（安装包 + 快速更新）`);
     if (!hasFlag('quiet')) console.log(JSON.stringify(manifest, null, 2));
     return;
   }

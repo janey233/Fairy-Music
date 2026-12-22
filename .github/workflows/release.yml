@@ -87,7 +87,7 @@ jobs:
           $p = "release/notes/$env:VER.md"
           if (-not (Test-Path $p)) { "Fairy Music v$env:VER" | Set-Content $p -Encoding UTF8 }
 
-      - name: Build update manifest (installer only)
+      - name: Build update manifest (installer + asar fast patch)
         if: steps.gate.outputs.release == 'true'
         shell: pwsh
         env:
@@ -108,4 +108,5 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             dist/installer/Fairy-Music-Setup-${{ steps.ver.outputs.version }}-x64.exe
+            dist/installer/Fairy-Music-app-${{ steps.ver.outputs.version }}.asar
             release/manifest.json

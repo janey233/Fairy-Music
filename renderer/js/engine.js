@@ -103,18 +103,19 @@
         Engine.failed = true;
         return false;
       }
+      let ctx = null;
+      let src = null;
       try {
         // v5.76：固定 48000Hz（WebRTC Opus 原生采样率）。
         // 部分高采样率声卡（如 USB DAC 共享模式 192k/384k）会让 AudioContext 以 384000Hz 建立，
         // 此时 WebAudio 捕获轨道无法被 WebRTC 音频发送管线编码（0 个 RTP 包），导致一起听听众完全无声。
         // 固定 48k 后本机播放由系统音频服务重采样到声卡共享格式，不影响音质与输出设备切换。
-        let ctx;
         try {
           ctx = new AC({ latencyHint: 'interactive', sampleRate: 48000 });
         } catch {
           ctx = new AC({ latencyHint: 'interactive' });
         }
-        const src = ctx.createMediaElementSource(el);
+        src = ctx.createMediaElementSource(el);
         const pre = ctx.createGain();
 
         const filters = BANDS.map((freq, i) => {
@@ -248,18 +249,49 @@
         Engine.applyEq();
         Engine.applyGain();
         if (Engine.sinkId) Engine.applySink();
+        // v5.78：自动恢复被系统/自动播放策略挂起的音频上下文，避免“界面在播但无声”
+        try {
+          ctx.onstatechange = () => {
+            if (Engine.ctx === ctx && ctx.state === 'suspended' && !el.paused) ctx.resume().catch(() => {});
+          };
+          el.addEventListener('play', () => {
+            if (Engine.ctx === ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+          });
+        } catch { /* ignore */ }
         return true;
       } catch (err) {
         console.warn('[engine] init failed', err);
         Engine.failed = true;
+        // v5.78：<audio> 已绑定进 WebAudio 后若后续建图失败，元素本身不会再出声；
+        // 这里把原始解码输出直接接到 ctx.destination，保证共享输出仍然有声音。
+        try {
+          if (ctx && src) {
+            src.connect(ctx.destination);
+            if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+          }
+        } catch { /* ignore */ }
         return false;
       }
     },
 
     resume() {
       if (Engine.ctx && Engine.ctx.state === 'suspended') {
-        Engine.ctx.resume().catch(() => {});
+        return Engine.ctx.resume().catch(() => {});
       }
+      return Promise.resolve();
+    },
+
+    /** 等待音频上下文进入 running（最多 waitMs），用于点击播放后确认真的在输出 */
+    async ensureRunning(waitMs = 600) {
+      if (!Engine.ctx) return false;
+      if (Engine.ctx.state === 'running') return true;
+      try {
+        await Promise.race([
+          Engine.ctx.resume().catch(() => {}),
+          new Promise((resolve) => setTimeout(resolve, waitMs)),
+        ]);
+      } catch { /* ignore */ }
+      return Engine.ctx.state === 'running';
     },
 
     /** 一起听：开启 / 关闭音频流捕获；返回 MediaStream（已开启时） */
@@ -380,10 +412,20 @@
       }
       try {
         await Engine.ctx.setSinkId(Engine.sinkId || '');
-        if (Engine.ctx.state === 'suspended') Engine.ctx.resume().catch(() => {});
+        if (Engine.ctx.state === 'suspended') { try { await Engine.ctx.resume(); } catch { /* ignore */ } }
         return { ok: true };
       } catch (err) {
-        return { ok: false, message: (err && err.message) || '切换输出设备失败' };
+        const msg = (err && err.message) || '切换输出设备失败';
+        // v5.78：指定设备切换失败时回退系统默认输出，避免停留在无效/静默的 sink 上
+        if (Engine.sinkId) {
+          try {
+            Engine.sinkId = '';
+            await Engine.ctx.setSinkId('');
+            if (Engine.ctx.state === 'suspended') { try { await Engine.ctx.resume(); } catch { /* ignore */ } }
+            return { ok: false, fallback: true, message: `${msg}，已回退到系统默认输出` };
+          } catch { /* ignore */ }
+        }
+        return { ok: false, message: msg };
       }
     },
   };
