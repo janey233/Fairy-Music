@@ -104,8 +104,16 @@
         return false;
       }
       try {
-        // v5.71：交互级输出缓冲，降低本机播放与「一起听」音频捕获链路的基础延迟
-        const ctx = new AC({ latencyHint: 'interactive' });
+        // v5.76：固定 48000Hz（WebRTC Opus 原生采样率）。
+        // 部分高采样率声卡（如 USB DAC 共享模式 192k/384k）会让 AudioContext 以 384000Hz 建立，
+        // 此时 WebAudio 捕获轨道无法被 WebRTC 音频发送管线编码（0 个 RTP 包），导致一起听听众完全无声。
+        // 固定 48k 后本机播放由系统音频服务重采样到声卡共享格式，不影响音质与输出设备切换。
+        let ctx;
+        try {
+          ctx = new AC({ latencyHint: 'interactive', sampleRate: 48000 });
+        } catch {
+          ctx = new AC({ latencyHint: 'interactive' });
+        }
         const src = ctx.createMediaElementSource(el);
         const pre = ctx.createGain();
 
@@ -202,11 +210,13 @@
         // 输出
         master.connect(analyser);
         analyser.connect(ctx.destination);
-        // v5.51：一起听音频分流（限幅后、本机音量前），平时禁用轨道避免额外编码开销
+        // v5.76：一起听音频分流改接在音效链之前（原始解码输出）。
+        // 音效只影响本机听感，不会串到听众端；本机音量同样不进入音频流。
+        // 平时禁用轨道避免额外编码开销。
         let streamDest = null;
         try {
           streamDest = ctx.createMediaStreamDestination();
-          limiter.connect(streamDest);
+          src.connect(streamDest);
           const track = streamDest.stream.getAudioTracks()[0];
           if (track) track.enabled = false;
         } catch { streamDest = null; }

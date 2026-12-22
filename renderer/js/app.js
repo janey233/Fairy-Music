@@ -4920,6 +4920,8 @@
   }
 
   async function startExclusive(seq, stream, autoplay) {
+    // v5.76：若上一首的独占停止请求仍在途中，先等它释放设备再启动新的独占会话
+    if (exclusiveStopPending) { try { await exclusiveStopPending; } catch { /* ignore */ } }
     state.exclusiveActive = false;
     state.exInfo = null;
     renderExclusiveUi();
@@ -4988,13 +4990,22 @@
     } catch { /* ignore */ }
   }
 
+  let exclusiveStopPending = null;
   async function stopExclusive() {
     const had = state.exclusiveActive || !!state.exInfo;
     state.exclusiveActive = false;
     state.exInfo = null;
     renderExclusiveUi();
     if (had) {
-      try { await api.audio.exclusiveControl('stop'); } catch { /* ignore */ }
+      // v5.76：跟踪停止请求，避免 stopPlayback() 未 await 时后续 stopExclusive() 立即返回，
+      // 导致一起听听众端在 SonaAudio 尚未释放设备前就开始播放远端流。
+      const p = (async () => {
+        try { await api.audio.exclusiveControl('stop'); } catch { /* ignore */ }
+      })();
+      exclusiveStopPending = p;
+      try { await p; } finally { if (exclusiveStopPending === p) exclusiveStopPending = null; }
+    } else if (exclusiveStopPending) {
+      try { await exclusiveStopPending; } catch { /* ignore */ }
     }
   }
 
@@ -11469,13 +11480,18 @@
     return hit ? hit.deviceId : '';
   }
 
-  async function applySharedSink(showToast) {
+  async function resolveSelectedSinkId() {
     const dev = selectedDevice();
     let sinkId = chromiumSinkIdFor(dev);
     if (dev && !sinkId) {
       await loadChromiumSinks();
       sinkId = chromiumSinkIdFor(dev);
     }
+    return { dev, sinkId };
+  }
+
+  async function applySharedSink(showToast) {
+    const { dev, sinkId } = await resolveSelectedSinkId();
     if (dev && !sinkId) {
       if (showToast) toast(`共享模式下未能定位「${dev.name}」，仍使用系统默认输出`, 'warn', null, 3400);
       await Engine.setSink('');
@@ -11484,6 +11500,27 @@
     const r = await Engine.setSink(sinkId);
     if (r && r.ok === false && showToast) {
       toast(r.unsupported ? '当前内核不支持共享模式切换输出设备，可改用独占输出' : r.message || '切换输出设备失败', 'warn', null, 3400);
+    }
+  }
+
+  /** v5.76：一起听听众端的远端音频 <audio> 输出设备与「设置 → 输出设备」保持一致 */
+  async function applyTogetherGuestSink(showToast) {
+    const a = state.together.audio;
+    if (!a) return false;
+    if (typeof a.setSinkId !== 'function') {
+      if (showToast) toast('当前内核不支持切换一起听输出设备，声音将从系统默认设备输出', 'warn', null, 3000);
+      return false;
+    }
+    try {
+      const { dev, sinkId } = await resolveSelectedSinkId();
+      if (dev && !sinkId) {
+        if (showToast) toast(`未能定位「${dev.name}」，一起听声音将从系统默认设备输出`, 'warn', null, 3200);
+      }
+      await a.setSinkId(sinkId || '');
+      return true;
+    } catch {
+      if (showToast) toast('一起听声音无法切换到所选设备，将从系统默认设备输出', 'warn', null, 3200);
+      return false;
     }
   }
 
@@ -11520,6 +11557,7 @@
 
   function renderSettingsOutput() {
     if (!state.eqBuilt) return;
+    const inRoom = !!state.together.role;
     const sel = selectedDevice();
     const dev = sel || defaultDevice();
     const nameEl = $('#setDeviceName');
@@ -11528,7 +11566,9 @@
     if (descEl) {
       if (!state.devicesLoaded && !state.devicesError) descEl.textContent = '正在读取系统音频输出设备…';
       else if (state.devicesError) descEl.textContent = `${state.devicesError}，当前仅支持共享输出。`;
-      else descEl.textContent = '选择从哪个声卡发声；默认跟随 Windows 当前的播放设备。独占输出时，音频只送往这里选定的设备。';
+      else descEl.textContent = inRoom
+        ? '一起听期间统一使用共享输出以保证听众端有声音；输出设备、音量与音效仍只影响本机。'
+        : '选择从哪个声卡发声；默认跟随 Windows 当前的播放设备。独占输出时，音频只送往这里选定的设备。';
     }
     // v5.50：声道布局分段控件
     const curLayout = CHANNEL_LAYOUTS.includes(state.settings.channelLayout) ? state.settings.channelLayout : 'auto';
@@ -11544,15 +11584,16 @@
     if (chDesc) chDesc.textContent = channelLayoutDesc(curLayout);
     const exBtn = $('#setExclusive');
     if (exBtn) {
-      const on = !!state.settings.exclusive;
+      const on = !!state.settings.exclusive && !inRoom;
       exBtn.classList.toggle('on', on);
       exBtn.setAttribute('aria-checked', String(on));
-      exBtn.disabled = !state.devicesLoaded && !state.settings.exclusive;
+      exBtn.disabled = inRoom || (!state.devicesLoaded && !state.settings.exclusive);
+      exBtn.title = inRoom ? '一起听期间统一使用共享输出，退出房间后可开启独占直通' : '开启 / 关闭独占输出';
     }
     const tag = $('#setExclusiveTag');
     if (tag) {
-      tag.classList.toggle('armed', !!state.settings.exclusive);
-      tag.classList.toggle('live', !!state.exclusiveActive);
+      tag.classList.toggle('armed', !!state.settings.exclusive && !inRoom);
+      tag.classList.toggle('live', !!state.exclusiveActive && !inRoom);
     }
     const status = $('#outStatus');
     const textEl = $('#outStatusText');
@@ -11561,7 +11602,9 @@
       const info = state.exInfo;
       let text = '';
       let meta = dev ? dev.name : '';
-      if (state.settings.exclusive) {
+      if (inRoom) {
+        text = '一起听中 · 共享输出（统一）';
+      } else if (state.settings.exclusive) {
         if (state.exclusiveActive && info && info.sampleRate) {
           text = `独占直通中 · ${fmtRate(info.sampleRate)} / ${info.bits}bit · ${channelLayoutName(info.channels)}${info.upmix ? ' · 上混' : ''}`;
           meta = info.device || meta;
@@ -11573,14 +11616,16 @@
       } else {
         text = '共享输出 · 经过 Windows 混音器';
       }
-      status.classList.toggle('live', !!state.settings.exclusive && !!state.exclusiveActive);
-      status.classList.toggle('armed', !!state.settings.exclusive);
+      status.classList.toggle('live', !inRoom && !!state.settings.exclusive && !!state.exclusiveActive);
+      status.classList.toggle('armed', !inRoom && !!state.settings.exclusive);
       textEl.textContent = text;
       if (metaEl) metaEl.textContent = meta;
     }
     const note = $('#outNote');
     if (note) {
-      if (state.devicesError) note.textContent = state.devicesError;
+      if (inRoom) {
+        note.textContent = '一起听期间统一使用共享输出，独占直通暂时关闭；音效、音量与输出设备只影响本机，退出房间后自动恢复你的独占设置。';
+      } else if (state.devicesError) note.textContent = state.devicesError;
       else if (!dev) note.textContent = '未发现可用的音频输出设备';
       else {
         const bits = [dev.kind ? deviceKindLabel(dev) : '', fmtDevSpec(dev)].filter(Boolean).join(' · ');
@@ -11750,12 +11795,21 @@
       toast(`输出设备已切换为${label}`, 'ok', null, 2200);
     } else {
       await applySharedSink(true);
+      // v5.76：听众端远端音频走独立 <audio>，需同步切换它的输出设备
+      if (state.together.role === 'guest') await applyTogetherGuestSink(true);
       toast(`输出设备已切换为${label}`, 'ok', null, 2200);
     }
   }
 
   async function toggleExclusive(on) {
     on = !!on;
+    // v5.76：一起听期间统一使用共享输出（独占会绕过 WebAudio 音频捕获，导致听众无声）
+    if (on && state.together.role) {
+      toast('一起听期间统一使用共享输出，退出房间后才能开启独占直通', 'info', null, 3200);
+      renderSettingsOutput();
+      updateExclusiveBadge();
+      return;
+    }
     if (on) {
       if (!state.devicesLoaded) await refreshDevices();
       if (!state.devicesLoaded) {
@@ -14715,6 +14769,7 @@
       hostId: '', selfId: '', selfName: '', lastQSig: '', lastQSigAt: 0,
       transport: '', prefTransport: '', attempt: 0, attemptTimeout: 0,
       peerDown: false, peerRetryTimer: 0,
+      prevExclusive: false,
       mqttBus: null, mqttPc: null, mqttGuestSig: '',
       mqttHostBus: null, mqttHostPcs: new Map(), mqttHostReady: false,
     };
@@ -14832,9 +14887,13 @@
   function togetherGuestCanControl(showToast = true) {
     return tgGuestCanControl(showToast);
   }
-  function tgSilentStream() {
+  // v5.76：一起听信令/音频用的静音轨也固定 48kHz，避免高采样率声卡上 AudioContext 默认 384kHz 导致轨道无法发送
+  function tgNew48kAudioContext() {
     const AC = window.AudioContext || window.webkitAudioContext;
-    const ctx = new AC();
+    try { return new AC({ latencyHint: 'interactive', sampleRate: 48000 }); } catch { return new AC(); }
+  }
+  function tgSilentStream() {
+    const ctx = tgNew48kAudioContext();
     try { if (ctx.state === 'suspended') ctx.resume().catch(() => {}); } catch { /* ignore */ }
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -14851,9 +14910,8 @@
   function tgEnsureGuestOutStream() {
     const T = state.together;
     if (T.silentStream && T.silentStream.getTracks().some((t) => t.readyState === 'live')) return T.silentStream;
-    const AC = window.AudioContext || window.webkitAudioContext;
     try {
-      const ctx = new AC();
+      const ctx = tgNew48kAudioContext();
       try { if (ctx.state === 'suspended') ctx.resume().catch(() => {}); } catch { /* ignore */ }
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -15393,12 +15451,26 @@
     clearInterval(T.tick);
     clearInterval(T.pingTimer);
     clearInterval(T.watchdog);
-    tgHostMqttStop(T);
-    try { if (T.mqttBus) T.mqttBus.close(); } catch { /* ignore */ }
-    try { if (T.mqttPc) { T.mqttPc.onicecandidate = null; T.mqttPc.ontrack = null; T.mqttPc.onconnectionstatechange = null; T.mqttPc.close(); } } catch { /* ignore */ }
+    // v5.76：听众主动退出时先通知房主，避免房主侧残留听众与音频连接
+    if (T.role === 'guest') {
+      try { if (T.conn && T.conn.open) T.conn.send({ t: 'bye' }); } catch { /* ignore */ }
+      try {
+        if (T.mqttBus && T.mqttGuestSig && T.room) {
+          T.mqttBus.publish({ v: 1, room: T.room, from: 'g:' + T.mqttGuestSig, to: 'h', kind: 'bye' });
+        }
+      } catch { /* ignore */ }
+    }
+    // v5.76：房主关闭房间时，先向所有听众（含 MQTT 备用线路）发送 bye，再关闭连接
     try {
       for (const g of T.guests.values()) {
         try { if (g.conn && g.conn.open) g.conn.send({ t: 'bye' }); } catch { /* ignore */ }
+      }
+    } catch { /* ignore */ }
+    try { if (T.mqttBus) T.mqttBus.close(); } catch { /* ignore */ }
+    try { if (T.mqttPc) { T.mqttPc.onicecandidate = null; T.mqttPc.ontrack = null; T.mqttPc.onconnectionstatechange = null; T.mqttPc.close(); } } catch { /* ignore */ }
+    tgHostMqttStop(T);
+    try {
+      for (const g of T.guests.values()) {
         try { if (g.conn) g.conn.close(); } catch { /* ignore */ }
         try { if (g.call) g.call.close(); } catch { /* ignore */ }
       }
@@ -15415,9 +15487,26 @@
     state.together = tgFreshState({ audio: T.audio || null, gen: (Number(T.gen) || 0) + 1, linkGen: (Number(T.linkGen) || 0) + 1, status: st.status, statusType: st.statusType });
     try { Engine.captureStream(false); } catch { /* ignore */ }
     updateTogetherChrome();
+    try { renderSettingsOutput(); updateExclusiveBadge(); } catch { /* ignore */ }
+  }
+  /** v5.76：退出一起听后恢复进入房间前的独占输出偏好（不阻塞界面，先更新状态再落盘） */
+  async function restoreTogetherExclusiveSetting(opts) {
+    if (state.together.role) return;
+    state.settings = { ...state.settings, exclusive: true };
+    renderSettingsOutput();
+    updateExclusiveBadge();
+    await persistSettings({ exclusive: true }).catch(() => {});
+    try { renderSettings(); } catch { /* ignore */ }
+    if (opts && opts.reload && state.current && state.currentStream) {
+      loadCurrent(!!opts.playing, { resumeAt: Number(opts.pos) || 0 }).catch(() => {});
+    }
   }
   async function togetherLeave(keepModal) {
     const wasGuest = state.together.role === 'guest';
+    const wasHost = state.together.role === 'host';
+    const prevExclusive = !!state.together.prevExclusive;
+    const wasPlaying = state.isPlaying;
+    const pos = currentPos();
     tgResetState(false);
     if (!keepModal) {
       closeTogetherModal();
@@ -15428,8 +15517,14 @@
     }
     if (wasGuest) {
       stopPlayback();
+      await stopExclusive();
+      if (prevExclusive) await restoreTogetherExclusiveSetting();
       toast('已退出一起听', 'info', null, 1800);
     } else {
+      if (prevExclusive) {
+        // 房主退出房间后若之前开启独占直通，从当前进度切回独占播放
+        await restoreTogetherExclusiveSetting({ reload: wasHost && !!state.current, playing: wasPlaying, pos });
+      }
       toast('已关闭一起听房间', 'info', null, 1800);
     }
   }
@@ -15489,6 +15584,11 @@
     const g = T.guests.get(peerId);
     if (!g) return;
     T.guests.delete(peerId);
+    // v5.76：MQTT 备用线路的听众离开时，同时回收房主侧对应的 PeerConnection，避免会话与音频轨残留
+    if (peerId.indexOf('mqtt-') === 0) {
+      const sig = peerId.slice(5);
+      if (T.mqttHostPcs && T.mqttHostPcs.has(sig)) tgHostMqttDrop(T, sig);
+    }
     const call = T.calls.get(peerId) || g.call || null;
     T.calls.delete(peerId);
     try { if (g.conn) g.conn.close(); } catch { /* ignore */ }
@@ -15572,6 +15672,9 @@
         renderTogetherModal();
       } else if (msg.t === 'ping') {
         try { g.conn.send({ t: 'pong', cid: msg.cid, now: Date.now() }); } catch { /* ignore */ }
+      } else if (msg.t === 'bye') {
+        // v5.76：听众主动退出，立即移除并停止继续向其发送音频
+        tgRemoveGuest(peerId, { silent: false });
       } else if (msg.t === 'cmd') {
         tgHostCommand(msg, g);
       }
@@ -15600,24 +15703,40 @@
       await ensureIceServers().catch(() => {});
       if (!T.busy) return;
       // 独占直通下无法捕获 WebAudio 引擎输出：自动切回共享输出（保留当前歌曲与进度）
-      if (state.exclusiveActive || state.settings.exclusive) {
+      // v5.76：记住进入房间前的独占设置，退出房间后恢复
+      const prevExclusive = !!(state.settings.exclusive || state.exclusiveActive || state.exInfo);
+      T.prevExclusive = prevExclusive;
+      if (prevExclusive) {
         const wasPlaying = state.isPlaying;
         const at = currentPos();
-        const had = !!state.current;
+        const had = !!state.current && !!state.currentStream;
         if (state.settings.exclusive) {
           state.settings = { ...state.settings, exclusive: false };
-          persistSettings({ exclusive: false }).catch(() => {});
+          await persistSettings({ exclusive: false }).catch(() => {});
         }
-        if (state.exclusiveActive) await stopExclusive();
+        if (state.exclusiveActive || state.exInfo) await stopExclusive();
         if (had && state.current) {
-          loadCurrent(wasPlaying, { resumeAt: at });
+          await loadCurrent(wasPlaying, { resumeAt: at });
         }
+        renderSettingsOutput();
         if (state.current) toast('一起听需要共享音频流，已暂时关闭独占直通', 'info', null, 3400);
       }
       ensureEngine();
       Engine.resume();
+      // v5.76：等待音频上下文进入 running，但最多等 0.8 秒，避免声卡被独占占用时房间创建卡死
+      if (Engine.ctx && Engine.ctx.state !== 'running') {
+        try {
+          await Promise.race([
+            Engine.ctx.resume().catch(() => {}),
+            new Promise((resolve) => setTimeout(resolve, 800)),
+          ]);
+        } catch { /* ignore */ }
+      }
       const stream = Engine.captureStream(true);
       if (!stream) throw new Error('音频捕获不可用，请检查音频输出设置');
+      if (Engine.ctx && Engine.ctx.state !== 'running') {
+        toast('音频引擎未能启动：声卡可能被其他程序独占占用，听众可能听不到声音', 'warn', null, 4200);
+      }
       const code = tgRandomCode(6);
       T.role = 'host';
       T.room = code;
@@ -15645,10 +15764,16 @@
       tgHostStartPeer(T, code, 0);
       updateTogetherChrome();
       renderTogetherModal();
+      renderSettingsOutput();
     } catch (err) {
       T.busy = false;
       T.status = (err && err.message) || '创建房间失败';
       T.statusType = 'err';
+      // 房间未建立成功：恢复进入房间前的独占设置
+      if (!T.role && T.prevExclusive) {
+        T.prevExclusive = false;
+        restoreTogetherExclusiveSetting();
+      }
       renderTogetherModal();
       toast(T.status, 'err', null, 3200);
     }
@@ -15707,6 +15832,7 @@
     if (!song) {
       statsEndSession();
       if (state.current) stopPlayback();
+      tgPauseGuestAudio();
       state.isPlaying = false;
       state.loading = false;
       state.duration = 0;
@@ -15804,11 +15930,13 @@
   function togetherGuestEnd(reason) {
     const T = state.together;
     if (T.role !== 'guest') return;
+    const prevExclusive = !!T.prevExclusive;
     tgResetState(false);
     state.together.status = reason || '';
     state.together.statusType = reason ? 'err' : '';
     updateTogetherChrome();
     stopPlayback();
+    if (prevExclusive) restoreTogetherExclusiveSetting();
     if (reason) toast(reason, 'warn', null, 3600);
     const layer = $('#togetherLayer');
     if (layer && layer.classList.contains('open')) renderTogetherModal();
@@ -16231,21 +16359,28 @@
     try {
       await ensureIceServers(true).catch(() => {});
       if (!T.busy) return;
-      // 停止本机播放，避免两路声音叠加
-      stopPlayback();
-      await stopExclusive();
+      // 停止本机播放，避免两路声音叠加；一起听统一使用共享输出
+      // v5.76：记住进入房间前的独占设置，退出房间后恢复
+      const prevExclusive = !!(state.settings.exclusive || state.exclusiveActive || state.exInfo);
+      T.prevExclusive = prevExclusive;
       if (state.settings.exclusive) {
         state.settings = { ...state.settings, exclusive: false };
-        persistSettings({ exclusive: false }).catch(() => {});
+        await persistSettings({ exclusive: false }).catch(() => {});
+        renderSettingsOutput();
       }
+      stopPlayback();
+      await stopExclusive();
       if (!T.audio) {
         const el = new Audio();
         el.autoplay = true;
         el.playsInline = true;
         el.preload = 'auto';
+        el.setAttribute('playsinline', '');
         T.audio = el;
       }
       T.audio.volume = effectiveVolume();
+      try { T.audio.pause(); T.audio.srcObject = null; } catch { /* ignore */ }
+      await applyTogetherGuestSink(false);
       const seq = (Number(T.gen) || 0) + 1;
       const me = publicProfile();
       T.gen = seq;
@@ -16282,11 +16417,16 @@
       tgStartGuestTick();
       tgStartGuestWatchdog(seq);
       tgGuestStartAttempt(seq, false);
+      renderSettingsOutput();
     } catch (err) {
       T.busy = false;
       const cur = state.together;
       if (cur.role === 'guest') togetherGuestEnd((err && err.message) || '加入房间失败');
       else {
+        if (cur.prevExclusive) {
+          cur.prevExclusive = false;
+          restoreTogetherExclusiveSetting();
+        }
         cur.status = (err && err.message) || '加入房间失败';
         cur.statusType = 'err';
         renderTogetherModal();
