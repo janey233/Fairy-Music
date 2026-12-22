@@ -101,6 +101,7 @@ public class PlaybackService extends Service {
         String mediaMid = "";
         String hash = "";
         String hqHash = "";
+        int br = 320000;
         long duration = 0;
     }
 
@@ -338,6 +339,10 @@ public class PlaybackService extends Service {
                 t.mediaMid = o.optString("mediaMid", "");
                 t.hash = o.optString("hash", "");
                 t.hqHash = o.optString("hqHash", "");
+                int br = o.optInt("br", 320000);
+                if (br < 160000) t.br = 128000;
+                else if (br < 256000) t.br = 192000;
+                else t.br = 320000;
                 t.duration = o.optLong("duration", 0);
                 queue.add(t);
             }
@@ -540,7 +545,7 @@ public class PlaybackService extends Service {
         Map<String, String> h = new HashMap<>();
         h.put("User-Agent", UA);
         h.put("Referer", "https://music.163.com/");
-        String body = httpText("https://music.163.com/api/song/enhance/player/url?id=" + id + "&ids=%5B" + id + "%5D&br=320000", "GET", null, h, 8000);
+        String body = httpText("https://music.163.com/api/song/enhance/player/url?id=" + id + "&ids=%5B" + id + "%5D&br=" + t.br, "GET", null, h, 8000);
         JSONObject j = new JSONObject(body);
         JSONArray arr = j.optJSONArray("data");
         if (arr != null && arr.length() > 0) {
@@ -556,7 +561,9 @@ public class PlaybackService extends Service {
         if (mid.startsWith("qq:")) mid = mid.substring(3);
         if (mid.isEmpty()) return "";
         String mediaMid = (t.mediaMid != null && !t.mediaMid.isEmpty()) ? t.mediaMid : mid;
-        String[][] tiers = {{"M800", "mp3"}, {"C400", "m4a"}, {"M500", "mp3"}};
+        String[][] tiers = t.br >= 320000
+                ? new String[][]{{"M800", "mp3"}, {"C400", "m4a"}, {"M500", "mp3"}}
+                : (t.br >= 192000 ? new String[][]{{"C400", "m4a"}, {"M500", "mp3"}} : new String[][]{{"M500", "mp3"}});
         JSONArray songmid = new JSONArray();
         JSONArray songtype = new JSONArray();
         JSONArray filename = new JSONArray();
@@ -610,7 +617,7 @@ public class PlaybackService extends Service {
 
     private String resolveKugouUrl(Track t) throws Exception {
         List<String> hashes = new ArrayList<>();
-        if (t.hqHash != null && !t.hqHash.isEmpty()) hashes.add(t.hqHash);
+        if (t.br >= 320000 && t.hqHash != null && !t.hqHash.isEmpty()) hashes.add(t.hqHash);
         if (t.hash != null && !t.hash.isEmpty()) hashes.add(t.hash);
         if (t.id != null && !t.id.isEmpty() && !hashes.contains(t.id)) hashes.add(t.id);
         Map<String, String> h = new HashMap<>();

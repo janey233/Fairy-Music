@@ -2,7 +2,7 @@
 
 以桌面端 Fairy Music v5.77 为模板的手机 / 平板端：Android WebView 承载界面，原生 Java 宿主负责网络请求、本地音乐扫描、MediaPlayer 播放、歌曲下载、MediaSession 与后台通知，不依赖 Gradle、AndroidX、Kotlin 或 ExoPlayer。
 
-安装包：`dist/android/FairyMusic-Android-v2.1.0.apk`（841,895 字节，约 0.80 MB，minSdk 26 / Android 8.0+，targetSdk 35，versionCode 12）。
+安装包：`dist/android/FairyMusic-Android-v2.2.0.apk`（845,991 字节，约 0.81 MB，minSdk 26 / Android 8.0+，targetSdk 35，versionCode 13）。
 
 ## 功能
 
@@ -25,9 +25,14 @@
   - 自定义主题色：在 6 套预设旁新增取色器与最近使用的色卡，选色实时预览、保存后持久化，最近色卡支持点击应用并置顶。
 - **v2.1 资料、更新与管理**：
   - 个人资料卡：点击「我的」头像进入资料弹层，可从默认图标与 12 个 emoji 中更换头像、修改昵称；资料仅保存在本机，非法头像值加载时自动回退为默认图标。
-  - 关于与更新：「我的 → 关于与更新」改为独立弹层，打开时读取 GitHub 最新 Release 并与当前版本比较；优先解析 APK 文件名中的安卓版本（如 `FairyMusic-Android-v2.2.0.apk`），避免被桌面端 `v5.x` Release 标签误判；有新版本时可打开发布页或直接调起 APK 下载链接，失败时提供重试。
+  - 关于与更新：「我的 → 关于与更新」改为独立弹层，打开时读取 GitHub 最新 Release 并与当前版本比较；优先解析 APK 文件名中的安卓版本（如 `FairyMusic-Android-v2.3.0.apk`），避免被桌面端 `v5.x` Release 标签误判；有新版本时可打开发布页或直接调起 APK 下载链接，失败时提供重试。
   - 下载管理新增「清空已完成」：仅在「已完成」分类且有记录时显示，二次确认后调用原生 `clearDone` 删除已完成记录与本地文件；修复原生下载 Referer 按歌曲平台（网易云 / QQ / 酷狗）设置，以及取消与落盘并发时残留「已完成」记录的问题。
   - 搜索历史支持单条删除（每个历史词右侧 ×）与一键清空。
+- **v2.2 分平台音质与本地歌曲匹配**：
+  - 分平台音质设置：设置「音质与下载」内按网易云 / QQ 音乐 / 酷狗音乐三个平台，分别设置「在线播放音质」与「下载音质」（标准 128k / 较高 192k / 极高 320k），右上角实时显示当前平台的在线与下载档位；旧版本单一 `quality` 设置升级时自动迁移为三平台初始音质。
+  - 解析链路按平台与用途取音质：网易云 enhance 接口按 `br` 请求；QQ 音乐 320k 走 `M800 → C400 → M500`、192k 走 `C400 → M500`、128k 走 `M500`；酷狗仅 320k 才使用高品哈希；下载使用独立的下载音质并写入下载记录，原生播放队列为每首歌带上 `br`，切歌与自动下一首也按对应音质解析。
+  - 本地歌曲自动匹配歌词与封面：播放或恢复本地歌曲时，用「歌名 + 歌手」在网易云检索候选（标题括号后缀不参与比较），未命中自动回退 QQ 音乐；按歌名相似度、歌手与时长综合评分并设置阈值，过滤无关结果避免串歌；匹配成功后自动加载 LRC 歌词并补齐缺失的在线封面，结果持久化到本机（最多 300 条，重载后直接复用）。
+  - 本地歌曲「更多」菜单新增「重新匹配歌词与封面」，可手动重新检索并重新加载歌词；本地歌曲不再显示无意义的「下载当前歌曲」项；无匹配或加载失败时给出明确提示并保留重试入口。
 - **首页**：基于网易云公开曲库的每日推荐（热歌榜 3778678，30 首）、心动电波随机播放、精选榜单（新歌榜、飙升榜）、最近播放；榜单带本地缓存与离线兜底。
 - **多平台搜索（v1.5，v2.0 扩展）**：搜索页可切换「网易云 / QQ 音乐 / 酷狗音乐」三个公开曲库，结果带平台标签，并可按歌曲 / 歌手 / 专辑 / 歌单分类查看。
   - 网易云：歌曲、歌手、专辑、歌单四类搜索（综合 / 最新 / 曲目多排序）、专辑详情、歌手详情、歌单详情与歌曲评论。
@@ -72,14 +77,14 @@ android/
 │  ├─ res/                      # 主题、颜色、字符串、通知与启动图标
 │  └─ assets/www/               # index.html / styles.css / app.js / peerjs.min.js / tg-signal.js / app-icon.png
 ├─ keystore/fairy-music.keystore
-└─ build-apk.ps1                # 手动构建链（aapt2 / javac / d8 / zipalign / apksigner），默认 2.1.0 / 12
+└─ build-apk.ps1                # 手动构建链（aapt2 / javac / d8 / zipalign / apksigner），默认 2.2.0 / 13
 ```
 
 ## 架构
 
 - WebView 通过 `shouldInterceptRequest` 将 `https://fairy.local/...` 映射到 `assets/www/...`，为页面提供稳定安全上下文与 localStorage。
 - 前端通过 `window.FairyNative` 调用原生桥：
-  - 同步：`sync('playerState' | 'volume' | 'hasAudioPermission' | 'device' | 'downloads' | 'networkInfo')`（`networkInfo` 返回 `connected/wifi/cellular/ethernet/vpn/metered/type`；`device` 返回 `version: 2.1.0`、`widthDp`、`heightDp`、`tablet` 等字段）
+  - 同步：`sync('playerState' | 'volume' | 'hasAudioPermission' | 'device' | 'downloads' | 'networkInfo')`（`networkInfo` 返回 `connected/wifi/cellular/ethernet/vpn/metered/type`；`device` 返回 `version: 2.2.0`、`widthDp`、`heightDp`、`tablet` 等字段）
   - 异步：`call(method, args)`，支持 `http`、`turnCreds`、`scanLocal`、`localCover`、`requestAudioPermission`、`requestNotifications`、`player`（含 `sleep` 定时指令）、`audioFx`、`volumeSet`、`download`（start / cancel / remove / clearDone）、`setUi`、`toast`、`vibrate`、`openUrl`
 - 音效使用系统 `Equalizer` / `BassBoost` / `Virtualizer` / `LoudnessEnhancer`，参数保存在 `fairy_fx` SharedPreferences；初始化在后台线程完成，音频焦点恢复后重新绑定。
 - 网络请求统一走原生 `HttpURLConnection`（4 线程池），避免 WebView CORS / Referer 差异；封面等图片由 WebView 直接加载。
@@ -100,10 +105,10 @@ android/
 ```powershell
 $env:JAVA_HOME = "C:\Users\y\.tools\jdk17\extract\jdk-17.0.21.1+2"
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-pwsh -File .\android\build-apk.ps1 -VersionName 2.1.0 -VersionCode 12 -JdkBin "$env:JAVA_HOME\bin"
+pwsh -File .\android\build-apk.ps1 -VersionName 2.2.0 -VersionCode 13 -JdkBin "$env:JAVA_HOME\bin"
 ```
 
-不传版本参数时脚本默认构建 `2.1.0 / VersionCode 12`。`d8` 依赖 `JAVA_HOME` 来定位 JDK 工具，构建前请同时设置环境变量。
+不传版本参数时脚本默认构建 `2.2.0 / VersionCode 13`。`d8` 依赖 `JAVA_HOME` 来定位 JDK 工具，构建前请同时设置环境变量。
 
 可选参数：`-SdkDir`、`-BuildToolsDir`、`-AndroidJar`、`-JdkBin`、`-KeyStore`、`-KeyAlias`、`-KeyStorePass`。
 
@@ -115,7 +120,7 @@ pwsh -File .\android\build-apk.ps1 -VersionName 2.1.0 -VersionCode 12 -JdkBin "$
 
 ## 安装与权限
 
-- 将 `dist/android/FairyMusic-Android-v2.1.0.apk` 传到手机或平板覆盖安装（与 v1.4.0–v2.0.0 使用同一签名，可直接升级），或在模拟器中执行 `adb install -r <apk>`。首次安装需要允许「安装未知来源应用」。
+- 将 `dist/android/FairyMusic-Android-v2.2.0.apk` 传到手机或平板覆盖安装（与 v1.4.0–v2.1.0 使用同一签名，可直接升级），或在模拟器中执行 `adb install -r <apk>`。首次安装需要允许「安装未知来源应用」。
 - 本地音乐：首次点击「本地音乐」时申请 `READ_MEDIA_AUDIO`（Android 13+）或 `READ_EXTERNAL_STORAGE`（Android 8–12）。
 - 通知：Android 13+ 首次播放时申请 `POST_NOTIFICATIONS`，用于显示后台播放控制通知。
 - 网络：`INTERNET`、`ACCESS_NETWORK_STATE`（用于仅 Wi‑Fi 下载与移动网络提示）；前台服务：`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`。
@@ -130,9 +135,10 @@ pwsh -File .\android\build-apk.ps1 -VersionName 2.1.0 -VersionCode 12 -JdkBin "$
 - **v1.7 唱片与排版专项**：`v17_test.js` 10/10 通过，覆盖悬浮胶囊底栏与迷你播放胶囊、桌面端 v5.62 黑胶声槽 / 片芯压环 / 44% 片芯尺寸 / 5.6s 旋转、五组金属渐变唱臂与 -18°↔+10° 落针回位 / 循迹微摆 / 支架与投影淡入淡出、大封面左对齐信息 / 玻璃胶囊操作栏 / 流体背景、暂停定格与圆角封面切换、扁平主题圆角适配、减弱动效保护与无 JS 错误。
 - **v1.8 无封面与平板专项**：`v18_test.js` 14/14 通过（offscreen 渲染，避免被前台全屏应用遮挡），覆盖版本号与桌面端同款占位图（路径 / 圆 / 渐变逐项比对）、1180×820 平板首页侧栏与 6 列推荐、侧栏导航与深浅色切换、居中设置弹层、本地列表居中弹层与列表行 fallback 标记、播放条曲目 / 占位封面、播放控制 / 模式 / 收藏同步 / 音量 / 进度拖动、双栏播放页几何与标题位置、播放页与播放条收藏双向同步、800×1280 竖屏平板、运行中旋转至 1280×800、切回 390×844 手机布局恢复（侧栏 / 播放条隐藏、手机底栏与迷你胶囊恢复）、原生 Manifest 方向与 `device` 1.8.0 字段、无 JS 错误。
 - **v1.9 播放记忆与平板专项**：`v19_test.js` 13/13 通过（offscreen 渲染），覆盖版本 1.9.0 与侧栏「正在播放」入口、无曲目点击提示、播放并拖动进度后后台快照写入、点击「正在播放」打开播放页、重载后暂停恢复队列 / 位置 / 模式且显示继续收听卡片、点击卡片从保存位置续播、宽平板设置双栏几何、停止清空后不再恢复、手机 390×844 恢复第二首与卡片尺寸适配、手机续播、手机设置单栏与切回平板双栏、原生 Manifest 方向与 `device` 1.9.0 字段、无 JS 错误。
-- **v2.0 桌面功能移植专项**：`v20_test.js` 27/27 通过（自带 mock 网络与确定性媒体 mock），覆盖版本 2.1.0、搜索四分类与平台能力限制（QQ 仅歌曲 / 歌手，网易云与酷狗支持歌单）、歌手圆形卡片网格与详情热门 / 最新排序、公开歌单详情与创建者显示（修复 `[object Object]`）、网易云 / QQ / 酷狗评论解析与热门 / 全部切换、加载更多与缓存、自定义主题色实时预览 / 持久化 / 最近色卡去重、全屏封面与动态 MV 封面（匹配、排除错误视频、播放地址、无匹配呼吸降级）、重载持久化、平板 4 列歌手网格与双栏设置。
-- **v2.1 资料 / 更新 / 管理专项**：`v21_test.js` 23/23 通过，覆盖版本 2.1.0 与新入口、资料头像与昵称修改及持久化、非法头像回退、搜索历史单条删除与清空、下载管理清空已完成（按钮显隐、取消保留、确认删除、空态）、关于与更新（APK 版本解析优先于桌面标签、下载 APK / 打开发布页、最新版本判断、错误重试、安卓标签兜底）、手机与平板弹层截图及无 JS 错误。
-- **回归基线**：v2.1 改动后重跑 `main.js`、`v15_test.js`、`v16_test.js`、`v17_test.js`、`v18_test.js`、`v19_test.js`、`v20_test.js` 全部通过。
+- **v2.0 桌面功能移植专项**：`v20_test.js` 27/27 通过（自带 mock 网络与确定性媒体 mock），覆盖版本 2.2.0、搜索四分类与平台能力限制（QQ 仅歌曲 / 歌手，网易云与酷狗支持歌单）、歌手圆形卡片网格与详情热门 / 最新排序、公开歌单详情与创建者显示（修复 `[object Object]`）、网易云 / QQ / 酷狗评论解析与热门 / 全部切换、加载更多与缓存、自定义主题色实时预览 / 持久化 / 最近色卡去重、全屏封面与动态 MV 封面（匹配、排除错误视频、播放地址、无匹配呼吸降级）、重载持久化、平板 4 列歌手网格与双栏设置。
+- **v2.1 资料 / 更新 / 管理专项**：`v21_test.js` 23/23 通过，覆盖版本 2.2.0 与新入口、资料头像与昵称修改及持久化、非法头像回退、搜索历史单条删除与清空、下载管理清空已完成（按钮显隐、取消保留、确认删除、空态）、关于与更新（APK 版本解析优先于桌面标签、下载 APK / 打开发布页、最新版本判断、错误重试、安卓标签兜底）、手机与平板弹层截图及无 JS 错误。
+- **v2.2 音质 / 本地匹配专项**：`v22_test.js` 16/16 通过，覆盖版本 2.2.0 与三平台在线 / 下载音质控件、分平台独立切换与持久化、旧版单一音质设置自动迁移、网易云 `br` 与 QQ 分档文件名、下载音质写入记录、原生播放队列逐曲 `br`、本地匹配评分（正确 / 同歌名不同歌手 / 无关）、本地歌曲自动匹配网易云歌词与缺失封面、QQ 音乐搜索与歌词回退、无匹配降级、本地「更多」重新匹配与隐藏下载项、匹配缓存重载持久化、原生 / 前端静态接线，以及手机与平板截图、无 JS 错误。
+- **回归基线**：v2.2 改动后重跑 `main.js`、`v15_test.js`、`v16_test.js`、`v17_test.js`、`v18_test.js`、`v19_test.js`、`v20_test.js`、`v21_test.js` 全部通过。
 - **下载管理**：`download_test.js` 13/13 通过。
 - **一起听**：`together_test.js` 20/20 通过（真实 PeerJS 房主端到端；首轮曾出现一次 `together_seek_seconds` 跨进程时序未收到 seek 的偶发失败，单独复测 20/20 通过，一起听逻辑未改动）；`mqtt_test.js` 10/10 通过（强制禁用 PeerJS，验证公共 MQTT 备用信令）。
-- **打包验证**：v2.1.0 APK（841,895 字节，约 0.80 MB）已通过 `aapt2` 信息检查（versionCode 12 / versionName 2.1.0、`screenOrientation=unspecified`、`resizeableActivity=true`）、APK 内 `www/index.html` / `www/app.js` / `www/styles.css` / `tg-signal.js` / `peerjs.min.js` 哈希与源码一致性校验，以及 `apksigner verify`（v2 / v3 签名），SHA-256 `62F0ECCAD55E7D4299BEB2C324065E002FF6DDC935DD311E539A0B295237F5C3`。原生启动页动画、B 站内嵌播放器与动态 MV 封面、系统均衡器、通知栏封面与后台长时间播放建议在真机上继续确认。
+- **打包验证**：v2.2.0 APK（845,991 字节，约 0.81 MB）已通过 `aapt2` 信息检查（versionCode 13 / versionName 2.2.0、`screenOrientation=unspecified`、`resizeableActivity=true`）、APK 内 `www/index.html` / `www/app.js` / `www/styles.css` / `tg-signal.js` / `peerjs.min.js` 哈希与源码一致性校验，以及 `apksigner verify`（v2 / v3 签名），SHA-256 `B87D138D14E87B9146784EF43B967F626EF8303B16CADC0E1F8FB2AAF175ED5E`。原生启动页动画、B 站内嵌播放器与动态 MV 封面、系统均衡器、通知栏封面与后台长时间播放建议在真机上继续确认。

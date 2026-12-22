@@ -1,6 +1,6 @@
 'use strict';
 /* ==========================================================================
-   Fairy Music Android 2.1.0
+   Fairy Music Android 2.2.0
    以桌面端 v5.77.0 为模板的移动端单页应用（手机 + 平板自适应）
    原生桥：window.FairyNative（HTTP / 本地音乐 / 播放服务 / 系统栏）
    ========================================================================== */
@@ -105,7 +105,7 @@
   const TABLET_MQ = window.matchMedia ? window.matchMedia('(min-width: 760px)') : null;
   const isTabletLayout = () => !!(TABLET_MQ && TABLET_MQ.matches);
 
-  const APP_VERSION = '2.1.0';
+  const APP_VERSION = '2.2.0';
   const DESKTOP_VERSION = '5.77.0';
   const GITHUB_REPO = 'janey233/Fairy-Music';
   const RELEASE_API = 'https://api.github.com/repos/' + GITHUB_REPO + '/releases/latest';
@@ -195,12 +195,17 @@
     return ACCENTS.find((a) => a.id === (s && s.accent)) || ACCENTS[0];
   }
   const QUALITY = {
-    standard: { br: 128000, label: '标准 128k' },
-    higher: { br: 192000, label: '较高 192k' },
-    exhigh: { br: 320000, label: '极高 320k' }
+    standard: { br: 128000, label: '标准 128k', short: '128k' },
+    higher: { br: 192000, label: '较高 192k', short: '192k' },
+    exhigh: { br: 320000, label: '极高 320k', short: '320k' }
   };
+  const QUALITY_PLATFORMS = [
+    { id: 'netease', name: '网易云' },
+    { id: 'qq', name: 'QQ音乐' },
+    { id: 'kugou', name: '酷狗音乐' }
+  ];
   const COVER_SHAPES = ['vinyl', 'rounded', 'circle', 'full', 'mv'];
-  const DEFAULT_SETTINGS = { theme: 'glass', mode: 'dark', accent: 'coral', accentCustom: '#ff4d6d', accentRecent: ['#ff4d6d', '#4f9dff', '#22c997', '#9b7bff'], coverShape: 'vinyl', quality: 'exhigh', lyricSize: 1, showTrans: true, nickname: 'Fairy', avatar: '', searchSource: 'netease', wifiOnlyDownload: true, mobileDataTip: true, glowCover: true, lyricBreath: true, showSpectrum: true };
+  const DEFAULT_SETTINGS = { theme: 'glass', mode: 'dark', accent: 'coral', accentCustom: '#ff4d6d', accentRecent: ['#ff4d6d', '#4f9dff', '#22c997', '#9b7bff'], coverShape: 'vinyl', quality: 'exhigh', onlineQuality: { netease: 'exhigh', qq: 'exhigh', kugou: 'exhigh' }, downloadQuality: { netease: 'exhigh', qq: 'exhigh', kugou: 'exhigh' }, lyricSize: 1, showTrans: true, nickname: 'Fairy', avatar: '', searchSource: 'netease', wifiOnlyDownload: true, mobileDataTip: true, glowCover: true, lyricBreath: true, showSpectrum: true };
   const SOURCE_NAMES = { netease: '网易云', qq: 'QQ音乐', kugou: '酷狗音乐', local: '本地音乐', remote: '一起听' };
   const SOURCE_TAGS = { qq: 'QQ', kugou: '酷狗' };
   const SEARCH_SOURCES = [
@@ -309,6 +314,7 @@
   /* 下载管理状态（v1.4） */
   const downloads = { items: [], tab: 'done', pollTimer: 0, starting: new Set(), structSig: '', clearing: false };
   const aboutState = { checking: false, status: 'idle', release: null, error: '', fetchedAt: 0 };
+  let qualityPanelPlatform = 'netease';
 
   const localCoverCache = new Map();
   const coverQueue = [];
@@ -319,7 +325,10 @@
   let localScanning = false;
   let localAutoTried = false;
 
-  const lyricsState = { uid: '', lines: [], active: -1, loading: false, loaded: false, note: '' };
+  const localMatchCache = new Map();
+  const LOCAL_MATCH_KEY = 'fairy_local_match_v1';
+  let localMatchSeq = 0;
+  const lyricsState = { uid: '', lines: [], active: -1, loading: false, loaded: false, note: '', match: null };
   let lyricsToken = 0;
   let lyricsUserScrollUntil = 0;
   let lyricsScrollRaf = 0;
@@ -351,6 +360,25 @@
   }
   function stripTags(s) { return decodeEntities(String(s == null ? '' : s).replace(/<[^>]*>/g, '')); }
   function sourceName(src) { return SOURCE_NAMES[src] || '网易云'; }
+  function normalizeQualityMap(raw, legacy) {
+    const out = {};
+    const fallback = QUALITY[legacy] ? legacy : 'exhigh';
+    QUALITY_PLATFORMS.forEach((p) => {
+      const v = raw && typeof raw === 'object' ? raw[p.id] : '';
+      out[p.id] = QUALITY[v] ? v : fallback;
+    });
+    return out;
+  }
+  function qualityIdFor(source, kind = 'online') {
+    const key = kind === 'download' ? 'downloadQuality' : 'onlineQuality';
+    const map = state.settings[key] || {};
+    const pid = QUALITY_PLATFORMS.some((x) => x.id === source) ? source : 'netease';
+    const v = map[pid];
+    return QUALITY[v] ? v : (QUALITY[state.settings.quality] ? state.settings.quality : 'exhigh');
+  }
+  function qualityFor(source, kind = 'online') {
+    return QUALITY[qualityIdFor(source, kind)] || QUALITY.exhigh;
+  }
   function normalizeTrack(raw) {
     if (!raw) return null;
     const source = ['local', 'remote', 'netease', 'qq', 'kugou'].includes(raw.source) ? raw.source : 'netease';
@@ -422,7 +450,8 @@
     let raw = null;
     try { raw = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (e) { raw = null; }
     const s = raw || {};
-    state.settings = Object.assign({}, DEFAULT_SETTINGS, s.settings || {});
+    const savedSettings = (s.settings && typeof s.settings === 'object') ? s.settings : {};
+    state.settings = Object.assign({}, DEFAULT_SETTINGS, savedSettings);
     if (!ACCENTS.some((a) => a.id === state.settings.accent) && state.settings.accent !== 'custom') state.settings.accent = 'coral';
     state.settings.accentCustom = normalizeHex(state.settings.accentCustom) || '#ff4d6d';
     if (state.settings.accent === 'custom' && !normalizeHex(state.settings.accentCustom)) state.settings.accent = 'coral';
@@ -435,6 +464,11 @@
     if (!['dark', 'light', 'auto'].includes(state.settings.mode)) state.settings.mode = 'dark';
     if (!COVER_SHAPES.includes(state.settings.coverShape)) state.settings.coverShape = 'vinyl';
     if (!QUALITY[state.settings.quality]) state.settings.quality = 'exhigh';
+    // v2.2：老版本只有单一 quality，首次升级时把它作为三个平台的初始音质；新版本各平台独立保存
+    const legacyQuality = QUALITY[savedSettings.quality] ? savedSettings.quality : 'exhigh';
+    state.settings.onlineQuality = normalizeQualityMap(savedSettings.onlineQuality, legacyQuality);
+    state.settings.downloadQuality = normalizeQualityMap(savedSettings.downloadQuality, legacyQuality);
+    state.settings.quality = state.settings.onlineQuality.netease;
     if (!SEARCH_SOURCES.some((x) => x.id === state.settings.searchSource)) state.settings.searchSource = 'netease';
     if (!AVATARS.includes(state.settings.avatar)) state.settings.avatar = '';
     ['wifiOnlyDownload', 'mobileDataTip', 'glowCover', 'lyricBreath', 'showSpectrum'].forEach((k) => {
@@ -1795,10 +1829,10 @@
       '<div class="about-grid">' +
         '<div><span>应用版本</span><b>v' + APP_VERSION + '</b></div>' +
         '<div><span>桌面模板</span><b>v' + DESKTOP_VERSION + '</b></div>' +
-        '<div><span>当前版本号</span><b>2.1.0 (12)</b></div>' +
+        '<div><span>当前版本号</span><b>2.2.0 (13)</b></div>' +
         '<div><span>开源仓库</span><b>janey233/Fairy-Music</b></div>' +
       '</div>' +
-      '<p class="profile-note">' + icon('info', 14) + '<span>本版本新增：我的资料卡、关于与更新、下载管理清空已完成、搜索历史管理，并修复下载 Referer 与取消落盘竞态。</span></p>';
+      '<p class="profile-note">' + icon('info', 14) + '<span>本版本新增：分平台在线 / 下载音质设置、本地歌曲自动匹配歌词与缺失封面、播放页更多重新匹配。</span></p>';
   }
   function openAboutSheet() {
     renderAboutSheet();
@@ -1849,6 +1883,169 @@
     }
   }
 
+  /* ============================ 本地歌曲匹配歌词与封面（v2.2） ============================ */
+  function loadLocalMatchCache() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(LOCAL_MATCH_KEY) || '{}');
+      if (!raw || typeof raw !== 'object') return;
+      Object.keys(raw).forEach((k) => {
+        const m = raw[k];
+        if (m && m.id && typeof m === 'object') localMatchCache.set(k, m);
+      });
+    } catch (e) { /* ignore */ }
+  }
+  function saveLocalMatchCache() {
+    try {
+      const arr = Array.from(localMatchCache.entries()).sort((a, b) => (Number(b[1].at) || 0) - (Number(a[1].at) || 0)).slice(0, 300);
+      const out = {};
+      arr.forEach(([k, v]) => { out[k] = v; });
+      localStorage.setItem(LOCAL_MATCH_KEY, JSON.stringify(out));
+    } catch (e) { /* ignore */ }
+  }
+  function normMatchText(s) {
+    return String(s == null ? '' : s).toLowerCase()
+      .replace(/[\s\u3000]+/g, '')
+      .replace(/[（(【\[].*?[）)】\]]/g, '')
+      .replace(/[\-–—_·.,，。!！?？'"“”‘’、:：;；\\/]/g, '');
+  }
+  function matchSim(a, b) {
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    if (a.includes(b) || b.includes(a)) return 0.85;
+    const grams = (s) => { const set = new Set(); for (let i = 0; i < s.length - 1; i++) set.add(s.slice(i, i + 2)); return set; };
+    const ga = grams(a), gb = grams(b);
+    if (!ga.size || !gb.size) return 0;
+    let hit = 0;
+    ga.forEach((g) => { if (gb.has(g)) hit++; });
+    return (2 * hit) / (ga.size + gb.size);
+  }
+  function splitArtistNames(s) {
+    return String(s || '').toLowerCase().split(/\s*(?:\/|、|&|,|，|;|；|\bfeat\.?\b|\bft\.?\b)\s*/i)
+      .map((x) => x.trim())
+      .filter((x) => x && !/^(未知歌手|unknown|various artists)$/i.test(x));
+  }
+  function scoreLocalMatch(track, cand) {
+    if (!track || !cand || !cand.id) return -1;
+    const lt = normMatchText(track.title), ct = normMatchText(cand.title);
+    if (!lt || !ct || /^(未知歌曲|unknown)$/i.test(lt)) return -1;
+    const sim = matchSim(lt, ct);
+    if (sim < 0.5) return -1;
+    let score = Math.round(sim * 70);
+    const la = splitArtistNames(track.artist), ca = splitArtistNames(cand.artist);
+    if (la.length && ca.length) {
+      let bestArtist = 0;
+      la.forEach((a) => ca.forEach((b) => { const s = matchSim(a, b); if (s > bestArtist) bestArtist = s; }));
+      score += Math.round(bestArtist * 30);
+    }
+    const ld = Number(track.duration) || 0, cd = Number(cand.duration) || 0;
+    if (ld > 0 && cd > 0) {
+      const diff = Math.abs(ld - cd) / 1000;
+      if (diff <= 4) score += 15;
+      else if (diff <= 10) score += 7;
+      else if (diff > 60) score -= 18;
+    }
+    return score;
+  }
+  function localMatchQuery(track) {
+    const title = String(track.title || '').replace(/\s+/g, ' ').trim();
+    const artist = String(track.artist || '').replace(/\s+/g, ' ').trim();
+    const hasArtist = artist && !/^(未知歌手|unknown|various artists)$/i.test(artist);
+    return (hasArtist ? (title + ' ' + artist) : title).trim();
+  }
+  async function searchLocalNetease(q) {
+    const data = await httpJson('https://music.163.com/api/cloudsearch/pc?s=' + encodeURIComponent(q) + '&type=1&limit=8&offset=0', { timeout: 9000 });
+    const raw = (data && data.result && data.result.songs) || [];
+    return (Array.isArray(raw) ? raw : []).map(normalizeTrack).filter(Boolean);
+  }
+  function applyLocalMatchCover(track, match) {
+    if (!track || !match || !match.cover) return;
+    const uid = track.uid;
+    const cachedNative = localCoverCache.get(uid) || '';
+    const inlineLocal = track.cover && String(track.cover).startsWith('data:') ? track.cover : '';
+    if (cachedNative || inlineLocal) return;
+    track.cover = match.cover;
+    const tr = findTrackByUid(uid);
+    if (tr && tr !== track) tr.cover = match.cover;
+    $$('img[data-local-cover="' + cssEsc(uid) + '"]').forEach((img) => setCoverImg(img, match.cover, false));
+    const cur = currentTrack();
+    if (cur && cur.uid === uid) updateNowPlayingTrack(cur);
+  }
+  async function matchLocalTrack(track, opts = {}) {
+    if (!track || track.source !== 'local') return null;
+    const uid = track.uid;
+    if (!opts.force && localMatchCache.has(uid)) {
+      const cached = localMatchCache.get(uid);
+      applyLocalMatchCover(track, cached);
+      return cached;
+    }
+    const q = localMatchQuery(track);
+    if (!q || /^(未知歌曲|unknown)$/i.test(q)) return null;
+    const token = ++localMatchSeq;
+    if (opts.force) localMatchCache.delete(uid);
+    let best = null;
+    const consider = (cands, fallbackFrom) => {
+      (cands || []).forEach((c) => {
+        if (!c) return;
+        const score = scoreLocalMatch(track, c);
+        if (score >= 60 && (!best || score > best.score)) best = { score, track: c, from: c.source || fallbackFrom };
+      });
+    };
+    try { consider(await searchLocalNetease(q), 'netease'); } catch (e) { /* 试试下一个来源 */ }
+    if (!best) {
+      try { consider(await fetchQQSearch(q), 'qq'); } catch (e) { /* 试试下一个来源 */ }
+    }
+    if (!best) {
+      const titleOnly = String(track.title || '').trim();
+      if (titleOnly && titleOnly !== q) {
+        try { consider(await searchLocalNetease(titleOnly), 'netease'); } catch (e) { /* ignore */ }
+      }
+    }
+    if (token !== localMatchSeq) return null;
+    if (!best) return null;
+    const c = best.track;
+    const match = {
+      id: String(c.id), from: best.from || c.source || 'netease',
+      title: c.title || track.title, artist: c.artist || track.artist, album: c.album || '',
+      cover: c.cover || '', duration: Number(c.duration) || 0,
+      mid: c.mid || '', hash: c.hash || '', at: Date.now()
+    };
+    localMatchCache.set(uid, match);
+    saveLocalMatchCache();
+    applyLocalMatchCover(track, match);
+    return match;
+  }
+  async function rematchLocalTrack(track) {
+    const t = track || currentTrack();
+    if (!t || t.source !== 'local') { toast('当前不是本地歌曲'); return null; }
+    const uid = t.uid;
+    localMatchCache.delete(uid);
+    saveLocalMatchCache();
+    lyricsCache.delete(uid);
+    // 清除旧匹配写入的在线封面，但保留本地内嵌封面
+    const nativeCover = localCoverCache.get(uid) || '';
+    if (!nativeCover && t.cover && /^https?:\/\//.test(String(t.cover))) {
+      t.cover = '';
+      const tr = findTrackByUid(uid);
+      if (tr && tr !== t) tr.cover = '';
+      $$('img[data-local-cover="' + cssEsc(uid) + '"]').forEach((img) => setCoverImg(img, '', false));
+      const cur = currentTrack();
+      if (cur && cur.uid === uid) updateNowPlayingTrack(cur);
+    }
+    if (lyricsState.uid === uid) {
+      lyricsState.uid = '';
+      lyricsState.loaded = false;
+      lyricsState.lines = [];
+      lyricsState.match = null;
+      renderLyrics();
+    }
+    toast('正在重新匹配歌词与封面…');
+    const match = await matchLocalTrack(t, { force: true });
+    if (!match) { toast('没有找到匹配的在线歌曲'); return null; }
+    toast('已匹配：' + match.title + ' - ' + match.artist, 2200);
+    if (currentTrack() && currentTrack().uid === uid) loadLyrics(t, true);
+    return match;
+  }
+
   function enqueueCover(track) {
     if (!track || track.source !== 'local') return;
     if (track.albumId == null && !track.url) return;
@@ -1866,10 +2063,12 @@
       NF.call('localCover', { albumId: task.albumId, url: task.url }).then((res) => {
         const cover = (res && res.cover) || '';
         localCoverCache.set(task.uid, cover);
-        if (cover) {
-          const tr = findTrackByUid(task.uid);
-          if (tr) { tr.cover = cover; regTrack(tr); }
-          $$('img[data-local-cover="' + cssEsc(task.uid) + '"]').forEach((img) => { setCoverImg(img, cover, false); });
+        const tr = findTrackByUid(task.uid);
+        const matched = localMatchCache.get(task.uid);
+        const shown = cover || (tr && tr.cover && !String(tr.cover).startsWith('data:') ? tr.cover : '') || (matched && matched.cover) || '';
+        if (shown) {
+          if (tr) { tr.cover = shown; regTrack(tr); }
+          $$('img[data-local-cover="' + cssEsc(task.uid) + '"]').forEach((img) => { setCoverImg(img, shown, false); });
           const cur = currentTrack();
           if (cur && cur.uid === task.uid) updateNowPlayingTrack(cur);
         }
@@ -1883,7 +2082,7 @@
     if (!root) return;
     (tracks || []).forEach((t) => {
       if (t.source !== 'local') return;
-      const cached = localCoverCache.get(t.uid) || (t.cover && t.cover.startsWith('data:') ? t.cover : '');
+      const cached = localCoverCache.get(t.uid) || (t.cover && (t.cover.startsWith('data:') || /^https?:\/\//.test(t.cover)) ? t.cover : '');
       if (cached) {
         $$('img[data-local-cover="' + cssEsc(t.uid) + '"]', root).forEach((img) => { setCoverImg(img, cached, false); });
       } else {
@@ -1911,6 +2110,11 @@
       const res = await NF.call('scanLocal', {});
       const raw = (res && res.songs) || [];
       localTracks = reg(raw.map((s) => normalizeTrack(Object.assign({}, s, { source: 'local', cover: '' }))).filter(Boolean));
+      // 把上次匹配到的在线封面先填上，本地内嵌封面稍后加载完成会覆盖它
+      localTracks.forEach((t) => {
+        const m = localMatchCache.get(t.uid);
+        if (m && m.cover) t.cover = m.cover;
+      });
       localScanned = true;
       if (!opts.silent) toast('已找到 ' + localTracks.length + ' 首本地歌曲');
       renderMine();
@@ -2204,8 +2408,17 @@
     $$('#setTheme button').forEach((b) => b.classList.toggle('active', b.dataset.v === s.theme));
     $$('#setMode button').forEach((b) => b.classList.toggle('active', b.dataset.v === s.mode));
     $$('#setCoverShape button').forEach((b) => b.classList.toggle('active', b.dataset.v === s.coverShape));
-    $$('#setQuality button').forEach((b) => b.classList.toggle('active', b.dataset.v === s.quality));
-    const qh = $('#qualityHint'); if (qh) qh.textContent = (QUALITY[s.quality] || QUALITY.exhigh).label;
+    if (!QUALITY_PLATFORMS.some((p) => p.id === qualityPanelPlatform)) qualityPanelPlatform = 'netease';
+    $$('#setQualityPlatform button').forEach((b) => b.classList.toggle('active', b.dataset.plat === qualityPanelPlatform));
+    const onlineQ = qualityIdFor(qualityPanelPlatform, 'online');
+    const downloadQ = qualityIdFor(qualityPanelPlatform, 'download');
+    $$('#setOnlineQuality button').forEach((b) => b.classList.toggle('active', b.dataset.v === onlineQ));
+    $$('#setDownloadQuality button').forEach((b) => b.classList.toggle('active', b.dataset.v === downloadQ));
+    const qh = $('#qualityHint');
+    if (qh) {
+      const pn = (QUALITY_PLATFORMS.find((p) => p.id === qualityPanelPlatform) || QUALITY_PLATFORMS[0]).name;
+      qh.textContent = pn + ' · 在线 ' + QUALITY[onlineQ].short + ' · 下载 ' + QUALITY[downloadQ].short;
+    }
     const ac = $('#setAccent');
     if (ac) {
       const customHex = normalizeHex(s.accentCustom) || '#ff4d6d';
@@ -3927,7 +4140,7 @@ function togetherRandomSig() {
     if (track.source === 'local' || track.source === 'remote') { toast('这首歌无需下载'); return false; }
     if (track.downloaded) { toast('已下载到手机'); return false; }
     if (!canDownloadOnCurrentNetwork()) { toast('已开启仅 Wi-Fi 下载，请连接 Wi‑Fi 或到设置中关闭', 2400); return false; }
-    const id = track.uid || ('netease:' + track.id);
+    const id = track.uid || ((track.source || 'netease') + ':' + track.id);
     refreshDownloads(false);
     const existing = downloads.items.find((x) => x.id === id);
     if (existing && existing.status === 'downloading') { toast('这首歌正在下载中'); return false; }
@@ -3937,9 +4150,9 @@ function togetherRandomSig() {
     toast('正在获取下载地址…');
     try {
       let url = '';
-      const q = QUALITY[state.settings.quality] || QUALITY.exhigh;
+      const q = qualityFor(track.source, 'download');
       try {
-        url = await resolveTrackUrl(track);
+        url = await resolveTrackUrl(track, { download: true });
       } catch (e) {
         if (/VIP_NO_URL|NO_URL/.test(String(e.message || ''))) { toast('这首歌需要会员或登录，换一首免费歌曲试试', 2400); return false; }
         url = '';
@@ -3996,10 +4209,13 @@ function togetherRandomSig() {
   function renderMoreSheet() {
     const box = $('#moreBody'); if (!box) return;
     updateFxSubtitles(); updateSleepSubtitles(); updateTogetherSubtitles(); updateDownloadSubtitles();
-    const curDl = downloadTaskFor(currentTrack() && currentTrack().uid);
+    const cur = currentTrack();
+    const canDownload = cur && cur.source !== 'local' && cur.source !== 'remote';
+    const curDl = downloadTaskFor(cur && cur.uid);
     const dlSub = !curDl ? '保存到手机，离线也能听' : (curDl.status === 'completed' ? '已下载到手机 · 点击播放' : (curDl.status === 'downloading' ? '正在下载 ' + dlProgressInfo(curDl).text.replace(/^正在下载\s*/, '') : '上次下载失败 · 点击重试'));
-    box.innerHTML = '<div class="menu-card">' +
-      '<button class="menu-row" data-more="download"><span class="menu-ico">' + icon('download', 19) + '</span><span class="menu-main"><b>' + (curDl && curDl.status === 'completed' ? '播放已下载歌曲' : (curDl && curDl.status === 'downloading' ? '正在下载当前歌曲' : (curDl && curDl.status === 'failed' ? '重试下载当前歌曲' : '下载当前歌曲'))) + '</b><small id="moreDlSub">' + esc(dlSub) + '</small></span>' + icon('chevronRight', 18) + '</button>' +
+    const dlRow = canDownload ? '<button class="menu-row" data-more="download"><span class="menu-ico">' + icon('download', 19) + '</span><span class="menu-main"><b>' + (curDl && curDl.status === 'completed' ? '播放已下载歌曲' : (curDl && curDl.status === 'downloading' ? '正在下载当前歌曲' : (curDl && curDl.status === 'failed' ? '重试下载当前歌曲' : '下载当前歌曲'))) + '</b><small id="moreDlSub">' + esc(dlSub) + '</small></span>' + icon('chevronRight', 18) + '</button>' : '';
+    const rematchRow = cur && cur.source === 'local' ? '<button class="menu-row" data-more="rematch"><span class="menu-ico">' + icon('refresh', 19) + '</span><span class="menu-main"><b>重新匹配歌词与封面</b><small>按歌名与歌手在网易云 / QQ 音乐重新查找</small></span>' + icon('chevronRight', 18) + '</button>' : '';
+    box.innerHTML = '<div class="menu-card">' + dlRow + rematchRow +
       '<button class="menu-row" data-more="tg"><span class="menu-ico">' + icon('cupPhone', 19) + '</span><span class="menu-main"><b>一起听</b><small id="moreTgSub">' + esc(togetherSubText()) + '</small></span>' + icon('chevronRight', 18) + '</button>' +
       '<button class="menu-row" data-more="fx"><span class="menu-ico">' + icon('equalizer', 19) + '</span><span class="menu-main"><b>音效均衡器</b><small id="moreFxSub">' + esc(fxStatusText()) + '</small></span>' + icon('chevronRight', 18) + '</button>' +
       '<button class="menu-row" data-more="sleep"><span class="menu-ico">' + icon('clock', 19) + '</span><span class="menu-main"><b>睡眠定时</b><small id="moreSleepSub">' + esc(sleepLabel()) + '</small></span>' + icon('chevronRight', 18) + '</button>' +
@@ -4434,11 +4650,11 @@ function togetherRandomSig() {
     mobileTipAt = Date.now();
     toast('正在使用移动网络播放，请注意流量消耗', 2400);
   }
-  async function resolveQQUrl(track) {
+  async function resolveQQUrl(track, qOpt) {
     const mid = String(track.mid || track.id || '');
     if (!mid) throw new Error('NO_URL');
     const mediaMid = String(track.mediaMid || track.strMediaMid || mid);
-    const q = QUALITY[state.settings.quality] || QUALITY.exhigh;
+    const q = qOpt || qualityFor('qq', 'online');
     const tiers = q.br >= 320000
       ? [['M800', 'mp3'], ['C400', 'm4a'], ['M500', 'mp3']]
       : (q.br >= 192000 ? [['C400', 'm4a'], ['M500', 'mp3']] : [['M500', 'mp3']]);
@@ -4458,8 +4674,8 @@ function togetherRandomSig() {
     sip = sip.replace(/^http:\/\//, 'https://');
     return sip + info.purl;
   }
-  async function resolveKugouUrl(track) {
-    const q = QUALITY[state.settings.quality] || QUALITY.exhigh;
+  async function resolveKugouUrl(track, qOpt) {
+    const q = qOpt || qualityFor('kugou', 'online');
     const hashes = [];
     if (q.br >= 320000 && track.hqHash) hashes.push(String(track.hqHash));
     if (track.hash) hashes.push(String(track.hash));
@@ -4475,13 +4691,14 @@ function togetherRandomSig() {
     }
     throw new Error('VIP_NO_URL');
   }
-  async function resolveTrackUrl(track) {
+  async function resolveTrackUrl(track, opts = {}) {
     if (!track) return '';
     if (track.source === 'local' || track.source === 'remote') return track.url || '';
     if (track.downloaded && track.url) return track.url;
-    if (track.source === 'qq') return resolveQQUrl(track);
-    if (track.source === 'kugou') return resolveKugouUrl(track);
-    const q = QUALITY[state.settings.quality] || QUALITY.exhigh;
+    const kind = opts && opts.download ? 'download' : 'online';
+    if (track.source === 'qq') return resolveQQUrl(track, qualityFor('qq', kind));
+    if (track.source === 'kugou') return resolveKugouUrl(track, qualityFor('kugou', kind));
+    const q = qualityFor('netease', kind);
     const id = encodeURIComponent(track.id);
     try {
       const data = await Promise.race([
@@ -4581,6 +4798,7 @@ function togetherRandomSig() {
         mediaMid: x.mediaMid || x.strMediaMid || '',
         hash: x.hash || x.id || '',
         hqHash: x.hqHash || '',
+        br: qualityFor(x.source, 'online').br,
         url: idx === i ? url : defaultNativeUrl(x)
       }));
       await NF.call('player', { action: 'playQueue', queue: nativeQueue, index: i, mode: player.mode });
@@ -5336,6 +5554,7 @@ function togetherRandomSig() {
     lyricsState.loading = false;
     lyricsState.loaded = false;
     lyricsState.note = '';
+    lyricsState.match = null;
     lyrics = [];
     renderLyrics();
     const prev = $('#npLyricPreview');
@@ -5385,10 +5604,10 @@ function togetherRandomSig() {
     }
     return null;
   }
-  async function loadLyrics(track) {
+  async function loadLyrics(track, force = false) {
     if (!track) { resetLyrics(); return; }
     const uid = track.uid;
-    if (lyricsState.uid === uid && (lyricsState.loading || lyricsState.loaded)) return;
+    if (!force && lyricsState.uid === uid && (lyricsState.loading || lyricsState.loaded)) return;
     const token = ++lyricsToken;
     lyricsState.uid = uid;
     lyricsState.lines = [];
@@ -5396,14 +5615,64 @@ function togetherRandomSig() {
     lyricsState.loading = true;
     lyricsState.loaded = false;
     lyricsState.note = '';
+    lyricsState.match = null;
     lyrics = [];
     renderLyrics();
     const prev = $('#npLyricPreview');
     if (prev) { prev.textContent = '正在加载歌词…'; prev.classList.remove('empty'); }
+    if (track.source === 'local') {
+      // v2.2：本地歌曲按「歌名 + 歌手」在在线曲库匹配歌词与缺失封面
+      try {
+        const match = await matchLocalTrack(track);
+        if (token !== lyricsToken) return;
+        const curLocal = currentTrack();
+        if (!curLocal || curLocal.uid !== uid) return;
+        if (!match || !match.id) {
+          lyricsState.loading = false;
+          lyricsState.loaded = true;
+          lyricsState.note = '没有找到匹配的歌词，可在「更多」中重新匹配';
+          renderLyrics();
+          updateLyricPreview();
+          return;
+        }
+        lyricsState.match = match;
+        let data = lyricsCache.get(uid);
+        if (!data) {
+          if (match.from === 'qq') {
+            data = await fetchLyricsPayload({ source: 'qq', id: match.mid || match.id, mid: match.mid || match.id, title: match.title, artist: match.artist, duration: match.duration });
+          } else if (match.from === 'kugou') {
+            data = await fetchLyricsPayload({ source: 'kugou', id: match.hash || match.id, hash: match.hash || match.id, title: match.title, artist: match.artist, duration: match.duration });
+          } else {
+            data = await httpJson('https://music.163.com/api/song/lyric?id=' + encodeURIComponent(match.id) + '&lv=1&kv=1&tv=-1', { timeout: 9000 });
+          }
+          lyricsCache.set(uid, data);
+        }
+        if (token !== lyricsToken) return;
+        const curAfter = currentTrack();
+        if (!curAfter || curAfter.uid !== uid) return;
+        const lines = parseLyrics(data);
+        lyricsState.lines = lines;
+        lyricsState.loading = false;
+        lyricsState.loaded = true;
+        lyrics = lines;
+        lyricsState.active = -1;
+        if (!lines.length) lyricsState.note = '纯音乐，请欣赏';
+        renderLyrics();
+        updateActiveLyric(player.position, true);
+      } catch (e) {
+        if (token !== lyricsToken) return;
+        lyricsState.loading = false;
+        lyricsState.loaded = true;
+        lyricsState.note = (lyricsState.match || localMatchCache.get(uid)) ? '歌词加载失败，检查网络后再试' : '本地歌曲暂未匹配到歌词，可在「更多」中重新匹配';
+        renderLyrics();
+        updateLyricPreview();
+      }
+      return;
+    }
     if (!['netease', 'qq', 'kugou'].includes(track.source)) {
       lyricsState.loading = false;
       lyricsState.loaded = true;
-      lyricsState.note = track.source === 'remote' ? '一起听歌曲暂无歌词' : '本地歌曲暂无歌词';
+      lyricsState.note = track.source === 'remote' ? '一起听歌曲暂无歌词' : '暂无歌词';
       renderLyrics();
       updateLyricPreview();
       return;
@@ -5564,7 +5833,7 @@ function togetherRandomSig() {
     const t = currentTrack();
     if (!t) { toast('还没有正在播放的歌曲'); return; }
     const srcLabel = t.source === 'local' ? '本地音乐' : t.source === 'remote' ? ('一起听' + (t.platform && t.platform !== 'remote' ? ' · ' + t.platform : '')) : '网易云音乐';
-    const qLabel = t.source === 'remote' ? '一起听 · 房主实时音频' : (QUALITY[state.settings.quality] || QUALITY.exhigh).label;
+    const qLabel = t.source === 'remote' ? '一起听 · 房主实时音频' : (t.source === 'local' ? '本地音频' : qualityFor(t.source, 'online').label);
     const info = '歌名：' + t.title + '\n歌手：' + t.artist + '\n专辑：' + (t.album || '未知专辑') + '\n来源：' + srcLabel + '\n音质：' + qLabel;
     openDialog({ title: '歌曲信息', message: info, confirmText: '复制信息', cancelText: '关闭' }).then((ok) => {
       if (ok === true) {
@@ -6208,6 +6477,7 @@ function togetherRandomSig() {
       else if (act === 'sleep') { hideSheet(); openSleepSheet(); }
       else if (act === 'video') { hideSheet(); openVideoSheet(); }
       else if (act === 'comments') { hideSheet(); openComments(); }
+      else if (act === 'rematch') { hideSheet(); rematchLocalTrack(); }
       else if (act === 'info') { hideSheet(); showTrackInfo(); }
       else if (act === 'download') {
         const t = currentTrack();
@@ -6364,9 +6634,27 @@ function togetherRandomSig() {
       const b = e.target.closest('button[data-v]'); if (!b) return;
       state.settings.coverShape = b.dataset.v; saveState(); applyTheme(); syncSettingsUI(); vibrate(6);
     });
-    $('#setQuality').addEventListener('click', (e) => {
-      const b = e.target.closest('button[data-v]'); if (!b) return;
-      state.settings.quality = b.dataset.v; saveState(); syncSettingsUI(); toast('在线音质：' + QUALITY[b.dataset.v].label);
+    $('#setQualityPlatform').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-plat]');
+      if (!b || !QUALITY_PLATFORMS.some((p) => p.id === b.dataset.plat)) return;
+      qualityPanelPlatform = b.dataset.plat;
+      syncSettingsUI();
+      vibrate(4);
+    });
+    $('#setOnlineQuality').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-v]'); if (!b || !QUALITY[b.dataset.v]) return;
+      state.settings.onlineQuality[qualityPanelPlatform] = b.dataset.v;
+      if (qualityPanelPlatform === 'netease') state.settings.quality = b.dataset.v;
+      saveState(); syncSettingsUI();
+      const pn = (QUALITY_PLATFORMS.find((p) => p.id === qualityPanelPlatform) || QUALITY_PLATFORMS[0]).name;
+      toast('在线音质（' + pn + '）：' + QUALITY[b.dataset.v].label);
+    });
+    $('#setDownloadQuality').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-v]'); if (!b || !QUALITY[b.dataset.v]) return;
+      state.settings.downloadQuality[qualityPanelPlatform] = b.dataset.v;
+      saveState(); syncSettingsUI();
+      const pn = (QUALITY_PLATFORMS.find((p) => p.id === qualityPanelPlatform) || QUALITY_PLATFORMS[0]).name;
+      toast('下载音质（' + pn + '）：' + QUALITY[b.dataset.v].label);
     });
     $('#setAccent').addEventListener('click', (e) => {
       const b = e.target.closest('[data-accent]'); if (!b) return;
@@ -6518,6 +6806,7 @@ function togetherRandomSig() {
     NF.init();
     hydrateIcons();
     loadState();
+    loadLocalMatchCache();
     const dev = NF.sync('device');
     if (dev && typeof dev.night === 'boolean') deviceNight = dev.night;
     buildSpectrum();
@@ -6571,6 +6860,7 @@ function togetherRandomSig() {
     toggleLike, loadHome, toggleFavCurrent, toggleVolumePop, openPickSheet, openDialog, hideSheet, stopAndClear,
     setSearchType, setAlbumSort, openAlbum, fetchAlbumDetail, openFxSheet, openSleepSheet, openMoreSheet,
     openStatsSheet, renderStatsSheet, openVideoSheet, runVideoSearch, resolveTrackUrl, addListeningTime,
+    qualityFor, qualityIdFor, matchLocalTrack, rematchLocalTrack, scoreLocalMatch, localMatchCache, loadLyrics,
     setSleepOption, refreshFxState, renderFxSheetBody, showTrackInfo,
     openTogetherSheet, joinTogether, leaveTogether, applyTogetherState, ensureTogetherIce,
     refreshDownloads, openDownloadSheet, downloadTrack, playDownloaded, cancelDownload, retryDownload,

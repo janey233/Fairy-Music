@@ -231,7 +231,7 @@
         </button>
         <button class="menu-row" id="mineAbout">
           <span class="menu-ico" data-icon="info" data-size="19"></span>
-          <span class="menu-main"><b>关于与更新</b><small>Android 2.1.0 · 桌面端 v5.77.0 模板</small></span>
+          <span class="menu-main"><b>关于与更新</b><small>Android 2.2.0 · 桌面端 v5.77.0 模板</small></span>
           <span data-icon="chevronRight" data-size="18"></span>
         </button>
       </div>
@@ -527,12 +527,25 @@
         <p class="set-hint">黑胶形态带旋转唱片与落针动画；全屏封面铺满屏幕宽度；动态 MV 会自动匹配 B 站 MV 作为播放页动态封面（使用流量，找不到时降级为呼吸动效封面）。</p>
       </div>
       <div class="set-group">
-        <div class="set-label">在线音质 <span class="set-value" id="qualityHint">极高 320k</span></div>
-        <div class="seg three" id="setQuality">
-          <button data-v="standard">标准</button>
-          <button data-v="higher">较高</button>
-          <button data-v="exhigh">极高</button>
+        <div class="set-label">音质与下载 <span class="set-value" id="qualityHint">网易云 · 在线 320k · 下载 320k</span></div>
+        <div class="seg three quality-platform-seg" id="setQualityPlatform" role="tablist" aria-label="音质设置平台">
+          <button type="button" data-plat="netease">网易云</button>
+          <button type="button" data-plat="qq">QQ音乐</button>
+          <button type="button" data-plat="kugou">酷狗音乐</button>
         </div>
+        <div class="set-sublabel">在线播放音质</div>
+        <div class="seg three" id="setOnlineQuality" role="radiogroup" aria-label="在线播放音质">
+          <button type="button" data-v="standard">标准 128k</button>
+          <button type="button" data-v="higher">较高 192k</button>
+          <button type="button" data-v="exhigh">极高 320k</button>
+        </div>
+        <div class="set-sublabel">下载音质</div>
+        <div class="seg three" id="setDownloadQuality" role="radiogroup" aria-label="下载音质">
+          <button type="button" data-v="standard">标准 128k</button>
+          <button type="button" data-v="higher">较高 192k</button>
+          <button type="button" data-v="exhigh">极高 320k</button>
+        </div>
+        <p class="set-hint">各平台的在线播放与下载音质独立设置；所选音质不可用时会自动回退到该平台可用的音质。</p>
       </div>
       <div class="set-group">
         <div class="set-label">歌词字号 <span class="set-value" id="lyricSizeHint">100%</span></div>
@@ -588,7 +601,7 @@
           <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
         </button>
       </div>
-      <div class="about-line">Fairy Music · Android 2.1.0 · 桌面端 v5.77.0 模板</div>
+      <div class="about-line">Fairy Music · Android 2.2.0 · 桌面端 v5.77.0 模板</div>
     </div>
   </section>
 
