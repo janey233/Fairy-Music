@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.database.Cursor;
@@ -44,6 +45,9 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -51,6 +55,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -75,6 +80,45 @@ public class MainActivity extends Activity {
     private volatile String pendingAudioCb = null;
     private volatile String pendingNotifCb = null;
 
+    /* v1.4：离线下载（应用专属目录，不申请存储权限；MediaPlayer 可直接播放 file://） */
+    private final Object dlLock = new Object();
+    private final ConcurrentHashMap<String, DlTask> dlActive = new ConcurrentHashMap<>();
+
+    private static class DlTask {
+        String id, uid, songId, title, artist, album, cover, quality, sourceUrl, path, tmpPath;
+        long duration, received, total, createdAt;
+        volatile String status = "downloading";
+        volatile String error = "";
+        volatile boolean cancelled = false;
+
+        JSONObject toJson() {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("id", id);
+                o.put("uid", uid);
+                o.put("songId", songId);
+                o.put("title", title);
+                o.put("artist", artist);
+                o.put("album", album);
+                o.put("cover", cover);
+                o.put("duration", duration);
+                o.put("quality", quality);
+                o.put("status", status);
+                o.put("received", received);
+                o.put("total", total);
+                o.put("createdAt", createdAt);
+                if (path != null && !path.isEmpty() && "completed".equals(status)) {
+                    o.put("path", path);
+                    o.put("url", "file://" + path);
+                }
+                if (error != null && !error.isEmpty()) o.put("error", error);
+                return o;
+            } catch (Exception e) {
+                return new JSONObject();
+            }
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -98,6 +142,7 @@ public class MainActivity extends Activity {
         root.addView(web, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
+        cleanupDownloadTemp();
 
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             int top = 0, bottom = 0, left = 0, right = 0;
@@ -495,6 +540,320 @@ public class MainActivity extends Activity {
         return result;
     }
 
+    private File downloadDir() {
+        File base = getExternalFilesDir(null);
+        if (base == null) base = getFilesDir();
+        File d = new File(base, "downloads");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
+    private SharedPreferences downloadPrefs() {
+        return getSharedPreferences("fairy_downloads", MODE_PRIVATE);
+    }
+
+    private JSONArray readCompletedLocked() {
+        try {
+            String raw = downloadPrefs().getString("items", "[]");
+            return new JSONArray(raw == null || raw.isEmpty() ? "[]" : raw);
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    private void writeCompletedLocked(JSONArray arr) {
+        downloadPrefs().edit().putString("items", arr.toString()).apply();
+    }
+
+    private String collectDownloadsJson() {
+        JSONObject res = new JSONObject();
+        try {
+            JSONArray out = new JSONArray();
+            synchronized (dlLock) {
+                JSONArray done = readCompletedLocked();
+                for (int i = 0; i < done.length(); i++) {
+                    JSONObject o = done.optJSONObject(i);
+                    if (o == null) continue;
+                    String path = o.optString("path", "");
+                    if (path.isEmpty() || !new File(path).exists()) continue;
+                    out.put(o);
+                }
+            }
+            for (DlTask t : dlActive.values()) {
+                out.put(t.toJson());
+            }
+            res.put("items", out);
+        } catch (Exception e) {
+            try {
+                res.put("items", new JSONArray());
+            } catch (Exception ignored) {
+            }
+        }
+        return res.toString();
+    }
+
+    private static String friendlyDownloadError(String msg) {
+        if (msg == null || msg.isEmpty()) return "下载失败";
+        if (msg.contains("UnknownHost") || msg.contains("Unable to resolve")) return "网络不可用";
+        if (msg.contains("timeout") || msg.contains("timed out")) return "连接超时";
+        if (msg.contains("Interrupted")) return "已取消";
+        return msg.length() > 60 ? msg.substring(0, 60) : msg;
+    }
+
+    private void deleteQuietly(File f) {
+        try {
+            if (f != null && f.exists()) f.delete();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void runDownload(DlTask t) {
+        HttpURLConnection conn = null;
+        InputStream in = null;
+        OutputStream out = null;
+        File tmp = new File(t.tmpPath);
+        File target = new File(t.path);
+        try {
+            // 手动跟随重定向：支持 http→https 跨协议跳转，且每一跳都保留 UA / Referer
+            String curUrl = t.sourceUrl;
+            for (int hop = 0; ; hop++) {
+                if (hop > 6) throw new Exception("重定向次数过多");
+                URL u = new URL(curUrl);
+                HttpURLConnection c = (HttpURLConnection) u.openConnection();
+                c.setInstanceFollowRedirects(false);
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(30000);
+                c.setRequestProperty("User-Agent", UA);
+                c.setRequestProperty("Referer", "https://music.163.com/");
+                c.setRequestProperty("Accept", "*/*");
+                int code = c.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String loc = c.getHeaderField("Location");
+                    c.disconnect();
+                    if (loc == null || loc.isEmpty()) throw new Exception("下载地址无效");
+                    curUrl = new URL(u, loc).toString();
+                    continue;
+                }
+                conn = c;
+                if (code < 200 || code >= 300) throw new Exception("服务器返回 " + code);
+                break;
+            }
+            String ct = conn.getContentType();
+            String ctl = ct == null ? "" : ct.toLowerCase(Locale.ROOT);
+            if (ctl.contains("text/html") || ctl.contains("application/json") || ctl.contains("text/plain")) {
+                throw new Exception("链接不是有效的音频文件");
+            }
+            int total = conn.getContentLength();
+            if (total > 0) t.total = total;
+            deleteQuietly(tmp);
+            deleteQuietly(target);
+            in = conn.getInputStream();
+            out = new FileOutputStream(tmp);
+            byte[] buf = new byte[32768];
+            long sum = 0;
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                if (t.cancelled) throw new InterruptedException("已取消");
+                out.write(buf, 0, n);
+                sum += n;
+                t.received = sum;
+            }
+            out.flush();
+            out.close();
+            out = null;
+            in.close();
+            in = null;
+            if (t.cancelled) {
+                deleteQuietly(tmp);
+                return;
+            }
+            if (sum < 20000) throw new Exception("文件过小，可能不是有效音频");
+            if (!tmp.renameTo(target)) {
+                FileInputStream fis = new FileInputStream(tmp);
+                FileOutputStream fos = new FileOutputStream(target);
+                byte[] b = new byte[32768];
+                int r;
+                while ((r = fis.read(b)) > 0) fos.write(b, 0, r);
+                fos.flush();
+                fos.close();
+                fis.close();
+                deleteQuietly(tmp);
+            }
+            if (t.cancelled) {
+                deleteQuietly(target);
+                return;
+            }
+            long now = System.currentTimeMillis();
+            t.received = sum;
+            t.total = sum;
+            t.createdAt = now;
+            JSONObject rec = t.toJson();
+            rec.put("status", "completed");
+            rec.put("createdAt", now);
+            rec.put("received", sum);
+            rec.put("total", sum);
+            rec.put("path", target.getAbsolutePath());
+            rec.put("url", "file://" + target.getAbsolutePath());
+            synchronized (dlLock) {
+                JSONArray old = readCompletedLocked();
+                JSONArray next = new JSONArray();
+                next.put(rec);
+                for (int i = 0; i < old.length(); i++) {
+                    JSONObject o = old.optJSONObject(i);
+                    if (o == null) continue;
+                    if (t.id.equals(o.optString("id", ""))) continue;
+                    next.put(o);
+                }
+                writeCompletedLocked(next);
+            }
+            DlTask cur = dlActive.get(t.id);
+            if (cur == t) dlActive.remove(t.id);
+            final String doneTitle = t.title;
+            ui.post(() -> {
+                try {
+                    Toast.makeText(getApplicationContext(), "已下载：" + doneTitle, Toast.LENGTH_SHORT).show();
+                } catch (Exception ignored) {
+                }
+            });
+        } catch (Exception e) {
+            deleteQuietly(tmp);
+            if (t.cancelled) {
+                DlTask cur = dlActive.get(t.id);
+                if (cur == t) dlActive.remove(t.id);
+                return;
+            }
+            t.status = "failed";
+            t.error = friendlyDownloadError(String.valueOf(e.getMessage()));
+            t.received = 0;
+            dlActive.put(t.id, t);
+        } finally {
+            try {
+                if (out != null) out.close();
+            } catch (Exception ignored) {
+            }
+            try {
+                if (in != null) in.close();
+            } catch (Exception ignored) {
+            }
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private String handleDownload(JSONObject a) {
+        String action = a.optString("action", "");
+        String id = a.optString("id", "").trim();
+        if ("cancel".equals(action)) {
+            if (!id.isEmpty()) {
+                DlTask t = dlActive.get(id);
+                if (t != null) {
+                    t.cancelled = true;
+                    dlActive.remove(id);
+                    deleteQuietly(new File(t.tmpPath));
+                }
+            }
+            return collectDownloadsJson();
+        }
+        if ("remove".equals(action)) {
+            if (!id.isEmpty()) {
+                DlTask t = dlActive.get(id);
+                if (t != null) {
+                    t.cancelled = true;
+                    dlActive.remove(id);
+                    deleteQuietly(new File(t.tmpPath));
+                }
+                synchronized (dlLock) {
+                    JSONArray old = readCompletedLocked();
+                    JSONArray next = new JSONArray();
+                    for (int i = 0; i < old.length(); i++) {
+                        JSONObject o = old.optJSONObject(i);
+                        if (o == null) continue;
+                        if (id.equals(o.optString("id", ""))) {
+                            deleteQuietly(new File(o.optString("path", "")));
+                            continue;
+                        }
+                        next.put(o);
+                    }
+                    writeCompletedLocked(next);
+                }
+            }
+            return collectDownloadsJson();
+        }
+        if ("clearDone".equals(action)) {
+            synchronized (dlLock) {
+                JSONArray old = readCompletedLocked();
+                for (int i = 0; i < old.length(); i++) {
+                    JSONObject o = old.optJSONObject(i);
+                    if (o != null) deleteQuietly(new File(o.optString("path", "")));
+                }
+                writeCompletedLocked(new JSONArray());
+            }
+            return collectDownloadsJson();
+        }
+        if (!"start".equals(action)) return collectDownloadsJson();
+        String sourceUrl = a.optString("url", "").trim();
+        if (id.isEmpty() || sourceUrl.isEmpty()) return collectDownloadsJson();
+        DlTask prev = dlActive.get(id);
+        if (prev != null) {
+            if ("downloading".equals(prev.status)) return collectDownloadsJson();
+            if ("failed".equals(prev.status)) {
+                dlActive.remove(id, prev);
+            }
+        }
+        synchronized (dlLock) {
+            JSONArray done = readCompletedLocked();
+            for (int i = 0; i < done.length(); i++) {
+                JSONObject o = done.optJSONObject(i);
+                if (o != null && id.equals(o.optString("id", "")) && new File(o.optString("path", "")).exists()) {
+                    return collectDownloadsJson();
+                }
+            }
+        }
+        String safeId = id.replaceAll("[^A-Za-z0-9_-]", "_");
+        if (safeId.length() > 64) safeId = safeId.substring(0, 64);
+        String lower = sourceUrl.toLowerCase(Locale.ROOT);
+        int qp = lower.indexOf('?');
+        String clean = qp >= 0 ? lower.substring(0, qp) : lower;
+        String ext = ".mp3";
+        if (clean.endsWith(".flac")) ext = ".flac";
+        else if (clean.endsWith(".m4a") || clean.endsWith(".mp4")) ext = ".m4a";
+        else if (clean.endsWith(".aac")) ext = ".aac";
+        else if (clean.endsWith(".ogg")) ext = ".ogg";
+        else if (clean.endsWith(".wav")) ext = ".wav";
+        File dir = downloadDir();
+        DlTask t = new DlTask();
+        t.id = id;
+        t.uid = a.optString("uid", id);
+        t.songId = a.optString("songId", a.optString("id", ""));
+        t.title = a.optString("title", "未知歌曲");
+        t.artist = a.optString("artist", "未知歌手");
+        t.album = a.optString("album", "未知专辑");
+        t.cover = a.optString("cover", "");
+        t.quality = a.optString("quality", "");
+        t.duration = a.optLong("duration", 0);
+        t.sourceUrl = sourceUrl;
+        t.path = new File(dir, safeId + ext).getAbsolutePath();
+        t.tmpPath = t.path + ".part";
+        t.createdAt = System.currentTimeMillis();
+        t.status = "downloading";
+        dlActive.put(id, t);
+        Thread th = new Thread(() -> runDownload(t), "fairy-dl-" + safeId);
+        th.setDaemon(true);
+        th.start();
+        return collectDownloadsJson();
+    }
+
+    private void cleanupDownloadTemp() {
+        try {
+            File dir = downloadDir();
+            File[] files = dir.listFiles();
+            if (files == null) return;
+            for (File f : files) {
+                if (f.getName().endsWith(".part")) deleteQuietly(f);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     private String getVolumeInfo() {
         try {
             AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
@@ -524,9 +883,12 @@ public class MainActivity extends Activity {
                 if ("hasAudioPermission".equals(method)) {
                     return "{\"granted\":" + hasAudioPermission() + "}";
                 }
+                if ("downloads".equals(method)) {
+                    return collectDownloadsJson();
+                }
                 if ("device".equals(method)) {
                     JSONObject o = new JSONObject();
-                    o.put("version", "1.3.0");
+                    o.put("version", "1.4.0");
                     o.put("sdk", Build.VERSION.SDK_INT);
                     o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
                     int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
@@ -611,6 +973,15 @@ public class MainActivity extends Activity {
                     } else {
                         io.execute(() -> respond(cb, true, scanLocalSongs()));
                     }
+                    break;
+                case "download":
+                    io.execute(() -> {
+                        try {
+                            respond(cb, true, handleDownload(a));
+                        } catch (Exception e) {
+                            respond(cb, false, String.valueOf(e.getMessage()));
+                        }
+                    });
                     break;
                 case "localCover":
                     io.execute(() -> respond(cb, true, "{\"cover\":" + jsQuote(loadLocalCover(a)) + "}"));

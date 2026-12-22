@@ -80,7 +80,7 @@
 ## 下载与安装
 
 - **Windows 10 / 11 x64**：从 [Releases](https://github.com/janey233/Fairy-Music/releases) 下载 `Fairy-Music-Setup-<版本>-x64.exe`。无需管理员权限，安装器内可选择任意本地硬盘或自定义文件夹、桌面快捷方式与安装后立即启动；升级安装会保留歌单、主题、插件与本地资料。应用内「设置 → 关于 → 检查并更新」支持一键下载并静默覆盖安装。
-- **Android 8.0+**：在 Release 中下载 `FairyMusic-Android-<版本>.apk`。使用 WebView 界面与原生播放服务，包含玻璃风格 / 扁平风、主题色、黑胶与唱针、首页推荐、歌曲与专辑搜索、我的歌、本地音乐、歌词与翻译、底部频谱、后台通知与锁屏控制、系统均衡器、睡眠定时，并支持输入电脑端房间码加入一起听。
+- **Android 8.0+**：在 Release 中下载 `FairyMusic-Android-<版本>.apk`。使用 WebView 界面与原生播放服务，包含玻璃风格 / 扁平风、主题色、黑胶与唱针、首页推荐、歌曲与专辑搜索、我的歌、本地音乐、歌词与翻译、底部频谱、后台通知与锁屏控制、系统均衡器、睡眠定时，支持歌曲下载到手机并离线播放、下载管理（已完成 / 正在下载滑块切换）、全部已有的播放页功能，并支持输入电脑端房间码加入一起听（PeerJS 直连 + MQTT 备用信令双线路，跨网络更稳定）。
 
 ## 本地开发
 
@@ -96,7 +96,7 @@ npm run installer         # 打包并生成独立安装器到 dist/installer/
 安卓端构建：
 
 ```powershell
-pwsh -File .\android\build-apk.ps1 -VersionName 1.3.0 -VersionCode 4
+pwsh -File .\android\build-apk.ps1 -VersionName 1.4.0 -VersionCode 5 -JdkBin <JDK的bin目录>
 ```
 
 详见 [android/README.md](android/README.md)。

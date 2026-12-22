@@ -399,7 +399,10 @@ public class PlaybackService extends Service {
             } catch (Exception ignored) {
             }
             Uri uri = Uri.parse(t.url);
-            if (t.url.startsWith("content://") || t.url.startsWith("file://")) {
+            if (t.url.startsWith("file://")) {
+                String fp = uri.getPath();
+                mp.setDataSource(fp != null ? fp : t.url.substring(7));
+            } else if (t.url.startsWith("content://")) {
                 mp.setDataSource(getApplicationContext(), uri);
             } else {
                 Map<String, String> headers = new HashMap<>();

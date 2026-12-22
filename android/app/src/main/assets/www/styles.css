@@ -1235,3 +1235,38 @@ html[data-theme="light"] .fx-slot { background: rgba(40, 32, 24, .22); box-shado
 @media (prefers-reduced-motion: reduce) {
   .tg-spinner, .tg-live-dot.on { animation: none !important; }
 }
+/* ============================ v1.4 下载管理 ============================ */
+.dl-sheet { max-height: 82vh; }
+.dl-body { padding-bottom: 26px; }
+.dl-tabs { position: relative; display: flex; padding: 3px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
+.dl-tab-ind { position: absolute; left: 3px; top: 3px; bottom: 3px; width: calc(50% - 3px); border-radius: 11px; background: var(--surface3); box-shadow: 0 2px 7px rgba(0, 0, 0, .14); transition: transform var(--motion-base) var(--ease-standard); pointer-events: none; }
+html[data-theme="flat"] .dl-tab-ind { background: var(--bg); }
+html[data-theme="flat"][data-mode="dark"] .dl-tab-ind { background: var(--surface3); }
+.dl-tabs[data-tab="active"] .dl-tab-ind { transform: translateX(100%); }
+.dl-tabs button { position: relative; z-index: 1; flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 6px; border-radius: 11px; background: transparent; color: var(--text2); font-size: 12.5px; font-weight: 600; transition: color var(--motion-base) var(--ease-standard); }
+.dl-tabs button.active { color: var(--text); }
+.dl-tabs button span { min-width: 18px; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 700; color: var(--text3); background: var(--surface2); font-variant-numeric: tabular-nums; }
+.dl-tabs button.active span { color: var(--accent); background: rgba(var(--accent-rgb), .12); }
+.dl-row { display: flex; align-items: center; gap: 10px; padding: 10px 8px; margin: 0 2px 6px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); transition: transform var(--motion-base) var(--ease-standard), background var(--motion-base) var(--ease-standard); }
+.dl-row:active { transform: scale(.992); }
+.dl-art { width: 46px; height: 46px; border-radius: 13px; flex: none; overflow: hidden; display: grid; place-items: center; color: var(--text3); background: var(--surface2); }
+.dl-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.dl-main b { font-size: 13.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.dl-main small { font-size: 10.5px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.dl-main small.err { color: #ff6b7b; }
+.dl-bar { display: block; height: 4px; border-radius: 999px; background: var(--track); overflow: hidden; margin-top: 2px; position: relative; }
+.dl-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, rgba(var(--accent-rgb), .65), var(--accent)); transition: width .45s var(--ease-standard); }
+.dl-bar.indet i { width: 35% !important; animation: dlIndet 1.2s ease-in-out infinite; }
+@keyframes dlIndet { 0% { transform: translateX(-110%); } 100% { transform: translateX(320%); } }
+.dl-act { width: 34px; height: 34px; border-radius: 50%; flex: none; display: grid; place-items: center; color: var(--text2); background: var(--surface2); border: 1px solid var(--border); transition: transform var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard); }
+.dl-act:active { transform: scale(.86); }
+.dl-act.play { color: #fff; background: linear-gradient(180deg, var(--accent), rgba(var(--accent-rgb), .82)); border-color: transparent; }
+.dl-act.del { color: var(--text3); }
+.dl-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.dl-empty b { font-size: 13.5px; font-weight: 700; color: var(--text2); }
+.dl-empty span { max-width: 240px; font-size: 11px; line-height: 1.6; color: var(--text3); }
+.dl-row.failed { border-color: rgba(255, 107, 123, .28); }
+@media (prefers-reduced-motion: reduce) {
+  .dl-bar.indet i, .dl-tab-ind, .dl-bar i { animation: none !important; transition-duration: .01ms !important; }
+}

@@ -166,6 +166,11 @@
           <span class="menu-main"><b>一起听</b><small id="mineTogetherSub">输入电脑端房间码，同步听歌</small></span>
           <span data-icon="chevronRight" data-size="18"></span>
         </button>
+        <button class="menu-row" id="mineDownloads">
+          <span class="menu-ico" data-icon="download" data-size="19"></span>
+          <span class="menu-main"><b>下载管理</b><small id="mineDownloadSub">暂无下载</small></span>
+          <span data-icon="chevronRight" data-size="18"></span>
+        </button>
         <button class="menu-row" id="mineSettings">
           <span class="menu-ico" data-icon="settings" data-size="19"></span>
           <span class="menu-main"><b>外观与播放设置</b><small>主题风格 · 深浅色 · 封面形态 · 音质</small></span>
@@ -173,7 +178,7 @@
         </button>
         <button class="menu-row" id="mineAbout">
           <span class="menu-ico" data-icon="info" data-size="19"></span>
-          <span class="menu-main"><b>关于 Fairy Music</b><small>Android 1.3.0 · 以桌面端 v5.71 为模板</small></span>
+          <span class="menu-main"><b>关于 Fairy Music</b><small>Android 1.4.0 · 以桌面端 v5.76 为模板</small></span>
           <span data-icon="chevronRight" data-size="18"></span>
         </button>
       </div>
@@ -380,6 +385,11 @@
           <span class="set-link-main"><b>一起听</b><small id="setTogetherSub">输入电脑端房间码，同步听歌</small></span>
           <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
         </button>
+        <button class="set-link" id="setDownloadLink">
+          <span class="menu-ico" data-icon="download" data-size="18"></span>
+          <span class="set-link-main"><b>下载管理</b><small id="setDownloadSub">暂无下载</small></span>
+          <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
+        </button>
         <button class="set-link" id="setFxLink">
           <span class="menu-ico" data-icon="equalizer" data-size="18"></span>
           <span class="set-link-main"><b>音效均衡器</b><small id="setFxSub">未开启</small></span>
@@ -391,7 +401,7 @@
           <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
         </button>
       </div>
-      <div class="about-line">Fairy Music · Android 1.3.0 · 桌面端 v5.71 模板</div>
+      <div class="about-line">Fairy Music · Android 1.4.0 · 桌面端 v5.76 模板</div>
     </div>
   </section>
 
@@ -425,6 +435,23 @@
     <div class="sheet-body" id="sleepBody"></div>
   </section>
 
+  <!-- 下载管理（已完成 / 正在下载） -->
+  <section class="sheet dl-sheet" id="sheetDownloads" aria-hidden="true">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head">
+      <div class="sheet-head-main"><h2>下载管理</h2><span id="dlSub">已完成与正在下载</span></div>
+      <button class="icon-btn soft" id="dlClose" aria-label="关闭" data-icon="close"></button>
+    </div>
+    <div class="sheet-extra">
+      <div class="dl-tabs" id="dlTabs" data-tab="done">
+        <i class="dl-tab-ind" aria-hidden="true"></i>
+        <button type="button" class="active" data-dltab="done"><b>已完成</b><span id="dlDoneCount">0</span></button>
+        <button type="button" data-dltab="active"><b>正在下载</b><span id="dlActiveCount">0</span></button>
+      </div>
+    </div>
+    <div class="sheet-body dl-body" id="dlBody"></div>
+  </section>
+
   <!-- 一起听（加入电脑端房间） -->
   <section class="sheet tg-sheet" id="sheetTogether" aria-hidden="true">
     <div class="sheet-grab"></div>
@@ -452,6 +479,7 @@
 
   <div id="toast" class="toast" role="status"></div>
 </div>
+<script src="tg-signal.js"></script>
 <script src="peerjs.min.js"></script>
 <script src="app.js"></script>
 </body>
