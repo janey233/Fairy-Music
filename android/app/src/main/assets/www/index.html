@@ -8,6 +8,29 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<!-- 平板模式：左侧玻璃导航栏（手机端隐藏） -->
+<aside class="tablet-rail" id="tabletRail" aria-label="平板导航">
+  <button class="rail-brand" id="railBrand" aria-label="回到首页">
+    <span class="rail-avatar"><img src="app-icon.png" alt=""></span>
+    <span class="rail-brand-text"><b>Fairy Music</b><small id="railNick">Fairy</small></span>
+  </button>
+  <div class="rail-label">浏览</div>
+  <div class="rail-nav" role="tablist" aria-label="页面">
+    <button class="rail-tab active" data-rail-tab="home" role="tab" aria-label="首页"><span data-icon="home" data-size="21"></span><b>首页</b></button>
+    <button class="rail-tab" data-rail-tab="search" role="tab" aria-label="搜索"><span data-icon="search" data-size="21"></span><b>搜索</b></button>
+    <button class="rail-tab" data-rail-tab="mine" role="tab" aria-label="我的音乐"><span data-icon="user" data-size="21"></span><b>我的</b></button>
+  </div>
+  <div class="rail-spacer"></div>
+  <div class="rail-foot">
+    <button class="rail-util rail-now" id="railNow" aria-label="打开正在播放">
+      <span class="rail-now-art"><img id="railNowCover" alt="" draggable="false"></span>
+      <b>正在播放</b>
+      <span class="rail-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+    </button>
+    <button class="rail-util" id="railMode" aria-label="切换深浅色"><span data-icon="moon" data-size="19"></span><b>深浅色</b></button>
+    <button class="rail-util" id="railSettings" aria-label="设置"><span data-icon="settings" data-size="19"></span><b>设置</b></button>
+  </div>
+</aside>
 <div id="app">
   <!-- 顶部栏 -->
   <header class="topbar">
@@ -33,6 +56,20 @@
         <h1 id="greeting">你好</h1>
         <p class="home-sub">每日推荐、榜单和最近播放都在这里。</p>
       </div>
+
+      <button class="resume-card" id="resumeCard" type="button" hidden aria-label="继续上次播放">
+        <span class="resume-art"><img id="resumeCover" alt="" draggable="false"></span>
+        <span class="resume-main">
+          <span class="resume-kicker">继续收听</span>
+          <b id="resumeTitle">—</b>
+          <small id="resumeArtist">—</small>
+          <span class="resume-bar"><i id="resumeBar"></i></span>
+        </span>
+        <span class="resume-side">
+          <small id="resumeTime">0:00 / 0:00</small>
+          <span class="resume-play"><span data-icon="play" data-size="17"></span></span>
+        </span>
+      </button>
 
       <button class="search-entry" id="homeSearch" aria-label="搜索歌曲">
         <span data-icon="search" data-size="19"></span>
@@ -90,15 +127,16 @@
     <!-- 搜索 -->
     <section class="view" id="view-search">
       <div class="page-head">
-        <div class="eyebrow"><i class="dot"></i><span>网易云公开曲库</span></div>
+        <div class="eyebrow"><i class="dot"></i><span>多平台公开曲库</span></div>
         <h1>搜索</h1>
-        <p class="home-sub">搜索歌曲，在线曲库来自网易云。</p>
+        <p class="home-sub" id="searchSub">网易云公开曲库 · 支持单曲与专辑搜索</p>
       </div>
       <form class="search-form" id="searchForm" autocomplete="off">
         <span data-icon="search" data-size="19"></span>
         <input id="searchInput" type="search" placeholder="搜索歌曲、歌手、专辑" enterkeyhint="search" autocomplete="off" spellcheck="false">
         <button type="button" class="input-clear" id="searchClear" aria-label="清空搜索" data-icon="close"></button>
       </form>
+      <div class="source-row" id="searchPlatforms"></div>
       <div class="search-mode-row">
         <div class="seg search-tabs" id="searchTabs">
           <button data-stype="song" class="active">单曲</button>
@@ -171,6 +209,16 @@
           <span class="menu-main"><b>下载管理</b><small id="mineDownloadSub">暂无下载</small></span>
           <span data-icon="chevronRight" data-size="18"></span>
         </button>
+        <button class="menu-row" id="mineStats">
+          <span class="menu-ico" data-icon="chart" data-size="19"></span>
+          <span class="menu-main"><b>听歌统计</b><small id="mineStatsSub">累计时长、平台偏好与常听歌曲</small></span>
+          <span data-icon="chevronRight" data-size="18"></span>
+        </button>
+        <button class="menu-row" id="mineVideo">
+          <span class="menu-ico" data-icon="video" data-size="19"></span>
+          <span class="menu-main"><b>看 MV / B站视频</b><small>搜索并内嵌播放 B 站 MV 与现场视频</small></span>
+          <span data-icon="chevronRight" data-size="18"></span>
+        </button>
         <button class="menu-row" id="mineSettings">
           <span class="menu-ico" data-icon="settings" data-size="19"></span>
           <span class="menu-main"><b>外观与播放设置</b><small>主题风格 · 深浅色 · 封面形态 · 音质</small></span>
@@ -178,11 +226,11 @@
         </button>
         <button class="menu-row" id="mineAbout">
           <span class="menu-ico" data-icon="info" data-size="19"></span>
-          <span class="menu-main"><b>关于 Fairy Music</b><small>Android 1.4.0 · 以桌面端 v5.76 为模板</small></span>
+          <span class="menu-main"><b>关于 Fairy Music</b><small>Android 1.9.0 · 以桌面端 v5.76 为模板</small></span>
           <span data-icon="chevronRight" data-size="18"></span>
         </button>
       </div>
-      <p class="footnote">音乐版权归各平台及版权方所有，在线歌曲来自网易云公开曲库，仅供个人学习与体验。</p>
+      <p class="footnote">音乐版权归各平台及版权方所有，在线歌曲来自网易云、QQ 音乐与酷狗音乐的公开接口，仅供个人学习与体验。</p>
     </section>
   </main>
 
@@ -201,14 +249,49 @@
 
   <!-- 底部导航 -->
   <nav class="tabbar" aria-label="主导航">
+    <span class="tab-ind" aria-hidden="true"><i></i></span>
     <button class="tab active" data-tab="home"><span data-icon="home" data-size="22"></span><b>首页</b></button>
     <button class="tab" data-tab="search"><span data-icon="search" data-size="22"></span><b>搜索</b></button>
     <button class="tab" data-tab="mine"><span data-icon="user" data-size="22"></span><b>我的</b></button>
   </nav>
 
+  <!-- 平板模式：桌面式底部播放条（手机端隐藏） -->
+  <div class="tablet-bar" id="tabletBar" aria-label="播放控制">
+    <button class="tb-track" id="tbOpen" aria-label="打开播放页">
+      <span class="tb-cover"><img id="tbCover" alt=""></span>
+      <span class="tb-meta"><b id="tbTitle">Fairy Music</b><small id="tbArtist">搜索一首歌开始吧</small></span>
+    </button>
+    <div class="tb-center">
+      <div class="tb-controls">
+        <button class="tb-btn" id="tbMode" aria-label="播放模式" data-icon="repeat"></button>
+        <button class="tb-btn" id="tbPrev" aria-label="上一首" data-icon="prev"></button>
+        <button class="tb-play" id="tbPlay" aria-label="播放或暂停" data-icon="play"></button>
+        <button class="tb-btn" id="tbNext" aria-label="下一首" data-icon="next"></button>
+        <button class="tb-btn" id="tbQueue" aria-label="播放队列" data-icon="list"></button>
+      </div>
+      <div class="tb-progress">
+        <span id="tbCur">0:00</span>
+        <input type="range" id="tbSeek" min="0" max="1000" value="0" step="1" aria-label="播放进度">
+        <span id="tbDur">0:00</span>
+      </div>
+    </div>
+    <div class="tb-right">
+      <button class="tb-btn tb-fav" id="tbFav" aria-label="收藏" data-icon="heart"></button>
+      <span class="tb-vol" id="tbVolWrap">
+        <span data-icon="volume" data-size="17"></span>
+        <input type="range" id="tbVol" min="0" max="100" value="80" aria-label="媒体音量">
+      </span>
+      <button class="tb-btn" id="tbMore" aria-label="更多" data-icon="more"></button>
+    </div>
+  </div>
+
   <!-- 全屏播放页 -->
   <div id="nowPlaying" class="np" data-page="cover" aria-hidden="true">
-    <div class="np-bg"><img id="npBg" alt=""><div class="np-shade"></div></div>
+    <div class="np-bg">
+      <img id="npBg" alt="">
+      <div class="np-fluid" aria-hidden="true"><i></i><i></i></div>
+      <div class="np-shade"></div>
+    </div>
 
     <div class="np-top">
       <button class="np-icon-btn" id="npClose" aria-label="收起播放页" data-icon="chevronDown"></button>
@@ -225,17 +308,83 @@
         <div class="np-cover-area">
           <div class="vinyl-scene" id="vinylScene">
             <div class="vinyl" id="vinylDisc">
-              <div class="vinyl-grooves"></div>
-              <img id="npDiscCover" alt="">
+              <img id="npDiscCover" alt="" draggable="false">
             </div>
+            <!-- 桌面端 v5.62 同款拟物金属唱臂：暂停停在右侧支架，播放时落针并轻微循迹 -->
             <div class="tonearm" id="tonearm" aria-hidden="true">
-              <svg viewBox="0 0 96 152">
-                <circle cx="72" cy="22" r="15" class="ta-base"/>
-                <circle cx="72" cy="22" r="9" class="ta-pivot"/>
-                <circle cx="72" cy="22" r="3.2" class="ta-pin"/>
-                <path d="M72 24 L52 118" class="ta-arm"/>
-                <path d="M47 118 L60 121 L57 137 L43 133 Z" class="ta-head"/>
-                <path d="M45 136 L56 139" class="ta-needle"/>
+              <svg viewBox="0 0 100 100" focusable="false">
+                <defs>
+                  <radialGradient id="npArmBaseG" cx="36%" cy="30%" r="78%">
+                    <stop offset="0" stop-color="#fbfcfe"/>
+                    <stop offset=".3" stop-color="#b9bec8"/>
+                    <stop offset=".62" stop-color="#585d67"/>
+                    <stop offset=".86" stop-color="#2a2d33"/>
+                    <stop offset="1" stop-color="#111317"/>
+                  </radialGradient>
+                  <radialGradient id="npArmHubG" cx="35%" cy="30%" r="75%">
+                    <stop offset="0" stop-color="#ffffff"/>
+                    <stop offset=".42" stop-color="#c3c8d1"/>
+                    <stop offset=".78" stop-color="#5f646e"/>
+                    <stop offset="1" stop-color="#202329"/>
+                  </radialGradient>
+                  <linearGradient id="npArmTubeG" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0" stop-color="#3c4048"/>
+                    <stop offset=".24" stop-color="#a4aab5"/>
+                    <stop offset=".44" stop-color="#ffffff"/>
+                    <stop offset=".62" stop-color="#9da3ae"/>
+                    <stop offset=".84" stop-color="#4a4f58"/>
+                    <stop offset="1" stop-color="#22252a"/>
+                  </linearGradient>
+                  <linearGradient id="npArmWeightG" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0" stop-color="#1e2024"/>
+                    <stop offset=".26" stop-color="#6f747d"/>
+                    <stop offset=".48" stop-color="#e9ebef"/>
+                    <stop offset=".7" stop-color="#5b6069"/>
+                    <stop offset="1" stop-color="#1a1c20"/>
+                  </linearGradient>
+                  <linearGradient id="npArmHeadG" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0" stop-color="#555a64"/>
+                    <stop offset=".35" stop-color="#25282f"/>
+                    <stop offset=".75" stop-color="#13151a"/>
+                    <stop offset="1" stop-color="#2c3038"/>
+                  </linearGradient>
+                </defs>
+                <!-- 唱臂支架：暂停时停放唱头 -->
+                <g class="tonearm-rest">
+                  <ellipse cx="101.9" cy="69.2" rx="3.3" ry="1" fill="#000" opacity=".34"/>
+                  <rect x="101.15" y="66" width="1.5" height="3.2" rx=".65" fill="url(#npArmWeightG)"/>
+                  <path d="M99.9 65.2 Q99.9 67.2 101.9 67.2 Q103.9 67.2 103.9 65.2" fill="none" stroke="#9aa0aa" stroke-width="1" stroke-linecap="round"/>
+                </g>
+                <!-- 底座 -->
+                <circle cx="88" cy="11" r="6.5" fill="url(#npArmBaseG)" stroke="rgba(0,0,0,.55)" stroke-width=".5"/>
+                <circle cx="88" cy="11" r="5.1" fill="none" stroke="rgba(255,255,255,.22)" stroke-width=".45"/>
+                <g class="tonearm-swing">
+                  <!-- 唱臂在唱片上的投影：落针后淡入 -->
+                  <g class="tonearm-shadow" transform="translate(1.1 1.6)">
+                    <rect x="86.5" y="8" width="3" height="49" rx="1.5" fill="#000"/>
+                    <circle cx="88" cy="61.5" r="5.2" fill="#000"/>
+                  </g>
+                  <g class="tonearm-arm">
+                    <!-- 配重锤 -->
+                    <rect x="85.2" y="0.8" width="5.6" height="9.6" rx="2.6" fill="url(#npArmWeightG)"/>
+                    <path d="M86.4 2.8 H89.6 M86.2 4.6 H89.8 M86.2 6.4 H89.8 M86.4 8.2 H89.6" stroke="rgba(255,255,255,.20)" stroke-width=".35" stroke-linecap="round"/>
+                    <rect x="86.6" y="9.3" width="2.8" height="2.1" rx=".65" fill="#3b3f47" stroke="rgba(255,255,255,.18)" stroke-width=".25"/>
+                    <!-- 金属臂管 -->
+                    <rect x="86.82" y="7" width="2.36" height="50.5" rx="1.18" fill="url(#npArmTubeG)" stroke="rgba(0,0,0,.5)" stroke-width=".28"/>
+                    <!-- 唱头壳、唱头与唱针 -->
+                    <g transform="rotate(20 88 57)">
+                      <rect x="84.3" y="54.6" width="7.4" height="8.9" rx="1.7" fill="url(#npArmHeadG)" stroke="rgba(255,255,255,.22)" stroke-width=".3"/>
+                      <line x1="85.8" y1="56" x2="90.2" y2="56" stroke="rgba(255,255,255,.4)" stroke-width=".45" stroke-linecap="round"/>
+                      <rect x="85.5" y="58" width="5" height="1.05" rx=".52" fill="var(--np-arm-accent, #d8b36a)"/>
+                      <rect x="86.35" y="61.7" width="3.3" height="3.2" rx=".65" fill="#16181d" stroke="rgba(255,255,255,.32)" stroke-width=".26"/>
+                      <path d="M88 64.9 L88 67" stroke="#f4dca0" stroke-width=".55" stroke-linecap="round"/>
+                      <circle cx="88" cy="67" r=".6" fill="#fff7dc"/>
+                    </g>
+                  </g>
+                </g>
+                <!-- 轴承盖 -->
+                <circle cx="88" cy="11" r="3.2" fill="url(#npArmHubG)" stroke="rgba(0,0,0,.45)" stroke-width=".35"/>
+                <circle cx="88" cy="11" r="1.05" fill="#262930" stroke="rgba(255,255,255,.28)" stroke-width=".22"/>
               </svg>
             </div>
           </div>
@@ -357,7 +506,7 @@
           <button data-v="rounded">圆角封面</button>
           <button data-v="circle">圆形封面</button>
         </div>
-        <p class="set-hint">黑胶形态带旋转唱片与落针动画；歌词页始终保留底部频谱。</p>
+        <p class="set-hint">黑胶形态带旋转唱片与落针动画；歌词页频谱可在下方单独开关。</p>
       </div>
       <div class="set-group">
         <div class="set-label">在线音质 <span class="set-value" id="qualityHint">极高 320k</span></div>
@@ -374,6 +523,26 @@
       <div class="set-row">
         <div><b>显示歌词翻译</b><span>自动合并在线歌词的中文翻译</span></div>
         <button class="switch" id="setTrans" role="switch" aria-checked="true"></button>
+      </div>
+      <div class="set-row">
+        <div><b>封面光晕</b><span>播放时背景封面缓慢明暗流动</span></div>
+        <button class="switch" id="setGlow" role="switch" aria-checked="true"></button>
+      </div>
+      <div class="set-row">
+        <div><b>歌词呼吸</b><span>当前歌词轻微呼吸发光</span></div>
+        <button class="switch" id="setBreath" role="switch" aria-checked="true"></button>
+      </div>
+      <div class="set-row">
+        <div><b>歌词页频谱</b><span>在歌词页底部显示律动频谱</span></div>
+        <button class="switch" id="setSpectrum" role="switch" aria-checked="true"></button>
+      </div>
+      <div class="set-row">
+        <div><b>仅 Wi‑Fi 下载</b><span>使用移动网络时不开始新的下载任务</span></div>
+        <button class="switch" id="setWifiOnly" role="switch" aria-checked="true"></button>
+      </div>
+      <div class="set-row">
+        <div><b>移动网络播放提醒</b><span>使用流量播放在线歌曲时轻提示一次</span></div>
+        <button class="switch" id="setMobileTip" role="switch" aria-checked="true"></button>
       </div>
       <div class="set-row">
         <div><b>后台播放</b><span>切到后台或锁屏后继续播放，通知栏可控制</span></div>
@@ -401,7 +570,7 @@
           <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
         </button>
       </div>
-      <div class="about-line">Fairy Music · Android 1.4.0 · 桌面端 v5.76 模板</div>
+      <div class="about-line">Fairy Music · Android 1.9.0 · 桌面端 v5.76 模板</div>
     </div>
   </section>
 
@@ -460,6 +629,33 @@
       <button class="icon-btn soft" id="tgClose" aria-label="关闭" data-icon="close"></button>
     </div>
     <div class="sheet-body tg-body" id="tgBody"></div>
+  </section>
+
+  <!-- 听歌统计 -->
+  <section class="sheet stats-sheet" id="sheetStats" aria-hidden="true">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head">
+      <div class="sheet-head-main"><h2>听歌统计</h2><span id="statsSub">你的听歌足迹</span></div>
+      <button class="icon-btn soft" id="statsClose" aria-label="关闭" data-icon="close"></button>
+    </div>
+    <div class="sheet-body stats-body" id="statsBody"></div>
+  </section>
+
+  <!-- 看 MV / B 站视频 -->
+  <section class="sheet video-sheet" id="sheetVideo" aria-hidden="true">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head">
+      <div class="sheet-head-main"><h2>看 MV / B站视频</h2><span id="videoSub">搜索并内嵌播放 B 站视频</span></div>
+      <button class="icon-btn soft" id="videoClose" aria-label="关闭" data-icon="close"></button>
+    </div>
+    <div class="sheet-extra video-extra">
+      <form class="search-form video-form" id="videoForm" autocomplete="off">
+        <span data-icon="search" data-size="18"></span>
+        <input id="videoInput" type="search" placeholder="搜索歌名、歌手或 MV" enterkeyhint="search" autocomplete="off" spellcheck="false">
+        <button type="submit" class="video-search-btn">搜索</button>
+      </form>
+    </div>
+    <div class="sheet-body video-body" id="videoBody"></div>
   </section>
 
   <audio id="tgAudio" playsinline></audio>

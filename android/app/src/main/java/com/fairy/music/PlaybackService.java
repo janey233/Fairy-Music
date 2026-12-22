@@ -38,8 +38,11 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -82,6 +85,7 @@ public class PlaybackService extends Service {
     };
 
     private static final String UA = "Mozilla/5.0 (Linux; Android 14; Fairy Music) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36";
+    private static final String DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
 
     private static volatile PlaybackService instance;
 
@@ -93,6 +97,10 @@ public class PlaybackService extends Service {
         String cover = "";
         String url = "";
         String source = "netease";
+        String mid = "";
+        String mediaMid = "";
+        String hash = "";
+        String hqHash = "";
         long duration = 0;
     }
 
@@ -106,6 +114,7 @@ public class PlaybackService extends Service {
     private boolean wantPlaying = false;
     private int consecutiveErrors = 0;
     private int tickCount = 0;
+    private int resolveToken = 0;
 
     // 媒体元数据 / 通知封面
     private boolean metadataDirty = true;
@@ -325,6 +334,10 @@ public class PlaybackService extends Service {
                 t.cover = o.optString("cover", "");
                 t.url = o.optString("url", "");
                 t.source = o.optString("source", "netease");
+                t.mid = o.optString("mid", "");
+                t.mediaMid = o.optString("mediaMid", "");
+                t.hash = o.optString("hash", "");
+                t.hqHash = o.optString("hqHash", "");
                 t.duration = o.optLong("duration", 0);
                 queue.add(t);
             }
@@ -383,8 +396,25 @@ public class PlaybackService extends Service {
         startAsForeground();
         publishState();
 
+        final int rtok = ++resolveToken;
         if (t.url == null || t.url.trim().isEmpty()) {
-            markError("缺少播放地址");
+            if ("local".equals(t.source) || "remote".equals(t.source)) {
+                markError("缺少播放地址");
+                return;
+            }
+            final Track rt = t;
+            new Thread(() -> {
+                String resolved = resolveUrlFor(rt);
+                main.post(() -> {
+                    if (rtok != resolveToken) return;
+                    if (resolved == null || resolved.trim().isEmpty()) {
+                        markError("该歌曲需要会员或登录");
+                        return;
+                    }
+                    rt.url = resolved;
+                    playIndex(index);
+                });
+            }, "fairy-url-resolve").start();
             return;
         }
         try {
@@ -406,8 +436,10 @@ public class PlaybackService extends Service {
                 mp.setDataSource(getApplicationContext(), uri);
             } else {
                 Map<String, String> headers = new HashMap<>();
-                headers.put("User-Agent", UA);
-                headers.put("Referer", "https://music.163.com/");
+                boolean qq = "qq".equals(t.source);
+                boolean kg = "kugou".equals(t.source);
+                headers.put("User-Agent", (qq || kg) ? DESKTOP_UA : UA);
+                headers.put("Referer", qq ? "https://y.qq.com/" : (kg ? "https://www.kugou.com/" : "https://music.163.com/"));
                 mp.setDataSource(getApplicationContext(), uri, headers);
             }
             mp.setOnPreparedListener(p -> {
@@ -448,6 +480,150 @@ public class PlaybackService extends Service {
         } catch (Exception e) {
             markError("无法加载音频");
         }
+    }
+
+    private String resolveUrlFor(Track t) {
+        try {
+            if ("qq".equals(t.source)) return resolveQQUrl(t);
+            if ("kugou".equals(t.source)) return resolveKugouUrl(t);
+            return resolveNeteaseUrl(t);
+        } catch (Exception e) {
+            Log.w(TAG, "resolve url failed: " + t.source + " " + e.getMessage());
+            return "";
+        }
+    }
+
+    private String httpText(String urlStr, String method, String body, Map<String, String> headers, int timeout) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+        conn.setRequestMethod(method);
+        conn.setConnectTimeout(timeout);
+        conn.setReadTimeout(timeout);
+        conn.setInstanceFollowRedirects(true);
+        if (headers != null) {
+            for (Map.Entry<String, String> e : headers.entrySet()) {
+                conn.setRequestProperty(e.getKey(), e.getValue());
+            }
+        }
+        if (body != null && !"GET".equals(method)) {
+            conn.setDoOutput(true);
+            byte[] data = body.getBytes(StandardCharsets.UTF_8);
+            if (conn.getRequestProperty("Content-Type") == null) {
+                conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            }
+            conn.setFixedLengthStreamingMode(data.length);
+            OutputStream os = conn.getOutputStream();
+            os.write(data);
+            os.flush();
+            os.close();
+        }
+        int status = conn.getResponseCode();
+        InputStream is = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        if (is != null) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = is.read(buf)) > 0) {
+                bos.write(buf, 0, n);
+                if (bos.size() > 2 * 1024 * 1024) break;
+            }
+            is.close();
+        }
+        conn.disconnect();
+        return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    private String resolveNeteaseUrl(Track t) throws Exception {
+        String rawId = t.id == null ? "" : t.id;
+        if (rawId.startsWith("netease:")) rawId = rawId.substring(8);
+        if (rawId.isEmpty()) return "";
+        String id = URLEncoder.encode(rawId, "UTF-8");
+        Map<String, String> h = new HashMap<>();
+        h.put("User-Agent", UA);
+        h.put("Referer", "https://music.163.com/");
+        String body = httpText("https://music.163.com/api/song/enhance/player/url?id=" + id + "&ids=%5B" + id + "%5D&br=320000", "GET", null, h, 8000);
+        JSONObject j = new JSONObject(body);
+        JSONArray arr = j.optJSONArray("data");
+        if (arr != null && arr.length() > 0) {
+            JSONObject item = arr.optJSONObject(0);
+            String u = item == null ? "" : item.optString("url", "");
+            if (!u.isEmpty()) return u;
+        }
+        return "https://music.163.com/song/media/outer/url?id=" + id + ".mp3";
+    }
+
+    private String resolveQQUrl(Track t) throws Exception {
+        String mid = (t.mid != null && !t.mid.isEmpty()) ? t.mid : (t.id == null ? "" : t.id);
+        if (mid.startsWith("qq:")) mid = mid.substring(3);
+        if (mid.isEmpty()) return "";
+        String mediaMid = (t.mediaMid != null && !t.mediaMid.isEmpty()) ? t.mediaMid : mid;
+        String[][] tiers = {{"M800", "mp3"}, {"C400", "m4a"}, {"M500", "mp3"}};
+        JSONArray songmid = new JSONArray();
+        JSONArray songtype = new JSONArray();
+        JSONArray filename = new JSONArray();
+        for (String[] tier : tiers) {
+            songmid.put(mid);
+            songtype.put(0);
+            filename.put(tier[0] + mid + mediaMid + "." + tier[1]);
+        }
+        JSONObject param = new JSONObject();
+        param.put("guid", "10000");
+        param.put("songmid", songmid);
+        param.put("songtype", songtype);
+        param.put("filename", filename);
+        param.put("uin", "0");
+        param.put("loginflag", 1);
+        param.put("platform", "20");
+        JSONObject req0 = new JSONObject();
+        req0.put("module", "vkey.GetVkeyServer");
+        req0.put("method", "CgiGetVkey");
+        req0.put("param", param);
+        JSONObject comm = new JSONObject();
+        comm.put("uin", 0);
+        comm.put("format", "json");
+        comm.put("ct", 24);
+        comm.put("cv", 0);
+        JSONObject payload = new JSONObject();
+        payload.put("req_0", req0);
+        payload.put("comm", comm);
+        Map<String, String> h = new HashMap<>();
+        h.put("User-Agent", DESKTOP_UA);
+        h.put("Referer", "https://y.qq.com/");
+        h.put("Content-Type", "application/json");
+        String body = httpText("https://u.y.qq.com/cgi-bin/musicu.fcg?format=json", "POST", payload.toString(), h, 9000);
+        JSONObject j = new JSONObject(body);
+        JSONObject r0 = j.optJSONObject("req_0");
+        JSONObject data = r0 == null ? null : r0.optJSONObject("data");
+        if (data == null) return "";
+        JSONArray sips = data.optJSONArray("sip");
+        String sip = (sips != null && sips.length() > 0) ? sips.optString(0, "https://aqqmusic.tc.qq.com/") : "https://aqqmusic.tc.qq.com/";
+        if (sip.startsWith("http://")) sip = "https://" + sip.substring(7);
+        JSONArray infos = data.optJSONArray("midurlinfo");
+        if (infos != null) {
+            for (int i = 0; i < infos.length(); i++) {
+                JSONObject info = infos.optJSONObject(i);
+                String purl = info == null ? "" : info.optString("purl", "");
+                if (!purl.isEmpty()) return sip + purl;
+            }
+        }
+        return "";
+    }
+
+    private String resolveKugouUrl(Track t) throws Exception {
+        List<String> hashes = new ArrayList<>();
+        if (t.hqHash != null && !t.hqHash.isEmpty()) hashes.add(t.hqHash);
+        if (t.hash != null && !t.hash.isEmpty()) hashes.add(t.hash);
+        if (t.id != null && !t.id.isEmpty() && !hashes.contains(t.id)) hashes.add(t.id);
+        Map<String, String> h = new HashMap<>();
+        h.put("User-Agent", DESKTOP_UA);
+        h.put("Referer", "https://m.kugou.com/");
+        for (String hash : hashes) {
+            if (hash == null || hash.isEmpty()) continue;
+            String body = httpText("https://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash=" + URLEncoder.encode(hash, "UTF-8"), "GET", null, h, 9000);
+            JSONObject j = new JSONObject(body);
+            String url = j.optString("url", "");
+            if (!url.isEmpty()) return url;
+        }
+        return "";
     }
 
     private void markError(String msg) {
@@ -655,6 +831,7 @@ public class PlaybackService extends Service {
     }
 
     private void stopPlayback() {
+        resolveToken++;
         main.removeCallbacks(ticker);
         main.removeCallbacks(errorAdvance);
         main.removeCallbacks(sleepTicker);

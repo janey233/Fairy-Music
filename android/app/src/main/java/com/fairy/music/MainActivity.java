@@ -6,14 +6,20 @@ import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.media.MediaMetadataRetriever;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -24,11 +30,16 @@ import android.os.Vibrator;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.animation.AccelerateInterpolator;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
@@ -38,6 +49,9 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -74,6 +88,8 @@ public class MainActivity extends Activity {
 
     private FrameLayout root;
     private WebView web;
+    private View splash;
+    private boolean splashDismissed = false;
     private final ExecutorService io = Executors.newFixedThreadPool(4);
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ConcurrentHashMap<String, String> coverCache = new ConcurrentHashMap<>();
@@ -122,6 +138,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // 手机保持竖屏；平板 / 折叠屏展开态（最小宽度 ≥ 600dp）跟随系统在横竖屏与分屏间自适应
+        if (isLargeScreenDevice()) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        } else {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        }
         Window window = getWindow();
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);
@@ -142,6 +164,7 @@ public class MainActivity extends Activity {
         root.addView(web, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
+        showSplash();
         cleanupDownloadTemp();
 
         root.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -173,7 +196,7 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(true);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
-        s.setUserAgentString(s.getUserAgentString() + " FairyMusicAndroid/1.1");
+        s.setUserAgentString(s.getUserAgentString() + " FairyMusicAndroid/1.9");
         s.setTextZoom(100);
 
         web.addJavascriptInterface(new Bridge(), "FairyNative");
@@ -213,6 +236,13 @@ public class MainActivity extends Activity {
                 }
                 return false;
             }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (url != null && url.startsWith("https://" + ASSET_HOST)) {
+                    ui.postDelayed(MainActivity.this::dismissSplash, 180);
+                }
+            }
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -224,6 +254,103 @@ public class MainActivity extends Activity {
             }
         });
         web.loadUrl("https://" + ASSET_HOST + "/index.html");
+        ui.postDelayed(this::dismissSplash, 5000);
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private boolean isLargeScreenDevice() {
+        Configuration c = getResources().getConfiguration();
+        int size = c.screenLayout & Configuration.SCREENLAYOUT_SIZE_MASK;
+        return c.smallestScreenWidthDp >= 600 || size >= Configuration.SCREENLAYOUT_SIZE_LARGE;
+    }
+
+    private void showSplash() {
+        FrameLayout content = findViewById(android.R.id.content);
+        if (content == null) return;
+        FrameLayout overlay = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.parseColor("#17132A"), Color.parseColor("#0F0D18"), Color.parseColor("#0B0B10")});
+        overlay.setBackground(bg);
+        overlay.setClickable(true);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        overlay.addView(col, new FrameLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        ImageView icon = new ImageView(this);
+        try (InputStream in = getAssets().open("www/app-icon.png")) {
+            icon.setImageDrawable(Drawable.createFromStream(in, "app-icon.png"));
+        } catch (Exception e) {
+            icon.setImageResource(R.mipmap.ic_launcher);
+        }
+        int iconSize = dp(92);
+        col.addView(icon, new LinearLayout.LayoutParams(iconSize, iconSize));
+        icon.setAlpha(0f);
+        icon.setScaleX(0.82f);
+        icon.setScaleY(0.82f);
+
+        TextView title = new TextView(this);
+        title.setText("Fairy Music");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        title.setLetterSpacing(0.03f);
+        title.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        titleLp.topMargin = dp(16);
+        col.addView(title, titleLp);
+        title.setAlpha(0f);
+        title.setTranslationY(dp(10));
+
+        TextView sub = new TextView(this);
+        sub.setText("把喜欢的歌，装进口袋");
+        sub.setTextColor(Color.parseColor("#A7A4B8"));
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        sub.setLetterSpacing(0.08f);
+        sub.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        subLp.topMargin = dp(7);
+        col.addView(sub, subLp);
+        sub.setAlpha(0f);
+        sub.setTranslationY(dp(8));
+
+        content.addView(overlay, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        splash = overlay;
+        splashDismissed = false;
+
+        icon.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setStartDelay(40).setDuration(460)
+                .setInterpolator(new OvershootInterpolator(0.9f)).start();
+        title.animate().alpha(1f).translationY(0f)
+                .setStartDelay(140).setDuration(360)
+                .setInterpolator(new DecelerateInterpolator()).start();
+        sub.animate().alpha(1f).translationY(0f)
+                .setStartDelay(230).setDuration(360)
+                .setInterpolator(new DecelerateInterpolator()).start();
+    }
+
+    private void dismissSplash() {
+        if (splashDismissed || splash == null) return;
+        splashDismissed = true;
+        final View overlay = splash;
+        splash = null;
+        overlay.animate().alpha(0f).scaleX(1.03f).scaleY(1.03f)
+                .setDuration(280)
+                .setInterpolator(new AccelerateInterpolator())
+                .withEndAction(() -> {
+                    if (overlay.getParent() instanceof android.view.ViewGroup) {
+                        ((android.view.ViewGroup) overlay.getParent()).removeView(overlay);
+                    }
+                }).start();
     }
 
     private static WebResourceResponse notFound() {
@@ -870,6 +997,38 @@ public class MainActivity extends Activity {
         }
     }
 
+    private String networkInfoJson() {
+        JSONObject o = new JSONObject();
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            boolean connected = false, wifi = false, cellular = false, ethernet = false, metered = false, vpn = false;
+            String type = "none";
+            if (cm != null) {
+                Network active = cm.getActiveNetwork();
+                NetworkCapabilities caps = active == null ? null : cm.getNetworkCapabilities(active);
+                if (caps != null) {
+                    wifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+                    cellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR);
+                    ethernet = caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
+                    vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+                    connected = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+                    metered = cm.isActiveNetworkMetered();
+                    type = wifi ? "wifi" : (cellular ? "cellular" : (ethernet ? "ethernet" : (vpn ? "vpn" : "other")));
+                }
+            }
+            o.put("connected", connected);
+            o.put("wifi", wifi);
+            o.put("cellular", cellular);
+            o.put("ethernet", ethernet);
+            o.put("vpn", vpn);
+            o.put("metered", metered);
+            o.put("type", type);
+        } catch (Exception e) {
+            try { o.put("connected", true); } catch (Exception ignored) { }
+        }
+        return o.toString();
+    }
+
     private class Bridge {
         @JavascriptInterface
         public String sync(String method, String argsJson) {
@@ -886,15 +1045,21 @@ public class MainActivity extends Activity {
                 if ("downloads".equals(method)) {
                     return collectDownloadsJson();
                 }
+                if ("networkInfo".equals(method)) {
+                    return networkInfoJson();
+                }
                 if ("device".equals(method)) {
                     JSONObject o = new JSONObject();
-                    o.put("version", "1.4.0");
+                    o.put("version", "1.9.0");
                     o.put("sdk", Build.VERSION.SDK_INT);
                     o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
                     int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
                     o.put("night", night == Configuration.UI_MODE_NIGHT_YES);
                     o.put("width", getResources().getDisplayMetrics().widthPixels);
                     o.put("height", getResources().getDisplayMetrics().heightPixels);
+                    o.put("widthDp", getResources().getConfiguration().screenWidthDp);
+                    o.put("heightDp", getResources().getConfiguration().screenHeightDp);
+                    o.put("tablet", isLargeScreenDevice());
                     return o.toString();
                 }
             } catch (Exception e) {
