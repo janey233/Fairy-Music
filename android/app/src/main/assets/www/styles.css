@@ -1678,6 +1678,8 @@ html[data-theme="flat"] .np.playing .np-play::after { border-radius: 22px; }
     animation: none !important;
   }
   .mv-video { transition-duration: .01ms !important; }
+  /* v2.3：歌曲操作面板菜单、本地工具栏与队列行 */
+  #trackActionsBody .menu-row, #listSheetExtra .local-tools, #listSheetBody .song-row { animation: none !important; }
 }
 
 /* ============================ v1.7 NeriPlayer 风格排版与桌面端拟物唱片 ============================ */
@@ -2433,3 +2435,37 @@ html[data-theme="flat"] .comment-more-btn { background: var(--surface2); }
   .mv-badge { left: 14px; top: 14px; font-size: 10.5px; padding: 6px 11px 6px 9px; }
 }
 
+
+/* ============================ v2.3 歌曲操作 / 本地搜索 / 桌面小组件入口 ============================ */
+.row-more {
+  width: 30px; height: 36px; border-radius: 50%; flex: none;
+  display: grid; place-items: center; color: var(--text3);
+  transition: transform var(--motion-base), color var(--motion-base);
+}
+.row-more:active { transform: scale(.84); color: var(--text); }
+.local-tools { display: flex; flex-direction: column; gap: 8px; margin-bottom: 9px; }
+.list-search { position: relative; display: flex; align-items: center; }
+.list-search-ico { position: absolute; left: 12px; color: var(--text3); display: grid; place-items: center; pointer-events: none; }
+.list-search input {
+  width: 100%; padding: 10px 12px 10px 36px; border-radius: 13px;
+  background: var(--surface); border: 1px solid var(--border); color: var(--text);
+  font-size: 12.5px; outline: none; -webkit-appearance: none; appearance: none;
+  transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
+}
+.list-search input:focus { border-color: rgba(var(--accent-rgb), .55); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .12); }
+.list-search input::placeholder { color: var(--text3); }
+.local-sort button { padding: 7px 4px; font-size: 11.5px; }
+.ta-head { display: flex; align-items: center; gap: 12px; padding: 6px 6px 14px; }
+.ta-art { width: 48px; height: 48px; border-radius: 14px; overflow: hidden; flex: none; background: var(--surface2); }
+.ta-art img { width: 100%; height: 100%; object-fit: cover; }
+.ta-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ta-meta b { font-size: 14.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ta-meta span { font-size: 11.5px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ta-actions { border-radius: 18px; background: var(--surface); border: 1px solid var(--border); overflow: hidden; }
+#trackActionsBody .menu-row { animation: riseIn 300ms var(--ease) both; }
+#trackActionsBody .menu-row:nth-child(2) { animation-delay: 24ms; }
+#trackActionsBody .menu-row:nth-child(3) { animation-delay: 48ms; }
+#trackActionsBody .menu-row:nth-child(4) { animation-delay: 72ms; }
+#trackActionsBody .menu-row:nth-child(5) { animation-delay: 96ms; }
+#trackActionsBody .menu-row:nth-child(6) { animation-delay: 120ms; }
+#trackActionsBody .menu-row:nth-child(7) { animation-delay: 144ms; }

@@ -231,7 +231,7 @@
         </button>
         <button class="menu-row" id="mineAbout">
           <span class="menu-ico" data-icon="info" data-size="19"></span>
-          <span class="menu-main"><b>关于与更新</b><small>Android 2.2.0 · 桌面端 v5.77.0 模板</small></span>
+          <span class="menu-main"><b>关于与更新</b><small>Android 2.3.0 · 桌面端 v5.77.0 模板</small></span>
           <span data-icon="chevronRight" data-size="18"></span>
         </button>
       </div>
@@ -479,6 +479,16 @@
     <div class="sheet-body" id="pickBody"></div>
   </section>
 
+  <!-- 歌曲操作（任意列表歌曲） -->
+  <section class="sheet small-sheet" id="sheetTrackActions" aria-hidden="true">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head">
+      <div class="sheet-head-main"><h2>歌曲操作</h2><span id="trackActionsSub">选择要执行的操作</span></div>
+      <button class="icon-btn soft" id="trackActionsClose" aria-label="关闭" data-icon="close"></button>
+    </div>
+    <div class="sheet-body" id="trackActionsBody"></div>
+  </section>
+
   <!-- 设置 -->
   <section class="sheet" id="sheetSettings" aria-hidden="true">
     <div class="sheet-grab"></div>
@@ -551,6 +561,11 @@
         <div class="set-label">歌词字号 <span class="set-value" id="lyricSizeHint">100%</span></div>
         <input class="range" type="range" id="setLyricSize" min="0.85" max="1.3" step="0.05" value="1">
       </div>
+      <div class="set-group">
+        <div class="set-label">歌词时间校准 <span class="set-value" id="lyricOffsetHint">0.0s</span></div>
+        <input class="range" type="range" id="setLyricOffset" min="-2" max="2" step="0.1" value="0">
+        <p class="set-hint">歌词比歌声早出现时调大（歌词延后显示），歌词落后于歌声时调小；实时生效并自动保存。</p>
+      </div>
       <div class="set-row">
         <div><b>显示歌词翻译</b><span>自动合并在线歌词的中文翻译</span></div>
         <button class="switch" id="setTrans" role="switch" aria-checked="true"></button>
@@ -600,8 +615,13 @@
           <span class="set-link-main"><b>睡眠定时</b><small id="setSleepSub">未开启</small></span>
           <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
         </button>
+        <button class="set-link" id="setWidgetLink">
+          <span class="menu-ico" data-icon="home" data-size="18"></span>
+          <span class="set-link-main"><b>添加桌面小组件</b><small id="setWidgetSub">在桌面显示正在播放与快捷控制</small></span>
+          <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
+        </button>
       </div>
-      <div class="about-line">Fairy Music · Android 2.2.0 · 桌面端 v5.77.0 模板</div>
+      <div class="about-line">Fairy Music · Android 2.3.0 · 桌面端 v5.77.0 模板</div>
     </div>
   </section>
 

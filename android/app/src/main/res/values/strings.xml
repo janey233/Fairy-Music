@@ -3,4 +3,13 @@
     <string name="app_name">Fairy Music</string>
     <string name="channel_name">播放控制</string>
     <string name="channel_desc">显示正在播放的歌曲并提供播放控制</string>
+    <string name="widget_name">Fairy Music 播放控制</string>
+    <string name="widget_desc">在桌面显示正在播放的歌曲与封面，并快速上一首、播放 / 暂停、下一首</string>
+    <string name="widget_idle_title">Fairy Music</string>
+    <string name="widget_idle_subtitle">在手机上继续听歌</string>
+    <string name="widget_unknown_artist">未知歌手</string>
+    <string name="widget_cover_desc">专辑封面</string>
+    <string name="widget_prev_desc">上一首</string>
+    <string name="widget_toggle_desc">播放或暂停</string>
+    <string name="widget_next_desc">下一首</string>
 </resources>

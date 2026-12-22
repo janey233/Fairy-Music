@@ -59,6 +59,7 @@ public class PlaybackService extends Service {
     private static final int NOTIF_ID = 1001;
 
     public static final String ACTION_PLAY_QUEUE = "com.fairy.music.PLAY_QUEUE";
+    public static final String ACTION_SET_QUEUE = "com.fairy.music.SET_QUEUE";
     public static final String ACTION_TOGGLE = "com.fairy.music.TOGGLE";
     public static final String ACTION_PLAY = "com.fairy.music.PLAY";
     public static final String ACTION_PAUSE = "com.fairy.music.PAUSE";
@@ -160,6 +161,7 @@ public class PlaybackService extends Service {
                 }
                 tickCount++;
                 if (tickCount % 4 == 0) updateMediaSession();
+                if (tickCount % 40 == 0) syncWidget();
                 main.postDelayed(this, 250);
             }
         }
@@ -274,6 +276,9 @@ public class PlaybackService extends Service {
                     startAsForeground();
                     handlePlayQueue(intent);
                     break;
+                case ACTION_SET_QUEUE:
+                    handleSetQueue(intent);
+                    break;
                 case ACTION_TOGGLE:
                     togglePlayback();
                     break;
@@ -316,12 +321,8 @@ public class PlaybackService extends Service {
         return m;
     }
 
-    private void handlePlayQueue(Intent intent) {
-        String json = intent.getStringExtra("queue");
-        int startIndex = intent.getIntExtra("index", 0);
-        mode = clampMode(intent.getIntExtra("mode", mode));
-        main.removeCallbacks(errorAdvance);
-        queue.clear();
+    private List<Track> parseQueueList(String json) {
+        List<Track> out = new ArrayList<>();
         try {
             JSONArray arr = new JSONArray(json == null ? "[]" : json);
             for (int i = 0; i < arr.length(); i++) {
@@ -344,11 +345,21 @@ public class PlaybackService extends Service {
                 else if (br < 256000) t.br = 192000;
                 else t.br = 320000;
                 t.duration = o.optLong("duration", 0);
-                queue.add(t);
+                out.add(t);
             }
         } catch (Exception e) {
             Log.w(TAG, "parse queue failed", e);
         }
+        return out;
+    }
+
+    private void handlePlayQueue(Intent intent) {
+        String json = intent.getStringExtra("queue");
+        int startIndex = intent.getIntExtra("index", 0);
+        mode = clampMode(intent.getIntExtra("mode", mode));
+        main.removeCallbacks(errorAdvance);
+        queue.clear();
+        queue.addAll(parseQueueList(json));
         consecutiveErrors = 0;
         if (queue.isEmpty()) {
             status = "idle";
@@ -360,6 +371,61 @@ public class PlaybackService extends Service {
         }
         if (startIndex < 0 || startIndex >= queue.size()) startIndex = 0;
         playIndex(startIndex);
+    }
+
+    // 仅更新队列内容与当前索引，不重启当前正在播放的 MediaPlayer（用于「下一首播放 / 加入队列 / 移除队列」）
+    private void handleSetQueue(Intent intent) {
+        String json = intent.getStringExtra("queue");
+        int newIndex = intent.getIntExtra("index", index);
+        mode = clampMode(intent.getIntExtra("mode", mode));
+        List<Track> parsed = parseQueueList(json);
+        Track oldCur = currentTrack();
+        boolean wasActive = "playing".equals(status) || "preparing".equals(status) || "paused".equals(status);
+        if (parsed.isEmpty()) {
+            if (wasActive) stopPlayback();
+            else {
+                queue.clear();
+                index = -1;
+                trackId = "";
+                metadataDirty = true;
+                coverBitmap = null;
+                coverKey = "";
+                coverLoadingKey = "";
+                publishState();
+            }
+            return;
+        }
+        if (newIndex < 0 || newIndex >= parsed.size()) {
+            newIndex = -1;
+            if (oldCur != null && oldCur.id != null) {
+                for (int i = 0; i < parsed.size(); i++) {
+                    if (oldCur.id.equals(parsed.get(i).id)) { newIndex = i; break; }
+                }
+            }
+            if (newIndex < 0) newIndex = 0;
+        }
+        Track newCur = parsed.get(newIndex);
+        boolean same = oldCur != null && oldCur.id != null && oldCur.id.equals(newCur.id);
+        if (same) {
+            if (newCur.url == null || newCur.url.isEmpty()) newCur.url = oldCur.url;
+            if (newCur.duration <= 0) newCur.duration = oldCur.duration;
+        }
+        queue.clear();
+        queue.addAll(parsed);
+        index = newIndex;
+        if (same) {
+            publishState();
+        } else if (wasActive) {
+            playIndex(newIndex);
+        } else {
+            trackId = newCur.id;
+            durationMs = Math.max(0, newCur.duration);
+            metadataDirty = true;
+            coverBitmap = null;
+            coverKey = "";
+            coverLoadingKey = "";
+            publishState();
+        }
     }
 
     private void applySleepCommand(long value) {
@@ -872,6 +938,10 @@ public class PlaybackService extends Service {
             }
             isForeground = false;
         }
+        try {
+            FairyWidgetProvider.sync(this, "idle", "", "", "", "", "", null, 0, 0);
+        } catch (Exception ignored) {
+        }
         stopSelf();
     }
 
@@ -1139,6 +1209,26 @@ public class PlaybackService extends Service {
             } catch (Exception ignored) {
             }
         }
+        syncWidget();
+    }
+
+    private void syncWidget() {
+        try {
+            Track t = currentTrack();
+            FairyWidgetProvider.sync(
+                    this,
+                    status,
+                    t == null ? "" : t.id,
+                    t == null ? "" : t.title,
+                    t == null ? "" : t.artist,
+                    t == null ? "" : t.album,
+                    t == null ? "" : t.cover,
+                    coverBitmap,
+                    positionMs,
+                    durationMs
+            );
+        } catch (Exception ignored) {
+        }
     }
 
     private void updateMediaSession() {
@@ -1231,6 +1321,21 @@ public class PlaybackService extends Service {
         i.putExtra("mode", mode);
         if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i);
         else ctx.startService(i);
+    }
+
+    public static void setQueue(Context ctx, String queueJson, int index, int mode) {
+        Intent i = new Intent(ctx, PlaybackService.class).setAction(ACTION_SET_QUEUE);
+        i.putExtra("queue", queueJson);
+        i.putExtra("index", index);
+        i.putExtra("mode", mode);
+        try {
+            ctx.startService(i);
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static boolean isAlive() {
+        return instance != null;
     }
 
     public static void control(Context ctx, String action, long value) {

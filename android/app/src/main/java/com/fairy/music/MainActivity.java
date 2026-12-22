@@ -2,6 +2,8 @@ package com.fairy.music;
 
 import android.Manifest;
 import android.app.Activity;
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.Intent;
@@ -1071,7 +1073,7 @@ public class MainActivity extends Activity {
                 }
                 if ("device".equals(method)) {
                     JSONObject o = new JSONObject();
-                    o.put("version", "2.2.0");
+                    o.put("version", "2.3.0");
                     o.put("sdk", Build.VERSION.SDK_INT);
                     o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
                     int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
@@ -1193,6 +1195,23 @@ public class MainActivity extends Activity {
                         requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
                     });
                     break;
+                case "requestPinWidget":
+                    ui.post(() -> {
+                        try {
+                            boolean ok = false;
+                            if (Build.VERSION.SDK_INT >= 26) {
+                                AppWidgetManager mgr = AppWidgetManager.getInstance(getApplicationContext());
+                                if (mgr.isRequestPinAppWidgetSupported()) {
+                                    ComponentName cn = new ComponentName(getApplicationContext(), FairyWidgetProvider.class);
+                                    ok = mgr.requestPinAppWidget(cn, null, null);
+                                }
+                            }
+                            respond(cb, true, "{\"ok\":" + ok + "}");
+                        } catch (Exception e) {
+                            respond(cb, false, String.valueOf(e.getMessage()));
+                        }
+                    });
+                    break;
                 case "player":
                     try {
                         String action = a.optString("action", "");
@@ -1201,6 +1220,11 @@ public class MainActivity extends Activity {
                             int index = a.optInt("index", 0);
                             int mode = a.optInt("mode", 1);
                             PlaybackService.playQueue(getApplicationContext(), queue, index, mode);
+                        } else if ("setQueue".equals(action)) {
+                            String queue = a.optJSONArray("queue") == null ? "[]" : a.optJSONArray("queue").toString();
+                            int index = a.optInt("index", 0);
+                            int mode = a.optInt("mode", 1);
+                            PlaybackService.setQueue(getApplicationContext(), queue, index, mode);
                         } else if ("control".equals(action)) {
                             String cmd = a.optString("cmd", "");
                             long value = a.optLong("value", 0);
