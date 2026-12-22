@@ -74,7 +74,9 @@ async function computeRuntimeHash(root) {
       if (ent.isDirectory()) walk(p);
       else if (ent.isFile()) {
         const rel = path.relative(root, p).split(path.sep).join('/');
-        if (rel === 'resources/app.asar' || rel === 'resources/update-base.json') continue;
+        // 主程序 exe 会被不同构建机/系统语言下的 rcedit 写出不同字节，但内容与兼容性等价；
+        // Electron 运行库版本由 version 文件覆盖，所以排除 exe 以免跨构建机的快速更新指纹漂移
+        if (rel === 'resources/app.asar' || rel === 'resources/update-base.json' || /^[^/]+\.exe$/i.test(rel)) continue;
         files.push({ p, rel, size: fs.statSync(p).size });
       }
     }
