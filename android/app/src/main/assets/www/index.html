@@ -129,7 +129,7 @@
       <div class="page-head">
         <div class="eyebrow"><i class="dot"></i><span>多平台公开曲库</span></div>
         <h1>搜索</h1>
-        <p class="home-sub" id="searchSub">网易云公开曲库 · 支持单曲与专辑搜索</p>
+        <p class="home-sub" id="searchSub">网易云公开曲库 · 支持单曲、歌手、专辑与歌单搜索</p>
       </div>
       <form class="search-form" id="searchForm" autocomplete="off">
         <span data-icon="search" data-size="19"></span>
@@ -138,9 +138,11 @@
       </form>
       <div class="source-row" id="searchPlatforms"></div>
       <div class="search-mode-row">
-        <div class="seg search-tabs" id="searchTabs">
+        <div class="seg search-tabs four" id="searchTabs">
           <button data-stype="song" class="active">单曲</button>
+          <button data-stype="artist">歌手</button>
           <button data-stype="album">专辑</button>
+          <button data-stype="playlist">歌单</button>
         </div>
         <div class="sort-chips" id="albumSort" hidden>
           <button class="sort-chip active" data-sort="default">综合</button>
@@ -226,7 +228,7 @@
         </button>
         <button class="menu-row" id="mineAbout">
           <span class="menu-ico" data-icon="info" data-size="19"></span>
-          <span class="menu-main"><b>关于 Fairy Music</b><small>Android 1.9.0 · 以桌面端 v5.76 为模板</small></span>
+          <span class="menu-main"><b>关于 Fairy Music</b><small>Android 2.0.0 · 以桌面端 v5.76 为模板</small></span>
           <span data-icon="chevronRight" data-size="18"></span>
         </button>
       </div>
@@ -390,6 +392,8 @@
           </div>
           <div class="plain-cover" id="plainCover">
             <img id="npPlainImg" alt="">
+            <video id="npMv" class="mv-video" muted loop playsinline webkit-playsinline preload="none" aria-hidden="true"></video>
+            <span class="mv-badge" id="npMvBadge" hidden><i></i><span id="npMvBadgeText">动态封面</span></span>
           </div>
         </div>
 
@@ -498,15 +502,26 @@
       <div class="set-group">
         <div class="set-label">主题色</div>
         <div class="swatches" id="setAccent"></div>
+        <div class="accent-custom">
+          <label class="custom-color-btn" id="accentCustomBtn">
+            <input type="color" id="setAccentColor" value="#ff4d6d" aria-label="自定义主题色">
+            <span class="custom-color-dot" id="accentCustomDot"></span>
+            <span>自定义主色</span>
+          </label>
+          <div class="accent-recent" id="accentRecent"></div>
+        </div>
+        <p class="set-hint">自定义主色会同步到按钮、歌词高亮与光晕氛围；用过的颜色会保存在右侧色卡。</p>
       </div>
       <div class="set-group">
         <div class="set-label">封面形态</div>
-        <div class="seg three" id="setCoverShape">
+        <div class="seg cover-seg" id="setCoverShape">
           <button data-v="vinyl">黑胶唱片</button>
           <button data-v="rounded">圆角封面</button>
           <button data-v="circle">圆形封面</button>
+          <button data-v="full">全屏封面</button>
+          <button data-v="mv">动态 MV</button>
         </div>
-        <p class="set-hint">黑胶形态带旋转唱片与落针动画；歌词页频谱可在下方单独开关。</p>
+        <p class="set-hint">黑胶形态带旋转唱片与落针动画；全屏封面铺满屏幕宽度；动态 MV 会自动匹配 B 站 MV 作为播放页动态封面（使用流量，找不到时降级为呼吸动效封面）。</p>
       </div>
       <div class="set-group">
         <div class="set-label">在线音质 <span class="set-value" id="qualityHint">极高 320k</span></div>
@@ -570,7 +585,7 @@
           <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
         </button>
       </div>
-      <div class="about-line">Fairy Music · Android 1.9.0 · 桌面端 v5.76 模板</div>
+      <div class="about-line">Fairy Music · Android 2.0.0 · 桌面端 v5.76 模板</div>
     </div>
   </section>
 
@@ -582,6 +597,22 @@
       <button class="icon-btn soft" id="moreClose" aria-label="关闭" data-icon="close"></button>
     </div>
     <div class="sheet-body" id="moreBody"></div>
+  </section>
+
+  <!-- 歌曲评论 -->
+  <section class="sheet comments-sheet" id="sheetComments" aria-hidden="true">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head">
+      <div class="sheet-head-main"><h2>歌曲评论</h2><span id="commentsSub">看看大家怎么说这首歌</span></div>
+      <button class="icon-btn soft" id="commentsClose" aria-label="关闭" data-icon="close"></button>
+    </div>
+    <div class="sheet-extra comment-extra">
+      <div class="seg comment-tabs" id="commentTabs">
+        <button data-ctab="hot" class="active">热门评论</button>
+        <button data-ctab="all">全部评论</button>
+      </div>
+    </div>
+    <div class="sheet-body comment-body" id="commentBody"></div>
   </section>
 
   <!-- 音效均衡器 -->

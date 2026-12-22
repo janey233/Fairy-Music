@@ -196,7 +196,7 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(true);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
-        s.setUserAgentString(s.getUserAgentString() + " FairyMusicAndroid/1.9");
+        s.setUserAgentString(s.getUserAgentString() + " FairyMusicAndroid/2.0");
         s.setTextZoom(100);
 
         web.addJavascriptInterface(new Bridge(), "FairyNative");
@@ -1050,7 +1050,7 @@ public class MainActivity extends Activity {
                 }
                 if ("device".equals(method)) {
                     JSONObject o = new JSONObject();
-                    o.put("version", "1.9.0");
+                    o.put("version", "2.0.0");
                     o.put("sdk", Build.VERSION.SDK_INT);
                     o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
                     int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
