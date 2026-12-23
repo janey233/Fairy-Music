@@ -853,10 +853,61 @@ function ensureClassicTray() {
   return trayClassic;
 }
 
-/** 光标所在点对应的迷你播放器锚点（右键托盘时使用：比 tray.getBounds() 在自动隐藏任务栏上更可靠） */
-function cursorAnchorRect() {
-  const p = cursorScreenPoint();
-  return { x: Math.round(p.x - 14), y: Math.round(p.y - 14), width: 28, height: 28 };
+/**
+ * 托盘右键迷你播放器锚点：贴近任务栏所在的屏幕边，而不是拿光标本身当锚点中心。
+ * 图标收在「隐藏的图标」溢出浮层里时，光标会离开任务栏一段距离；按光标居中会把面板压到图标下方并左右错位。
+ */
+function trayEdgeAnchorRect() {
+  const cp = cursorScreenPoint();
+  const disp = screen.getDisplayNearestPoint({ x: Math.round(cp.x), y: Math.round(cp.y) });
+  const full = disp.bounds;
+  const wa = disp.workArea;
+  const insetL = Math.max(0, wa.x - full.x);
+  const insetR = Math.max(0, full.x + full.width - (wa.x + wa.width));
+  const insetT = Math.max(0, wa.y - full.y);
+  const insetB = Math.max(0, full.y + full.height - (wa.y + wa.height));
+  let side = '';
+  if (Math.max(insetL, insetR, insetT, insetB) > 8) {
+    if (insetB > 8 && insetB >= Math.max(insetL, insetR, insetT)) side = 'bottom';
+    else if (insetR > 8 && insetR >= Math.max(insetL, insetT)) side = 'right';
+    else if (insetT > 8 && insetT >= insetL) side = 'top';
+    else side = 'left';
+  } else {
+    // 自动隐藏任务栏：工作区等于整屏，优先用任务栏按钮矩形判断任务栏贴在哪条边
+    let hr = null;
+    try { hr = taskbarButtonDipRect(); } catch { /* ignore */ }
+    if (hr && hr.width > 2 && hr.height > 2) {
+      const hcx = hr.x + hr.width / 2;
+      const hcy = hr.y + hr.height / 2;
+      const gaps = [
+        ['left', hcx - full.x],
+        ['right', full.x + full.width - hcx],
+        ['top', hcy - full.y],
+        ['bottom', full.y + full.height - hcy],
+      ].sort((a, b) => a[1] - b[1]);
+      side = gaps[0][0];
+    }
+    if (!side) {
+      // 没有辅助进程数据时的兜底：通知区域固定在右下角，光标在下半屏一律按底部任务栏处理
+      if (cp.y >= full.y + full.height * 0.62) side = 'bottom';
+      else {
+        const gaps = [
+          ['left', cp.x - full.x],
+          ['right', full.x + full.width - cp.x],
+          ['top', cp.y - full.y],
+          ['bottom', full.y + full.height - cp.y],
+        ].sort((a, b) => a[1] - b[1]);
+        side = gaps[0][0] === 'right' ? 'bottom' : gaps[0][0];
+      }
+    }
+  }
+  const S = 28;
+  const clampX = (v) => Math.min(Math.max(v, full.x + 40), full.x + full.width - 40);
+  const clampY = (v) => Math.min(Math.max(v, full.y + 40), full.y + full.height - 40);
+  if (side === 'left') return { kind: 'tray', rect: { x: full.x, y: Math.round(clampY(cp.y) - S / 2), width: S, height: S } };
+  if (side === 'right') return { kind: 'tray', rect: { x: full.x + full.width - S, y: Math.round(clampY(cp.y) - S / 2), width: S, height: S } };
+  if (side === 'top') return { kind: 'tray', rect: { x: Math.round(clampX(cp.x) - S / 2), y: full.y, width: S, height: S } };
+  return { kind: 'tray', rect: { x: Math.round(clampX(cp.x) - S / 2), y: full.y + full.height - S, width: S, height: S } };
 }
 
 function positionTrayPanel(panel, anchorInfo, pw, ph) {
@@ -1100,8 +1151,8 @@ function handleTrayRightClick() {
     return;
   }
   if (Date.now() - trayClassicLastHideAt < 180) return;
-  // v5.86：右键托盘时以光标所在点为锚点，自动隐藏任务栏 / tray.getBounds 坐标异常时也能稳稳贴在图标上方
-  showClassicTrayPanel(false, { anchor: { kind: 'tray', rect: cursorAnchorRect() } });
+  // v5.86.1：右键锚点贴紧任务栏所在的屏幕边（含自动隐藏 / 溢出图标浮层），面板固定在任务栏上方不再下沉错位
+  showClassicTrayPanel(false, { anchor: trayEdgeAnchorRect() });
 }
 
 /**

@@ -154,7 +154,6 @@ html #nowplaying .np-more-menu #npTogether.np-more-item.np-cup-btn {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: flex-start !important;
-  place-items: initial !important;
   width: auto !important;
   height: 34px !important;
   padding: 0 10px !important;
