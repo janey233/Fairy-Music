@@ -290,7 +290,7 @@
     }
   }
 
-  function draw(now, playing) {
+  function draw(now, playing, dt) {
     if (needResize || !cssW || !cssH) { if (!resize()) return; }
     var viewMode = box.dataset.mode || 'bottom';
     var focusWide = viewMode === 'focus' && cssW >= 700;
@@ -313,11 +313,15 @@
     var minH = 1.6;
     var rise = playing ? 0.4 : 0.13;
     var fall = playing ? 0.14 : 0.09;
+    // v5.91：帧间隔归一化 —— 播放帧率上限降到约 33fps 后，柱体上升 / 回落速度与 60fps 时保持一致
+    var frame = Math.max(0.5, Math.min(2.5, (dt || 16.67) / 16.67));
+    var riseK = 1 - Math.pow(1 - rise, frame);
+    var fallK = 1 - Math.pow(1 - fall, frame);
     var grad = playing ? gradFill : gradIdle;
 
     ctx.globalAlpha = playing ? 1 : 0.78;
     if (!playing) {
-      for (var q = 0; q < barCount; q++) levels[q] += (targets[q] - levels[q]) * 0.12;
+      for (var q = 0; q < barCount; q++) levels[q] += (targets[q] - levels[q]) * (1 - Math.pow(1 - 0.12, frame));
       ctx.beginPath();
       for (var s = 0; s < barCount; s++) {
         var sx = s * (bw + gap) + bw / 2;
@@ -337,7 +341,7 @@
     for (var i = 0; i < barCount; i++) {
       var cur = levels[i];
       var tar = targets[i];
-      cur += (tar - cur) * (tar > cur ? rise : fall);
+      cur += (tar - cur) * (tar > cur ? riseK : fallK);
       levels[i] = cur;
       var bh = minH + cur * (maxH - minH);
       var x = i * (bw + gap);
@@ -362,13 +366,15 @@
     if (!running) return;
     if (!isActive()) { running = false; return; }
     var playing = playingNow();
-    /* 暂停时降到约 20fps，减少空闲占用；播放时保持 60fps 流畅律动 */
-    if (!playing && lastTs && ts - lastTs < 46) {
+    /* v5.91：播放时限制到约 33fps（原 60fps），暂停时约 20fps；柔和律动观感基本不变，GPU / CPU 占用明显降低 */
+    var minGap = playing ? 28 : 46;
+    if (lastTs && ts - lastTs < minGap) {
       raf = requestAnimationFrame(loop);
       return;
     }
+    var dt = lastTs ? Math.min(80, ts - lastTs) : 16.67;
     lastTs = ts;
-    draw(ts, playing);
+    draw(ts, playing, dt);
     raf = requestAnimationFrame(loop);
   }
   function startLoop() {

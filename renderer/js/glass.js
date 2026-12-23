@@ -86,17 +86,20 @@
     return defs;
   }
 
-  /* 圆角矩形 SDF 边缘折射贴图：R/G 存向内法线 × 圆形弧面剖面，B=128，A=255 */
+  /* v5.91：位移贴图按 0.5× 分辨率生成（feImage 会拉伸回元素尺寸）。
+     边缘折射只取法线方向，半分辨率足以保持平滑；像素量 / PNG 体积 / 显存占用降到约 1/4。 */
+  const MAP_SCALE = 0.5;
   function buildMapUrl(w, h, radius, bezel) {
-    const W = Math.max(8, Math.round(w));
-    const H = Math.max(8, Math.round(h));
+    const W = Math.max(8, Math.round(w * MAP_SCALE));
+    const H = Math.max(8, Math.round(h * MAP_SCALE));
     const cv = document.createElement('canvas');
     cv.width = W;
     cv.height = H;
     const ctx = cv.getContext('2d');
     const img = ctx.createImageData(W, H);
     const data = img.data;
-    const r = clamp(radius, 0, Math.min(W, H) / 2);
+    const r = clamp(radius * MAP_SCALE, 0, Math.min(W, H) / 2);
+    const bez = Math.max(1.5, bezel * MAP_SCALE);
     const a = W / 2 - r;
     const b = H / 2 - r;
     const cx = W / 2;
@@ -113,7 +116,7 @@
         const vy = dy > 0 ? (qy > 0 ? dy : -dy) : 0;
         const dist = Math.sqrt(vx * vx + vy * vy);
         const depth = r - dist;
-        if (depth <= 0 || depth >= bezel || dist < 1e-5) {
+        if (depth <= 0 || depth >= bez || dist < 1e-5) {
           data[i] = 128;
           data[i + 1] = 128;
           data[i + 2] = 128;
@@ -121,7 +124,7 @@
           continue;
         }
         // t=0 在最外缘，t=1 在镜边内侧边界；圆形弧面剖面在最外缘斜率最大，向内侧迅速衰减到 0
-        const t = depth / bezel;
+        const t = depth / bez;
         const s = 1 - t;
         const mag = 1 - Math.sqrt(Math.max(0, 1 - s * s));
         // 向内法线 = -(vx, vy) / dist

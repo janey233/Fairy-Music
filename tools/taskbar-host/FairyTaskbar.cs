@@ -88,6 +88,9 @@ namespace FairyTaskbar
         static long lastRectTick = 0;
         static long nowTick = 0;
         static bool hasRect = false;
+        static bool rectTrusted = false;
+        static long lastPreloadTry = 0;
+        static long lastHookRectTry = 0;
         static RECT rect;
         static bool lastOver = false;
         static bool first = true;
@@ -183,6 +186,54 @@ namespace FairyTaskbar
             return null;
         }
 
+        // v5.91：对指定任务栏根窗口定位按钮并读取矩形，不要求光标先落在任务栏上。
+        // 这样后台可以提前预热（启动时立刻缓存、平时低频刷新），光标进入按钮的瞬间钩子就能用上准确的矩形。
+        static bool RefreshRectForRoot(IntPtr root, bool forceFind)
+        {
+            long now = Environment.TickCount;
+            nowTick = now;
+            if (root == IntPtr.Zero) { rectTrusted = false; return false; }
+            if (forceFind || btnEl == null || btnRoot != root || lastFindTick == 0 || now - lastFindTick > 4000)
+            {
+                btnRoot = root;
+                btnEl = FindButton(root);
+                lastFindTick = now;
+                lastRectTick = 0;
+            }
+            if (btnEl == null) { rectTrusted = false; return false; }
+            // UIA 跨进程读取 BoundingRectangle 较慢：120ms 内复用缓存，后台预热保证缓存足够新
+            if (lastRectTick != 0 && now - lastRectTick <= 120 && rectTrusted) return true;
+            try
+            {
+                System.Windows.Rect r = btnEl.Current.BoundingRectangle;
+                if (r.IsEmpty || r.Width < 2 || r.Height < 2)
+                {
+                    btnEl = null;
+                    lastFindTick = 0;
+                    lastRectTick = 0;
+                    rectTrusted = false;
+                    return false;
+                }
+                rect.L = (int)Math.Round(r.X);
+                rect.T = (int)Math.Round(r.Y);
+                rect.R = (int)Math.Round(r.X + r.Width);
+                rect.B = (int)Math.Round(r.Y + r.Height);
+                hasRect = true;
+                rectTrusted = true;
+                lastRectTick = now;
+                return true;
+            }
+            catch
+            {
+                // 任务栏重建 / 按钮暂时消失（例如主窗口隐藏到托盘）
+                btnEl = null;
+                lastFindTick = 0;
+                lastRectTick = 0;
+                rectTrusted = false;
+                return false;
+            }
+        }
+
         static bool RefreshRect(bool forceFind)
         {
             long now = Environment.TickCount;
@@ -196,43 +247,33 @@ namespace FairyTaskbar
                 return false;
             }
             IntPtr root = FindTaskbarUnderCursor(p);
-            if (root == IntPtr.Zero) { nowTick = now; return false; }
-            if (forceFind || btnEl == null || btnRoot != root || lastFindTick == 0 || now - lastFindTick > 4000)
+            return RefreshRectForRoot(root, forceFind);
+        }
+
+        // v5.91：后台预热按钮矩形。空闲时每 1.4s 刷新一次，光标在任务栏上时每 160ms 刷新一次；
+        // 钩子回调里如果发现矩形超过 500ms 没更新（例如刚启动 / 任务栏重建），也会同步补刷一次再判断。
+        static void PreloadRect(bool onTaskbar)
+        {
+            long now = Environment.TickCount;
+            nowTick32 = (int)now;
+            long age = unchecked(now - lastRectTick);
+            bool stale = !rectTrusted || btnEl == null || age < 0 || age > (onTaskbar ? 160 : 1400);
+            if (!stale) return;
+            long sinceTry = unchecked(now - lastPreloadTry);
+            long minGap = onTaskbar ? 160 : 1400;
+            if (sinceTry >= 0 && sinceTry < minGap) return;
+            lastPreloadTry = now;
+            IntPtr root = IntPtr.Zero;
+            if (onTaskbar)
             {
-                btnRoot = root;
-                btnEl = FindButton(root);
-                lastFindTick = now;
-                lastRectTick = 0;
+                POINT p;
+                if (GetCursorPos(out p)) root = FindTaskbarUnderCursor(p);
             }
-            nowTick = now;
-            if (btnEl == null) return false;
-            // v5.84：UIA 跨进程读取 BoundingRectangle 较慢，按钮没移动时 180ms 内复用缓存，降低辅助进程占用与抖动
-            if (lastRectTick != 0 && now - lastRectTick <= 180) return true;
-            try
+            if (root == IntPtr.Zero) root = FindWindow("Shell_TrayWnd", null);
+            if (root != IntPtr.Zero)
             {
-                System.Windows.Rect r = btnEl.Current.BoundingRectangle;
-                if (r.IsEmpty || r.Width < 2 || r.Height < 2)
-                {
-                    btnEl = null;
-                    lastFindTick = 0;
-                    lastRectTick = 0;
-                    return false;
-                }
-                rect.L = (int)Math.Round(r.X);
-                rect.T = (int)Math.Round(r.Y);
-                rect.R = (int)Math.Round(r.X + r.Width);
-                rect.B = (int)Math.Round(r.Y + r.Height);
-                hasRect = true;
-                lastRectTick = now;
-                return true;
-            }
-            catch
-            {
-                // 任务栏重建 / 按钮暂时消失（例如主窗口隐藏到托盘）
-                btnEl = null;
-                lastFindTick = 0;
-                lastRectTick = 0;
-                return false;
+                bool force = btnRoot != root || unchecked(now - lastFindTick) > 4000 || btnEl == null;
+                RefreshRectForRoot(root, force);
             }
         }
 
@@ -251,8 +292,8 @@ namespace FairyTaskbar
         static bool CursorNearOurButton()
         {
             POINT p;
-            if (!hasRect || !GetCursorPos(out p)) return false;
-            return PointInButton(p, 10);
+            if (!hasRect || !rectTrusted || !GetCursorPos(out p)) return false;
+            return PointInButton(p, 12);
         }
 
         // v5.90：距离任务栏点击太近时（右键菜单 / 托盘浮层刚弹出）不拦截 XAML 浮层，避免误伤系统菜单
@@ -457,6 +498,36 @@ namespace FairyTaskbar
             if (eventType != EVENT_OBJECT_CREATE && eventType != EVENT_OBJECT_SHOW) return;
             // v5.90：钩子启动后就常驻，只在光标真正位于 Fairy Music 按钮附近时才处理事件（其它应用/其它图标完全不受影响）
             if (idObject != 0 || idChild != 0) return;
+            POINT p;
+            if (!GetCursorPos(out p)) return;
+            if (!hasRect || !rectTrusted)
+            {
+                // 启动后 / 任务栏重建后矩形还没预热：光标在任务栏上时同步补找一次（节流 500ms）
+                long now = Environment.TickCount;
+                long sinceTry = unchecked(now - lastHookRectTry);
+                if (sinceTry < 0 || sinceTry >= 500)
+                {
+                    if (!IsTaskbarAt(WindowFromPoint(p))) return;
+                    lastHookRectTry = now;
+                    IntPtr root = FindTaskbarUnderCursor(p);
+                    if (root != IntPtr.Zero) RefreshRectForRoot(root, true);
+                }
+            }
+            else
+            {
+                long age = unchecked((long)Environment.TickCount - lastRectTick);
+                if (age < 0 || age > 500)
+                {
+                    long now = Environment.TickCount;
+                    long sinceTry = unchecked(now - lastHookRectTry);
+                    if ((sinceTry < 0 || sinceTry >= 500) && IsTaskbarAt(WindowFromPoint(p)))
+                    {
+                        lastHookRectTry = now;
+                        IntPtr root = FindTaskbarUnderCursor(p);
+                        if (root != IntPtr.Zero) RefreshRectForRoot(root, false);
+                    }
+                }
+            }
             if (!CursorNearOurButton()) return;
             try
             {
@@ -554,8 +625,14 @@ namespace FairyTaskbar
             // v5.82.1：声明 DPI 感知，保证 GetCursorPos / WindowFromPoint 与 UIA 返回的物理像素坐标一致（高 DPI 缩放下必需）
             try { SetProcessDPIAware(); } catch { }
             if (probe) return RunProbe();
-            // v5.90：窗口事件钩子改为启动即安装并常驻，消除「光标刚进入按钮、主轮询还没切到 over」时系统预览抢先显示的一帧闪现
+            // v5.90：窗口事件钩子启动即常驻；v5.91：启动时先把任务栏按钮矩形预热好，首次悬停也能立即拦截预览
             StartHideHook();
+            try
+            {
+                IntPtr bootTray = FindWindow("Shell_TrayWnd", null);
+                if (bootTray != IntPtr.Zero) { GetWindowThreadProcessId(bootTray, out trayPid); RefreshRectForRoot(bootTray, true); }
+            }
+            catch { }
 
             Thread stdinThread = new Thread(delegate()
             {
@@ -598,19 +675,20 @@ namespace FairyTaskbar
                         }
                         prevLButtonDown = lDown;
                         prevRButtonDown = rDown;
+                        // v5.91：后台持续预热按钮矩形，避免光标进入按钮的瞬间还拿着过期矩形导致钩子漏掉第一帧预览
+                        bool onTaskbar = IsTaskbarAt(WindowFromPoint(p));
+                        PreloadRect(onTaskbar);
                         // v5.86：悬停期间绝不再跨进程调用 UI Automation（读取 BoundingRectangle 可能阻塞数十毫秒，
                         // 会堵住窗口显示事件钩子的消息泵，让系统预览浮出层闪现一帧）。只要光标还在缓存矩形内就直接判定悬停。
-                        // v5.90：首次进入按钮也优先信任 4 秒内刚刷新过的缓存矩形 + WindowFromPoint 校验，
-                        // 不再每次进入都同步等一次跨进程 UIA，悬停判定可立即完成，预览 / 提示条来不及露出。
                         long sinceFind = unchecked((long)nowTick32 - lastFindTick);
-                        if (hasRect && PointInButton(p) && btnEl != null && sinceFind >= 0 && sinceFind <= 4200 && IsTaskbarAt(WindowFromPoint(p)))
+                        if (hasRect && rectTrusted && PointInButton(p) && btnEl != null && sinceFind >= 0 && sinceFind <= 4200 && onTaskbar)
                         {
                             over = true;
                             nowTick = Environment.TickCount;
                         }
                         else
                         {
-                            bool ok = RefreshRect(false);
+                            bool ok = onTaskbar && RefreshRect(false);
                             if (ok)
                             {
                                 over = PointInButton(p);
@@ -647,9 +725,9 @@ namespace FairyTaskbar
                                 lastScan = 0;
                             }
                             StartHideHook();
-                            // 钩子负责即时隐藏；轮询兜底降到约 60ms 一次，避免悬停期间占用消息泵
+                            // 钩子负责即时隐藏；轮询兜底约 25ms 一次，避免悬停期间占用消息泵
                             long scanNow = Environment.TickCount;
-                            if (lastScan == 0 || scanNow - lastScan >= 60)
+                            if (lastScan == 0 || scanNow - lastScan >= 25)
                             {
                                 lastScan = scanNow;
                                 HideThumbnailPreviews();

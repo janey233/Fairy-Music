@@ -398,6 +398,117 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra > .np-quality:hover
   color: var(--pa-accent, #ff9f1c) !important;
 }
 
+/* ==========================================================================
+ * v5.91：平台「我的音乐」账号卡改为紧凑横条
+ * 原来 190px 高的竖卡占掉首屏大半空间：平台名 / 头像与昵称 / 操作按钮压成一行 58px 横条，
+ * 已关联显示头像 + 昵称 + 会员徽标，未关联显示平台名 + 说明 + 登录按钮；弹窗里的账号卡不受影响。
+ * ========================================================================== */
+#myAccounts .acct-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 0;
+  padding: 10px 14px;
+  border-radius: 16px;
+}
+#myAccounts .acct-card:hover {
+  transform: translateY(-1px);
+}
+#myAccounts .acct-card:active {
+  transform: translateY(0) scale(0.995);
+}
+#myAccounts .acct-card-top {
+  flex: none;
+  min-width: 0;
+  gap: 7px;
+  white-space: nowrap;
+}
+#myAccounts .acct-card-name {
+  flex: none;
+  font-size: 14px;
+}
+#myAccounts .acct-dot {
+  width: 8px;
+  height: 8px;
+  box-shadow: 0 0 8px var(--pc), 0 0 0 2px color-mix(in srgb, var(--pc) 20%, transparent);
+}
+#myAccounts .acct-on-tag,
+#myAccounts .acct-off-tag {
+  padding: 1px 7px;
+  font-size: 10px;
+  line-height: 16px;
+}
+#myAccounts .acct-profile {
+  flex: none;
+  min-width: 0;
+  gap: 10px;
+}
+#myAccounts .acct-avatar {
+  width: 36px;
+  height: 36px;
+  box-shadow: 0 3px 9px rgba(0, 0, 0, 0.2);
+}
+#myAccounts .acct-avatar-ph {
+  font-size: 14px;
+}
+#myAccounts .acct-profile-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+#myAccounts .acct-nick {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 190px;
+  font-size: 13.5px;
+}
+#myAccounts .acct-badges {
+  flex: none;
+  flex-wrap: nowrap;
+  margin-top: 0;
+  min-height: 0;
+}
+#myAccounts .acct-vip {
+  padding: 1px 7px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+#myAccounts .acct-card-desc {
+  flex: none;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+#myAccounts .acct-actions {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+#myAccounts .acct-actions .btn-sm {
+  height: 30px;
+  padding: 0 11px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+@media (max-width: 720px) {
+  #myAccounts .acct-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 8px;
+  }
+  #myAccounts .acct-card-top {
+    grid-column: 1 / -1;
+  }
+  #myAccounts .acct-actions {
+    justify-self: end;
+  }
+}
+
 @media (max-height: 860px) {
   #nowplaying .np-extra {
     gap: 7px;
@@ -408,3 +519,18 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra > .np-quality:hover
     font-size: 11.5px;
   }
 }
+
+/* ==========================================================================
+ * v5.91：性能 —— 播放中列表里的均衡器小图标改为静态柱
+ * 这三根 2.6px 的小柱子每秒 60 帧缩放，会让整窗（含侧栏 / 播放条的液态玻璃背景）持续重绘：
+ * 实测主界面播放时 GPU 3% + 渲染 4% 全部来自这里，暂停动画后直接降到 0。保留阶梯高度静态呈现「正在播放」。
+ * ========================================================================== */
+.eq i {
+  animation: none !important;
+  will-change: auto;
+  transform: none;
+  opacity: 0.92;
+}
+.eq i:nth-child(1) { height: 6px; }
+.eq i:nth-child(2) { height: 12px; opacity: 0.78; }
+.eq i:nth-child(3) { height: 8px; }

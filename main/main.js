@@ -78,6 +78,8 @@ let tray = null;
 let trayPanel = null;       // 任务栏按钮悬停：极简正方形迷你组件
 let trayClassic = null;     // 托盘图标 / 右键托盘：经典横向迷你播放器（v5.82 样式）
 let trayPanelWarmTimer = 0;
+let trayPanelIdleTimer = 0;
+let trayWarmOnBlurTimer = 0;
 let trayPanelShowAt = 0;
 let trayPanelLastHideAt = 0;
 let trayPanelBlurHideAt = 0;
@@ -92,6 +94,7 @@ let trayClassicLastHideAt = 0;
 let trayClassicBlurHideAt = 0;
 let trayClassicPin = false;
 let trayClassicPending = false;
+let trayClassicIdleTimer = 0;
 /* v5.81：Windows 托盘图标没有 hover 事件 —— 低频轮询光标位置实现「悬停弹出网易云式迷你播放器」 */
 let trayHoverTimer = 0;
 let trayHoverHideTimer = 0;
@@ -762,6 +765,36 @@ function parkTrayPanel(panel) {
   moveMiniPanel(panel, pos.x, pos.y, TRAY_PANEL_W, TRAY_PANEL_H);
 }
 
+/** v5.91：主窗口保持焦点期间释放任务栏迷你面板渲染进程，省下约 110MB 内存；
+     一旦主窗口失焦（用户切到别的软件，通常会去悬停任务栏），立即在屏幕外预热回来，保证悬停仍然秒开。 */
+function cancelTrayPanelIdleDispose() {
+  clearTimeout(trayPanelIdleTimer);
+  trayPanelIdleTimer = 0;
+}
+function scheduleTrayPanelIdleDispose() {
+  clearTimeout(trayPanelIdleTimer);
+  trayPanelIdleTimer = setTimeout(() => {
+    trayPanelIdleTimer = 0;
+    if (appQuitting) return;
+    if (!trayPanel || trayPanel.isDestroyed() || trayPanelRevealed || trayPanelPin || trayPanelPending) return;
+    if (!win || win.isDestroyed() || !win.isVisible() || !win.isFocused()) return;
+    if (visibleMiniPanel()) return;
+    try { trayPanel.destroy(); } catch { /* ignore */ }
+  }, 8000);
+  if (trayPanelIdleTimer && typeof trayPanelIdleTimer.unref === 'function') trayPanelIdleTimer.unref();
+}
+function warmTrayPanelAfterBlur(delay) {
+  clearTimeout(trayWarmOnBlurTimer);
+  trayWarmOnBlurTimer = setTimeout(() => {
+    trayWarmOnBlurTimer = 0;
+    if (appQuitting) return;
+    if (win && !win.isDestroyed() && win.isFocused()) return;
+    if (trayClassic && !trayClassic.isDestroyed() && trayClassic.isVisible()) return;
+    if (!trayPanel || trayPanel.isDestroyed()) { try { ensureTrayPanel(); } catch { /* ignore */ } }
+  }, delay == null ? 900 : delay);
+  if (trayWarmOnBlurTimer && typeof trayWarmOnBlurTimer.unref === 'function') trayWarmOnBlurTimer.unref();
+}
+
 /** 启动预热：在屏幕外显示一次并保持常驻渲染，之后每次悬停只移动坐标，不再触发系统显示动画 */
 function warmTrayPanel(panel) {
   if (!panel || panel.isDestroyed() || trayPanelRevealed || appQuitting) return;
@@ -818,6 +851,8 @@ function ensureTrayPanel() {
     check(sinceShow < 260 ? Math.max(40, 300 - sinceShow) : 70);
   });
   trayPanel.on('closed', () => {
+    clearTimeout(trayPanelIdleTimer);
+    trayPanelIdleTimer = 0;
     trayPanel = null;
     trayPanelPending = false;
     trayPanelPin = false;
@@ -890,6 +925,8 @@ function ensureClassicTray() {
     check(sinceShow < 260 ? Math.max(40, 300 - sinceShow) : 70);
   });
   trayClassic.on('closed', () => {
+    clearTimeout(trayClassicIdleTimer);
+    trayClassicIdleTimer = 0;
     trayClassic = null;
     trayClassicPending = false;
     trayClassicPin = false;
@@ -1026,6 +1063,7 @@ function positionTrayPanel(panel, anchorInfo, pw, ph) {
 
 function revealTrayPanel(panel, passive, anchor) {
   if (!panel || panel.isDestroyed() || appQuitting) return;
+  cancelTrayPanelIdleDispose();
   trayPanelAnchor = anchor || null;
   trayPanelRevealed = true;
   positionTrayPanel(panel, anchor, TRAY_PANEL_W, TRAY_PANEL_H);
@@ -1054,6 +1092,7 @@ function revealTrayPanel(panel, passive, anchor) {
 function showTrayPanel(pin, opts) {
   const passive = !!(opts && opts.passive);
   const anchor = (opts && opts.anchor) || null;
+  cancelTrayPanelIdleDispose();
   const panel = ensureTrayPanel();
   trayPanelPin = !!pin && !app.isPackaged;
   if (panel.webContents && panel.webContents.isLoading()) {
@@ -1090,11 +1129,27 @@ function hideTrayPanel() {
   parkTrayPanel(trayPanel);
   try { if (trayPanel.isFocused()) trayPanel.blur(); } catch { /* ignore */ }
   trayPanelLastHideAt = Date.now();
+  if (win && !win.isDestroyed() && win.isVisible() && win.isFocused()) scheduleTrayPanelIdleDispose();
   // v5.84：面板常驻隐藏（启动时已预热），不再 120 秒后销毁，保证每次悬停都是即时弹出、不重建渲染进程
+}
+
+/** v5.91：经典托盘面板不再常驻占内存 —— 30 秒未使用就释放渲染进程；再次右键时按需重建 */
+function scheduleClassicTrayIdleDispose() {
+  clearTimeout(trayClassicIdleTimer);
+  trayClassicIdleTimer = setTimeout(() => {
+    trayClassicIdleTimer = 0;
+    if (appQuitting) return;
+    if (!trayClassic || trayClassic.isDestroyed() || trayClassicPin) return;
+    if (trayClassic.isVisible()) return;
+    try { trayClassic.destroy(); } catch { /* ignore */ }
+  }, 30000);
+  if (trayClassicIdleTimer && typeof trayClassicIdleTimer.unref === 'function') trayClassicIdleTimer.unref();
 }
 
 function revealClassicTray(panel, passive, anchor) {
   if (!panel || panel.isDestroyed() || appQuitting) return;
+  clearTimeout(trayClassicIdleTimer);
+  trayClassicIdleTimer = 0;
   trayClassicAnchor = anchor || null;
   positionTrayPanel(panel, anchor, TRAY_CLASSIC_W, TRAY_CLASSIC_H);
   pushTrayPanelState();
@@ -1147,6 +1202,7 @@ function hideClassicTray() {
     try { trayClassic.hide(); } catch { /* ignore */ }
     trayClassicLastHideAt = Date.now();
   }
+  scheduleClassicTrayIdleDispose();
 }
 
 /** 同时收起任务栏方形面板与托盘经典面板（打开主界面 / 退出 / 离开悬停等全局路径） */
@@ -1169,6 +1225,7 @@ function hideAllMiniPanels() {
     try { trayClassic.hide(); } catch { /* ignore */ }
     trayClassicLastHideAt = Date.now();
   }
+  if (trayClassic && !trayClassic.isDestroyed()) scheduleClassicTrayIdleDispose();
 }
 
 /** 当前处于可见状态的迷你面板（任务栏方形或托盘经典） */
@@ -1468,15 +1525,12 @@ function createTray() {
   startTrayHoverWatch();
   startTaskbarHelper();
   applyTrayMenu();
-  // v5.84：启动后提前把悬停面板创建好并加载完成（隐藏、不占焦点），第一次悬停也能秒开
-  // v5.85：任务栏方形面板与托盘经典面板都提前预热
+  // v5.84：提前把悬停面板创建好并加载完成，第一次悬停也能秒开
+  // v5.91：不再在启动时常驻第二个渲染进程 —— 主窗口聚焦 15 秒后释放任务栏面板，切到后台时自动预热；
+  // 托盘经典面板改为右键首次使用时创建、隐藏 30 秒后释放。两者合计启动与前台可省约 220MB。
   clearTimeout(trayPanelWarmTimer);
-  trayPanelWarmTimer = setTimeout(() => {
-    trayPanelWarmTimer = 0;
-    if (appQuitting) return;
-    if (!(trayPanel && !trayPanel.isDestroyed())) { try { ensureTrayPanel(); } catch { /* ignore */ } }
-    if (!(trayClassic && !trayClassic.isDestroyed())) { try { ensureClassicTray(); } catch { /* ignore */ } }
-  }, 1200);
+  trayPanelWarmTimer = 0;
+  scheduleTrayPanelIdleDispose();
   if (trayPanelWarmTimer && typeof trayPanelWarmTimer.unref === 'function') trayPanelWarmTimer.unref();
 }
 
@@ -1523,9 +1577,10 @@ function hideMainToTray() {
   if (!win || win.isDestroyed() || appQuitting) return;
   if (!inBackground) enterBackground('tray');
   try { win.hide(); } catch { /* ignore */ }
-  // v5.84：收进托盘时确保悬停面板已经预热，随后悬停任务栏按钮或托盘图标可立即弹出
+  // v5.91：收进托盘 / 最小化到后台时确保悬停面板已经预热，随后悬停任务栏按钮可立即弹出
+  // 经典托盘面板不再提前创建，右键托盘时按需创建
+  cancelTrayPanelIdleDispose();
   try { ensureTrayPanel(); } catch { /* ignore */ }
-  try { if (!(trayClassic && !trayClassic.isDestroyed())) ensureClassicTray(); } catch { /* ignore */ }
   maybeShowTrayHint();
   refreshTrayMenu();
 }
@@ -2586,8 +2641,15 @@ function createWindow() {
     refreshTrayMenu();
   });
   win.on('focus', () => {
+    clearTimeout(trayWarmOnBlurTimer);
+    trayWarmOnBlurTimer = 0;
     hideHoverTrayPanel();
     if (isWinShown()) exitBackground('focus');
+    scheduleTrayPanelIdleDispose();
+  });
+  win.on('blur', () => {
+    // 用户切到别的软件（往往下一步就是去点 / 悬停任务栏）：延迟 0.9 秒确认真的失焦后，在屏幕外预热任务栏面板
+    warmTrayPanelAfterBlur(900);
   });
   win.on('session-end', () => { appQuitting = true; });
   win.on('closed', () => {

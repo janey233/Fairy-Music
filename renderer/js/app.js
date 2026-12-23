@@ -339,7 +339,7 @@
     /* v5.52：本机昵称身份 / 在线状态 / 历史一起听好友 / 收到的邀请 */
     profile: { id: '', name: '' },
     togetherFriends: [],
-    presence: { peer: null, started: false, ready: false, online: {}, checking: false, checkedAt: 0, inviting: '', retry: 0, retryTimer: 0, pollTimer: 0, conns: new Set(), waiters: new Set(), dialer: null, dialerPromise: null, spawnSeq: 0 },
+    presence: { peer: null, started: false, ready: false, online: {}, checking: false, checkedAt: 0, inviting: '', retry: 0, retryTimer: 0, pollTimer: 0, conns: new Set(), waiters: new Set(), dialer: null, dialerPromise: null, spawnSeq: 0, mqttBus: null, mqttReady: false, mqttStarted: false, mqttRetryTimer: 0, mqttPending: new Map() },
     togetherInvite: null,
     /* v5.51：封面查看器 */
     coverViewer: { open: false },
@@ -511,8 +511,8 @@
     return state.muted ? 0 : clamp01(state.settings.volume);
   }
   function currentPos() {
-    // v5.71：一起听听众端 —— 按房主广播的位置 + 时钟偏移 / 本地经过时间推进
-    if (state.together.role === 'guest' && state.together.state) return tgGuestPositionSec();
+    // v5.71：一起听听众端 —— 按房主广播的位置 + 时钟偏移 / 本地经过时间推进；听众自己放歌时用本地播放器进度
+    if (state.together.role === 'guest' && !state.together.selfDj && state.together.state) return tgGuestPositionSec();
     return state.exclusiveActive ? state.currentTime || 0 : audio.currentTime || 0;
   }
   function ensureEngine() {
@@ -4963,7 +4963,8 @@
   function playSongAt(list, index, opts = {}) {
     if (!list || !list[index]) return;
     if (state.together.role === 'guest') {
-      toast('正在一起听，退出一起听后才能播放本机的歌曲', 'info', null, 2600);
+      // v5.91：房主开启「允许听众播放自己的歌」后，听众可以从自己的曲库点歌，音频推给房主并由房主转发给其他人
+      togetherGuestPlayOwn(list, index, opts);
       return;
     }
     state.queue = list.slice();
@@ -5191,8 +5192,11 @@
   }
 
   async function loadCurrent(autoplay = true, opts = {}) {
-    if (state.together.role === 'guest' && !opts.fromTogether) {
-      toast('正在一起听，播放由房主控制', 'info', null, 2400);
+    if (state.together.role === 'host' && state.together.guestDj && !opts.fromTogether) {
+      tgHostEndGuestDj('host-takeover', { restoreHost: false, silent: true });
+    }
+    if (state.together.role === 'guest' && !opts.fromTogether && !opts.fromGuestDj && !state.together.selfDj) {
+      toast('正在一起听，播放由房主控制；等房主开启「允许听众播放自己的歌」后可以从自己的曲库点歌', 'info', null, 2800);
       return;
     }
     const raw = state.queue[state.queueIndex];
@@ -5232,7 +5236,7 @@
         throw e;
       }
       state.currentStream = r.stream;
-      if (state.settings.exclusive) {
+      if (state.settings.exclusive && !(state.together.role === 'guest' && state.together.selfDj)) {
         const outcome = await startExclusive(seq, r.stream, autoplay);
         if (seq !== state.loadSeq) return;
         if (outcome === 'ok') {
@@ -5443,6 +5447,16 @@
     } catch { /* ignore */ }
     // v5.82：起播稳定后预解析 + 预缓冲下一首（流 + 封面），切歌时直接吃预缓冲秒开
     scheduleNextPrefetch();
+    // v5.91：听众自己当 DJ 放歌时，起播/切歌后把最新歌曲和进度同步给房主
+    if (state.together.role === 'guest' && state.together.selfDj) {
+      try {
+        const st = Engine.captureStream(true);
+        const tr = st && st.getAudioTracks ? st.getAudioTracks()[0] : null;
+        if (tr) tgGuestReplaceOutTrack(tr);
+      } catch { /* ignore */ }
+      setTimeout(() => { if (state.together.selfDj && seq === state.loadSeq) tgGuestDjSendState('start'); }, 70);
+      setTimeout(() => { if (state.together.selfDj && seq === state.loadSeq) tgGuestDjSendState('sync'); }, 460);
+    }
   }
 
   function handlePlayError(song, err, opts, seq) {
@@ -5462,6 +5476,9 @@
   }
 
   function stopPlayback() {
+    if (state.together.role === 'host' && state.together.guestDj) {
+      tgHostEndGuestDj('host-stop', { restoreHost: false, silent: true });
+    }
     // v5.82：停止播放时取消尚未发出的下一首预取
     cancelNextPrefetch();
     // v5.60：停止播放前保存本次收听统计
@@ -5489,7 +5506,11 @@
   }
 
   function togglePlay() {
-    if (state.together.role === 'guest') {
+    if (state.together.role === 'host' && state.together.guestDj) {
+      tgHostForwardToDj('toggle');
+      return;
+    }
+    if (state.together.role === 'guest' && !state.together.selfDj) {
       if (!togetherGuestCanControl()) return;
       togetherSend({ t: 'cmd', cmd: 'toggle' });
       return;
@@ -5527,7 +5548,19 @@
   }
 
   function seekTo(seconds) {
-    if (state.together.role === 'guest') {
+    if (state.together.role === 'host' && state.together.guestDj) {
+      const d = state.duration || 0;
+      const t = Math.max(0, Math.min(Number(seconds) || 0, d || Number(seconds) || 0));
+      if (tgHostForwardToDj('seek', { pos: t })) {
+        state.together.guestDj.position = t;
+        state.together.guestDj.ts = Date.now();
+        state.currentTime = t;
+        updateProgressUI();
+        updateLyric(true);
+      }
+      return;
+    }
+    if (state.together.role === 'guest' && !state.together.selfDj) {
       if (!togetherGuestCanControl()) return;
       if (!state.together.state) return;
       const d = state.duration || 0;
@@ -5559,6 +5592,7 @@
     updateProgressUI();
     updateLyric(true);
     if (state.together.role === 'host') tgBroadcastSoon();
+    else if (state.together.role === 'guest' && state.together.selfDj) tgGuestDjSendState('seek');
   }
 
   function randomOtherIndex(cur, len) {
@@ -5569,7 +5603,17 @@
   }
 
   function restartCurrent() {
-    if (state.together.role === 'guest') {
+    if (state.together.role === 'host' && state.together.guestDj) {
+      if (tgHostForwardToDj('restart')) {
+        if (state.together.guestDj) { state.together.guestDj.position = 0; state.together.guestDj.ts = Date.now(); state.together.guestDj.playing = true; }
+        state.currentTime = 0;
+        state.isPlaying = true;
+        updateProgressUI(); updatePlayUI(); updateLyric(true);
+        tgBroadcastSoon();
+      }
+      return;
+    }
+    if (state.together.role === 'guest' && !state.together.selfDj) {
       if (!togetherGuestCanControl()) return;
       togetherSend({ t: 'cmd', cmd: 'seek', pos: 0 });
       if (!state.isPlaying) togetherSend({ t: 'cmd', cmd: 'play' });
@@ -5592,10 +5636,15 @@
     updateProgressUI();
     updateLyric(true);
     audio.play().catch(() => {});
+    if (state.together.role === 'guest' && state.together.selfDj) tgGuestDjSendState('seek');
   }
 
   function nextTrack(opts = {}) {
-    if (state.together.role === 'guest') {
+    if (state.together.role === 'host' && state.together.guestDj) {
+      if (!opts.auto) tgHostForwardToDj('next');
+      return;
+    }
+    if (state.together.role === 'guest' && !state.together.selfDj) {
       if (!togetherGuestCanControl()) return;
       togetherSend({ t: 'cmd', cmd: 'next' });
       return;
@@ -5612,6 +5661,7 @@
         if (opts.auto) {
           state.isPlaying = false;
           updatePlayUI();
+          if (state.together.role === 'guest' && state.together.selfDj) tgGuestDjSendState('ended');
         }
         return;
       }
@@ -5621,7 +5671,11 @@
   }
 
   function prevTrack() {
-    if (state.together.role === 'guest') {
+    if (state.together.role === 'host' && state.together.guestDj) {
+      tgHostForwardToDj('prev');
+      return;
+    }
+    if (state.together.role === 'guest' && !state.together.selfDj) {
       if (!togetherGuestCanControl()) return;
       if (currentPos() > 3) togetherSend({ t: 'cmd', cmd: 'seek', pos: 0 });
       else togetherSend({ t: 'cmd', cmd: 'prev' });
@@ -5825,12 +5879,14 @@
       state.wantPlay = true;
       updatePlayUI();
       renderSettingsOutput();
+      if (state.together.role === 'guest' && state.together.selfDj) tgGuestDjSendState('play');
     });
     audio.addEventListener('pause', () => {
       if (state.recovering || state.exclusiveActive) return;
       state.isPlaying = false;
       statsFlush();
       updatePlayUI();
+      if (state.together.role === 'guest' && state.together.selfDj && !state.loading && state.currentStream) tgGuestDjSendState('pause');
     });
     audio.addEventListener('timeupdate', () => {
       if (state.exclusiveActive || state.seeking) return;
@@ -14169,16 +14225,21 @@
     const layer = $('#togetherLayer');
     return !!(layer && layer.classList.contains('open'));
   }
+  function presenceMqttReady() {
+    const P = state.presence;
+    return !!(P.mqttBus && P.mqttReady);
+  }
   function resolvePresenceWaiters(ok) {
     const P = state.presence;
     if (!P.waiters) return;
     P.waiters.forEach((w) => { try { w(ok); } catch { /* ignore */ } });
     P.waiters.clear();
   }
-  function waitPresenceReady(ms = 6500) {
+  function waitPresenceReady(ms = 5000) {
     const P = state.presence;
     return new Promise((resolve) => {
-      if (P.ready && P.peer && P.peer.open && !P.peer.destroyed) { resolve(true); return; }
+      const anyReady = () => !!(P.ready || presenceMqttReady());
+      if (anyReady()) { resolve(true); return; }
       if (!P.started) { resolve(false); return; }
       let done = false;
       let timer = 0;
@@ -14190,7 +14251,7 @@
         resolve(!!ok);
       };
       P.waiters.add(w);
-      timer = setTimeout(() => w(!!(P.ready && P.peer && P.peer.open && !P.peer.destroyed)), ms);
+      timer = setTimeout(() => w(anyReady()), ms);
     });
   }
   function schedulePresenceRetry(delay) {
@@ -14201,11 +14262,14 @@
   function stopPresence() {
     const P = state.presence;
     clearTimeout(P.retryTimer);
+    clearTimeout(P.mqttRetryTimer);
     clearInterval(P.pollTimer);
     P.pollTimer = 0;
     P.spawnSeq += 1;
     P.started = false;
     P.ready = false;
+    P.mqttReady = false;
+    P.mqttStarted = false;
     resolvePresenceWaiters(false);
     P.conns.forEach((c) => { try { c.close(); } catch { /* ignore */ } });
     P.conns.clear();
@@ -14214,6 +14278,121 @@
     try { if (P.dialer) P.dialer.destroy(); } catch { /* ignore */ }
     P.dialer = null;
     P.dialerPromise = null;
+    const mb = P.mqttBus;
+    P.mqttBus = null;
+    if (mb) { try { mb.close(); } catch { /* ignore */ } }
+    if (P.mqttPending && P.mqttPending.size) {
+      for (const item of P.mqttPending.values()) {
+        try { item.finish({ online: false, unavailable: true }, true); } catch { /* ignore */ }
+      }
+      P.mqttPending.clear();
+    }
+  }
+  function showTogetherInvite(rawFrom, rawRoom) {
+    const me = publicProfile();
+    const from = cleanFriend(rawFrom) || { id: '', name: sanitizeProfileName(rawFrom && rawFrom.name) || '好友' };
+    if (from.id && from.id === me.id) return;
+    const room = String(rawRoom || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (room.length !== 6) return;
+    state.togetherInvite = { from, room, at: Date.now() };
+    const T = state.together;
+    const suffix = T.role ? '（退出当前房间后可加入）' : '';
+    toast(`${from.name} 邀请你一起听${suffix}`, 'info', { text: '查看', fn: () => openTogetherModal() }, 7000);
+    if (isTogetherModalOpen()) {
+      const dlg = $('#tgDialog');
+      if (dlg) dlg.dataset.sig = '';
+      renderTogetherModal();
+    }
+  }
+  function handlePresenceData(msg, conn) {
+    if (!msg || typeof msg !== 'object') return;
+    const me = publicProfile();
+    if (msg.t === 'ping') {
+      try { conn.send({ t: 'pong', profile: me }); } catch { /* ignore */ }
+      return;
+    }
+    if (msg.t === 'invite') {
+      const from = cleanFriend(msg.from) || { id: '', name: sanitizeProfileName(msg.from && msg.from.name) || '好友' };
+      if (from.id && from.id === me.id) return;
+      try { conn.send({ t: 'invite-ack', from: me }); } catch { /* ignore */ }
+      showTogetherInvite(from, msg.room);
+    }
+  }
+  function presenceReqId() {
+    return 'r' + tgRandomCode(10) + Date.now().toString(36).slice(-4);
+  }
+  function settlePresencePending(rid, res) {
+    const P = state.presence;
+    if (!rid || !P.mqttPending) return;
+    const item = P.mqttPending.get(rid);
+    if (!item) return;
+    P.mqttPending.delete(rid);
+    try { item.finish(res, true); } catch { /* ignore */ }
+  }
+  function handlePresenceMqtt(msg) {
+    if (!msg || typeof msg !== 'object') return;
+    const P = state.presence;
+    const me = publicProfile();
+    const from = cleanFriend(msg.from);
+    if (msg.t === 'pong' || msg.t === 'invite-ack') {
+      if (!msg.rid) return;
+      const item = P.mqttPending.get(msg.rid);
+      if (!item) return;
+      if (from && from.id === me.id) return;
+      if (!from) {
+        // 兼容未携带完整资料的回应：只认请求发出的目标 id
+        if (item.friendId && msg.to && msg.to !== item.friendId) return;
+      }
+      P.mqttPending.delete(msg.rid);
+      const profile = from || { id: item.friendId, name: sanitizeProfileName(msg.from && msg.from.name) || '' };
+      const res = msg.t === 'pong'
+        ? { online: true, profile, via: 'mqtt' }
+        : { online: true, profile, delivered: true, via: 'mqtt' };
+      try { item.finish(res, true); } catch { /* ignore */ }
+      return;
+    }
+    if (!from || from.id === me.id) return;
+    const bus = P.mqttBus;
+    if (!bus || typeof window.TgSignal !== 'object' || typeof window.TgSignal.presenceTopic !== 'function') return;
+    const replyTopic = window.TgSignal.presenceTopic(from.id);
+    if (!replyTopic) return;
+    if (msg.t === 'ping') {
+      try { bus.publishTo(replyTopic, { t: 'pong', from: me, to: from.id, rid: msg.rid || '', ts: Date.now() }); } catch { /* ignore */ }
+    } else if (msg.t === 'invite') {
+      try { bus.publishTo(replyTopic, { t: 'invite-ack', from: me, to: from.id, rid: msg.rid || '', ts: Date.now() }); } catch { /* ignore */ }
+      showTogetherInvite(from, msg.room);
+    }
+  }
+  function startPresenceMqtt() {
+    const P = state.presence;
+    if (!P.started || P.mqttBus || !state.profile.id) return;
+    if (!window.TgSignal || typeof window.TgSignal.openPresence !== 'function') return;
+    clearTimeout(P.mqttRetryTimer);
+    let bus = null;
+    try {
+      bus = window.TgSignal.openPresence(state.profile.id, {
+        onReady: () => {
+          if (P.mqttBus !== bus) return;
+          P.mqttReady = true;
+          resolvePresenceWaiters(true);
+          if (isTogetherModalOpen() && state.togetherFriends.length) refreshPresence(false);
+        },
+        onDown: () => {
+          if (P.mqttBus !== bus) return;
+          P.mqttReady = false;
+        },
+        onMessage: (msg) => {
+          if (P.mqttBus !== bus) return;
+          handlePresenceMqtt(msg);
+        },
+      });
+    } catch {
+      P.mqttRetryTimer = setTimeout(() => { if (P.started) startPresenceMqtt(); }, 7000);
+      return;
+    }
+    P.mqttBus = bus;
+    P.mqttStarted = true;
+    P.mqttReady = !!bus.ready;
   }
   async function spawnPresencePeer() {
     const P = state.presence;
@@ -14241,7 +14420,7 @@
       P.retry = 0;
       resolvePresenceWaiters(true);
       if (isTogetherModalOpen()) {
-        if (state.togetherFriends.length) refreshPresence(true);
+        if (state.togetherFriends.length) refreshPresence(false);
         else { const dlg = $('#tgDialog'); if (dlg) dlg.dataset.sig = ''; renderTogetherModal(); }
       }
     });
@@ -14255,7 +14434,7 @@
     peer.on('error', (err) => {
       if (P.peer !== peer) return;
       P.ready = false;
-      resolvePresenceWaiters(false);
+      resolvePresenceWaiters(presenceMqttReady());
       P.retry += 1;
       // 在线身份 ID 是好友识别你的依据，绝不能因为一次连接冲突就换掉；
       // unavailable-id 通常只是旧连接还没从信令服务器释放（重载/短暂断网），等待后按原 ID 重试即可。
@@ -14271,39 +14450,18 @@
   }
   function startPresence() {
     const P = state.presence;
-    if (P.started || typeof window.Peer !== 'function' || !state.profile.id) return;
+    if (P.started || !state.profile.id) return;
+    if (typeof window.Peer !== 'function' && !(window.TgSignal && window.TgSignal.openPresence)) return;
     P.started = true;
     P.retry = 0;
-    // 稍等启动流程完成后注册在线身份，避免和首屏加载抢资源
+    // 稍等启动流程完成后注册在线身份，避免和首屏加载抢资源；MQTT 在线通道独立启动，互不阻塞
     clearTimeout(P.retryTimer);
+    clearTimeout(P.mqttRetryTimer);
+    P.mqttRetryTimer = setTimeout(() => { if (P.started) startPresenceMqtt(); }, 350);
     P.retryTimer = setTimeout(() => { if (P.started) spawnPresencePeer(); }, 900);
   }
-  function handlePresenceData(msg, conn) {
-    if (!msg || typeof msg !== 'object') return;
-    const me = publicProfile();
-    if (msg.t === 'ping') {
-      try { conn.send({ t: 'pong', profile: me }); } catch { /* ignore */ }
-      return;
-    }
-    if (msg.t === 'invite') {
-      const from = cleanFriend(msg.from) || { id: '', name: sanitizeProfileName(msg.from && msg.from.name) || '好友' };
-      if (from.id && from.id === me.id) return;
-      try { conn.send({ t: 'invite-ack', from: me }); } catch { /* ignore */ }
-      const room = String(msg.room || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if (room.length !== 6) return;
-      state.togetherInvite = { from, room, at: Date.now() };
-      const T = state.together;
-      const suffix = T.role ? '（退出当前房间后可加入）' : '';
-      toast(`${from.name} 邀请你一起听${suffix}`, 'info', { text: '查看', fn: () => openTogetherModal() }, 7000);
-      if (isTogetherModalOpen()) {
-        const dlg = $('#tgDialog');
-        if (dlg) dlg.dataset.sig = '';
-        renderTogetherModal();
-      }
-    }
-  }
   // 复用一个临时拨号 Peer：检测在线 / 发送邀请时不必每次都重新向信令服务器注册，首次之后基本都是秒连
-  function getProbePeer(timeoutMs = 6000) {
+  function getProbePeer(timeoutMs = 5000) {
     const P = state.presence;
     if (P.dialer && P.dialer.open && !P.dialer.destroyed) return Promise.resolve(P.dialer);
     if (P.dialerPromise) return P.dialerPromise;
@@ -14342,9 +14500,9 @@
     });
     return P.dialerPromise;
   }
-  function presenceProbe(friend, msg, timeoutMs = 6000) {
+  function presenceProbe(friend, msg, timeoutMs = 5000) {
     return new Promise((resolve) => {
-      if (typeof window.Peer !== 'function' || !friend || !friend.id) { resolve({ online: false }); return; }
+      if (typeof window.Peer !== 'function' || !friend || !friend.id) { resolve({ online: false, unavailable: true }); return; }
       if (friend.id === state.profile.id) { resolve({ online: false }); return; }
       const payload = msg || { t: 'ping', from: publicProfile() };
       let done = false;
@@ -14357,22 +14515,107 @@
         try { if (conn) conn.close(); } catch { /* ignore */ }
         resolve(res || { online: false });
       };
-      timer = setTimeout(() => finish({ online: false, timeout: true }), timeoutMs);
-      getProbePeer(Math.min(timeoutMs, 6000)).then((peer) => {
+      timer = setTimeout(() => finish({ online: false, unavailable: true }), timeoutMs);
+      getProbePeer(Math.min(timeoutMs, 5000)).then((peer) => {
         if (done) return;
-        if (!peer) { finish({ online: false, error: 'dialer' }); return; }
+        if (!peer) { finish({ online: false, unavailable: true }); return; }
         try {
           conn = peer.connect(presencePeerId(friend.id), { reliable: true });
           conn.on('open', () => { try { conn.send(payload); } catch { /* ignore */ } });
           conn.on('data', (m) => {
             if (!m || typeof m !== 'object') return;
-            if (payload.t === 'ping' && m.t === 'pong') finish({ online: true, profile: m.profile || null });
-            else if (payload.t === 'invite' && (m.t === 'invite-ack' || m.t === 'pong')) finish({ online: true, profile: m.from || m.profile || null, delivered: true });
+            if (payload.t === 'ping' && m.t === 'pong') finish({ online: true, profile: m.profile || null, via: 'peerjs' });
+            else if (payload.t === 'invite' && (m.t === 'invite-ack' || m.t === 'pong')) finish({ online: true, profile: m.from || m.profile || null, delivered: true, via: 'peerjs' });
           });
-          conn.on('error', () => finish({ online: false }));
+          conn.on('error', (e) => {
+            // peer-unavailable 说明信令服务器正常工作、对方确实没注册在线身份；其他错误视为该通道暂不可用
+            if (e && e.type === 'peer-unavailable') finish({ online: false });
+            else finish({ online: false, unavailable: true });
+          });
           conn.on('close', () => { /* wait for timeout or earlier result */ });
-        } catch { finish({ online: false }); }
+        } catch { finish({ online: false, unavailable: true }); }
       });
+    });
+  }
+  /* v5.91：MQTT 在线探测复用常驻自己的主题收回应答，不再每个好友新建连接。
+     同一个 Broker 上任意一条消息都能到达；目标不在线时最多等 3 秒，和 PeerJS 并行探测、任一成功即在线。 */
+  function presenceProbeMqtt(friend, msg, timeoutMs = 3000) {
+    const P = state.presence;
+    if (!friend || !friend.id || friend.id === state.profile.id) return Promise.resolve({ online: false });
+    if (!P.mqttBus || !P.mqttStarted || typeof window.TgSignal !== 'object' || typeof window.TgSignal.presenceTopic !== 'function') {
+      return Promise.resolve({ online: false, unavailable: true });
+    }
+    const payload = msg || { t: 'ping', from: publicProfile() };
+    const rid = presenceReqId();
+    const friendTopic = window.TgSignal.presenceTopic(friend.id);
+    if (!friendTopic) return Promise.resolve({ online: false });
+    return new Promise((resolve) => {
+      let done = false, waitTimer = 0, retryTimer = 0, sent = 0, timer = 0;
+      const finish = (res, fromHandler) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        clearTimeout(waitTimer);
+        clearInterval(retryTimer);
+        P.mqttPending.delete(rid);
+        resolve(res || { online: false });
+      };
+      timer = setTimeout(() => finish(sent > 0 ? { online: false, timeout: true } : { online: false, unavailable: true }), timeoutMs);
+      P.mqttPending.set(rid, { finish, friendId: friend.id, at: Date.now() });
+      const send = () => {
+        if (done || sent >= 3) return;
+        const bus = P.mqttBus;
+        if (!bus || !P.mqttReady) return;
+        sent += 1;
+        try {
+          bus.publishTo(friendTopic, {
+            t: payload.t || 'ping',
+            from: payload.from || publicProfile(),
+            room: payload.room || '',
+            rid,
+            ts: Date.now(),
+          });
+        } catch { /* ignore */ }
+      };
+      waitTimer = setTimeout(send, 40);
+      retryTimer = setInterval(send, 900);
+    });
+  }
+  function presenceProbeAny(friend, msg, timeoutMs = 4500) {
+    if (!friend || !friend.id || friend.id === state.profile.id) return Promise.resolve({ online: false });
+    const payload = msg || { t: 'ping', from: publicProfile() };
+    const jobs = [];
+    if (typeof window.Peer === 'function') jobs.push(presenceProbe(friend, payload, timeoutMs));
+    if (state.presence.mqttStarted) jobs.push(presenceProbeMqtt(friend, payload, Math.min(4000, timeoutMs)));
+    if (!jobs.length) return Promise.resolve({ online: false });
+    return new Promise((resolve) => {
+      let done = false, pending = jobs.length;
+      const results = [];
+      const finish = (res) => {
+        if (done) return;
+        done = true;
+        resolve(res || { online: false });
+      };
+      const pick = () => {
+        const delivered = results.find((r) => r && (r.delivered || (payload.t !== 'invite' && r.online)));
+        if (delivered) return finish(delivered);
+        const online = results.find((r) => r && r.online);
+        if (online) return finish(online);
+        // 只有所有通道都不可用才保留旧状态；只要有一条通道给出了明确否定（对方不在线），就按离线处理
+        if (results.length && results.every((r) => r && r.unavailable)) return finish({ online: false, unavailable: true });
+        const definite = results.find((r) => r && !r.unavailable);
+        return finish(definite || { online: false, timeout: true });
+      };
+      const onOne = (res) => {
+        results.push(res || { online: false });
+        pending -= 1;
+        if (res && res.online && (payload.t !== 'invite' || res.delivered)) { finish(res); return; }
+        if (pending <= 0) pick();
+      };
+      for (const j of jobs) {
+        Promise.resolve(j).then(onOne).catch(() => onOne({ online: false }));
+      }
+      setTimeout(() => finish(results.find((r) => r && r.online) || { online: false, timeout: true }), timeoutMs + 300);
     });
   }
   async function refreshPresence(force) {
@@ -14380,7 +14623,8 @@
     const list = state.togetherFriends.slice(0, 16);
     if (P.checking) return;
     if (!list.length) { P.checkedAt = Date.now(); return; }
-    if (!force && Date.now() - (P.checkedAt || 0) < 15000) return;
+    if (!force && Date.now() - (P.checkedAt || 0) < 12000) return;
+    if (!P.started) { try { startPresence(); } catch { /* ignore */ } }
     P.checking = true;
     if (isTogetherModalOpen()) {
       const dlg = $('#tgDialog');
@@ -14388,9 +14632,9 @@
       renderTogetherModal();
     }
     try {
-      // 自己的在线身份还没注册好时先等一会儿（PeerJS 公共信令在刚启动/重载后可能需要几秒），避免把好友误判成离线
-      if (P.started && !(P.ready && P.peer && P.peer.open && !P.peer.destroyed)) {
-        await waitPresenceReady(6500);
+      // 任一在线通道（PeerJS 或 MQTT）就绪后即可开始探测；MQTT 慢启动时不等 PeerJS 的 6 秒
+      if (P.started && !P.ready && !presenceMqttReady()) {
+        await waitPresenceReady(2800);
       }
       const results = [];
       let cursor = 0;
@@ -14398,18 +14642,24 @@
         while (cursor < list.length) {
           const f = list[cursor++];
           if (f.id === state.profile.id) { results.push({ id: f.id, res: { online: false } }); continue; }
-          const res = await presenceProbe(f, { t: 'ping', from: publicProfile() }, 6000);
+          const res = await presenceProbeAny(f, { t: 'ping', from: publicProfile() }, 4200);
           results.push({ id: f.id, res });
         }
       };
-      await Promise.all([lane(), lane(), lane()]);
+      await Promise.all([lane(), lane(), lane(), lane()]);
       const next = {};
       const now = Date.now();
       for (const item of results) {
+        const prev = P.online[item.id];
+        const res = item.res || {};
+        const isOnline = !!res.online;
+        // 网络刚启动、两条探测通道都还没就绪时，保留上一次的在线结果，避免把在线好友误判成离线
+        const unavailable = !isOnline && !!res.unavailable;
         next[item.id] = {
-          online: !!(item.res && item.res.online),
+          online: unavailable && prev ? !!prev.online : isOnline,
           at: now,
-          name: (item.res && item.res.profile && sanitizeProfileName(item.res.profile.name)) || '',
+          name: (res.profile && sanitizeProfileName(res.profile.name)) || (isOnline ? '' : (prev && prev.name) || ''),
+          via: res.via || '',
         };
       }
       P.online = next;
@@ -14423,7 +14673,7 @@
       }
     }
   }
-  function cleanFriend(raw) {
+    function cleanFriend(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const id = String(raw.id || '').trim().slice(0, 48);
     if (!/^[A-Za-z0-9_-]{6,48}$/.test(id)) return null;
@@ -14582,10 +14832,10 @@
           return;
         }
       }
-      const peerReady = await waitPeerOpen(state.together.peer, 6500);
-      if (!peerReady) {
+      const peerReady = await waitPeerOpen(state.together.peer, 4500);
+      if (!peerReady && !state.together.mqttHostReady) {
         const roomCode = state.together.room || '';
-        if (state.together.mqttHostReady || state.together.mqttHostBus) {
+        if (state.together.mqttHostBus) {
           toast(`当前网络无法使用在线邀请，请把房间码 ${roomCode} 直接告诉好友`, 'info', null, 4200);
         } else {
           toast('房间正在连接信令服务器，请稍后再点一次邀请', 'info', null, 3000);
@@ -14593,7 +14843,7 @@
         return;
       }
       const room = state.together.room;
-      const res = await presenceProbe(friend, { t: 'invite', from: publicProfile(), room }, 9000);
+      const res = await presenceProbeAny(friend, { t: 'invite', from: publicProfile(), room }, 9000);
       const online = !!(res && res.online);
       const showName = sanitizeProfileName((res.profile && res.profile.name) || friend.name) || '好友';
       P.online[friend.id] = { online, at: Date.now(), name: online ? showName : '' };
@@ -14786,6 +15036,7 @@
         if (!shim.open || !dc || dc.readyState !== 'open') throw new Error('data channel closed');
         dc.send(JSON.stringify(obj));
       },
+      bufferedAmount() { try { return (dc && dc.bufferedAmount) || 0; } catch { return 0; } },
       close() {
         if (shim._closed) return;
         shim._closed = true;
@@ -14822,6 +15073,11 @@
   }
   function tgHostActiveFor(T, code) {
     return !!T && state.together === T && T.role === 'host' && T.room === code;
+  }
+  function tgOpenRoomSignal(code, handlers) {
+    const S = window.TgSignal;
+    if (S && typeof S.openMesh === 'function' && typeof S.roomTopic === 'function') return S.openMesh(S.roomTopic(code), handlers);
+    return S.openRoom(code, handlers);
   }
   function tgHostMqttStop(T) {
     if (!T) return;
@@ -14878,8 +15134,9 @@
     if (msg.kind !== 'offer' || typeof msg.sdp !== 'string' || !msg.sdp) return;
     const old = T.mqttHostPcs.get(sig);
     if (old && !old.closed) {
-      // 听众没收到 answer / ICE 时会重发 offer：复用现有会话并重发应答，不重复协商、不拆已建立的连接
-      if (old.remoteSdp === msg.sdp || old.remoteSet) { resendSession(old, msg.from); return; }
+      // 听众没收到 answer / ICE 时会重发 offer（多 Broker 并发时也会收到同一份 offer 的副本）：
+      // 复用现有会话并重发应答，不重复协商、不拆已建立的连接
+      if (old.offerSdp === msg.sdp || old.remoteSdp === msg.sdp || (msg.sdp && old.remoteSdp === msg.sdp) || old.remoteSet) { resendSession(old, msg.from); return; }
       tgHostMqttDrop(T, sig);
     }
     const peerId = 'mqtt-' + sig;
@@ -14889,7 +15146,7 @@
     }
     let pc = null;
     try { pc = new RTCPeerConnection(iceOptions().config); } catch { return; }
-    const sess = { sig, peerId, pc, conn: null, pending: [], remoteSet: false, remoteSdp: '', answerSdp: '', cands: [], closed: false, deadline: 0 };
+    const sess = { sig, peerId, pc, conn: null, pending: [], remoteSet: false, remoteSdp: msg.sdp || '', offerSdp: msg.sdp || '', answerSdp: '', cands: [], closed: false, deadline: 0, remoteStream: null };
     T.mqttHostPcs.set(sig, sess);
     const endSess = () => {
       if (sess.closed) return;
@@ -14918,13 +15175,21 @@
       shim._bind(e.channel);
       tgHostOnConn(shim);
     };
+    pc.ontrack = (ev) => {
+      if (sess.closed) return;
+      const remote = (ev.streams && ev.streams[0]) || new MediaStream([ev.track]);
+      sess.remoteStream = remote;
+      const gg = T.guests.get(peerId);
+      if (gg) gg.remoteStream = remote;
+      if (T.guestDj && T.guestDj.peerId === peerId) tgHostAttachDjAudio();
+    };
     pc.onconnectionstatechange = () => {
       const st = pc.connectionState;
       if (st === 'connected') { clearTimeout(sess.deadline); sess.deadline = 0; return; }
       if (st === 'failed' || st === 'closed') endSess();
     };
     try {
-      const stream = Engine.captureStream(true) || tgSilentStream();
+      const stream = tgHostOutgoingStream();
       const track = stream && stream.getAudioTracks()[0];
       if (track) pc.addTrack(track, stream);
       await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
@@ -14945,7 +15210,7 @@
     const old = T.mqttHostBus;
     if (old) { try { old.close(); } catch { /* ignore */ } T.mqttHostBus = null; }
     if (!T.mqttHostPcs || !(T.mqttHostPcs instanceof Map)) T.mqttHostPcs = new Map();
-    const bus = window.TgSignal.openRoom(code, {
+    const bus = tgOpenRoomSignal(code, {
       onReady: () => {
         if (!tgHostActiveFor(T, code) || T.mqttHostBus !== bus) return;
         T.mqttHostReady = true;
@@ -14981,8 +15246,25 @@
     try { peer = new window.Peer(`fairylisten-v1-${code}`, iceOptions()); } catch { return; }
     T.peer = peer;
     const alive = () => tgHostActiveFor(T, code) && T.peer === peer;
+    const restartLater = (delay) => {
+      if (!tgHostActiveFor(T, code)) return;
+      clearTimeout(T.peerRetryTimer);
+      T.peerRetryTimer = setTimeout(() => {
+        T.peerRetryTimer = 0;
+        if (!tgHostActiveFor(T, code)) return;
+        if (T.peer && T.peer !== peer && !T.peer.destroyed && T.peer.open) return;
+        if (T.peer === peer) {
+          if (peer.open && !peer.disconnected && !peer.destroyed) return;
+          T.peer = null;
+          try { peer.destroy(); } catch { /* ignore */ }
+        }
+        tgHostStartPeer(T, code, (retry || 0) + 1);
+      }, delay);
+    };
     peer.on('open', () => {
       if (!alive()) return;
+      clearTimeout(T.peerRetryTimer);
+      T.peerRetryTimer = 0;
       T.peerDown = false;
       state.together.status = '';
       updateTogetherChrome();
@@ -15007,13 +15289,36 @@
         if (pid && cur.calls.get(pid) === call) cur.calls.delete(pid);
         const gg = pid ? cur.guests.get(pid) : null;
         if (gg && gg.call === call) gg.call = null;
+        if (gg && gg.remoteStream && call._tgStream === gg.remoteStream) gg.remoteStream = null;
       };
       call.on('close', clean);
+      call.on('stream', (remote) => {
+        if (!remote) return;
+        call._tgStream = remote;
+        const cur = state.together;
+        const gg = pid ? cur.guests.get(pid) : null;
+        if (gg) gg.remoteStream = remote;
+        if (cur.guestDj && cur.guestDj.peerId === pid) tgHostAttachDjAudio();
+      });
       call.on('error', () => {});
       try {
-        const answer = Engine.captureStream(true) || tgSilentStream();
+        const answer = tgHostOutgoingStream();
         call.answer(answer, { sdpTransform: tgLowLatencySdp });
       } catch { try { call.close(); } catch { /* ignore */ } clean(); }
+    });
+    // 主信令的 WebSocket 掉线时 PeerJS 只重连信令，不会断开已建立的 WebRTC 音频/数据连接。
+    // 这里主动重连并设一个兜底重建计时器，避免房主长时间收不到新听众的 PeerJS 邀请。
+    peer.on('disconnected', () => {
+      if (!alive()) return;
+      T.peerDown = true;
+      try { peer.reconnect(); } catch { /* ignore */ }
+      restartLater(8000);
+    });
+    peer.on('close', () => {
+      if (!alive()) return;
+      T.peerDown = true;
+      if (T.peer === peer) T.peer = null;
+      restartLater(1200);
     });
     peer.on('error', (err) => {
       if (!alive()) return;
@@ -15029,20 +15334,13 @@
         }
         return;
       }
-      // 主信令异常不再直接关闭房间：已建立的会话与备用信令通道不受影响
+      // 主信令异常不再直接关闭房间：已建立的会话与备用信令通道不受影响。
+      // 旧版只在 peer.destroyed/disconnected 时才重试，很多人停留在半开状态导致永远不再重连；这里统一兜底。
       T.peerDown = true;
-      if (peer.destroyed || peer.disconnected) {
-        if (peer.destroyed && T.peer === peer) T.peer = null;
-        clearTimeout(T.peerRetryTimer);
-        T.peerRetryTimer = setTimeout(() => {
-          if (!tgHostActiveFor(T, code)) return;
-          if (T.peer && !T.peer.destroyed) return;
-          tgHostStartPeer(T, code, (retry || 0) + 1);
-        }, Math.min(15000, 2500 * Math.pow(1.6, Math.min(retry || 0, 4))));
-      }
+      if (!peer.open || peer.destroyed || peer.disconnected) restartLater(Math.min(12000, 1800 * Math.pow(1.6, Math.min(retry || 0, 4))));
     });
   }
-  function tgFreshState(prev) {
+    function tgFreshState(prev) {
     prev = prev || {};
     return {
       role: '', room: '', peer: null, conn: null, call: null, calls: new Map(), guests: new Map(),
@@ -15059,6 +15357,7 @@
       prevExclusive: false,
       mqttBus: null, mqttPc: null, mqttGuestSig: '',
       mqttHostBus: null, mqttHostPcs: new Map(), mqttHostReady: false,
+      guestDj: null, selfDj: false, hostSaved: null, selfDjRev: 0, hostHandover: false, djSyncTimer: 0, peerRetryTimer: 0,
     };
   }
   function tgSanitizeSong(song) {
@@ -15075,7 +15374,7 @@
     };
   }
   function tgDefaultSettings() {
-    return { allowMemberControl: true, autoPauseOnMemberChange: false, shareQueue: true };
+    return { allowMemberControl: true, autoPauseOnMemberChange: false, shareQueue: true, allowGuestSongs: false };
   }
   function tgSanitizeSettings(raw) {
     const base = tgDefaultSettings();
@@ -15084,6 +15383,7 @@
       allowMemberControl: raw.allowMemberControl !== false,
       autoPauseOnMemberChange: !!raw.autoPauseOnMemberChange,
       shareQueue: raw.shareQueue !== false,
+      allowGuestSongs: !!raw.allowGuestSongs,
     };
   }
   function tgHostMembers() {
@@ -15109,18 +15409,20 @@
   function tgSnapshot() {
     const T = state.together;
     const s = state.current;
+    const d = T.guestDj;
     T.rev = (Number(T.rev) || 0) + 1;
     return {
       v: 2,
       rev: T.rev,
       song: s ? tgSanitizeSong(s) : null,
       playing: !!(state.isPlaying && s),
-      position: currentPos(),
+      position: d ? tgHostDjPosition(d) : currentPos(),
       duration: state.duration || 0,
       ts: Date.now(),
       host: publicProfile(),
       members: tgHostMembers(),
       settings: tgSanitizeSettings(T.settings),
+      dj: d ? { id: d.id || '', name: d.name || '听众' } : null,
     };
   }
   function tgQueueSharePayload() {
@@ -15173,6 +15475,418 @@
   // v5.71：兼容既有控制入口（播放 / 切歌 / 拖动 / 重播）沿用的旧函数名
   function togetherGuestCanControl(showToast = true) {
     return tgGuestCanControl(showToast);
+  }
+  /* ---------- v5.91：一起听 · 听众播放自己的歌（听众临时当 DJ，音频经房主转发给房间里其他人） ---------- */
+  function tgEnsureRoomAudio() {
+    const T = state.together;
+    if (!T.audio) {
+      const el = new Audio();
+      el.autoplay = true;
+      el.playsInline = true;
+      el.preload = 'auto';
+      el.setAttribute('playsinline', '');
+      T.audio = el;
+    }
+    T.audio.volume = effectiveVolume();
+    return T.audio;
+  }
+  function tgHostEngineTrack() {
+    try {
+      const s = Engine.captureStream(true);
+      const tr = s && s.getAudioTracks ? s.getAudioTracks()[0] : null;
+      if (tr) return tr;
+    } catch { /* ignore */ }
+    try { return tgSilentStream().getAudioTracks()[0] || null; } catch { return null; }
+  }
+  function tgHostGuestOutPcs(T) {
+    const out = [];
+    if (!T || !T.guests) return out;
+    for (const [pid, g] of T.guests) {
+      const call = (T.calls && T.calls.get(pid)) || (g && g.call) || null;
+      const pc = call && call.peerConnection;
+      if (pc) out.push({ pid, pc });
+      if (pid.indexOf('mqtt-') === 0 && T.mqttHostPcs) {
+        const sess = T.mqttHostPcs.get(pid.slice(5));
+        if (sess && sess.pc) out.push({ pid, pc: sess.pc });
+      }
+    }
+    return out;
+  }
+  function tgHostReplaceOutTracks(track, excludePeerId) {
+    if (!track) return;
+    const T = state.together;
+    for (const item of tgHostGuestOutPcs(T)) {
+      if (excludePeerId && item.pid === excludePeerId) continue;
+      try {
+        for (const s of item.pc.getSenders()) {
+          try {
+            if (!s.track || s.track.kind !== 'audio') continue;
+            if (s.track === track) continue;
+            const pr = s.replaceTrack(track);
+            if (pr && pr.catch) pr.catch(() => {});
+          } catch { /* ignore */ }
+        }
+      } catch { /* ignore */ }
+    }
+  }
+  function tgHostDjRemoteTrack(d) {
+    if (!d) return null;
+    const T = state.together;
+    const g = T.guests.get(d.peerId);
+    let stream = g && g.remoteStream;
+    if (!stream && d.peerId.indexOf('mqtt-') === 0 && T.mqttHostPcs) {
+      const sess = T.mqttHostPcs.get(d.peerId.slice(5));
+      stream = sess && sess.remoteStream;
+    }
+    const tr = stream && stream.getAudioTracks ? stream.getAudioTracks()[0] : null;
+    return tr && tr.readyState === 'live' ? tr : null;
+  }
+  // 房主向外发送的音频来源：有听众 DJ 且已收到其音频轨时转发该轨，否则发送房主引擎输出
+  function tgHostOutgoingStream() {
+    const T = state.together;
+    if (T.guestDj) {
+      const tr = tgHostDjRemoteTrack(T.guestDj);
+      if (tr) return new MediaStream([tr]);
+    }
+    try { return Engine.captureStream(true) || tgSilentStream(); } catch { return tgSilentStream(); }
+  }
+  function tgHostDjPosition(d) {
+    if (!d) return 0;
+    const base = Math.max(0, Number(d.position) || 0);
+    if (!d.playing) return base;
+    const elapsed = Math.max(0, (Date.now() - (Number(d.ts) || Date.now())) / 1000);
+    const dur = Number(d.duration) || Number(d.song && d.song.duration) || 0;
+    const pos = base + Math.min(elapsed, 30);
+    return dur > 0 ? Math.max(0, Math.min(dur, pos)) : Math.max(0, pos);
+  }
+  function tgHostApplyDjSong(d, forceReload) {
+    if (!d || !d.song) return;
+    const T = state.together;
+    const song = { ...d.song };
+    const uid = song.uid || `tg-${song.platform || ''}-${song.id || ''}`;
+    song.uid = uid;
+    const prevUid = state.current ? state.current.uid : '';
+    const changed = !!forceReload || String(uid) !== String(prevUid);
+    state.current = { ...song, uid };
+    state.currentStream = { url: '', quality: '', qualityTier: '', qualityDetail: '一起听 · 来自听众的实时音频', together: true };
+    state.loading = false;
+    state.duration = Number(d.duration) || Number(song.duration) || 0;
+    state.currentTime = tgHostDjPosition(d);
+    state.isPlaying = !!d.playing;
+    state.wantPlay = !!d.playing;
+    if (changed) {
+      state.lyricLines = [];
+      state.lyricSegs = [];
+      state.rubyKey = '';
+      state.lyricIndex = -1;
+      state.recoveredFor = '';
+      state.lyricView.setMessage('一起听', '歌词加载中…');
+      renderCurrent();
+      const seq = ++state.loadSeq;
+      loadLyric(state.current, seq);
+    }
+    updatePlayUI();
+    updateProgressUI();
+    updateLyric(changed);
+  }
+  function tgHostAttachDjAudio() {
+    const T = state.together;
+    const d = T.guestDj;
+    if (T.role !== 'host' || !d) return;
+    const tr = tgHostDjRemoteTrack(d);
+    if (!tr) return;
+    let a = null;
+    try { a = tgEnsureRoomAudio(); } catch { return; }
+    const cur = a.srcObject && a.srcObject.getAudioTracks ? a.srcObject.getAudioTracks()[0] : null;
+    if (cur !== tr) {
+      try { a.srcObject = new MediaStream([tr]); } catch { /* ignore */ }
+      a.volume = effectiveVolume();
+    }
+    // 把听众 DJ 的音频轨换到其他听众的发送端（听众自己的连接不换，避免回授给自己）
+    tgHostReplaceOutTracks(tr, d.peerId);
+    if (d.playing) {
+      if (a.paused) { const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); }
+    } else {
+      try { a.pause(); } catch { /* ignore */ }
+    }
+  }
+  function tgHostDjUpdatePlayback(d) {
+    const T = state.together;
+    if (T.role !== 'host' || !d) return;
+    state.isPlaying = !!(d.playing && d.song && state.current);
+    state.duration = Number(d.duration) || Number(d.song && d.song.duration) || state.duration || 0;
+    state.currentTime = tgHostDjPosition(d);
+    const a = T.audio;
+    if (a) {
+      a.volume = effectiveVolume();
+      if (d.playing) {
+        if (a.paused) { const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); }
+      } else {
+        try { a.pause(); } catch { /* ignore */ }
+      }
+    }
+    updatePlayUI();
+    updateProgressUI();
+    if (state.isPlaying) updateLyric(false);
+  }
+  function tgHostBeginGuestDj(g, msg) {
+    const T = state.together;
+    if (T.role !== 'host' || !g) return;
+    const s = tgSanitizeSettings(T.settings);
+    if (!s.allowGuestSongs) {
+      try { g.conn.send({ t: 'dj-denied', reason: '房主还没有开启「允许听众播放自己的歌」' }); } catch { /* ignore */ }
+      return;
+    }
+    if (!msg || !msg.song || typeof msg.song !== 'object') return;
+    const song = tgSanitizeSong(msg.song);
+    if (!song) return;
+    song.uid = song.uid || `tg-${song.platform || ''}-${song.id || ''}`;
+    const now = Date.now();
+    const prev = T.guestDj;
+    const replacing = !!(prev && prev.peerId !== g.peerId);
+    if (replacing) {
+      const og = T.guests.get(prev.peerId);
+      try { if (og && og.conn && og.conn.open) og.conn.send({ t: 'dj-stop', reason: 'replaced' }); } catch { /* ignore */ }
+      T.guestDj = null;
+      try { if (T.audio) { T.audio.pause(); T.audio.srcObject = null; } } catch { /* ignore */ }
+    }
+    if (!T.hostHandover) {
+      // 第一次把播放权交给听众：记住房主原本的歌曲与进度，结束后能原样切回
+      T.hostSaved = state.current && state.currentStream ? {
+        queue: state.queue.slice(),
+        queueIndex: state.queueIndex,
+        queueSrc: state.queueSrc,
+        current: state.current,
+        stream: state.currentStream,
+        duration: state.duration,
+        wasPlaying: !!state.isPlaying,
+        pos: currentPos(),
+      } : null;
+      T.hostHandover = true;
+      try { audio.pause(); } catch { /* ignore */ }
+      state.wantPlay = false;
+      state.isPlaying = false;
+      try { statsFlush(); } catch { /* ignore */ }
+    }
+    const prevUid = prev && prev.peerId === g.peerId && prev.song ? prev.song.uid : '';
+    const next = {
+      peerId: g.peerId,
+      id: g.id || g.peerId,
+      name: g.name || '听众',
+      song,
+      playing: !!msg.playing,
+      position: Math.max(0, Number(msg.position) || 0),
+      duration: Number(msg.duration) || Number(song.duration) || 0,
+      ts: Number(msg.ts) || now,
+      at: now,
+    };
+    T.guestDj = next;
+    tgHostApplyDjSong(next, !prevUid || String(prevUid) !== String(song.uid));
+    tgHostAttachDjAudio();
+    tgHostDjUpdatePlayback(next);
+    if (!T.hostSaved || replacing || !prev || prev.peerId !== g.peerId) {
+      // 刚接手时给房主一个明确提示，但不要每次进度同步都弹
+    }
+    tgBroadcastSoon();
+    const dlg = $('#tgDialog');
+    if (dlg) dlg.dataset.sig = '';
+    if (isTogetherModalOpen()) renderTogetherModal();
+  }
+  function tgHostEndGuestDj(reason, opts = {}) {
+    const T = state.together;
+    if (T.role !== 'host' || !T.guestDj) return;
+    const d = T.guestDj;
+    const g = T.guests.get(d.peerId);
+    try { if (g && g.conn && g.conn.open) g.conn.send({ t: 'dj-stop', reason: reason || 'ended' }); } catch { /* ignore */ }
+    T.guestDj = null;
+    try { if (T.audio) { T.audio.pause(); T.audio.srcObject = null; } } catch { /* ignore */ }
+    const restoreHost = opts.restoreHost !== false;
+    if (T.hostHandover) {
+      if (restoreHost) {
+        const h = T.hostSaved;
+        T.hostHandover = false;
+        T.hostSaved = null;
+        if (h && h.current && h.stream) {
+          state.queue = h.queue || [];
+          state.queueIndex = Number.isInteger(h.queueIndex) ? h.queueIndex : 0;
+          state.queueSrc = h.queueSrc;
+          state.current = h.current;
+          state.currentStream = h.stream;
+          state.duration = Number(h.duration) || Number(h.current.duration) || 0;
+          const pos = Math.max(0, Math.min(Number(h.pos) || 0, state.duration || Number(h.pos) || 0));
+          state.currentTime = pos;
+          state.loading = false;
+          state.wantPlay = !!h.wasPlaying;
+          state.isPlaying = false;
+          try {
+            if (!audio.src || audio.src !== h.stream.url) { audio.src = h.stream.url; audio.load(); }
+            try { audio.currentTime = pos; } catch { /* ignore */ }
+            if (h.wasPlaying) {
+              ensureEngine();
+              const pr = audio.play();
+              if (pr && pr.catch) pr.catch(() => {});
+            } else {
+              audio.pause();
+            }
+          } catch { /* ignore */ }
+          state.lyricLines = [];
+          state.lyricSegs = [];
+          state.rubyKey = '';
+          state.lyricIndex = -1;
+          state.recoveredFor = '';
+          const seq = ++state.loadSeq;
+          renderCurrent();
+          renderQueuePanel();
+          updatePlayUI();
+          updateProgressUI();
+          loadLyric(state.current, seq);
+        } else {
+          stopPlayback();
+          state.lyricView.setMessage('未在播放', '在搜索页选择一首歌曲开始播放');
+        }
+      } else {
+        T.hostHandover = false;
+        T.hostSaved = null;
+      }
+    }
+    // 房主自己的声音重新接回每条听众连接
+    tgHostReplaceOutTracks(tgHostEngineTrack(), null);
+    if (opts.toast && d.name) toast(`「${d.name}」已结束播放自己的歌，切回房主`, 'info', null, 2400);
+    tgBroadcastSoon();
+    updateTogetherChrome();
+    renderSettingsOutput();
+    const dlg = $('#tgDialog');
+    if (dlg) dlg.dataset.sig = '';
+    if (isTogetherModalOpen()) renderTogetherModal();
+  }
+  function tgHostOnGuestDjState(g, msg) {
+    const T = state.together;
+    if (T.role !== 'host' || !g || !msg) return;
+    if (msg.t !== 'dj-state') return;
+    if (msg.stop) {
+      if (T.guestDj && T.guestDj.peerId === g.peerId) tgHostEndGuestDj('guest-stop', { restoreHost: true });
+      return;
+    }
+    if (!msg.song || typeof msg.song !== 'object') return;
+    tgHostBeginGuestDj(g, msg);
+  }
+  function tgHostForwardToDj(cmd, extra) {
+    const T = state.together;
+    const d = T.guestDj;
+    if (!d) return false;
+    const g = T.guests.get(d.peerId);
+    if (!g || !g.conn || !g.conn.open) return false;
+    try { g.conn.send(Object.assign({ t: 'dj-cmd', cmd }, extra || {})); return true; } catch { return false; }
+  }
+  /* ---- 听众端：把自己的歌曲输出接到发往房主的音频轨上 ---- */
+  function tgGuestReplaceOutTrack(track) {
+    if (!track) return;
+    const T = state.together;
+    const pcs = [];
+    if (T.mqttPc) pcs.push(T.mqttPc);
+    const callPc = T.call && T.call.peerConnection;
+    if (callPc && pcs.indexOf(callPc) < 0) pcs.push(callPc);
+    for (const pc of pcs) {
+      try {
+        for (const s of pc.getSenders()) {
+          try {
+            if (!s.track || s.track.kind !== 'audio') continue;
+            if (s.track === track) continue;
+            const pr = s.replaceTrack(track);
+            if (pr && pr.catch) pr.catch(() => {});
+          } catch { /* ignore */ }
+        }
+      } catch { /* ignore */ }
+    }
+  }
+  function tgGuestSelfDjActive() {
+    const T = state.together;
+    return T.role === 'guest' && !!T.selfDj;
+  }
+  function tgGuestDjSendState(kind) {
+    const T = state.together;
+    if (T.role !== 'guest' || !T.selfDj) return;
+    const song = state.current ? tgSanitizeSong(state.current) : null;
+    if (!song) return;
+    const msg = {
+      t: 'dj-state',
+      kind: kind || 'sync',
+      song,
+      playing: !!(state.isPlaying && song),
+      position: currentPos(),
+      duration: state.duration || 0,
+      ts: Date.now(),
+    };
+    try { if (T.conn && T.conn.open) T.conn.send(msg); } catch { /* ignore */ }
+  }
+  function tgGuestStartDjSync() {
+    const T = state.together;
+    clearInterval(T.djSyncTimer);
+    T.djSyncTimer = setInterval(() => {
+      if (state.together !== T || T.role !== 'guest' || !T.selfDj) return;
+      tgGuestDjSendState('sync');
+    }, 3500);
+  }
+  function tgGuestAbortSelfDj(stopOwn) {
+    const T = state.together;
+    if (!T.selfDj) return;
+    T.selfDj = false;
+    T.selfDjRev = (Number(T.selfDjRev) || 0) + 1;
+    clearInterval(T.djSyncTimer);
+    T.djSyncTimer = 0;
+    try {
+      const silent = tgEnsureGuestOutStream().getAudioTracks()[0];
+      tgGuestReplaceOutTrack(silent);
+    } catch { /* ignore */ }
+    try { Engine.captureStream(false); } catch { /* ignore */ }
+    if (stopOwn !== false) {
+      try { audio.pause(); } catch { /* ignore */ }
+      state.isPlaying = false;
+      state.wantPlay = false;
+      updatePlayUI();
+    }
+  }
+  function togetherGuestPlayOwn(list, index, opts = {}) {
+    const T = state.together;
+    if (T.role !== 'guest' || !list || !list[index]) return false;
+    if (!T.connected || T.hostOffline) {
+      toast('正在等待与房主重新同步，请稍候', 'info', null, 2200);
+      return false;
+    }
+    if (!(T.settings && T.settings.allowGuestSongs)) {
+      toast('房主还没有开启「允许听众播放自己的歌」', 'info', null, 2800);
+      return false;
+    }
+    T.selfDj = true;
+    T.selfDjRev = (Number(T.selfDjRev) || 0) + 1;
+    try { if (T.audio) T.audio.pause(); } catch { /* ignore */ }
+    state.queue = list.slice();
+    state.queueIndex = index;
+    state.autoSkip = 0;
+    state.queueSrc = opts && opts.src ? opts.src : inferPlaySrc();
+    ensureEngine();
+    try { Engine.resume(); } catch { /* ignore */ }
+    let outTrack = null;
+    try {
+      const st = Engine.captureStream(true);
+      outTrack = st && st.getAudioTracks ? st.getAudioTracks()[0] : null;
+    } catch { /* ignore */ }
+    if (!outTrack) {
+      T.selfDj = false;
+      toast('共享音频输出不可用，无法把你的歌曲传给房间', 'warn', null, 3000);
+      return false;
+    }
+    tgGuestReplaceOutTrack(outTrack);
+    tgGuestStartDjSync();
+    loadCurrent(true, Object.assign({}, opts, { fromGuestDj: true }));
+    return true;
+  }
+  // 把当前自播放状态通过播控通道送到房主（听众 DJ 主动结束）
+  function tgGuestStopOwn() {
+    const T = state.together;
+    if (T.role !== 'guest' || !T.selfDj) return;
+    tgGuestAbortSelfDj(true);
+    try { if (T.conn && T.conn.open) T.conn.send({ t: 'dj-stop' }); } catch { /* ignore */ }
   }
   // v5.76：一起听信令/音频用的静音轨也固定 48kHz，避免高采样率声卡上 AudioContext 默认 384kHz 导致轨道无法发送
   function tgNew48kAudioContext() {
@@ -15246,13 +15960,23 @@
       try { g.conn.send({ t: 'queue', q }); } catch { /* ignore */ }
     }
   }
+  function tgConnBuffered(conn) {
+    try {
+      if (conn && typeof conn.bufferedAmount === 'function') return conn.bufferedAmount() || 0;
+      const dc = conn && conn.dataChannel;
+      return (dc && dc.bufferedAmount) || 0;
+    } catch { return 0; }
+  }
   function tgBroadcastNow() {
     const T = state.together;
     if (T.role !== 'host') return;
+    if (T.guestDj) tgHostDjUpdatePlayback(T.guestDj);
     const targets = tgOpenGuestConns();
     if (!targets.length) return;
     const snap = tgSnapshot();
     for (const g of targets) {
+      // 网络抖动时可靠数据通道会积压旧快照：缓冲超过 192KB 先跳过本次状态，等恢复后直接发最新状态，避免延迟越滚越大
+      if (tgConnBuffered(g.conn) > 192 * 1024) continue;
       try { g.conn.send({ t: 'state', state: snap }); } catch { /* ignore */ }
     }
     const now = Date.now();
@@ -15432,13 +16156,18 @@
       return `<div class="tg-waiting">${icon('loader', 'spin')}<span>${state.together.role === 'host' ? '还没有播放歌曲，放一首歌好友就能听到' : '等待房主播放歌曲…'}</span></div>`;
     }
     const cover = U.coverSrc(s) || U.PLACEHOLDER;
+    const T = state.together;
+    let live = T.role === 'host' ? '房主直播' : '房主直播';
+    if (T.role === 'host' && T.guestDj) live = `${T.guestDj.name || '听众'}直播`;
+    else if (T.role === 'guest' && T.selfDj) live = '我在唱';
+    else if (T.role === 'guest' && T.state && T.state.dj) live = `${T.state.dj.name || '听众'}直播`;
     return `<div class="tg-now">
       <img src="${U.esc(cover)}" alt="" draggable="false">
       <div class="tg-now-main">
         <div class="tg-now-title">${U.esc(s.title || '—')}</div>
         <div class="tg-now-sub">${U.esc(s.artist || '未知歌手')}${s.album ? ' · ' + U.esc(s.album) : ''}</div>
       </div>
-      <span class="tg-now-live"><i></i>${state.together.role === 'host' ? '房主' : '房主直播'}</span>
+      <span class="tg-now-live"><i></i>${U.esc(live)}</span>
     </div>`;
   }
   function tgInviteBanner() {
@@ -15492,6 +16221,7 @@
         ${tgSettingRow('allowMemberControl', '允许成员控制播放', '关闭后只有房主能播放、切歌和拖动进度', s.allowMemberControl)}
         ${tgSettingRow('autoPauseOnMemberChange', '成员进出时自动暂停', '有听众加入或离开房间时自动暂停，避免错过歌曲', s.autoPauseOnMemberChange)}
         ${tgSettingRow('shareQueue', '共享房间歌单', '成员可以看到房主的播放队列并点歌', s.shareQueue)}
+        ${tgSettingRow('allowGuestSongs', '允许听众播放自己的歌', '打开后，听众可以从自己的曲库点歌，声音实时传给房间里所有人', s.allowGuestSongs)}
       </div>
     </div>`;
   }
@@ -15501,6 +16231,7 @@
       s.allowMemberControl ? '成员可控制播放' : '仅房主可控制',
       s.shareQueue ? '已共享房间歌单' : '未共享歌单',
       s.autoPauseOnMemberChange ? '成员进出自动暂停' : '成员进出不暂停',
+      s.allowGuestSongs ? '听众可播自己的歌' : '仅房主可放歌',
     ];
     return `<div class="tg-room-meta">${chips.map((c) => `<span>${U.esc(c)}</span>`).join('')}</div>`;
   }
@@ -15589,8 +16320,9 @@
     }
     if (T.role === 'host') {
       const guests = [...T.guests.values()].filter((g) => g.hello);
-      const guestSig = guests.map((g) => `${g.id || g.peerId}:${g.name || ''}`).join(',');
-      sig = `host|${T.room}|${guests.length}|${guestSig}|${curSig}|${T.status || ''}|${T.statusType || ''}|${T.busy ? 1 : 0}|${setSig}|${meSig}|${friendsSig}`;
+      const djSig = T.guestDj ? `dj:${T.guestDj.peerId}:${T.guestDj.song && T.guestDj.song.uid}:${T.guestDj.playing ? 1 : 0}:${T.guestDj.name || ''}` : '';
+      const guestSig = guests.map((g) => `${g.id || g.peerId}:${g.name || ''}${T.guestDj && T.guestDj.peerId === g.peerId ? '*' : ''}`).join(',');
+      sig = `host|${T.room}|${guests.length}|${guestSig}|${curSig}|${T.status || ''}|${T.statusType || ''}|${T.busy ? 1 : 0}|${setSig}|${meSig}|${friendsSig}|${djSig}`;
       if (dlg.dataset.sig === sig) return;
       dlg.dataset.sig = sig;
       const guestText = guests.length
@@ -15646,10 +16378,11 @@
     const s = tgSanitizeSettings(T.settings);
     const hostName = sanitizeProfileName(T.peerName);
     const latency = T.rtt > 0 ? ` · 延迟约 ${T.rtt} ms` : '';
-    sig = `guest|${T.room}|${T.connected ? 1 : 0}|${T.hostOffline ? 1 : 0}|${hostName}|${curSig}|${T.state ? (T.state.playing ? 1 : 0) : -1}|${T.status || ''}|${T.statusType || ''}|${setSig}|${T.qRev || 0}|${(T.members || []).length}|${T.rtt || 0}|${meSig}|${friendsSig}`;
+    const djStateSig = T.selfDj ? '我唱' : (T.state && T.state.dj ? `dj:${T.state.dj.name || ''}` : '');
+    sig = `guest|${T.room}|${T.connected ? 1 : 0}|${T.hostOffline ? 1 : 0}|${hostName}|${curSig}|${T.state ? (T.state.playing ? 1 : 0) : -1}|${T.status || ''}|${T.statusType || ''}|${setSig}|${T.qRev || 0}|${(T.members || []).length}|${T.rtt || 0}|${meSig}|${friendsSig}|${djStateSig}`;
     if (dlg.dataset.sig === sig) return;
     dlg.dataset.sig = sig;
-    html = `${tgMeStrip()}<p class="tg-lead">你正在通过纸杯电话听${hostName ? `「${U.esc(hostName)}」` : '房主'}播放的歌。${s.allowMemberControl ? '播放、暂停、切歌、拖动进度和点歌都可以由你控制，' : '房主已关闭成员控制，播放由房主掌握，'}音乐会实时从房主那边传过来。</p>
+    html = `${tgMeStrip()}<p class="tg-lead">你正在通过纸杯电话听${hostName ? `「${U.esc(hostName)}」` : '房主'}播放的歌。${s.allowMemberControl ? '播放、暂停、切歌、拖动进度和点歌都可以由你控制，' : '房主已关闭成员控制，播放由房主掌握，'}音乐会实时从房主那边传过来。${s.allowGuestSongs ? '房主已开启「允许听众播放自己的歌」：你在搜索、歌单或本地音乐里点歌，声音会实时传给房间里所有人，其他听众的播控也会同步到你的播放。' : ''}</p>
       <div class="tg-block">
         <div class="tg-block-title">${icon('cupPhone')}<span>房间 ${U.esc(T.room)}</span></div>
         <div class="tg-status${T.hostOffline ? '' : ' ok'}" id="tgStatus">${U.esc(T.hostOffline ? (T.status || '已暂停等待房主恢复同步…') : (T.status || (T.state && !T.state.playing ? '已连接房主 · 已暂停' : '已连接房主，正在同步播放')))}${T.hostOffline ? '' : latency}</div>
@@ -15733,6 +16466,15 @@
   }
   function tgResetState(keepModalStatus) {
     const T = state.together;
+    // 房主在听众 DJ 期间关闭房间：先恢复房主原本的播放现场，避免离开房间后停在空流上
+    if (T.role === 'host' && T.hostHandover) {
+      try { tgHostEndGuestDj('room-closed', { restoreHost: true }); } catch { /* ignore */ }
+    }
+    if (T.selfDj) { try { tgGuestAbortSelfDj(true); } catch { /* ignore */ } }
+    clearInterval(T.djSyncTimer);
+    T.djSyncTimer = 0;
+    clearTimeout(T.peerRetryTimer);
+    T.peerRetryTimer = 0;
     clearTimeout(T.joinTimer);
     clearTimeout(T.reconnectTimer);
     clearTimeout(T.attemptTimeout);
@@ -15821,9 +16563,13 @@
   function tgSetSetting(key, val) {
     const T = state.together;
     if (T.role !== 'host') return;
-    if (key !== 'allowMemberControl' && key !== 'autoPauseOnMemberChange' && key !== 'shareQueue') return;
+    if (key !== 'allowMemberControl' && key !== 'autoPauseOnMemberChange' && key !== 'shareQueue' && key !== 'allowGuestSongs') return;
     T.settings = { ...tgSanitizeSettings(T.settings), [key]: !!val };
     if (key === 'shareQueue') { T.lastQSig = ''; T.lastQSigAt = 0; }
+    if (key === 'allowGuestSongs' && !val && T.guestDj) {
+      tgHostEndGuestDj('host-disabled', { restoreHost: true });
+      toast('已关闭听众播放自己的歌', 'info', null, 2200);
+    }
     tgBroadcastSoon();
     const dlg = $('#tgDialog');
     if (dlg) dlg.dataset.sig = '';
@@ -15832,6 +16578,16 @@
   function tgHostCommand(msg, guest) {
     const T = state.together;
     if (T.role !== 'host' || !guest) return;
+    if (T.guestDj) {
+      if (msg.cmd === 'playAt') {
+        try { guest.conn.send({ t: 'denied', reason: '正在播放听众自己的歌，请先结束或等房主切歌' }); } catch { /* ignore */ }
+        return;
+      }
+      const map = { toggle: 'toggle', play: 'play', pause: 'pause', seek: 'seek', next: 'next', prev: 'prev', restart: 'restart' };
+      const c = map[msg.cmd];
+      if (c) tgHostForwardToDj(c, c === 'seek' ? { pos: Number(msg.pos) || 0 } : null);
+      return;
+    }
     const now = Date.now();
     if (now - (guest.lastCmdAt || 0) < 70) return;
     guest.lastCmdAt = now;
@@ -15873,6 +16629,9 @@
     const T = state.together;
     const g = T.guests.get(peerId);
     if (!g) return;
+    if (T.role === 'host' && T.guestDj && T.guestDj.peerId === peerId) {
+      tgHostEndGuestDj('guest-left', { restoreHost: true, toast: true });
+    }
     T.guests.delete(peerId);
     // v5.76：MQTT 备用线路的听众离开时，同时回收房主侧对应的 PeerConnection，避免会话与音频轨残留
     if (peerId.indexOf('mqtt-') === 0) {
@@ -15922,7 +16681,18 @@
       });
       return;
     }
-    const g = { peerId, conn, call: null, id: '', name: '', joinedAt: Date.now(), hello: false, lastCmdAt: 0 };
+    const g = { peerId, conn, call: T.calls.get(peerId) || null, remoteStream: null, id: '', name: '', joinedAt: Date.now(), hello: false, lastCmdAt: 0 };
+    if (g.call) {
+      if (g.call._tgStream) g.remoteStream = g.call._tgStream;
+      if (!g.remoteStream && g.call.peerConnection) {
+        try {
+          const rs = g.call.peerConnection.getRemoteStreams ? g.call.peerConnection.getRemoteStreams() : [];
+          if (rs && rs[0]) g.remoteStream = rs[0];
+        } catch { /* ignore */ }
+      }
+    }
+    const mqttSess = peerId.indexOf('mqtt-') === 0 && T.mqttHostPcs ? T.mqttHostPcs.get(peerId.slice(5)) : null;
+    if (mqttSess && mqttSess.remoteStream) g.remoteStream = mqttSess.remoteStream;
     T.guests.set(peerId, g);
     conn.on('open', () => {
       if (T.guests.get(peerId) !== g || state.together.role !== 'host') return;
@@ -15967,6 +16737,10 @@
         tgRemoveGuest(peerId, { silent: false });
       } else if (msg.t === 'cmd') {
         tgHostCommand(msg, g);
+      } else if (msg.t === 'dj-state') {
+        tgHostOnGuestDjState(g, msg);
+      } else if (msg.t === 'dj-stop') {
+        if (T.guestDj && T.guestDj.peerId === peerId) tgHostEndGuestDj('guest-stop', { restoreHost: true });
       }
     });
     conn.on('close', () => {
@@ -16107,6 +16881,30 @@
     T.busy = false;
     T.settings = tgSanitizeSettings(ts.settings || T.settings);
     if (Array.isArray(ts.members)) T.members = ts.members.slice(0, TG_MAX_GUESTS + 1);
+    if (T.selfDj) {
+      if (!(ts.settings && ts.settings.allowGuestSongs)) {
+        tgGuestAbortSelfDj(true);
+        toast('房主已关闭「允许听众播放自己的歌」，切回房主播放', 'info', null, 2800);
+      } else {
+        // 自己正在当 DJ：只同步房间设置/成员/连接状态，本地播放进度和切歌由自己掌控
+        T.state = ts;
+        T.recvAt = Date.now();
+        if (ts.host) {
+          const hf2 = cleanFriend(ts.host);
+          const hn2 = sanitizeProfileName(ts.host && ts.host.name);
+          if (hn2) T.peerName = hn2;
+          if (hf2) rememberTogetherFriend(hf2, false);
+        }
+        if (!wasConnected) {
+          T.status = '';
+          T.statusType = '';
+          toast(wasReconnect ? '已重新连接房主' : '已连接房主，正在接收音乐', 'ok', null, 2000);
+        }
+        updateTogetherChrome();
+        renderTogetherModal();
+        return;
+      }
+    }
     const song = ts.song;
     const prevUid = state.current ? state.current.uid : '';
     const prevPlaying = state.isPlaying;
@@ -16215,6 +17013,33 @@
     }
     if (msg.t === 'host-empty') {
       toast('房主还没有开始播放歌曲，稍等片刻', 'info', null, 2400);
+      return;
+    }
+    if (msg.t === 'dj-cmd') {
+      if (T.role !== 'guest' || !T.selfDj) return;
+      const cmd = msg.cmd;
+      if (cmd === 'toggle') togglePlay();
+      else if (cmd === 'play') { if (!state.isPlaying && state.current) togglePlay(); }
+      else if (cmd === 'pause') { if (state.isPlaying) togglePlay(); }
+      else if (cmd === 'seek') seekTo(Number(msg.pos) || 0);
+      else if (cmd === 'next') nextTrack();
+      else if (cmd === 'prev') prevTrack();
+      else if (cmd === 'restart') restartCurrent();
+      else return;
+      setTimeout(() => { if (state.together.role === 'guest' && state.together.selfDj) tgGuestDjSendState('cmd'); }, 90);
+      return;
+    }
+    if (msg.t === 'dj-stop') {
+      if (T.role === 'guest' && T.selfDj) {
+        const wasReplaced = msg.reason === 'replaced';
+        tgGuestAbortSelfDj(true);
+        toast(wasReplaced ? '房主让另一位听众播放了歌曲' : '房主已切回房主播放', 'info', null, 2400);
+      }
+      return;
+    }
+    if (msg.t === 'dj-denied') {
+      if (T.role === 'guest' && T.selfDj) tgGuestAbortSelfDj(true);
+      toast(msg.reason || '房主还没有开启「允许听众播放自己的歌」', 'info', null, 2800);
     }
   }
   function togetherGuestEnd(reason) {
@@ -16239,6 +17064,10 @@
     clearTimeout(T.reconnectTimer);
     clearInterval(T.pingTimer);
     T.pingTimer = 0;
+    if (T.selfDj) {
+      tgGuestAbortSelfDj(true);
+      toast('与房主连接中断，已停止播放你的歌曲，正在重连…', 'info', null, 2600);
+    }
     T.connected = false;
     T.reconnecting = true;
     T.hostOffline = false;
@@ -16455,6 +17284,11 @@
           : `主通道连接出错：${type || '未知错误'}，正在切换备用线路…`;
       fail(msg);
     });
+    peer.on('disconnected', () => {
+      if (!isCur() || done) return;
+      // 已建立 WebRTC 连接时，PeerJS 信令掉线不影响当前播放；尝试恢复信令即可
+      try { peer.reconnect(); } catch { /* ignore */ }
+    });
     return cleanup;
   }
   function tgGuestTryMqtt(seq, attempt, isReconnect, onFail) {
@@ -16516,13 +17350,23 @@
       if (T.connected) return;
       fail(isReconnect ? '备用线路超时，正在重试…' : '备用线路未通，请确认网络后重试');
     }, 20000);
-    bus = window.TgSignal.openRoom(T.room, {
+    bus = tgOpenRoomSignal(T.room, {
+      onReady: () => {
+        // 首条 Broker 就绪时也立即补发一次 offer / ICE，不完全依赖连接前的排队
+        if (settled || done || answerGot || !bus || !bus.ready) return;
+        try { sendOffer(); } catch { /* ignore */ }
+      },
       onUnavailable: () => {
         // Broker 握手偏慢时继续在后台重试，由上面的总超时兜底
         if (settled || done || T.connected || !isCur()) return;
         T.status = '备用信令连接较慢，仍在重试…';
         updateTogetherChrome();
         renderTogetherModal();
+      },
+      onUp: () => {
+        // 新一条 Broker 线路就绪时立即补发一次 offer / ICE，让房主在各条线路上都能看到
+        if (settled || done || answerGot || !bus || !bus.ready) return;
+        try { sendOffer(); } catch { /* ignore */ }
       },
       onMessage: (msg) => {
         if (!isCur() || done) return;
