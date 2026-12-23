@@ -10,6 +10,13 @@
 <body>
   <div class="stage">
     <div class="card" id="card">
+      <!-- v5.92：任务栏迷你弹窗右上角关闭控件（默认高透明度，悬停时清晰显示） -->
+      <button class="panel-close" id="panelClose" type="button" aria-label="关闭弹窗" title="关闭">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M7.2 7.2c3.2 3.2 6.4 6.4 9.6 9.6"/>
+          <path d="M16.8 7.2c-3.2 3.2-6.4 6.4-9.6 9.6"/>
+        </svg>
+      </button>
       <div class="player">
         <!-- v5.84：正方形迷你组件 —— 只保留封面、歌名歌手与操作条（上一首 / 播放 / 下一首 / 爱心），点击封面或歌名打开主界面 -->
         <div class="cover" id="coverWrap" role="button" tabindex="0" aria-label="打开主界面" title="打开主界面">

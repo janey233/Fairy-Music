@@ -23,6 +23,7 @@
     playIco: $('playIco'),
     prev: $('prev'),
     next: $('next'),
+    close: $('panelClose'),
   };
 
   let pb = {
@@ -205,6 +206,8 @@
   const openMain = () => control('open-main');
   el.coverWrap.addEventListener('click', openMain);
   el.meta.addEventListener('click', openMain);
+  // v5.92：右上角关闭控件收起任务栏弹窗
+  if (el.close) el.close.addEventListener('click', () => control('close-panel'));
   for (const node of [el.coverWrap, el.meta]) {
     node.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {

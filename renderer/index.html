@@ -1352,6 +1352,9 @@
                   <button id="npDownload" class="np-more-item" type="button" role="menuitem" title="下载">
                     <span class="np-more-ic" id="npDownloadIc" data-icon="download"></span><span class="np-more-t">下载</span>
                   </button>
+                  <button id="npShare" class="np-more-item" type="button" role="menuitem" title="分享歌曲">
+                    <span class="np-more-ic" data-icon="share"></span><span class="np-more-t">分享</span>
+                  </button>
                 </div>
               </div>
               <div class="np-more-grp">
@@ -1580,6 +1583,29 @@
       <div class="si-foot">
         <button class="btn btn-sm" id="siCopy" type="button" data-icon="copy">复制歌曲信息</button>
         <button class="btn btn-sm btn-accent" id="siClose" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- v5.92：分享歌曲 -->
+  <div id="shareLayer" aria-hidden="true">
+    <div class="sh-backdrop" id="shBackdrop"></div>
+    <div class="sh-dialog" id="shDialog" role="dialog" aria-modal="true" aria-label="分享歌曲" tabindex="-1">
+      <button class="sh-x" id="shX" type="button" title="关闭" data-icon="close"></button>
+      <div class="sh-head">
+        <div class="sh-cover-wrap"><img id="shCover" alt="" draggable="false"></div>
+        <div class="sh-head-main">
+          <div class="sh-kicker" id="shKicker">分享歌曲</div>
+          <h2 class="sh-title" id="shTitle">—</h2>
+          <div class="sh-artist" id="shArtist">—</div>
+        </div>
+      </div>
+      <div class="sh-preview-label">分享文案</div>
+      <div class="sh-preview" id="shPreview"></div>
+      <div class="sh-foot">
+        <button class="btn btn-sm" id="shCopyLink" type="button" data-icon="link">复制歌曲链接</button>
+        <button class="btn btn-sm" id="shOpen" type="button" data-icon="external">打开歌曲页面</button>
+        <button class="btn btn-sm btn-accent" id="shCopyText" type="button" data-icon="copy">复制分享文案</button>
       </div>
     </div>
   </div>

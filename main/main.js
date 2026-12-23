@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, shell, dialog, Menu, session, screen, globalShortcut, Tray, nativeImage, nativeTheme, desktopCapturer } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, Menu, session, screen, globalShortcut, Tray, nativeImage, nativeTheme, desktopCapturer, clipboard } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -4056,6 +4056,12 @@ function registerIpc() {
     return ok();
   });
 
+  // v5.92：分享歌曲复制文案 / 链接（由主进程写系统剪贴板，窗口失焦时也能复制成功）
+  h('clipboard:write', (_e, text) => {
+    clipboard.writeText(String(text || ''));
+    return ok();
+  });
+
   // ---------- 窗口控制 ----------
   h('win:min', () => { win?.minimize(); return ok(); });
   // v5.72：主题切换后同步窗口底色，避免缩放窗口时露出旧底色
@@ -4086,6 +4092,10 @@ function registerIpc() {
     if (!isMiniPanelSender(e.sender)) return ok({ ignored: true });
     const act = String(action || '');
     if (act === 'open-main') { hideAllMiniPanels(); showMainWindow(); }
+    else if (act === 'close-panel') {
+      if (trayPanel && !trayPanel.isDestroyed() && e.sender === trayPanel.webContents) hideTrayPanel();
+      else if (trayClassic && !trayClassic.isDestroyed() && e.sender === trayClassic.webContents) hideClassicTray();
+    }
     else if (act === 'quit') { hideAllMiniPanels(); quitApp(); }
     else if (act === 'prev' || act === 'next' || act === 'play-pause' || act === 'fav-current') {
       if (win && !win.isDestroyed() && win.webContents) win.webContents.send('tray:action', { type: act });

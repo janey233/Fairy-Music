@@ -171,6 +171,7 @@ contextBridge.exposeInMainWorld('sona', {
   },
 
   openExternal: (url) => invoke('open:external', url),
+  copyText: (text) => invoke('clipboard:write', text),
 
   audio: {
     devices: () => invoke('audio:devices'),

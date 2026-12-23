@@ -4915,6 +4915,11 @@
         if (s) fillSongInfo(s);
         else closeSongInfo();
       }
+      const shLayer = $('#shareLayer');
+      if (shLayer && shLayer.classList.contains('open')) {
+        if (s) fillShare(s);
+        else closeShare();
+      }
     }
     syncNpMv();
     updatePlayUI();
@@ -6836,6 +6841,99 @@
         });
       }
     } catch { /* ignore */ }
+  }
+  /* v5.92：分享歌曲（歌词页「更多 → 分享」） */
+  let shareSong = null;
+  function shareLinkFor(song) {
+    const s = song || {};
+    const usable = (u) => /^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : '';
+    const direct = usable(s.url);
+    if (direct) return direct;
+    const extra = s.extra || {};
+    const mm = s.matchMeta || {};
+    const p = String(s.platform || '').toLowerCase();
+    const id = s.id != null ? String(s.id).trim() : '';
+    if (p === 'netease' && id) return `https://music.163.com/#/song?id=${encodeURIComponent(id)}`;
+    if (p === 'qq' && (extra.songmid || s.songmid || id)) return `https://y.qq.com/n/ryqq/songDetail/${encodeURIComponent(extra.songmid || s.songmid || id)}`;
+    if (p === 'kugou' && (s.hash || extra.hash || id)) return `https://www.kugou.com/song/#hash=${encodeURIComponent(s.hash || extra.hash || id)}`;
+    const localMatch = mm.platform ? String(mm.platform).toLowerCase() : '';
+    if (mm && mm.id && localMatch === 'netease') return `https://music.163.com/#/song?id=${encodeURIComponent(String(mm.id))}`;
+    if (mm && mm.id && localMatch === 'qq') return `https://y.qq.com/n/ryqq/songDetail/${encodeURIComponent(String(mm.songmid || mm.id))}`;
+    if (mm && mm.id && localMatch === 'kugou') return `https://www.kugou.com/song/#hash=${encodeURIComponent(String(mm.hash || mm.id))}`;
+    return '';
+  }
+  function shareTextFor(song) {
+    const s = song || {};
+    const title = String(s.title || '未知歌曲').trim() || '未知歌曲';
+    const artist = String(s.artist || '未知歌手').trim() || '未知歌手';
+    const link = shareLinkFor(s);
+    return `我在听《${title}》—— ${artist}${link ? '\n' + link : ''}\n来自 Fairy Music`;
+  }
+  function copyShareText(text, okText) {
+    const done = () => toast(okText || '已复制', 'ok', null, 1800);
+    const fallback = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        if (ok) done(); else toast('复制失败，请手动选择文案复制', 'warn', null, 2400);
+      } catch { toast('复制失败，请手动选择文案复制', 'warn', null, 2400); }
+    };
+    try {
+      if (api && typeof api.copyText === 'function') {
+        api.copyText(text).then(done).catch(fallback);
+        return;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(fallback);
+      else fallback();
+    } catch { fallback(); }
+  }
+  function fillShare(song) {
+    shareSong = song || null;
+    const s = shareSong || {};
+    const cover = $('#shCover');
+    if (cover) {
+      const src = U.coverSrc(s);
+      if (src) { cover.src = src; cover.style.visibility = ''; } else { cover.removeAttribute('src'); cover.style.visibility = 'hidden'; }
+    }
+    const t = $('#shTitle');
+    if (t) t.textContent = s.title || '未知歌曲';
+    const a = $('#shArtist');
+    if (a) a.textContent = s.artist || '未知歌手';
+    const k = $('#shKicker');
+    if (k) k.innerHTML = `${icon('share')}<span>分享歌曲</span>`;
+    const preview = $('#shPreview');
+    if (preview) preview.textContent = shareTextFor(s);
+    const link = shareLinkFor(s);
+    const cl = $('#shCopyLink');
+    if (cl) cl.hidden = !link;
+    const op = $('#shOpen');
+    if (op) op.hidden = !link;
+  }
+  function openShare(song) {
+    closeNpMoreMenu();
+    const s = song || state.current;
+    if (!s) { toast('当前没有正在播放的歌曲', 'info', null, 2200); return; }
+    const layer = $('#shareLayer');
+    if (!layer) return;
+    fillShare(s);
+    layer.classList.add('open');
+    layer.setAttribute('aria-hidden', 'false');
+    const dialog = $('#shDialog');
+    if (dialog) setTimeout(() => { try { dialog.focus({ preventScroll: true }); } catch { /* ignore */ } }, 60);
+  }
+  function closeShare() {
+    const layer = $('#shareLayer');
+    if (!layer || !layer.classList.contains('open')) return;
+    layer.classList.remove('open');
+    layer.setAttribute('aria-hidden', 'true');
+    shareSong = null;
+    if (state.npOpen) wakeNpChrome();
   }
 
   /* ------------------------------------------------------------------ v5.36：平台歌曲评论 */
@@ -19158,6 +19256,34 @@
         });
       }
     }
+    // v5.92：分享歌曲（歌词页「更多 → 分享」）
+    {
+      const shareBtn = $('#npShare');
+      if (shareBtn) shareBtn.addEventListener('click', () => openShare(state.current));
+      const shLayer = $('#shareLayer');
+      if (shLayer) {
+        shLayer.addEventListener('click', (e) => {
+          if (e.target.closest('#shX') || e.target.id === 'shBackdrop' || e.target.id === 'shDialog') { closeShare(); return; }
+          if (e.target.closest('#shCopyText')) {
+            const s = shareSong || state.current;
+            if (s) copyShareText(shareTextFor(s), '分享文案已复制');
+            return;
+          }
+          if (e.target.closest('#shCopyLink')) {
+            const s = shareSong || state.current;
+            const link = shareLinkFor(s);
+            if (link) copyShareText(link, '歌曲链接已复制');
+            return;
+          }
+          if (e.target.closest('#shOpen')) {
+            const s = shareSong || state.current;
+            const link = shareLinkFor(s);
+            if (link && api && typeof api.openExternal === 'function') api.openExternal(link);
+            return;
+          }
+        });
+      }
+    }
     // v5.33：首页手动刷新（刷新推荐内容）
     const homeRefreshBtn = $('#homeRefreshBtn');
     if (homeRefreshBtn) {
@@ -19903,6 +20029,11 @@
         }
         if (msActive()) {
           msExit();
+          return;
+        }
+        const shL = $('#shareLayer');
+        if (shL && shL.classList.contains('open')) {
+          closeShare();
           return;
         }
         const siL = $('#songInfoLayer');

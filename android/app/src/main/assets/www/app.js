@@ -1,6 +1,6 @@
 'use strict';
 /* ==========================================================================
-   Fairy Music Android 2.8.0
+   Fairy Music Android 2.9.0
    以桌面端 v5.77.0 为模板的移动端单页应用（竖屏手机 + 横屏模式自适应）
    原生桥：window.FairyNative（HTTP / 本地音乐 / 播放服务 / 系统栏）
    ========================================================================== */
@@ -71,6 +71,7 @@
     video: '<rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="m10 9.2 5 2.8-5 2.8z"/>',
     chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
     link: '<path d="M10.2 13.8a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2"/><path d="M13.8 10.2a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/>',
+    share: '<circle cx="6" cy="12" r="2.4"/><circle cx="17.6" cy="5.6" r="2.4"/><circle cx="17.6" cy="18.4" r="2.4"/><path d="m8.2 10.8 7.2-4.1M8.2 13.2l7.2 4.1"/>',
     arrowLeft: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
     musicNote: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>'
   };
@@ -112,7 +113,7 @@
   let deviceState = { tablet: false, landscape: false, layout: 'portrait', sdk: 0, model: '', navMode: 'three', navModeCode: 0, gestureNav: false, insetTop: 0, insetBottom: 0, insetLeft: 0, insetRight: 0, imeBottom: 0 };
   let inputMode = 'mouse';
 
-  const APP_VERSION = '2.8.0';
+  const APP_VERSION = '2.9.0';
   const DESKTOP_VERSION = '5.80.0';
   const GITHUB_REPO = 'janey233/Fairy-Music';
   const RELEASE_API = 'https://api.github.com/repos/' + GITHUB_REPO + '/releases/latest';
@@ -2516,10 +2517,10 @@
       '<div class="about-grid">' +
         '<div><span>应用版本</span><b>v' + APP_VERSION + '</b></div>' +
         '<div><span>桌面模板</span><b>v' + DESKTOP_VERSION + '</b></div>' +
-        '<div><span>当前版本号</span><b>2.8.0 (19)</b></div>' +
+        '<div><span>当前版本号</span><b>2.9.0 (20)</b></div>' +
         '<div><span>开源仓库</span><b>janey233/Fairy-Music</b></div>' +
       '</div>' +
-      '<p class="profile-note">' + icon('info', 14) + '<span>本版本新增：桌面小组件（封面 / 进度 / 播放控制）、任意歌曲操作面板与下一首播放、播放队列管理、本地音乐搜索排序、歌词时间校准。</span></p>';
+      '<p class="profile-note">' + icon('info', 14) + '<span>本版本新增：播放页与歌曲操作面板分享歌曲，可直接调用系统分享发送给好友。</span></p>';
   }
   function openAboutSheet() {
     renderAboutSheet();
@@ -3144,7 +3145,8 @@
       '<button class="menu-row" data-ta="pick"><span class="menu-ico">' + icon('plusCircle', 19) + '</span><span class="menu-main"><b>加入歌单</b><small>收藏到「我喜欢的音乐」或自建歌单</small></span></button>' +
       '<button class="menu-row" data-ta="like"><span class="menu-ico">' + icon(liked ? 'heartFill' : 'heart', 19) + '</span><span class="menu-main"><b>' + (liked ? '取消喜欢' : '喜欢这首歌') + '</b><small>' + (liked ? '从「我喜欢的音乐」中移除' : '添加到「我喜欢的音乐」') + '</small></span></button>';
     if (local) html += '<button class="menu-row" data-ta="rematch"><span class="menu-ico">' + icon('refresh', 19) + '</span><span class="menu-main"><b>重新匹配歌词与封面</b><small>按歌名与歌手在网易云 / QQ 音乐重新查找</small></span></button>';
-    html += '<button class="menu-row" data-ta="info"><span class="menu-ico">' + icon('info', 19) + '</span><span class="menu-main"><b>歌曲信息</b><small>查看来源、音质与专辑信息</small></span></button>' +
+    html += '<button class="menu-row" data-ta="share"><span class="menu-ico">' + icon('share', 19) + '</span><span class="menu-main"><b>分享歌曲</b><small>调用系统分享发送给好友</small></span></button>' +
+      '<button class="menu-row" data-ta="info"><span class="menu-ico">' + icon('info', 19) + '</span><span class="menu-main"><b>歌曲信息</b><small>查看来源、音质与专辑信息</small></span></button>' +
       '</div>';
     box.innerHTML = html;
   }
@@ -5993,6 +5995,65 @@ function togetherRandomSig() {
     downloadTrack(downloadedTrack(x));
   }
 
+  /* ============================ 分享歌曲（v2.9） ============================ */
+  function shareLinkForTrack(t) {
+    if (!t) return '';
+    const raw = String(t.url || '').trim();
+    if (/^https?:\/\//i.test(raw)) return raw;
+    const source = String(t.source || '').toLowerCase();
+    const id = t.id != null ? String(t.id).trim() : '';
+    if (source === 'netease' && id) return 'https://music.163.com/#/song?id=' + encodeURIComponent(id);
+    if (source === 'qq' && (t.mid || id)) return 'https://y.qq.com/n/ryqq/songDetail/' + encodeURIComponent(String(t.mid || id));
+    if (source === 'kugou' && (t.hash || id)) return 'https://www.kugou.com/song/#hash=' + encodeURIComponent(String(t.hash || id));
+    return '';
+  }
+  function shareTextForTrack(t) {
+    const title = String((t && t.title) || '未知歌曲').trim() || '未知歌曲';
+    const artist = String((t && t.artist) || '未知歌手').trim() || '未知歌手';
+    const link = shareLinkForTrack(t);
+    return '我在听《' + title + '》—— ' + artist + (link ? '\n' + link : '') + '\n来自 Fairy Music';
+  }
+  function copyShareTextFallback(text) {
+    const done = () => toast('已复制分享文案，可粘贴给好友', 2200);
+    const legacy = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.top = '-1000px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        if (ok) done(); else toast('分享失败，请稍后重试', 2200);
+      } catch (e) { toast('分享失败，请稍后重试', 2200); }
+    };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(legacy);
+      else legacy();
+    } catch (e) { legacy(); }
+  }
+  function shareTrack(track) {
+    const t = track || currentTrack();
+    if (!t) { toast('当前没有正在播放的歌曲'); return; }
+    const text = shareTextForTrack(t);
+    const subject = '分享歌曲：' + (t.title || '未知歌曲');
+    const webShare = () => {
+      if (navigator.share) {
+        navigator.share({ title: subject, text }).catch((err) => {
+          if (err && err.name === 'AbortError') return;
+          copyShareTextFallback(text);
+        });
+      } else copyShareTextFallback(text);
+    };
+    if (window.FairyNative && typeof window.FairyNative.call === 'function') {
+      NF.call('shareText', { title: subject, text }, 9000).then((res) => {
+        if (res && res.ok === false) webShare();
+      }).catch(webShare);
+    } else webShare();
+  }
+
   /* ============================ 播放页更多弹层 ============================ */
   function renderMoreSheet() {
     const box = $('#moreBody'); if (!box) return;
@@ -6003,7 +6064,8 @@ function togetherRandomSig() {
     const dlSub = !curDl ? '保存到手机，离线也能听' : (curDl.status === 'completed' ? '已下载到手机 · 点击播放' : (curDl.status === 'downloading' ? '正在下载 ' + dlProgressInfo(curDl).text.replace(/^正在下载\s*/, '') : '上次下载失败 · 点击重试'));
     const dlRow = canDownload ? '<button class="menu-row" data-more="download"><span class="menu-ico">' + icon('download', 19) + '</span><span class="menu-main"><b>' + (curDl && curDl.status === 'completed' ? '播放已下载歌曲' : (curDl && curDl.status === 'downloading' ? '正在下载当前歌曲' : (curDl && curDl.status === 'failed' ? '重试下载当前歌曲' : '下载当前歌曲'))) + '</b><small id="moreDlSub">' + esc(dlSub) + '</small></span>' + icon('chevronRight', 18) + '</button>' : '';
     const rematchRow = cur && cur.source === 'local' ? '<button class="menu-row" data-more="rematch"><span class="menu-ico">' + icon('refresh', 19) + '</span><span class="menu-main"><b>重新匹配歌词与封面</b><small>按歌名与歌手在网易云 / QQ 音乐重新查找</small></span>' + icon('chevronRight', 18) + '</button>' : '';
-    box.innerHTML = '<div class="menu-card">' + dlRow + rematchRow +
+    const shareRow = cur ? '<button class="menu-row" data-more="share"><span class="menu-ico">' + icon('share', 19) + '</span><span class="menu-main"><b>分享歌曲</b><small>调用系统分享发送给好友</small></span>' + icon('chevronRight', 18) + '</button>' : '';
+    box.innerHTML = '<div class="menu-card">' + dlRow + rematchRow + shareRow +
       '<button class="menu-row" data-more="tg"><span class="menu-ico">' + icon('cupPhone', 19) + '</span><span class="menu-main"><b>一起听</b><small id="moreTgSub">' + esc(togetherSubText()) + '</small></span>' + icon('chevronRight', 18) + '</button>' +
       '<button class="menu-row" data-more="fx"><span class="menu-ico">' + icon('equalizer', 19) + '</span><span class="menu-main"><b>音效均衡器</b><small id="moreFxSub">' + esc(fxStatusText()) + '</small></span>' + icon('chevronRight', 18) + '</button>' +
       '<button class="menu-row" data-more="sleep"><span class="menu-ico">' + icon('clock', 19) + '</span><span class="menu-main"><b>睡眠定时</b><small id="moreSleepSub">' + esc(sleepLabel()) + '</small></span>' + icon('chevronRight', 18) + '</button>' +
@@ -8596,6 +8658,9 @@ function togetherRandomSig() {
       } else if (act === 'rematch') {
         hideSheet();
         rematchLocalTrack(t);
+      } else if (act === 'share') {
+        hideSheet();
+        shareTrack(t);
       } else if (act === 'info') {
         hideSheet();
         showTrackInfo(t);
@@ -8626,6 +8691,7 @@ function togetherRandomSig() {
       else if (act === 'sleep') { hideSheet(); openSleepSheet(); }
       else if (act === 'video') { hideSheet(); openVideoSheet(); }
       else if (act === 'comments') { hideSheet(); openComments(); }
+      else if (act === 'share') { hideSheet(); shareTrack(currentTrack()); }
       else if (act === 'rematch') { hideSheet(); rematchLocalTrack(); }
       else if (act === 'info') { hideSheet(); showTrackInfo(); }
       else if (act === 'download') {
@@ -9086,7 +9152,8 @@ function togetherRandomSig() {
     refreshDownloads, openDownloadSheet, downloadTrack, playDownloaded, cancelDownload, retryDownload,
     syncPlayerState, updatePlayerUI, isTabletLayout, isLandscapeLayout, syncLayoutMode, applyDeviceInfo, loadAccounts, openAccountSheet, bindPlatform, unbindPlatform,
     submitAccountManual, loadAccountPlaylists, openAccountManual, setInputMode,
-    refreshAll() { renderMine(); renderSearchSubtitles && renderSearchSubtitles(); renderSearchHints(); applyTheme(); updatePlayerUI(); refreshDownloads(false); updateAccountEntryUI(); }
+    refreshAll() { renderMine(); renderSearchSubtitles && renderSearchSubtitles(); renderSearchHints(); applyTheme(); updatePlayerUI(); refreshDownloads(false); updateAccountEntryUI(); },
+    shareTrack, shareTextForTrack, shareLinkForTrack
   };
   Object.defineProperty(window.__app, 'deviceState', { get() { return deviceState; } });
   Object.defineProperty(window.__app, 'inputMode', { get() { return inputMode; } });

@@ -1775,7 +1775,7 @@ public class MainActivity extends Activity {
                 }
                 if ("device".equals(method)) {
                     JSONObject o = new JSONObject();
-                    o.put("version", "2.8.0");
+                    o.put("version", "2.9.0");
                     o.put("sdk", Build.VERSION.SDK_INT);
                     o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
                     int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
@@ -2056,6 +2056,26 @@ public class MainActivity extends Activity {
                         }
                     });
                     respond(cb, true, "{}");
+                    break;
+                case "shareText":
+                    ui.post(() -> {
+                        try {
+                            String text = a.optString("text", "");
+                            String title = a.optString("title", "分享歌曲");
+                            if (text.trim().isEmpty()) {
+                                respond(cb, true, "{\"ok\":false}");
+                                return;
+                            }
+                            Intent send = new Intent(Intent.ACTION_SEND);
+                            send.setType("text/plain");
+                            send.putExtra(Intent.EXTRA_SUBJECT, title);
+                            send.putExtra(Intent.EXTRA_TEXT, text);
+                            startActivity(Intent.createChooser(send, title));
+                            respond(cb, true, "{\"ok\":true}");
+                        } catch (Exception e) {
+                            respond(cb, false, String.valueOf(e.getMessage()));
+                        }
+                    });
                     break;
                 case "platformAuth":
                     handlePlatformAuth(a, cb);

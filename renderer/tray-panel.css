@@ -98,6 +98,46 @@ html[data-theme="light"] .card::before {
     linear-gradient(112deg, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0) 40%);
 }
 
+/* v5.92：任务栏弹窗右上角关闭控件 —— 默认高透明度不抢眼，悬停 / 聚焦时变清晰 */
+.panel-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: var(--text);
+  opacity: 0.42;
+  transition:
+    opacity var(--motion-fast) var(--ease-standard),
+    background var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) cubic-bezier(0.2, 0.9, 0.3, 1.25);
+}
+.panel-close svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.95;
+  stroke-linecap: round;
+}
+.panel-close:hover {
+  opacity: 0.96;
+  background: var(--hover);
+}
+.panel-close:active { transform: scale(0.86); }
+.panel-close:focus-visible {
+  opacity: 1;
+  outline: 2px solid color-mix(in srgb, var(--accent, #3b82f6) 72%, #fff);
+  outline-offset: 1px;
+}
+html[data-fairy-theme-kind="poweramp"] .panel-close { color: var(--pa-text, #f5efe2); }
+html[data-fairy-theme-kind="poweramp"] .panel-close:hover { background: var(--pa-accent-soft, rgba(127, 127, 134, 0.16)); }
+
 /* v5.84：极简正方形迷你组件 —— 只保留封面、歌名歌手与操作条，内容垂直居中 */
 .player {
   position: relative;

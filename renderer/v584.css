@@ -534,3 +534,233 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra > .np-quality:hover
 .eq i:nth-child(1) { height: 6px; }
 .eq i:nth-child(2) { height: 12px; opacity: 0.78; }
 .eq i:nth-child(3) { height: 8px; }
+
+/* ==========================================================================
+ * v5.92：分享歌曲弹窗（歌词页「更多 → 分享」）
+ * ========================================================================== */
+#shareLayer {
+  position: fixed;
+  inset: 0;
+  z-index: 9450;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-base) var(--ease-standard), visibility 0s linear var(--motion-base);
+}
+#shareLayer.open {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity var(--motion-base) var(--ease-standard);
+}
+.sh-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 6, 10, 0.46);
+  -webkit-backdrop-filter: blur(16px) saturate(130%);
+  backdrop-filter: blur(16px) saturate(130%);
+}
+html[data-theme="light"] .sh-backdrop {
+  background: rgba(34, 22, 52, 0.34);
+}
+.sh-dialog {
+  position: relative;
+  width: min(520px, 100%);
+  max-height: calc(100vh - 64px);
+  overflow-y: auto;
+  padding: 22px 24px 18px;
+  border-radius: 28px;
+  color: var(--text);
+  background:
+    var(--lg-edge-light, linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 45%)),
+    var(--lg-fill-float, rgba(18, 20, 25, 0.72));
+  border: 1px solid var(--lg-line, rgba(255, 255, 255, 0.2));
+  box-shadow: var(--lg-shadow-float, 0 30px 74px rgba(0, 0, 0, 0.48));
+  -webkit-backdrop-filter: blur(30px) saturate(160%);
+  backdrop-filter: blur(30px) saturate(160%);
+  opacity: 0.6;
+  transform: translateY(18px) scale(0.96);
+  transition: transform var(--motion-slow) var(--ease-spring), opacity var(--motion-slow) var(--ease-standard);
+  scrollbar-width: thin;
+}
+#shareLayer.open .sh-dialog {
+  opacity: 1;
+  transform: none;
+}
+.sh-dialog:focus {
+  outline: none;
+}
+html[data-theme="light"] .sh-dialog {
+  background:
+    var(--lg-edge-light, linear-gradient(180deg, rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0) 45%)),
+    rgba(252, 252, 255, 0.9);
+  border-color: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 32px 84px rgba(40, 44, 70, 0.26), 0 0 0 1px rgba(60, 70, 110, 0.08), inset 0 1px 0 #ffffff;
+}
+.sh-x {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-standard);
+}
+.sh-x:hover {
+  background: rgba(128, 128, 140, 0.18);
+  color: var(--text);
+}
+.sh-x:active {
+  transform: scale(0.92);
+}
+.sh-x svg {
+  width: 18px;
+  height: 18px;
+}
+.sh-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-right: 36px;
+}
+.sh-cover-wrap {
+  position: relative;
+  width: 88px;
+  height: 88px;
+  flex: none;
+  border-radius: 18px;
+  overflow: hidden;
+  background: rgba(128, 128, 140, 0.2);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.26);
+}
+.sh-cover-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.sh-head-main {
+  min-width: 0;
+  flex: 1;
+}
+.sh-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 5px;
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  color: var(--accent, #fa2d48);
+}
+.sh-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 750;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sh-artist {
+  margin-top: 5px;
+  font-size: 13px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sh-preview-label {
+  margin: 18px 2px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-2);
+}
+.sh-preview {
+  min-height: 86px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--surface-border, rgba(255, 255, 255, 0.12));
+  background: rgba(128, 128, 140, 0.12);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+  -webkit-user-select: text;
+}
+html[data-theme="light"] .sh-preview {
+  background: rgba(255, 255, 255, 0.62);
+  border-color: rgba(60, 70, 110, 0.12);
+}
+.sh-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+.sh-foot .btn {
+  min-height: 34px;
+  border-radius: 12px;
+}
+.sh-foot .btn[hidden] {
+  display: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] .sh-dialog {
+  background: var(--pa-card, #1c1c1f) !important;
+  border: 1px solid var(--pa-border, rgba(255, 255, 255, 0.12)) !important;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.45) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  color: var(--pa-text, #f2f2f4) !important;
+}
+html[data-fairy-theme-kind="poweramp"] .sh-preview {
+  background: rgba(127, 127, 134, 0.10) !important;
+  border-color: var(--pa-border, rgba(255, 255, 255, 0.1)) !important;
+}
+html[data-fairy-theme-kind="poweramp"] .sh-x {
+  color: var(--pa-text2, #b4b4ba) !important;
+}
+html[data-motion="reduced"] #shareLayer .sh-dialog {
+  transition: none;
+  transform: none;
+}
+@media (max-width: 520px) {
+  #shareLayer {
+    padding: 14px;
+  }
+  .sh-dialog {
+    padding: 18px 16px 14px;
+    border-radius: 22px;
+  }
+  .sh-cover-wrap {
+    width: 68px;
+    height: 68px;
+    border-radius: 15px;
+  }
+  .sh-title {
+    font-size: 17px;
+  }
+  .sh-foot {
+    justify-content: stretch;
+  }
+  .sh-foot .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
