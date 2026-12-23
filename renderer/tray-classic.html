@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' http://127.0.0.1:* https: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>Fairy Music</title>
+  <link rel="stylesheet" href="motion.css">
+<link rel="stylesheet" href="tray-classic.css">
+</head>
+<body>
+  <div class="stage">
+    <div class="card" id="card">
+      <div class="player">
+        <div class="cover" id="coverWrap">
+          <img id="cover" alt="" draggable="false">
+          <div class="cover-ph" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="M9.05 17.45c.04-3.9.07-7.8.1-11.65 3.45-1.4 6.8-2.1 9.95-2.6"/>
+              <path d="M19.05 3.25c.1 3.9.08 7.85-.02 11.75"/>
+              <ellipse cx="6.2" cy="17.55" rx="3.0" ry="2.7" transform="rotate(-14 6.2 17.55)" fill="currentColor" stroke="none"/>
+              <ellipse cx="17.1" cy="14.85" rx="2.95" ry="2.7" transform="rotate(-14 17.1 14.85)" fill="currentColor" stroke="none"/>
+            </svg>
+          </div>
+          <span class="cover-sheen" aria-hidden="true"></span>
+        </div>
+
+        <div class="main">
+          <div class="head">
+            <div class="text">
+              <div class="title" id="title">Fairy Music</div>
+              <div class="artist" id="artist">还没有播放歌曲</div>
+            </div>
+            <button class="fav" id="fav" type="button" aria-label="喜爱" aria-pressed="false" title="喜爱">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12.05 20.55c-.32-.26-7.72-5.52-8.28-11.05-.38-3.32 1.9-5.95 4.72-5.74 1.62.12 3.02 1.02 3.56 2.3.66-1.38 2.16-2.42 3.98-2.32 2.82.15 4.92 2.62 4.52 5.86-.62 5.42-7.92 10.7-8.2 10.95-.1.09-.2.09-.3 0z"/>
+              </svg>
+            </button>
+          </div>
+
+          <div class="controls">
+            <button class="ctl" id="prev" type="button" aria-label="上一首" title="上一首">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M18.2 5.2c.34-.44 1.04-.12 1.04.44v12.72c0 .58-.74.84-1.1.42l-8.72-6.45c-.48-.4-.46-1.08.03-1.48L18.2 5.2z" fill="currentColor" stroke="none"/>
+                <rect x="4.95" y="4.95" width="2.55" height="14.1" rx="1.22" transform="rotate(-1.6 6.2 12)" fill="currentColor" stroke="none"/>
+              </svg>
+            </button>
+            <button class="ctl play" id="play" type="button" aria-label="播放" title="播放">
+              <span class="play-ico" id="playIco" aria-hidden="true"></span>
+            </button>
+            <button class="ctl" id="next" type="button" aria-label="下一首" title="下一首">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5.8 5.2c-.34-.44-1.04-.12-1.04.44v12.72c0 .58.74.84 1.1.42l8.72-6.45c.48-.4.46-1.08-.03-1.48L5.8 5.2z" fill="currentColor" stroke="none"/>
+                <rect x="16.5" y="4.95" width="2.55" height="14.1" rx="1.22" transform="rotate(1.6 17.8 12)" fill="currentColor" stroke="none"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- v5.81：底部细进度条（播放进度，随状态每秒同步并由本地时钟补间） -->
+      <div class="progress" id="progress" aria-hidden="true"><i id="progressBar"></i></div>
+
+      <div class="foot">
+        <button class="foot-btn" id="openMain" type="button" title="打开主界面">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4.35 5.1c-.5.1-.9.55-.88 1.1v11.45c0 .65.52 1.2 1.18 1.2h15.3c.62 0 1.1-.5 1.1-1.12V6.35c0-.68-.52-1.2-1.2-1.2H4.75"/>
+            <path d="M12.05 7.55c-.05 2.95-.08 5.9-.1 8.8M9.2 10.45l2.75-2.95 2.8 2.9"/>
+          </svg>
+          <span>打开主界面</span>
+        </button>
+        <button class="foot-btn quit" id="quitApp" type="button" title="退出 Fairy Music">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M14.45 4.6c1.15-.05 2.3-.04 3.4-.02 1.02.02 1.88.86 1.88 1.9v11.05c0 1.04-.86 1.92-1.9 1.92-1.12.02-2.25.02-3.38 0"/>
+            <path d="M4.55 12.05c3.45-.06 6.9-.08 10.4-.06M11.6 8.5l3.5 3.5-3.42 3.5"/>
+          </svg>
+          <span>退出</span>
+        </button>
+      </div>
+    </div>
+  </div>
+  <script src="theme-sync.js"></script>
+  <script src="tray-classic.js"></script>
+</body>
+</html>

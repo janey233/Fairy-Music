@@ -23,7 +23,11 @@ namespace FairyTaskbar
         [StructLayout(LayoutKind.Sequential)]
         struct RECT { public int L, T, R, B; }
 
+        [StructLayout(LayoutKind.Sequential)]
+        struct MSG { public IntPtr hwnd; public uint message; public UIntPtr wParam; public IntPtr lParam; public uint time; public POINT pt; public uint lPrivate; }
+
         delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+        delegate void WinEventDelegate(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
 
         [DllImport("user32.dll")]
         static extern bool GetCursorPos(out POINT p);
@@ -49,8 +53,28 @@ namespace FairyTaskbar
         static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
+        // v5.85：窗口显示事件钩子 —— 系统预览浮出层刚显示就同步隐藏，比轮询更快，消除一帧级闪现
+        [DllImport("user32.dll")]
+        static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr hmodWinEventProc, WinEventDelegate lpfnWinEventProc, uint idProcess, uint idThread, uint dwFlags);
+        [DllImport("user32.dll")]
+        static extern bool UnhookWinEvent(IntPtr hWinEventHook);
+        [DllImport("user32.dll")]
+        static extern bool PeekMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax, uint wRemoveMsg);
+        [DllImport("user32.dll")]
+        static extern bool TranslateMessage([In] ref MSG lpMsg);
+        [DllImport("user32.dll")]
+        static extern IntPtr DispatchMessage([In] ref MSG lpMsg);
+        [DllImport("user32.dll")]
+        static extern uint MsgWaitForMultipleObjects(uint nCount, IntPtr pHandles, bool bWaitAll, uint dwMilliseconds, uint dwWakeMask);
 
         const int SW_HIDE = 0;
+        const uint EVENT_OBJECT_SHOW = 0x8002;
+        const uint WINEVENT_OUTOFCONTEXT = 0x0000;
+        const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
+        const uint PM_REMOVE = 0x0001;
+        const uint QS_ALLINPUT = 0x04FF;
+        static WinEventDelegate winEventDelegate = new WinEventDelegate(WinEventProc);
+        static IntPtr winEventHook = IntPtr.Zero;
         static string aumid = "com.sona.music";
         static string appName = "Fairy Music";
         static bool probe = false;
@@ -349,6 +373,66 @@ namespace FairyTaskbar
             return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", " ").Replace("\n", " ");
         }
 
+        // v5.85：系统任务栏预览浮出层（XAML 主机 / Win10 缩略图窗）刚显示的一瞬间就隐藏，
+        // 避免轮询间隔内出现一帧预览闪现；已有窗口（如事先打开的右键菜单）仍按快照放行。
+        static void WinEventProc(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
+        {
+            if (eventType != EVENT_OBJECT_SHOW || hwnd == IntPtr.Zero) return;
+            try
+            {
+                string c = ClassOf(hwnd);
+                if (IsLegacyPreviewClass(c))
+                {
+                    if (ShowWindow(hwnd, SW_HIDE)) hidTotal++;
+                    return;
+                }
+                if (IsXamlFlyoutClass(c) && IsExplorerXamlFlyout(hwnd, c) && !xamlPreexisting.Contains(hwnd))
+                {
+                    if (ShowWindow(hwnd, SW_HIDE))
+                    {
+                        xamlHidTotal++;
+                        hidTotal++;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        static void StartHideHook()
+        {
+            if (winEventHook != IntPtr.Zero) return;
+            try { winEventHook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, IntPtr.Zero, winEventDelegate, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS); }
+            catch { winEventHook = IntPtr.Zero; }
+        }
+
+        static void StopHideHook()
+        {
+            if (winEventHook == IntPtr.Zero) return;
+            try { UnhookWinEvent(winEventHook); } catch { }
+            winEventHook = IntPtr.Zero;
+        }
+
+        static void PumpMessages()
+        {
+            try
+            {
+                MSG msg;
+                while (PeekMessage(out msg, IntPtr.Zero, 0, 0, PM_REMOVE))
+                {
+                    TranslateMessage(ref msg);
+                    DispatchMessage(ref msg);
+                }
+            }
+            catch { }
+        }
+
+        // 等待期间系统一有窗口显示事件就立刻唤醒线程执行钩子回调；超时作为轮询兜底
+        static void WaitAndPump(int ms)
+        {
+            try { MsgWaitForMultipleObjects(0, IntPtr.Zero, false, (uint)ms, QS_ALLINPUT); } catch { try { Thread.Sleep(ms); } catch { } }
+            PumpMessages();
+        }
+
         static void EmitState(bool over)
         {
             // 这里手动拼 JSON，避免依赖 System.Web 等额外程序集
@@ -426,6 +510,7 @@ namespace FairyTaskbar
                 bool over = false;
                 try
                 {
+                    PumpMessages();
                     if (trayPid == 0)
                     {
                         IntPtr tb = FindWindow("Shell_TrayWnd", null);
@@ -442,6 +527,7 @@ namespace FairyTaskbar
                             {
                                 // 悬停刚开始：记下此刻已存在的 XAML 浮出层（例如先打开的右键菜单），只隐藏之后新冒出来的预览层
                                 if (!wasOver) SnapshotXamlFlyouts();
+                                StartHideHook();
                                 HideThumbnailPreviews();
                             }
                         }
@@ -451,7 +537,11 @@ namespace FairyTaskbar
                             over = false;
                         }
                     }
-                    if (!over && wasOver) xamlPreexisting.Clear();
+                    if (!over)
+                    {
+                        StopHideHook();
+                        if (wasOver) xamlPreexisting.Clear();
+                    }
                     wasOver = over;
                     long now = Environment.TickCount;
                     if (first || over != lastOver || now - lastEmit > 1100)
@@ -463,8 +553,8 @@ namespace FairyTaskbar
                     }
                 }
                 catch { }
-                // v5.84：悬停期间约 16ms 巡查一次并隐藏系统预览浮出层（足够压住闪现），空闲 32ms 探测悬停（原先 55ms，弹起更快）
-                Thread.Sleep(over ? 16 : 32);
+                // v5.85：悬停期间用窗口显示事件钩子即时隐藏预览，12ms 轮询仅作兜底（系统预览不再闪现一帧）；空闲 30ms 探测悬停
+                WaitAndPump(over ? 12 : 30);
             }
         }
     }
