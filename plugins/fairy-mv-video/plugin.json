@@ -1,9 +1,9 @@
 {
   "id": "fairy-mv-video",
   "name": "看 MV · 哔哩哔哩",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Fairy Music",
-  "description": "搜索并播放各平台 MV 与哔哩哔哩视频；歌曲播放页图标和动态 MV 封面都可直接打开，支持按当前歌曲自动搜索。",
+  "description": "搜索并播放各平台 MV 与哔哩哔哩视频；歌曲播放页图标和动态 MV 封面左上角的 MV 按钮都可直接打开，支持按当前歌曲自动搜索。",
   "category": "player",
   "entry": "index.js",
   "style": "style.css",

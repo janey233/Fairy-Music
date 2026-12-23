@@ -1226,16 +1226,16 @@
     <div class="np-layout">
       <div class="np-left">
         <div class="np-art-col">
-          <button class="np-artwrap" id="npArt" type="button" title="点击查看 / 下载封面" aria-label="查看歌曲封面">
+          <div class="np-artwrap" id="npArt" role="button" tabindex="0" title="点击查看 / 下载封面" aria-label="查看歌曲封面">
             <span class="np-disc" aria-hidden="true">
               <img id="npCover" alt="" draggable="false">
               <div class="np-art-rim" aria-hidden="true"></div>
             </span>
             <video id="npMvVideo" class="np-mv-video" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"></video>
             <span class="np-mv-shade" aria-hidden="true"></span>
-            <span class="np-mv-badge" id="npMvBadge" hidden><i aria-hidden="true"></i>MV</span>
+            <button class="np-mv-badge" id="npMvBadge" type="button" hidden title="打开看 MV" aria-label="打开看 MV"><i aria-hidden="true"></i>MV</button>
             <span class="np-art-open" aria-hidden="true"></span>
-          </button>
+          </div>
           <!-- v5.62：拟物唱臂（仅唱片封面显示；播放时落到黑胶上，暂停时回到右侧支架） -->
           <div class="np-tonearm" aria-hidden="true">
             <svg viewBox="0 0 100 100" focusable="false">

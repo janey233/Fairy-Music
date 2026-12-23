@@ -9244,6 +9244,8 @@
     if (window.FairySpectrum) {
       try { window.FairySpectrum.refresh(); } catch { /* ignore */ }
     }
+    // v5.88：切换封面形状后同步播放态，确保切到唱片时立即按当前播放状态旋转 / 停住
+    if (window.Visual) window.Visual.setPlaying(!!(state.isPlaying && !state.loading));
     syncNpMv(true);
   }
 
@@ -18159,10 +18161,41 @@
       }
       handleDownloadClick(state.current);
     });
-    // v5.51：封面查看 / 下载
+    // v5.51：封面查看 / 下载（v5.88：点封面左上角 MV 控件改为打开看 MV，封面其余区域仍查看/下载封面）
     {
       const art = $('#npArt');
-      if (art) art.addEventListener('click', (e) => { e.preventDefault(); coverViewerOpen(); });
+      const mvBadge = $('#npMvBadge');
+      if (mvBadge) {
+        const openMvFromBadge = () => {
+          if (document.documentElement.dataset.coverMode === 'mv') {
+            window.dispatchEvent(new CustomEvent('fairy-open-mv', { detail: {} }));
+          }
+        };
+        mvBadge.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openMvFromBadge();
+        });
+        mvBadge.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          e.stopPropagation();
+          openMvFromBadge();
+        });
+      }
+      if (art) {
+        art.addEventListener('click', (e) => {
+          if (e.target && e.target.closest && e.target.closest('#npMvBadge')) return;
+          e.preventDefault();
+          coverViewerOpen();
+        });
+        art.addEventListener('keydown', (e) => {
+          if (e.target !== art) return;
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          coverViewerOpen();
+        });
+      }
       $('#cvX')?.addEventListener('click', coverViewerClose);
       $('#cvBackdrop')?.addEventListener('click', coverViewerClose);
       $('#cvSave')?.addEventListener('click', coverViewerSave);

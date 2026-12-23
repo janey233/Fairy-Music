@@ -653,11 +653,12 @@ define({
     /* ---------------- 动态 MV 封面点击联动 ---------------- */
     function onDocClickCapture(e) {
       if (e.button !== 0) return;
-      var art = e.target && e.target.closest ? e.target.closest('#npArt') : null;
-      if (!art) return;
+      // v1.0.1：只有点击独立的 MV 控件才打开看 MV；封面其余区域仍交给应用打开封面查看/下载
+      var badge = e.target && e.target.closest ? e.target.closest('#npMvBadge') : null;
+      if (!badge) return;
       var mode = '';
       try { mode = document.documentElement.getAttribute('data-cover-mode') || ''; } catch (err) { mode = ''; }
-      if (mode !== 'mv' && art.getAttribute('data-cover-mode') !== 'mv') return;
+      if (mode !== 'mv') return;
       e.preventDefault();
       e.stopPropagation();
       if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
@@ -694,7 +695,7 @@ define({
       render: function (body) {
         body.innerHTML = ''
           + '<div class="fmv-panel">'
-          + '  <div class="fmv-panel-tx"><b>看 MV · 哔哩哔哩</b><span>播放歌曲时点封面（动态 MV 形态）或播放页右上角的视频图标，就能直接看 MV；也可以搜索任意歌曲、歌手或 B 站视频。</span></div>'
+          + '  <div class="fmv-panel-tx"><b>看 MV · 哔哩哔哩</b><span>播放歌曲时点封面左上角的 MV 按钮或播放页右上角的视频图标，就能直接看 MV；点封面其余区域仍是查看 / 下载封面。也可以搜索任意歌曲、歌手或 B 站视频。</span></div>'
           + '  <button type="button" class="fmv-panel-btn">' + SVG_VIDEO + '<span>打开看 MV</span></button>'
           + '</div>';
         var btn = body.querySelector('.fmv-panel-btn');

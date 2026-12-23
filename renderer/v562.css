@@ -271,7 +271,7 @@ html[data-motion="reduced"] #nowplaying .np-tonearm-swing {
     transition-duration: 0.01s !important;
   }
 }
-html[data-resource="critical"] #nowplaying.np.open .np-artwrap .np-disc,
+/* 资源紧张时仅暂停唱针循迹摆动；唱片旋转只是单层 transform 合成动画，仍保持播放，避免切到唱片后静止不动 */
 html[data-resource="critical"] #nowplaying.np.open .np-tonearm-arm {
   animation-play-state: paused !important;
 }
