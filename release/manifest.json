@@ -1,12 +1,12 @@
 {
-  "version": "5.86.1",
-  "notes": "Fairy Music v5.86.1：修复歌词页收起控件中「一起听」按钮错位、托盘右键迷你播放器下沉错位，并把浅色玻璃主题的音效界面改为冷白玻璃色。\n\n- **歌词页「更多」菜单 · 一起听对齐**：收起控件里的「一起听」按钮此前被旧版 `place-items: initial` 规则把垂直居中重置为拉伸，图标与文字贴在圆角块顶部、和底框错位；现已恢复垂直居中，与评论 / 下载保持同一行高、图标与文字对齐，激活态红色与悬停样式不变。\n- **托盘右键迷你播放器定位修正**：不再用光标所在点当作锚点中心（图标收在「隐藏的图标」溢出浮层时会把面板压到图标下方并左右错位），改为按任务栏实际所在的屏幕边定位：底部任务栏固定在任务栏上方 12px 并保持右对齐，左右 / 顶部任务栏同样贴合对应边；自动隐藏任务栏优先用任务栏按钮矩形判断方向。\n- **浅色玻璃主题 · 音效界面去米色**：浅色主题的调音台配色从暖棕 / 米色整套改为冷白 / 淡蓝灰玻璃色（背景渐变、卡片、分隔线、文字、开关、推子、旋钮落影与滚动条），与歌词调节面板统一；歌词页「歌词与音效 → 音效调整」与设置页「音效」同步生效。",
-  "publishedAt": "2026-12-23T10:43:27.963Z",
-  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.86.1/Fairy-Music-Setup-5.86.1-x64.exe",
-  "installerSha256": "473faf232259c69a9d72d459ecd253196dc083127092df51556279868260c969",
-  "installerSize": 151112192,
-  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.86.1/Fairy-Music-app-5.86.1.asar",
-  "asarSha256": "75bb018706863f4b63f118b27301ce4d87d7802fb52aad7d5e054d3b9088616c",
-  "asarSize": 36252066,
-  "runtimeHash": "f7a869677e57a96b7eb821d9e8c6ba10935284a072608369a2cac5e1a094a107"
+  "version": "5.87.0",
+  "notes": "Fairy Music v5.87.0：托盘迷你播放器改为右键从图标正上方弹出、左键打开主界面，并大幅加快软件启动速度。\n\n- **托盘迷你播放器弹窗位置与交互**：\n  - 右键托盘图标时，经典迷你播放器改为从**托盘图标正上方**弹出（图标被收进 Windows「隐藏的图标」溢出浮层时同样适用），水平居中对齐图标并夹在屏幕内，不再盖住图标；顶部任务栏放不下时才落到图标下方。\n  - 托盘图标**悬停不再弹出任何面板**；**右键**弹出迷你播放器，**左键**打开主界面（双击仍打开主界面）。\n  - 任务栏 Fairy Music 按钮悬停弹出的方形迷你控制面板保持不变。\n- **启动速度优化（首屏界面就绪 3.3 秒 → 约 0.8 秒）**：\n  - 本地曲库（约 900KB）不再随 `app:bootstrap` 重复同步传输，改为主窗口显示后约 160ms 再异步加载，加载完成后自动刷新本地页与当前歌曲引用。\n  - 已选共享输出设备的 Chromium 声卡枚举（`enumerateDevices`，部分机器约 0.4 秒）与系统音频设备列表（启动 SonaAudio.exe，约 1 秒）全部移到窗口显示之后分时执行，不再阻塞首屏。\n  - PeerJS 的 WebRTC 能力探测（启动时同步创建 `RTCPeerConnection` 测试，部分机器约 0.75 秒）改为首次创建 Peer 时才惰性执行，不再拖慢脚本加载与首屏；一起听 / 在线状态功能不变。\n  - 下载列表与已下载曲库仍保持启动时并行读取，首屏内容与主题渲染完整性不变。",
+  "publishedAt": "2026-12-23T11:11:07.596Z",
+  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.87.0/Fairy-Music-Setup-5.87.0-x64.exe",
+  "installerSha256": "ddfac149a8ace5283fbde273bc13c42c2f09c2e4a7909833cce72193604823dd",
+  "installerSize": 151133184,
+  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.87.0/Fairy-Music-app-5.87.0.asar",
+  "asarSha256": "26eb1d19772255c03a07cb851e0611ca2300c439aca7dca3fa19e804d1c1267f",
+  "asarSize": 36340391,
+  "runtimeHash": "50783614c0d389ec685115e2639c3b863a8ebd64a015ea6ff4719c5cd0ce247f"
 }
