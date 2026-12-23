@@ -1,7 +1,7 @@
 'use strict';
 /* ==========================================================================
-   Fairy Music Android 2.7.0
-   以桌面端 v5.77.0 为模板的移动端单页应用（手机 + 平板自适应）
+   Fairy Music Android 2.8.0
+   以桌面端 v5.77.0 为模板的移动端单页应用（竖屏手机 + 横屏模式自适应）
    原生桥：window.FairyNative（HTTP / 本地音乐 / 播放服务 / 系统栏）
    ========================================================================== */
 (function () {
@@ -104,14 +104,15 @@
   );
   window.__PH = PLACEHOLDER;
 
-  /* 平板断点与手机端保持同一套逻辑：≥760dp 启用桌面式侧栏 / 底部播放条 / 双栏播放页 */
-  const TABLET_MQ = window.matchMedia ? window.matchMedia('(min-width: 760px)') : null;
-  const isTabletLayout = () => !!(TABLET_MQ && TABLET_MQ.matches);
+  /* v2.8 横屏模式：只要视口为横屏（手机横屏 / 平板横屏）就启用左侧导航、底部播放条与双栏播放页 */
+  const LANDSCAPE_MQ = window.matchMedia ? window.matchMedia('(orientation: landscape)') : null;
+  const isLandscapeLayout = () => !!(LANDSCAPE_MQ && LANDSCAPE_MQ.matches);
+  const isTabletLayout = isLandscapeLayout;
   /* v2.5：系统导航方式（金刚键 / 双键 / 全面屏手势）与触控输入判定 */
-  let deviceState = { tablet: false, sdk: 0, model: '', navMode: 'three', navModeCode: 0, gestureNav: false, insetTop: 0, insetBottom: 0, insetLeft: 0, insetRight: 0, imeBottom: 0 };
+  let deviceState = { tablet: false, landscape: false, layout: 'portrait', sdk: 0, model: '', navMode: 'three', navModeCode: 0, gestureNav: false, insetTop: 0, insetBottom: 0, insetLeft: 0, insetRight: 0, imeBottom: 0 };
   let inputMode = 'mouse';
 
-  const APP_VERSION = '2.7.0';
+  const APP_VERSION = '2.8.0';
   const DESKTOP_VERSION = '5.80.0';
   const GITHUB_REPO = 'janey233/Fairy-Music';
   const RELEASE_API = 'https://api.github.com/repos/' + GITHUB_REPO + '/releases/latest';
@@ -691,9 +692,11 @@
     const navCode = Number.isFinite(codeRaw) ? codeRaw : (dev.gestureNav ? 2 : 0);
     const navMode = (dev.navMode === 'gesture' || dev.navMode === 'two' || dev.navMode === 'three')
       ? dev.navMode : (navCode >= 2 ? 'gesture' : (navCode === 1 ? 'two' : 'three'));
-    const tabletLayout = isTabletLayout();
+    const landscapeLayout = isLandscapeLayout();
     deviceState = {
-      tablet: !!dev.tablet || tabletLayout,
+      tablet: !!dev.tablet,
+      landscape: landscapeLayout,
+      layout: landscapeLayout ? 'landscape' : 'portrait',
       sdk: Number(dev.sdk) || 0,
       model: String(dev.model || ''),
       navMode: navMode,
@@ -708,6 +711,7 @@
     const root = document.documentElement;
     root.dataset.navMode = navMode;
     root.dataset.device = deviceState.tablet ? 'tablet' : 'phone';
+    root.dataset.layout = deviceState.layout;
     root.style.setProperty('--safe-top', deviceState.insetTop + 'px');
     root.style.setProperty('--safe-bottom', deviceState.insetBottom + 'px');
     root.style.setProperty('--safe-left', deviceState.insetLeft + 'px');
@@ -727,7 +731,15 @@
         ? '触控设备已放大点击区域并启用滑动手势：左右滑切换页面、下滑收起面板、左边缘右滑返回。'
         : '已适配三键导航：底部预留系统栏安全距离，返回键逐层关闭弹层与页面；同时保留左右滑切换与下滑关闭手势。';
     }
-    if (tabletLayout) setInputMode('touch');
+    const lv = $('#layoutModeValue'); if (lv) lv.textContent = landscapeLayout ? '横屏模式' : '竖屏模式';
+    const ld = $('#layoutModeDesc');
+    if (ld) {
+      ld.textContent = landscapeLayout
+        ? '横屏布局已开启：左侧导航、底部播放条与双栏播放页'
+        : '旋转到横屏自动开启左侧导航与底部播放条';
+    }
+    const lh = $('#layoutModeHint'); if (lh) lh.textContent = landscapeLayout ? '横屏模式' : '竖屏模式';
+    if (landscapeLayout) setInputMode('touch');
     else setInputMode((window.matchMedia && matchMedia('(pointer: coarse)').matches) ? 'touch' : 'mouse');
   }
   function copyText(text) {
@@ -2504,7 +2516,7 @@
       '<div class="about-grid">' +
         '<div><span>应用版本</span><b>v' + APP_VERSION + '</b></div>' +
         '<div><span>桌面模板</span><b>v' + DESKTOP_VERSION + '</b></div>' +
-        '<div><span>当前版本号</span><b>2.7.0 (18)</b></div>' +
+        '<div><span>当前版本号</span><b>2.8.0 (19)</b></div>' +
         '<div><span>开源仓库</span><b>janey233/Fairy-Music</b></div>' +
       '</div>' +
       '<p class="profile-note">' + icon('info', 14) + '<span>本版本新增：桌面小组件（封面 / 进度 / 播放控制）、任意歌曲操作面板与下一首播放、播放队列管理、本地音乐搜索排序、歌词时间校准。</span></p>';
@@ -8969,14 +8981,19 @@ function togetherRandomSig() {
 
   /* ============================ 初始化 ============================ */
   let pollTimer = null;
+  let layoutSyncTimer = 0;
   function syncLayoutMode() {
-    const tablet = isTabletLayout();
-    document.documentElement.dataset.layout = tablet ? 'tablet' : 'phone';
+    const landscape = isLandscapeLayout();
+    document.documentElement.dataset.layout = landscape ? 'landscape' : 'portrait';
     const pop = $('#volumePop');
     if (pop) toggleVolumePop(false);
     const dev = NF.sync('device') || {};
-    applyDeviceInfo(Object.assign({}, dev, { tablet: !!dev.tablet || tablet }));
+    applyDeviceInfo(dev);
     updateRailBack();
+  }
+  function queueLayoutSync() {
+    clearTimeout(layoutSyncTimer);
+    layoutSyncTimer = setTimeout(syncLayoutMode, 90);
   }
   function startPolling() {
     if (pollTimer) clearInterval(pollTimer);
@@ -9007,9 +9024,14 @@ function togetherRandomSig() {
     bindEvents();
     syncLayoutMode();
     restorePlaybackSession();
-    if (TABLET_MQ) {
-      if (TABLET_MQ.addEventListener) TABLET_MQ.addEventListener('change', syncLayoutMode);
-      else if (TABLET_MQ.addListener) TABLET_MQ.addListener(syncLayoutMode);
+    if (LANDSCAPE_MQ) {
+      if (LANDSCAPE_MQ.addEventListener) LANDSCAPE_MQ.addEventListener('change', syncLayoutMode);
+      else if (LANDSCAPE_MQ.addListener) LANDSCAPE_MQ.addListener(syncLayoutMode);
+    }
+    window.addEventListener('resize', queueLayoutSync);
+    window.addEventListener('orientationchange', () => { syncLayoutMode(); setTimeout(syncLayoutMode, 180); });
+    if (screen.orientation && screen.orientation.addEventListener) {
+      screen.orientation.addEventListener('change', () => { syncLayoutMode(); setTimeout(syncLayoutMode, 180); });
     }
     updateNowPlayingTrack(currentTrack());
     updatePlayerUI();
@@ -9062,7 +9084,7 @@ function togetherRandomSig() {
     togetherHostCreate, togetherHostOnConn, togetherHostCommand, togetherHostSnapshot, togetherHostRemoveGuest,
     togetherHostBroadcastNow, togetherHostMqttOnMessage, togetherHostSetSetting, togetherConnShim, togetherStartHostBroadcast,
     refreshDownloads, openDownloadSheet, downloadTrack, playDownloaded, cancelDownload, retryDownload,
-    syncPlayerState, updatePlayerUI, isTabletLayout, applyDeviceInfo, loadAccounts, openAccountSheet, bindPlatform, unbindPlatform,
+    syncPlayerState, updatePlayerUI, isTabletLayout, isLandscapeLayout, syncLayoutMode, applyDeviceInfo, loadAccounts, openAccountSheet, bindPlatform, unbindPlatform,
     submitAccountManual, loadAccountPlaylists, openAccountManual, setInputMode,
     refreshAll() { renderMine(); renderSearchSubtitles && renderSearchSubtitles(); renderSearchHints(); applyTheme(); updatePlayerUI(); refreshDownloads(false); updateAccountEntryUI(); }
   };

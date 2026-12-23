@@ -2,17 +2,17 @@
 
 以桌面端 Fairy Music v5.80 为模板的手机 / 平板端：Android WebView 承载界面，原生 Java 宿主负责网络请求、本地音乐扫描、MediaPlayer 播放、歌曲下载、一起听音频采集、平台账号凭证存储与官方登录 WebView、MediaSession 与后台通知，不依赖 Gradle、AndroidX、Kotlin 或 ExoPlayer。
 
-安装包：`dist/android/FairyMusic-Android-v2.7.0.apk`（约 0.88 MB，minSdk 26 / Android 8.0+，targetSdk 35，versionCode 18）。
+安装包：`dist/android/FairyMusic-Android-v2.8.0.apk`（约 0.76 MB，minSdk 26 / Android 8.0+，targetSdk 35，versionCode 19）。
 
 ## 功能
 
 - **界面与主题**：玻璃风格 / 扁平风 × 深色 / 浅色 / 跟随系统；6 套预设主题色 + 自定义取色与最近色卡（最多 6 个，自动去重，实时预览）；封面形态支持黑胶唱片、圆角封面、圆形封面、全屏封面、动态 MV 封面 5 种；歌词字号与中文翻译开关；封面光晕、歌词呼吸、歌词页频谱可独立开关。
 - **v1.7 排版与拟物唱片**：参考 NeriPlayer 改为悬浮胶囊玻璃底栏（选中项为滑动胶囊底色）、悬浮迷你播放器胶囊、播放页大封面 + 左对齐标题 / 歌手、底部胶囊操作栏与缓慢漂移的流体色块背景；黑胶唱片与唱臂升级为桌面端 v5.62 同款：细密声槽、片芯压环、缎面反光、5.6s 匀速旋转、金属渐变 SVG 唱臂（暂停停在 -18° 支架，播放落到 +10° 并带 5.6s 循迹微摆、支架与投影淡入淡出），减弱动态时自动停用旋转与摆动。
-- **v1.8 默认无封面与平板模式**：
+- **v1.8 默认无封面与宽屏布局（v2.8 起统一称「横屏模式」）**：
   - 无封面占位图与桌面端 `renderer/js/util.js` 完全一致（200×200 渐变底 + 双音符，音符几何居中）；列表行、播放条、播放页与封面加载失败兜底统一使用同一套 `setCoverImg` 逻辑，黑胶旋转时不再出现偏移。
   - 宽屏（CSS 断点 ≥ 760px）自动切换平板布局：左侧导航栏（≥ 1100px 展开 192px，窄屏收起为 72px 图标栏，含首页 / 搜索 / 我的 / 深浅色 / 设置）、底部桌面式播放条（封面 / 歌名歌手 / 播放模式 / 上一首 / 播放 / 下一首 / 队列 / 可拖动进度 / 收藏 / 音量 / 更多）、每日推荐与歌单多列网格、搜索框居中加宽、操作菜单双列卡片。
   - 平板弹层改为居中圆角面板，禁用手机端下拉拖动；播放页改为双栏布局（左侧拟物黑胶 + 标题 / 进度 / 控制，右侧大号左对齐高亮歌词），打开播放页时隐藏侧栏与底部播放条。
-  - 平板支持横竖屏旋转与分屏（`resizeableActivity=true`，大屏设备不锁定方向）；手机仍保持竖屏与原有底部导航 / 迷你胶囊交互。平板禁用舞台滑动手势，避免与双栏布局冲突。
+  - 宽屏横屏布局支持横竖屏旋转与分屏（`resizeableActivity=true`）；v2.8 起手机横屏也会进入该模式，手机竖屏保持原有底部导航 / 迷你胶囊交互。宽屏布局禁用舞台左右翻页手势，避免与双栏布局冲突。
 - **v1.9 播放记忆与平板完善**：
   - 播放记忆 / 继续收听：自动记住队列、当前曲目、播放位置、时长与播放模式（最多 150 首，30 天有效），切到后台或退出时写入；重新打开应用不自动外放，首页显示「继续收听」卡片（封面、歌名歌手、上次进度与进度条），点一下或点迷你播放器即可从上次位置续播；已下载歌曲恢复后仍可离线播放。主动停止播放或清空队列会清除记忆。
   - 平板侧栏新增「正在播放」入口：窄平板显示封面缩略与播放状态圆点，宽平板显示封面、文字与播放律动指示条，点击直接打开双栏播放页；无歌曲时轻提示先选一首歌。
@@ -59,7 +59,13 @@
   - 同一台手机扫码：支持「保存二维码到相册」（Android 10+ 写入 Pictures/Fairy Music，按文件头保存 PNG 或 GIF）、「打开网易云音乐」（优先按包名 `com.netease.cloudmusic` 拉起，未安装回退官方 scheme）、「改用网页登录」；从网易云返回应用后自动继续轮询。
   - 保留官方网页登录（应用内 WebView 读取 Cookie）、Cookie 手动绑定与解除绑定作为兜底。
   - 未登录 / 会员 / 试听歌曲提示：网易云在线播放统一交给原生解析地址（修复 Android `optString("url")` 把 JSON null 读成 `"null"` 字符串以及前端回退失效外链的问题）；会员 / 登录受限歌曲不再静默连跳，直接停在当前曲目并提示「该歌曲需要会员或登录」，弹出「需要登录网易云音乐」引导，点「去绑定账号」直接打开账号面板并进入扫码登录；试听片段（30 / 45 秒，按接口 `freeTrialInfo.end` 显示）播放开始时提示一次「当前为 N 秒试听 · 在账号绑定里登录网易云可听完整版」。
-  - 扫码面板布局：手机上下堆叠、平板左右横排，320px 极窄屏不横向溢出，二维码关闭按钮触控热区 32px。
+  - 扫码面板布局：手机上下堆叠、横屏左右横排，320px 极窄屏不横向溢出，二维码关闭按钮触控热区 32px。
+- **v2.8 横屏模式（手机横屏也可开启）**：
+  - 原「平板模式」统一更名为「横屏模式」：设置 → 系统 → 操作与导航新增「屏幕布局」实时显示「横屏模式 / 竖屏模式」与说明；界面提示文案、导航语义、CSS/JS 注释与布局标记（`data-layout="landscape"`）同步更新。
+  - 解除手机强制竖屏：原生 `MainActivity` 改为 `SCREEN_ORIENTATION_SENSOR` 跟随重力传感器，即使系统关闭自动旋转，手机横过来也会自动进入横屏模式，竖回来自动恢复竖屏手机布局；`onConfigurationChanged` 在布局稳定前后通知 Web 层重新同步布局与安全区，Web 层同时监听 orientation 媒体查询、`resize`、`orientationchange` 与 `screen.orientation.change`。
+  - 横屏模式不再依赖宽度阈值：只要视口为横屏（`orientation: landscape`）即启用左侧导航、底部播放条与双栏播放页；平板竖屏恢复紧凑手机竖屏布局。窄屏手机横屏（<760px）推荐 4 列、搜索 3 列、侧栏更窄，避免横向溢出。
+  - 低高度横屏专项适配（≤520dp、≤360dp 两档）：侧栏收紧并在 320dp 高度完整显示设置入口，底部播放条高 58dp，弹层居中在侧栏右侧内容区并避开侧栏，播放页压缩顶部 / 控制区并保留 42vh / 34vh 黑胶唱片、进度条、播放控制与操作栏全部可见；歌词 19px、中文翻译 18px 保持大号。
+  - 实测：Electron 渲染测试 27 项全部通过（竖屏手机 390×844、横屏手机 800×360 / 640×360 / 568×320、平板横竖屏）；MuMu 模拟器（Android 12）安装 v2.8.0 真实 APK，验证手机竖屏 → 横屏模式 → 设置弹层 → 双栏播放页 → 旋转回竖屏全链路正常。
 - **首页**：基于网易云公开曲库的每日推荐（热歌榜 3778678，30 首）、心动电波随机播放、精选榜单（新歌榜、飙升榜）、最近播放；榜单带本地缓存与离线兜底。
 - **多平台搜索（v1.5，v2.0 扩展）**：搜索页可切换「网易云 / QQ 音乐 / 酷狗音乐」三个公开曲库，结果带平台标签，并可按歌曲 / 歌手 / 专辑 / 歌单分类查看。
   - 网易云：歌曲、歌手、专辑、歌单四类搜索（综合 / 最新 / 曲目多排序）、专辑详情、歌手详情、歌单详情与歌曲评论。
@@ -106,14 +112,14 @@ android/
 │  ├─ res/                      # 主题、颜色、字符串、通知、启动图标、小组件布局与 drawable
 │  └─ assets/www/               # index.html / styles.css / app.js / peerjs.min.js / tg-signal.js / vendor/qrcode.js / app-icon.png
 ├─ keystore/fairy-music.keystore
-└─ build-apk.ps1                # 手动构建链（aapt2 / javac / d8 / zipalign / apksigner），默认 2.7.0 / 18
+└─ build-apk.ps1                # 手动构建链（aapt2 / javac / d8 / zipalign / apksigner），默认 2.8.0 / 19
 ```
 
 ## 架构
 
 - WebView 通过 `shouldInterceptRequest` 将 `https://fairy.local/...` 映射到 `assets/www/...`，为页面提供稳定安全上下文与 localStorage。
 - 前端通过 `window.FairyNative` 调用原生桥：
-  - 同步：`sync('playerState' | 'volume' | 'hasAudioPermission' | 'device' | 'downloads' | 'networkInfo')`（`playerState` 含 `lastError`、`preview`、`previewEnd`；`networkInfo` 返回 `connected/wifi/cellular/ethernet/vpn/metered/type`；`device` 返回 `version: 2.7.0`、`widthDp`、`heightDp`、`tablet` 等字段）
+  - 同步：`sync('playerState' | 'volume' | 'hasAudioPermission' | 'device' | 'downloads' | 'networkInfo')`（`playerState` 含 `lastError`、`preview`、`previewEnd`；`networkInfo` 返回 `connected/wifi/cellular/ethernet/vpn/metered/type`；`device` 返回 `version: 2.8.0`、`widthDp`、`heightDp`、`tablet` 等字段）
   - 异步：`call(method, args)`，支持 `http`、`turnCreds`、`scanLocal`、`localCover`、`requestAudioPermission`、`requestNotifications`、`player`（含 `sleep` 定时指令与 `setQueue` 队列同步）、`audioFx`、`volumeSet`、`download`（start / cancel / remove / clearDone）、`setUi`、`toast`、`vibrate`、`openUrl`、`requestPinWidget`（请求系统添加桌面小组件）、`platformLogin`（官方登录 WebView 读取 Cookie）、`neteaseLogin`（v2.7：`start / poll / openApp / saveQr`，扫码登录与保存二维码到相册）、`togetherCapture`（`prepare / stop / status`，请求录音权限与 MediaProjection 授权并启动 / 停止采集服务，返回本地 PCM 流端口）
 - 一起听房主采集链路：`MainActivity.togetherCapture(prepare)` 在 UI 线程检查 Android 10+、申请 `RECORD_AUDIO`，再调 `MediaProjectionManager.createScreenCaptureIntent()`；`TogetherCaptureService` 以 `mediaProjection` 前台服务类型启动，注册 `MediaProjection.Callback`，用 `AudioPlaybackCaptureConfiguration` 匹配 `USAGE_MEDIA / USAGE_GAME / USAGE_UNKNOWN` 构建 48kHz 16bit `AudioRecord`，采集线程（`THREAD_PRIORITY_URGENT_AUDIO`）每 20ms 广播分片到 `127.0.0.1` 随机端口上的 `/capture.pcm` 分块 HTTP 流（带 CORS 与 `Access-Control-Allow-Private-Network: true`，客户端队列 80 片满时丢弃最旧分片）；前端 `AudioContext` + `ScriptProcessor` 读取该流生成 `MediaStream` 供 PeerJS / MQTT 会话发送，采集流 EOF 时自动退出房间。
 - `PlaybackService` 的 `MediaPlayer` 使用 `AudioAttributes.USAGE_MEDIA / CONTENT_TYPE_MUSIC`，Android 10+ 显式设置 `ALLOW_CAPTURE_BY_ALL`，确保本应用输出可被一起听采集。
@@ -137,10 +143,10 @@ android/
 ```powershell
 $env:JAVA_HOME = "C:\Users\y\.tools\jdk17\extract\jdk-17.0.21.1+2"
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-pwsh -File .\android\build-apk.ps1 -VersionName 2.7.0 -VersionCode 18 -JdkBin "$env:JAVA_HOME\bin"
+pwsh -File .\android\build-apk.ps1 -VersionName 2.8.0 -VersionCode 19 -JdkBin "$env:JAVA_HOME\bin"
 ```
 
-不传版本参数时脚本默认构建 `2.7.0 / VersionCode 18`。`d8` 依赖 `JAVA_HOME` 来定位 JDK 工具，构建前请同时设置环境变量。
+不传版本参数时脚本默认构建 `2.8.0 / VersionCode 19`。`d8` 依赖 `JAVA_HOME` 来定位 JDK 工具，构建前请同时设置环境变量。
 
 可选参数：`-SdkDir`、`-BuildToolsDir`、`-AndroidJar`、`-JdkBin`、`-KeyStore`、`-KeyAlias`、`-KeyStorePass`。
 
@@ -152,7 +158,7 @@ pwsh -File .\android\build-apk.ps1 -VersionName 2.7.0 -VersionCode 18 -JdkBin "$
 
 ## 安装与权限
 
-- 将 `dist/android/FairyMusic-Android-v2.7.0.apk` 传到手机或平板覆盖安装（与 v1.4.0–v2.6.0 使用同一签名，可直接升级），或在模拟器中执行 `adb install -r <apk>`。首次安装需要允许「安装未知来源应用」。
+- 将 `dist/android/FairyMusic-Android-v2.8.0.apk` 传到手机或平板覆盖安装（与 v1.4.0–v2.7.0 使用同一签名，可直接升级），或在模拟器中执行 `adb install -r <apk>`。首次安装需要允许「安装未知来源应用」。
 - 一起听房主：首次创建房间时依次允许「录音」权限与系统「录制或投射」授权弹窗（用于采集本机播放声音，不会保存或上传画面）；Android 10 以下仅支持作为听众。
 - 桌面小组件：Android 8.0+ 可在「设置 → 添加桌面小组件」按提示固定，或长按桌面空白处从「小组件 → Fairy Music」添加 4×2 组件。
 - 本地音乐：首次点击「本地音乐」时申请 `READ_MEDIA_AUDIO`（Android 13+）或 `READ_EXTERNAL_STORAGE`（Android 8–12）。
@@ -184,3 +190,5 @@ pwsh -File .\android\build-apk.ps1 -VersionName 2.7.0 -VersionCode 18 -JdkBin "$
 - **v2.6 竖屏紧凑化与设置导航**：`v26_test.js` 30/30 通过、`v25_test.js` 46/46 回归通过（Electron 390×844 手机、320px 窄屏、1000×700 平板）。覆盖竖屏尺寸指标（tabbar 54 / 顶栏 44 / 标题 25 / 每日推荐封面 98 / 电台 84 / 榜单封面 58 / 菜单行 47 / 右侧留白 14）、设置四分类导航（外观 / 歌词 / 播放 / 系统）与图标、点击滚动到位并高亮、手动滚动 scroll-spy、滚到底高亮最后一项、重开设置回顶部、29 个旧设置控件 id 全部保留、设置行触控高度 ≥44px、歌词翻译字号 18.5px（相对旧版 12.5px 为 1.48 倍）、320px 首页无溢出且平台胶囊单行、设置导航不裁切、1000×700 平板布局回归与全程零页面错误。
 - **v2.7 扫码登录与播放提示专项**：`v27_test.js` 21/21 通过（Electron 390×844 手机、320px 窄屏、1000×700 平板 offscreen + 原生桥 mock）。覆盖账号面板网易云主入口为 App 扫码登录并保留网页登录 / Cookie 绑定、真实可用二维码生成（235×235 GIF）与等待状态、手机竖排与平板横排 146px 二维码布局、320px 窄屏无横向溢出且按钮完整可见、保存 PNG 到原生相册、拉起网易云 App、802 已扫码蒙层与昵称、803 保存凭证并刷新昵称、8821 风控拦截与一键切换官方网页登录绑定、二维码过期蒙层与刷新、关闭账号面板清理轮询、未登录试听提示、会员 / 登录错误弹窗且不自动连跳、点「去绑定账号」自动打开账号面板并进入扫码、点「以后再说」仅关闭弹窗、零渲染层报错。
 - **v2.7.0 打包与真机验证**：`dist/android/FairyMusic-Android-v2.7.0.apk`（约 0.88 MB，versionCode 18 / versionName 2.7.0，minSdk 26，targetSdk 35）使用 JDK 17 构建并通过 `apksigner verify`（v2 / v3 签名）。MuMu 模拟器（Android 12，1600×1000 @240dpi 横向平板）安装真实 APK 验证：未登录打开账号面板点击「App 扫码登录」由原生生成真实 unikey 与 263×263 二维码并轮询到「等待扫码」；会员曲目《不奉陪》停在当前并提示「该歌曲需要会员或登录」，弹出「需要登录网易云音乐」引导，点「去绑定账号」自动打开账号面板与真实二维码；试听曲目《愿与愁》正常出声并提示「当前为 45 秒试听」，免费曲目《海屿你》正常完整播放且无试听标记。真实 803 扫码确认登录需用手机网易云 App 完成（本轮仅在 mock 中验证 803 / 8821 分支）。
+- **v2.8 横屏模式专项**：`v28_test.js` 27/27 通过（Electron offscreen + 原生桥 mock + CDP 触摸事件）。覆盖手机竖屏 390×844 保持竖屏模式、800×360 手机横屏自动进入横屏模式（侧栏 / 底部播放条显示、顶栏 / 底栏隐藏、触控输入判定、设置文案同步「横屏模式」）、低高度侧栏完整可见、底部播放条贴底不遮挡、首页触摸上滑滚动、触控点击侧栏切页与返回入口、设置弹层居中在侧栏右侧且不重叠、分类导航与「屏幕布局」行、双栏播放页封面 / 进度 / 控制 / 操作栏在 360px 高度完整可见、横屏歌词 19px 与翻译 18px、640×360 窄屏 4 列与播放页不溢出、568×320 极矮屏侧栏设置入口完整与弹层 / 播放页不溢出、旋转回竖屏恢复手机底栏、平板横屏 1000×700 与平板竖屏 800×1100 判定、原生 `SCREEN_ORIENTATION_SENSOR` / `onConfigurationChanged` / 版本 2.8.0(19) 静态接线、零渲染层报错。
+- **v2.8.0 打包与真机验证**：`dist/android/FairyMusic-Android-v2.8.0.apk`（801,550 字节，约 0.76 MB，versionCode 19 / versionName 2.8.0，minSdk 26，targetSdk 35）使用 JDK 17 构建并通过 `apksigner verify`（v2 / v3 签名），APK 内 `assets/www/app.js` / `index.html` / `styles.css` 哈希与源码一致。MuMu 模拟器（Android 12）安装真实 APK 验证：1600×1000 平板横屏首页 / 侧栏 / 底部播放条正常；切换 800×1280 @320dpi 手机竖屏为竖屏手机布局；旋转到 1280×800 横屏自动进入横屏模式，侧栏与底部播放条显示、页面可滑动；点击侧栏「设置」打开居中弹层（避开侧栏）、选择分类与滚动正常，系统区「屏幕布局」显示「横屏模式」；点击底部播放条打开双栏播放页，大黑胶封面、歌词、进度与操作栏完整显示；播放页打开状态下旋转回竖屏自动恢复竖屏单栏封面 / 歌词切换布局。

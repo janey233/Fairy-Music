@@ -1770,16 +1770,16 @@ html[data-reduced-motion="1"] .tonearm-arm,
 html[data-reduced-motion="1"] .np-fluid i { animation: none !important; }
 html[data-reduced-motion="1"] .tonearm-swing { transition: none !important; }
 
-/* ============================ v1.8 平板模式（≥760dp）与桌面端同款默认封面 ============================ */
+/* ============================ v2.8 横屏模式（手机 / 平板横屏）与桌面端同款默认封面 ============================ */
 /* 默认无封面：与桌面端 util.js 同款居中音符 SVG；fallback 标记不额外加滤镜，保持美术一致 */
 img.is-fallback { background: #3f3f47; }
 .tablet-rail, .tablet-bar { display: none; }
-/* 全屏播放页打开时隐藏平板侧栏与底部播放条（桌面端沉浸播放页同样覆盖整个窗口） */
+/* 全屏播放页打开时隐藏横屏侧栏与底部播放条（桌面端沉浸播放页同样覆盖整个窗口） */
 html[data-np-open="1"] .tablet-rail,
 html[data-np-open="1"] .tablet-bar { display: none !important; }
 
-@media (min-width: 760px) {
-  /* 平板以左侧导航 + 底部整条播放条替代手机顶栏 / 悬浮底栏 / 迷你胶囊 */
+@media (orientation: landscape) {
+  /* 横屏模式以左侧导航 + 底部整条播放条替代手机顶栏 / 悬浮底栏 / 迷你胶囊 */
   .topbar, .tabbar, .mini { display: none !important; }
   #app { padding-left: 96px; }
 
@@ -2047,9 +2047,9 @@ html[data-np-open="1"] .tablet-bar { display: none !important; }
   .np-actions { width: 100%; max-width: none; margin: 10px 0 0; padding: 5px 4px; }
   .volume-pop { right: 28px; bottom: 172px; }
 
-  /* 居中面板式弹层：替代手机底部抽屉 */
+  /* 居中面板式弹层：替代手机底部抽屉，并在横屏侧栏右侧的内容区居中 */
   .sheet {
-    left: 50%; right: auto; bottom: 20px; width: min(720px, calc(100% - 56px));
+    left: calc(50% + 48px); right: auto; bottom: 20px; width: min(720px, calc(100% - 128px));
     max-height: min(86vh, 760px);
     border: 1px solid var(--sheet-border); border-radius: 28px;
     box-shadow: 0 24px 70px rgba(0, 0, 0, .5);
@@ -2069,8 +2069,8 @@ html[data-np-open="1"] .tablet-bar { display: none !important; }
   html[data-theme="flat"] .sheet { border-radius: 22px; box-shadow: 0 20px 54px rgba(0, 0, 0, .34); }
 }
 
-/* 横屏平板与低高度窗口：压缩播放页纵向占用，避免控件被挤出 */
-@media (min-width: 760px) and (max-height: 660px) {
+/* 横屏低高度窗口：压缩播放页纵向占用，避免控件被挤出 */
+@media (orientation: landscape) and (max-height: 660px) {
   .np { padding-top: 10px; padding-bottom: 12px; }
   .np-cover-area { padding-bottom: 8px; }
   .vinyl-scene, .plain-cover { width: min(100%, 32vh, 360px); }
@@ -2084,8 +2084,8 @@ html[data-np-open="1"] .tablet-bar { display: none !important; }
   .np-lyrics-inner { padding-top: 8vh; padding-bottom: 8vh; }
 }
 
-/* 宽屏平板（≥1024dp）：展开导航标签与底部音量滑杆、增加列数 */
-@media (min-width: 1024px) {
+/* 横屏宽屏（≥1024dp）：展开导航标签与底部音量滑杆、增加列数 */
+@media (orientation: landscape) and (min-width: 1024px) {
   .daily-scroll { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px; }
   .recent-row { grid-template-columns: repeat(8, minmax(0, 1fr)); }
   .tb-track { flex: 0 0 260px; }
@@ -2098,8 +2098,8 @@ html[data-np-open="1"] .tablet-bar { display: none !important; }
   .ly-line { font-size: calc(24px * var(--lyric-scale)); }
 }
 
-/* 大屏平板（≥1100dp）：左侧导航展开为带文字的完整侧栏，与桌面端一致 */
-@media (min-width: 1100px) {
+/* 横屏大屏宽度（≥1100dp）：左侧导航展开为带文字的完整侧栏，与桌面端一致 */
+@media (orientation: landscape) and (min-width: 1100px) {
   #app { padding-left: 222px; }
   .tablet-rail { left: 14px; width: 192px; align-items: stretch; gap: 10px; padding: 14px 12px; border-radius: 28px; }
   .rail-brand { flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; padding: 4px 4px 12px; text-align: left; }
@@ -2117,9 +2117,10 @@ html[data-np-open="1"] .tablet-bar { display: none !important; }
   .rail-util { height: 42px; font-size: 12.5px; }
   .tablet-bar { left: 238px; right: 20px; }
   #view-mine .playlist-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .sheet { left: calc(50% + 111px); width: min(720px, calc(100% - 254px)); }
 }
 
-@media (min-width: 1400px) {
+@media (orientation: landscape) and (min-width: 1400px) {
   .daily-scroll { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 }
 /* ============================ v1.9 播放记忆续听、平板侧栏入口与设置双栏 ============================ */
@@ -2161,7 +2162,7 @@ html[data-theme="flat"] .resume-card { border-radius: 16px; }
   to { opacity: 1; transform: none; }
 }
 
-@media (min-width: 760px) {
+@media (orientation: landscape) {
   .resume-card { padding: 11px 14px 11px 11px; border-radius: 24px; margin-bottom: 12px; }
   .resume-art { width: 52px; height: 52px; border-radius: 16px; }
   .resume-main b { font-size: 15px; }
@@ -2464,7 +2465,7 @@ html[data-theme="flat"] .comment-more-btn { background: var(--surface2); }
   .recent-swatch { width: 21px; height: 21px; }
 }
 
-@media (min-width: 760px) {
+@media (orientation: landscape) {
   .search-tabs.four { flex: 0 0 288px; }
   .search-tabs.four button { padding: 8px 6px; font-size: 12.5px; }
   #view-search .artist-grid, #view-search .curated-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px 16px; }
@@ -2519,7 +2520,7 @@ html[data-theme="flat"] .comment-more-btn { background: var(--surface2); }
 .np-stage.swiping .np-cover-panel,
 .np-stage.swiping .np-lyrics-panel { transition: none !important; }
 .np.swiping { transition: none !important; }
-html[data-layout="tablet"] .np-cover-panel { touch-action: none; }
+html[data-layout="landscape"] .np-cover-panel { touch-action: none; }
 
 /* 首页平台账号入口 */
 .home-accounts { display: flex; gap: 8px; margin: 11px 0 3px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
@@ -2544,7 +2545,7 @@ html[data-layout="tablet"] .np-cover-panel { touch-action: none; }
 .home-acct-tx small { font-size: 10px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: none; }
 .home-acct-mark { display: none; margin-left: auto; color: var(--text3); place-items: center; flex: none; }
 .home-acct-chip.bound .home-acct-mark { color: var(--pc); }
-@media (min-width: 760px) {
+@media (orientation: landscape) {
   .home-acct-chip { padding: 9px 12px; gap: 9px; }
   .home-acct-mark { display: grid; }
   .home-acct-tx small { max-width: 140px; }
@@ -2700,9 +2701,9 @@ html[data-layout="tablet"] .np-cover-panel { touch-action: none; }
 .touch-nav-group { margin-top: 12px; }
 .touch-nav-group .set-hint { margin: 2px 4px 4px; font-size: 11px; line-height: 1.55; color: var(--text3); }
 
-/* 平板返回按钮 */
+/* 横屏模式返回按钮 */
 .rail-back { display: none; }
-@media (min-width: 760px) {
+@media (orientation: landscape) {
   .rail-back {
     display: none; width: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
     min-height: 56px; padding: 8px 4px; border-radius: 15px;
@@ -2715,7 +2716,7 @@ html[data-layout="tablet"] .np-cover-panel { touch-action: none; }
   html[data-input="touch"] .rail-back { min-height: 60px; }
   html[data-input="touch"] .rail-back:active { transform: scale(.95); background: rgba(var(--accent-rgb), .2); }
 
-  /* 触控优先的平板：放大热区、恢复底部抽屉手感、显示拖拽把手 */
+  /* 触控优先的横屏模式：放大热区、恢复底部抽屉手感、显示拖拽把手 */
   html[data-input="touch"] .sheet-grab { display: block; margin: 10px auto 0; width: 42px; height: 5px; border-radius: 5px; background: var(--border2); }
   html[data-input="touch"] .sheet { bottom: max(14px, env(safe-area-inset-bottom)); border-radius: 30px; }
   html[data-input="touch"] .sheet-head { padding-top: 10px; }
@@ -2792,8 +2793,8 @@ html[data-theme="flat"][data-mode="dark"] .settings-nav button.active { color: v
 .set-sec .set-link:last-child { border-bottom: none; }
 .set-sec .about-line { margin-top: 2px; padding: 12px 0 13px; border-top: 1px solid var(--border); }
 
-/* ============================ v2.6：手机竖屏紧凑排版 ============================ */
-@media (max-width: 759px) {
+/* ============================ v2.8：手机竖屏紧凑排版（仅竖屏） ============================ */
+@media (max-width: 759px) and (orientation: portrait) {
   :root { --tab-h: 54px; --mini-h: 52px; }
   body { font-size: 14px; }
 
@@ -2981,3 +2982,166 @@ html[data-theme="flat"][data-mode="dark"] .settings-nav button.active { color: v
   .toast { bottom: calc(var(--tab-h) + var(--mini-h) + 24px); font-size: 11.5px; padding: 8px 14px; }
   .sheet-open .toast { top: 60px; }
 }
+
+/* ============================ v2.8：横屏模式（手机横屏 / 平板横屏共用） ============================ */
+/* 手机横屏普遍只有 360–430dp 高：压缩侧栏、底部播放条与播放页，保证控件完整可用 */
+@media (orientation: landscape) and (max-height: 520px) {
+  .tablet-rail {
+    left: 6px; top: 6px; bottom: 6px; width: 60px; gap: 4px;
+    padding: 6px; border-radius: 20px; overflow-y: auto; scrollbar-width: none;
+  }
+  .tablet-rail::-webkit-scrollbar { display: none; }
+  .rail-brand { gap: 3px; padding: 0 0 4px; border-radius: 13px; }
+  .rail-avatar { width: 30px; height: 30px; border-radius: 10px; }
+  .rail-nav { gap: 2px; }
+  .rail-tab, .rail-util { height: 42px; min-height: 42px; border-radius: 13px; gap: 2px; font-size: 8.5px; }
+  .rail-tab .ic, .rail-util .ic { width: 18px; height: 18px; }
+  .rail-tab.active::before { left: -6px; height: 16px; margin-top: -8px; }
+  .rail-back { min-height: 38px !important; padding: 4px 2px !important; gap: 2px !important; font-size: 9px !important; border-radius: 12px !important; }
+  .rail-foot { gap: 2px; padding-top: 4px; }
+  .rail-now { display: none; }
+  .rail-spacer { min-height: 2px; }
+  html[data-input="touch"] .rail-tab { min-height: 42px; font-size: 8.5px; }
+  html[data-input="touch"] .rail-util { min-height: 42px; }
+
+  #app { padding-left: 72px; }
+  .view {
+    padding: 10px max(18px, calc((100% - 1180px) / 2)) 80px;
+  }
+  body.has-track .view { padding-bottom: 80px; }
+  .home-head { padding: 2px 2px 10px; }
+  .home-head h1 { font-size: 27px; letter-spacing: -.5px; }
+  .page-head { padding: 2px 2px 6px; }
+  .page-head h1 { font-size: 24px; }
+  .home-sub { font-size: 12px; }
+  .search-entry { height: 44px; border-radius: 15px; font-size: 13px; }
+  .section-head { margin: 14px 2px 8px; }
+  .section-head h2 { font-size: 17px; }
+  .radio-card { padding: 12px 14px; gap: 12px; border-radius: 21px; }
+  .radio-visual { width: 72px; height: 72px; }
+  .radio-cover { width: 40px; height: 40px; }
+  .charts { gap: 10px; }
+  .chart-card { padding: 11px; border-radius: 19px; }
+  .recent-row { gap: 11px; }
+  .daily-scroll { gap: 12px; }
+  .resume-card { padding: 8px 10px 8px 8px; margin-bottom: 8px; border-radius: 19px; }
+  .resume-art { width: 42px; height: 42px; border-radius: 13px; }
+
+  .tablet-bar {
+    left: 72px; right: 8px; bottom: 6px; height: 58px; gap: 8px;
+    padding: 0 8px 0 6px; border-radius: 20px;
+  }
+  .tb-track { flex: 0 1 170px; gap: 8px; padding: 2px 6px 2px 2px; border-radius: 14px; }
+  .tb-cover { width: 42px; height: 42px; border-radius: 12px; }
+  .tb-meta b { font-size: 12.5px; }
+  .tb-meta small { margin-top: 1px; font-size: 10px; }
+  .tb-center { gap: 0; }
+  .tb-controls { gap: 4px; }
+  .tb-btn { width: 34px; height: 34px; }
+  .tb-play { width: 38px; height: 38px; }
+  .tb-progress { gap: 5px; max-width: 420px; padding: 0 2px; font-size: 9.5px; }
+  .tb-progress span { min-width: 26px; }
+  .tb-right { gap: 0; }
+
+  /* 居中弹层压缩到视口内，避开左侧横屏导航栏并保持可滚动 */
+  .sheet {
+    left: calc(50% + 36px); bottom: 8px; width: min(720px, calc(100% - 104px));
+    max-height: calc(100vh - 16px); border-radius: 22px;
+  }
+  .small-sheet { max-height: calc(100vh - 24px); }
+  .sheet-head { padding: 10px 14px 7px 18px; }
+  .sheet-head-main h2 { font-size: 17px; }
+  .sheet-body { padding: 3px 14px 16px; }
+  .settings-nav { padding: 1px 12px 7px; }
+  .settings-nav button { height: 34px; border-radius: 11px; font-size: 11.5px; }
+  .settings-body { padding: 2px 12px 16px; }
+  .set-sec { padding: 10px 12px 4px; border-radius: 17px; margin-bottom: 8px; }
+  .set-sec .set-row { padding: 8px 0; }
+
+  /* 双栏播放页：封面与歌词并排，压缩上下占用并保留足够大的黑胶封面 */
+  .np {
+    grid-template-columns: minmax(160px, 40%) minmax(0, 1fr);
+    column-gap: clamp(14px, 3vw, 34px);
+    padding: 8px clamp(14px, 3vw, 34px) 8px;
+  }
+  .np-top { min-height: 30px; }
+  .np-top::after { font-size: 10px; letter-spacing: .16em; }
+  .vinyl-scene, .plain-cover { width: min(100%, 42vh, 220px); }
+  .np-cover-area { padding-bottom: 4px; }
+  .np-meta h2 { margin: 0 0 1px; font-size: 16px; }
+  .np-meta p { font-size: 12px; }
+  .np-tags { display: none; }
+  .np-bottom { padding: 0; }
+  .np-progress { font-size: 9.5px; }
+  .np-controls { gap: 8px; margin-top: 0; }
+  .np-play { width: 42px; height: 42px; }
+  .np-play .ic { width: 20px; height: 20px; }
+  .np-ctrl { width: 34px; height: 34px; }
+  .np-actions { margin-top: 4px; padding: 2px 4px; }
+  .np-act { height: 30px; }
+  .volume-pop { bottom: 126px; }
+  .np-lyrics-inner { gap: 12px; padding-top: 5vh; padding-bottom: 5vh; }
+  .ly-line { font-size: calc(19px * var(--lyric-scale)); line-height: 1.38; }
+  .ly-line .ly-tr { margin-top: 4px; font-size: calc(18px * var(--lyric-scale)); line-height: 1.32; }
+}
+
+/* 窄屏手机横屏（CSS 宽度 < 760px）：减少列数并收紧底部播放条 */
+@media (orientation: landscape) and (max-width: 759px) {
+  .daily-scroll { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .recent-row { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  #view-search .album-grid,
+  #view-search .artist-grid,
+  #view-search .curated-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 12px; }
+  #view-mine .playlist-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .search-tabs.four { flex: 0 0 240px; }
+}
+
+@media (orientation: landscape) and (max-width: 599px) {
+  .tablet-rail { left: 4px; width: 52px; padding: 6px 4px; }
+  .rail-avatar { width: 26px; height: 26px; border-radius: 9px; }
+  .rail-tab b, .rail-util b { font-size: 8px; }
+  #app { padding-left: 60px; }
+  .tablet-bar { left: 60px; right: 6px; padding: 0 6px; gap: 6px; }
+  .tb-track { flex: 0 0 96px; gap: 5px; padding: 2px; }
+  .tb-cover { width: 34px; height: 34px; border-radius: 10px; }
+  .tb-meta b { font-size: 11px; }
+  .tb-meta small { display: none; }
+  .tb-controls { gap: 2px; }
+  .tb-btn { width: 30px; height: 30px; }
+  .tb-play { width: 34px; height: 34px; }
+  .tb-play .ic { width: 17px; height: 17px; }
+  .tb-progress { gap: 4px; padding: 0; font-size: 9px; }
+  .tb-progress span { min-width: 22px; }
+  .tb-right { gap: 0; }
+  .sheet { left: calc(50% + 30px); width: min(720px, calc(100% - 92px)); }
+}
+
+@media (orientation: landscape) and (min-width: 1100px) {
+  .sheet { left: calc(50% + 111px); width: min(720px, calc(100% - 254px)); }
+}
+
+/* 320dp 级极矮横屏（小屏手机横屏）：再压缩侧栏与播放页，避免按钮被挤出 */
+@media (orientation: landscape) and (max-height: 360px) {
+  .tablet-rail { padding: 4px; gap: 2px; }
+  .rail-brand { gap: 1px; padding: 0 0 2px; }
+  .rail-avatar { width: 24px; height: 24px; border-radius: 8px; }
+  .rail-nav { gap: 1px; }
+  .rail-tab, .rail-util { height: 36px; min-height: 36px; border-radius: 11px; gap: 1px; font-size: 8px; }
+  .rail-tab .ic, .rail-util .ic { width: 16px; height: 16px; }
+  .rail-back { min-height: 30px !important; padding: 2px !important; gap: 1px !important; font-size: 8px !important; }
+  .rail-foot { gap: 1px; padding-top: 2px; }
+  html[data-input="touch"] .rail-tab,
+  html[data-input="touch"] .rail-util { min-height: 36px; font-size: 8px; }
+
+  .np { padding-top: 6px; padding-bottom: 6px; }
+  .np-top { min-height: 28px; }
+  .np-top::after { font-size: 9px; }
+  .vinyl-scene, .plain-cover { width: min(100%, 34vh, 200px); }
+  .np-meta h2 { font-size: 15px; }
+  .np-actions { margin-top: 2px; padding: 1px 2px; }
+  .np-act { height: 28px; }
+  .np-play { width: 38px; height: 38px; }
+  .np-controls { gap: 6px; }
+  .np-lyrics-inner { padding-top: 3vh; padding-bottom: 3vh; gap: 9px; }
+}
+

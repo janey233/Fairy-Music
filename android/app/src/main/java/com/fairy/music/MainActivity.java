@@ -220,12 +220,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // 手机保持竖屏；平板 / 折叠屏展开态（最小宽度 ≥ 600dp）跟随系统在横竖屏与分屏间自适应
-        if (isLargeScreenDevice()) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
-        } else {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
-        }
+        // v2.8：手机不再强制竖屏；手机横屏时与平板横屏一样自动进入「横屏模式」。
+        // 使用 SENSOR 跟随重力传感器：即使系统关闭了自动旋转，只要手机横过来也会切到横屏模式；
+        // 竖回来同样自动恢复竖屏手机布局（分别由 Web 层 orientation 媒体查询实时切换）。
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
         Window window = getWindow();
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);
@@ -285,7 +283,7 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(true);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
-        s.setUserAgentString(s.getUserAgentString() + " FairyMusicAndroid/2.5");
+        s.setUserAgentString(s.getUserAgentString() + " FairyMusicAndroid/2.8");
         s.setTextZoom(100);
 
         web.addJavascriptInterface(new Bridge(), "FairyNative");
@@ -344,6 +342,21 @@ public class MainActivity extends Activity {
         });
         web.loadUrl("https://" + ASSET_HOST + "/index.html");
         ui.postDelayed(this::dismissSplash, 5000);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (web == null) return;
+        // 横竖屏切换 / 分屏尺寸变化后通知 Web 层重新同步横屏模式与安全区（布局稳定前后各一次）
+        Runnable notify = () -> {
+            if (web == null) return;
+            web.evaluateJavascript(
+                    "(function(){try{window.dispatchEvent(new Event('resize'));if(window.__app&&window.__app.syncLayoutMode)window.__app.syncLayoutMode();}catch(e){}})();",
+                    null);
+        };
+        web.postDelayed(notify, 120);
+        web.postDelayed(notify, 420);
     }
 
     private int dp(float value) {
@@ -1762,7 +1775,7 @@ public class MainActivity extends Activity {
                 }
                 if ("device".equals(method)) {
                     JSONObject o = new JSONObject();
-                    o.put("version", "2.7.0");
+                    o.put("version", "2.8.0");
                     o.put("sdk", Build.VERSION.SDK_INT);
                     o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
                     int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;

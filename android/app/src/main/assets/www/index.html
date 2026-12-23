@@ -8,8 +8,8 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<!-- 平板模式：左侧玻璃导航栏（手机端隐藏） -->
-<aside class="tablet-rail" id="tabletRail" aria-label="平板导航">
+<!-- 横屏模式：左侧玻璃导航栏（竖屏手机隐藏） -->
+<aside class="tablet-rail" id="tabletRail" aria-label="横屏模式导航">
   <button class="rail-brand" id="railBrand" aria-label="回到首页">
     <span class="rail-avatar"><img src="app-icon.png" alt=""></span>
     <span class="rail-brand-text"><b>Fairy Music</b><small id="railNick">Fairy</small></span>
@@ -239,7 +239,7 @@
         </button>
         <button class="menu-row" id="mineAbout">
           <span class="menu-ico" data-icon="info" data-size="19"></span>
-          <span class="menu-main"><b>关于与更新</b><small>Android 2.7.0 · 桌面端 v5.80.0 模板</small></span>
+          <span class="menu-main"><b>关于与更新</b><small>Android 2.8.0 · 桌面端 v5.80.0 模板</small></span>
           <span data-icon="chevronRight" data-size="18"></span>
         </button>
       </div>
@@ -268,7 +268,7 @@
     <button class="tab" data-tab="mine"><span data-icon="user" data-size="22"></span><b>我的</b></button>
   </nav>
 
-  <!-- 平板模式：桌面式底部播放条（手机端隐藏） -->
+  <!-- 横屏模式：桌面式底部播放条（竖屏手机隐藏） -->
   <div class="tablet-bar" id="tabletBar" aria-label="播放控制">
     <button class="tb-track" id="tbOpen" aria-label="打开播放页">
       <span class="tb-cover"><img id="tbCover" alt=""></span>
@@ -624,7 +624,11 @@
       <div class="set-sec" data-sec="system" id="setSecSystem">
         <div class="set-sec-title"><span>系统</span><small>导航、账号与工具</small></div>
         <div class="set-group touch-nav-group">
-          <div class="set-label">操作与导航 <span class="set-value" id="navModeHint">手势导航</span></div>
+          <div class="set-label">操作与导航 <span class="set-value" id="layoutModeHint">竖屏模式</span></div>
+          <div class="set-row">
+            <div><b>屏幕布局</b><span id="layoutModeDesc">旋转到横屏自动开启左侧导航与底部播放条</span></div>
+            <span class="pill-on" id="layoutModeValue">竖屏模式</span>
+          </div>
           <div class="set-row">
             <div><b>系统导航方式</b><span id="navModeDesc">自动识别系统手势 / 三键导航并适配</span></div>
             <span class="pill-on" id="navModeValue">手势导航</span>
@@ -671,7 +675,7 @@
             <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
           </button>
         </div>
-        <div class="about-line">Fairy Music · Android 2.7.0 · 桌面端 v5.80.0 模板</div>
+        <div class="about-line">Fairy Music · Android 2.8.0 · 桌面端 v5.80.0 模板</div>
       </div>
     </div>
   </section>
