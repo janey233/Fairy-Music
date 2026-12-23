@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld('sona', {
   // v5.36：平台歌曲评论
   getComments: (platform, song, opts) => invoke('song:comments', { platform, song, ...(opts || {}) }),
   resolveStream: (song) => invoke('stream:resolve', song),
+  // v5.82：下一首预解析 + 预缓冲（后台调用，失败不影响播放）
+  prefetchStream: (song) => invoke('stream:prefetch', song),
   // v5.73：MV / B 站视频检索与解析
   media: {
     mvSearch: (opts) => invoke('media:mvSearch', opts || {}),

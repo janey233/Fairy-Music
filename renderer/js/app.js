@@ -1689,8 +1689,71 @@
 
   /* ------------------------------------------------------------------ 路由 */
   const TOP_ROUTES = ['home', 'search', 'mymusic', 'downloads', 'library', 'local', 'favorites', 'history', 'stats'];
+  /* ------------------------------------------------------------------ v5.82：视图空闲预热（页面切换零等待） */
+  const VIEW_PREWARM_ROUTES = ['downloads', 'library', 'local', 'favorites', 'history', 'settings'];
+  const viewWarmAt = new Map();
+  let viewWarmRefreshToken = 0;
+  let viewPrewarmStarted = false;
+  let viewPrewarmTimer = 0;
+  function renderRouteContent(route) {
+    if (route === 'downloads') { renderDownloads(); return true; }
+    if (route === 'library') { renderLibrary(); return true; }
+    if (route === 'local') { renderLocal(); return true; }
+    if (route === 'favorites') { renderFavorites(); return true; }
+    if (route === 'history') { renderHistory(); return true; }
+    if (route === 'settings') { renderSettings(); return true; }
+    return false;
+  }
+  function refreshWarmView(route) {
+    if (state.route !== route) return;
+    try { renderRouteContent(route); } catch { /* ignore */ }
+    viewWarmAt.set(route, Date.now());
+  }
+  /** 先立即展示预渲染好的 DOM 完成切换动画，再在下一帧空闲时刷新数据，避免同步重建 DOM 卡住过渡 */
+  function scheduleWarmRefresh(route) {
+    const tok = viewWarmRefreshToken;
+    const run = () => {
+      if (tok !== viewWarmRefreshToken || state.route !== route) return;
+      refreshWarmView(route);
+    };
+    const kick = () => {
+      if (tok !== viewWarmRefreshToken || state.route !== route) return;
+      if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(run, { timeout: 150 });
+      else setTimeout(run, 40);
+    };
+    if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(kick);
+    else setTimeout(kick, 30);
+  }
+  function pumpPrewarmViews() {
+    viewPrewarmTimer = 0;
+    if (document.visibilityState === 'hidden') return; // 后台 / 最小化时不预热，回到前台由 visibilitychange 续上
+    const next = VIEW_PREWARM_ROUTES.find((r) => !viewWarmAt.has(r) && state.route !== r);
+    if (!next) return;
+    try { renderRouteContent(next); } catch { /* ignore */ }
+    if (state.route === next) { viewWarmAt.delete(next); return; } // 用户刚好切进来了，不标记为预热
+    viewWarmAt.set(next, Date.now());
+    viewPrewarmTimer = setTimeout(pumpPrewarmViews, 1000);
+  }
+  /** 启动稳定后按空闲节奏逐个预热主页面（下载 / 已下载 / 本地 / 收藏 / 历史 / 设置） */
+  function schedulePrewarmViews(delay) {
+    if (viewPrewarmStarted) return;
+    viewPrewarmStarted = true;
+    setTimeout(() => { pumpPrewarmViews(); }, delay || 2400);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && !viewPrewarmTimer && VIEW_PREWARM_ROUTES.some((r) => !viewWarmAt.has(r))) {
+        pumpPrewarmViews();
+      }
+    });
+  }
+  /* 调试 / 自动化测试用只读快照（不参与业务） */
+  try {
+    window.__fairyPrewarm = () => ({ warm: Array.from(viewWarmAt.keys()), started: viewPrewarmStarted, covers: coverWarmMap.size });
+    window.__fairyWarmImage = warmImageUrl;
+  } catch { /* ignore */ }
+
   function routeTo(route, platform) {
     rowFeedToken++;
+    viewWarmRefreshToken++;
     if (route === 'home') {
       state.route = 'home';
       // v5.41：回到首页推荐时清空搜索态（下次搜索从「全部」开始）
@@ -1724,7 +1787,15 @@
     updateTopbarTitle();
     syncTopbarScroll();
     closeQueuePanel();
-    if (state.route === 'home') renderHomeView();
+    // v5.82：命中空闲预热过的页面 → DOM 已就绪，立即显示并播放淡入过渡，下一帧空闲再刷新数据
+    const warmHit = state.booted && viewWarmAt.has(state.route) && VIEW_PREWARM_ROUTES.includes(state.route);
+    if (warmHit) {
+      // 与未预热时同步重建页面的行为一致：重新进入页面从顶部开始（在淡入前归零，避免先露出旧滚动位置再跳回顶部）
+      const wv = $(`#view-${state.route}`);
+      if (wv) wv.scrollTop = 0;
+      if (state.route === 'settings') refreshDevices();
+      scheduleWarmRefresh(state.route);
+    } else if (state.route === 'home') renderHomeView();
     else if (state.route === 'search') renderSearchView();
     else if (state.route === 'mymusic') enterMyMusic();
     else if (state.route === 'playlist') {
@@ -1744,6 +1815,10 @@
     else if (state.route === 'settings') {
       renderSettings();
       refreshDevices();
+    }
+    if (!warmHit && state.booted && VIEW_PREWARM_ROUTES.includes(state.route)) {
+      // 正常同步渲染过的页面同样标记为「已预热」，避免空闲任务重复构建
+      viewWarmAt.set(state.route, Date.now());
     }
     // 切换页面时退出多选，避免选中集跨列表错位
     if (msActive() && !(state.route === 'playlist' && state.ms.src === 'playlist')) msExit();
@@ -5290,6 +5365,59 @@
     statsTracker.completedSent = false;
   }
 
+  /* ------------------------------------------------------------------ v5.82：下一首预解析 / 预缓冲 + 封面解码预热 */
+  let nextPrefetchTimer = 0;
+  let nextPrefetchSeq = 0;
+  const coverWarmMap = new Map();
+  /** 把封面图放进常驻 Image 引用并异步解码，切歌 / 切页时封面不再重新下载或卡顿解码 */
+  function warmImageUrl(url) {
+    const u = String(url || '');
+    if (!u || u.length < 6) return;
+    try {
+      if (coverWarmMap.has(u)) return;
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = u;
+      coverWarmMap.set(u, img);
+      if (typeof img.decode === 'function') img.decode().catch(() => {});
+      if (coverWarmMap.size > 320) coverWarmMap.delete(coverWarmMap.keys().next().value);
+    } catch { /* ignore */ }
+  }
+  function warmSongArt(song) {
+    if (!song) return;
+    try { warmImageUrl(U.coverSrc(song)); } catch { /* ignore */ }
+  }
+  function prefetchNextSong() {
+    if (!state.current || !state.queue.length) return;
+    if (state.together && state.together.role === 'guest') return;
+    if (state.repeat === 'one' || state.shuffle) return; // 单曲循环 / 随机播放的下一首不确定，不预取
+    let idx = state.queueIndex + 1;
+    if (idx >= state.queue.length) idx = state.repeat === 'all' ? 0 : -1;
+    if (idx < 0) return;
+    const raw = state.queue[idx];
+    if (!raw) return;
+    const song = resolvePlayable(raw);
+    if (!song || !song.uid || song.uid === (state.current && state.current.uid)) return;
+    warmSongArt(song);
+    if (song.local || !api || typeof api.prefetchStream !== 'function') return;
+    try { api.prefetchStream(song).catch(() => {}); } catch { /* ignore */ }
+  }
+  function scheduleNextPrefetch() {
+    clearTimeout(nextPrefetchTimer);
+    const seq = ++nextPrefetchSeq;
+    // 等当前歌曲起播稳定 1.6 秒后再在后台预解析下一首，避免和当前歌曲抢带宽
+    nextPrefetchTimer = setTimeout(() => {
+      nextPrefetchTimer = 0;
+      if (seq !== nextPrefetchSeq) return;
+      prefetchNextSong();
+    }, 1600);
+  }
+  function cancelNextPrefetch() {
+    clearTimeout(nextPrefetchTimer);
+    nextPrefetchTimer = 0;
+    nextPrefetchSeq++;
+  }
+
   function finishLoaded(song, seq) {
     if (seq !== state.loadSeq) return;
     // v5.60：切歌前先把上一首尚未落盘的收听时长写回
@@ -5310,6 +5438,8 @@
         }
       }).catch(() => {});
     } catch { /* ignore */ }
+    // v5.82：起播稳定后预解析 + 预缓冲下一首（流 + 封面），切歌时直接吃预缓冲秒开
+    scheduleNextPrefetch();
   }
 
   function handlePlayError(song, err, opts, seq) {
@@ -5329,6 +5459,8 @@
   }
 
   function stopPlayback() {
+    // v5.82：停止播放时取消尚未发出的下一首预取
+    cancelNextPrefetch();
     // v5.60：停止播放前保存本次收听统计
     statsEndSession();
     ++state.loadSeq;
@@ -19645,6 +19777,7 @@
         });
       }, 560);
     } else if (!state.settings.onboardingDone) setTimeout(openOnboarding, 640);
+    else schedulePrewarmViews(2400); // v5.82：首屏稳定后空闲预热其余主页面，后续切换零等待
   }
 
   /* ------------------------------------------------------------------ v5.74：全新系统引导（独立模块） */
@@ -19654,6 +19787,7 @@
         onDone: () => {
           try { persistSettings({ onboardingDone: true }); } catch { /* ignore */ }
           state.settings.onboardingDone = true;
+          schedulePrewarmViews(1800);
         },
       });
       return;

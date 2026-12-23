@@ -43,6 +43,24 @@ function guessImageType(buf) {
   return 'image/jpeg';
 }
 
+/* v5.82：下一首预缓冲 —— 先把开头 1.5MB 读进内存并保持上游连接，真正切歌时 /s/:token 直接从缓冲续传 */
+const PREBUFFER_BYTES = 1536 * 1024;
+const PREBUFFER_TTL_MS = 4 * 60 * 1000;
+
+function waitDrainOrClose(res) {
+  return new Promise((resolve) => {
+    const done = () => {
+      res.removeListener('drain', done);
+      res.removeListener('close', done);
+      res.removeListener('error', done);
+      resolve();
+    };
+    res.once('drain', done);
+    res.once('close', done);
+    res.once('error', done);
+  });
+}
+
 class StreamServer {
   constructor() {
     this.port = 0;
@@ -96,10 +114,172 @@ class StreamServer {
     // v5.73：限制代理表体积，避免长时间播放 MV / 切歌后已失效的签名地址常驻内存
     if (this.streams.size >= 500) {
       const first = this.streams.keys().next().value;
+      this.dropPrefetch(first);
       this.streams.delete(first);
     }
-    this.streams.set(token, { url, headers: headers || {} });
+    this.streams.set(token, { url, headers: headers || {}, pre: null });
     return `${this.base}/s/${token}`;
+  }
+
+  /* ------------------------------------------------------------------ v5.82：预缓冲 */
+
+  /** 开始为某个已注册的远程流 / 流地址做开头预缓冲（幂等；token 已失效时静默忽略） */
+  prefetch(urlOrToken, opts = {}) {
+    let token = String(urlOrToken || '');
+    const m = /\/s\/([a-f0-9]+)/.exec(token);
+    if (m) token = m[1];
+    const item = this.streams.get(token);
+    if (!item || item.pre) return false;
+    const limit = Math.max(256 * 1024, Math.min(Number(opts.bytes) || PREBUFFER_BYTES, 8 * 1024 * 1024));
+    const pre = {
+      status: 0, contentType: '', total: 0, chunks: [], bytes: 0,
+      done: false, error: null, reading: null, reader: null, abort: null,
+      consumed: false, timer: null, limit, ready: null, resolveReady: null,
+    };
+    pre.ready = new Promise((resolve) => { pre.resolveReady = resolve; });
+    item.pre = pre;
+    (async () => {
+      try {
+        const ac = new AbortController();
+        pre.abort = ac;
+        const headers = { 'User-Agent': DEFAULT_UA, 'Accept-Encoding': 'identity', Range: 'bytes=0-', ...item.headers };
+        const upstream = await fetch(item.url, { headers, signal: ac.signal });
+        if (!upstream.ok || !upstream.body) throw new Error('prefetch http ' + upstream.status);
+        pre.status = upstream.status;
+        pre.contentType = upstream.headers.get('content-type') || 'application/octet-stream';
+        const cr = upstream.headers.get('content-range');
+        const cl = Number(upstream.headers.get('content-length') || 0) || 0;
+        if (cr) {
+          const mm = /\/(\d+)\s*$/.exec(cr);
+          if (mm) pre.total = Number(mm[1]) || 0;
+        }
+        if (!pre.total && upstream.status === 200) pre.total = cl;
+        pre.reader = upstream.body.getReader();
+        pre.timer = setTimeout(() => this.dropPrefetch(token), PREBUFFER_TTL_MS);
+        if (pre.timer && typeof pre.timer.unref === 'function') pre.timer.unref();
+        try { pre.resolveReady(true); } catch { /* ignore */ }
+        while (!pre.consumed && !pre.done && pre.bytes < limit) {
+          const ok = await this.pumpPrefetch(pre);
+          if (!ok) break;
+        }
+      } catch (e) {
+        pre.error = e;
+        pre.done = true;
+        try { pre.resolveReady(false); } catch { /* ignore */ }
+      }
+    })();
+    return true;
+  }
+
+  /** 单飞读取一块上游数据追加到预缓冲队列（后台填充与真实播放请求可安全共用） */
+  pumpPrefetch(pre) {
+    if (pre.done || pre.error) return Promise.resolve(false);
+    if (pre.reading) return pre.reading;
+    pre.reading = (async () => {
+      try {
+        const { value, done } = await pre.reader.read();
+        if (done) { pre.done = true; return false; }
+        if (value && value.length) {
+          const buf = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+          pre.chunks.push(buf);
+          pre.bytes += buf.length;
+        }
+        return true;
+      } catch (e) {
+        pre.error = e;
+        pre.done = true;
+        return false;
+      } finally {
+        pre.reading = null;
+      }
+    })();
+    return pre.reading;
+  }
+
+  /** 丢弃某个流的预缓冲：断开上游连接、释放已缓冲数据（token 被淘汰 / 超时 / 播放结束） */
+  dropPrefetch(urlOrToken) {
+    let token = String(urlOrToken || '');
+    const m = /\/s\/([a-f0-9]+)/.exec(token);
+    if (m) token = m[1];
+    const item = this.streams.get(token);
+    const pre = item && item.pre;
+    if (!pre) return;
+    item.pre = null;
+    try { clearTimeout(pre.timer); } catch { /* ignore */ }
+    try { if (pre.abort) pre.abort(); } catch { /* ignore */ }
+    try { if (pre.reader) pre.reader.cancel().catch(() => {}); } catch { /* ignore */ }
+    try { pre.resolveReady(false); } catch { /* ignore */ }
+    pre.done = true;
+    pre.chunks = [];
+    pre.bytes = 0;
+  }
+
+  /** 等待预缓冲拿到响应头（最多等 4 秒；失败 / 超时返回 false，由调用方回落到常规直连代理） */
+  async waitPrefetchReady(pre) {
+    if (!pre || !pre.ready) return false;
+    const timeout = new Promise((resolve) => {
+      const t = setTimeout(() => resolve(false), 4000);
+      if (t && typeof t.unref === 'function') t.unref();
+    });
+    try {
+      const ok = await Promise.race([pre.ready, timeout]);
+      return !!ok && !pre.error;
+    } catch { return false; }
+  }
+
+  /** 把预缓冲好的开头数据 + 上游连接剩余部分连续写给播放器 */
+  async servePrefetched(item, pre, req, res) {
+    const rangeHeader = req.headers.range ? String(req.headers.range).trim() : '';
+    const wantRange = !!rangeHeader;
+    const total = pre.total || 0;
+    const out = {
+      'Content-Type': pre.contentType || 'application/octet-stream',
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-store',
+      'Access-Control-Allow-Origin': '*',
+    };
+    let status = 200;
+    if (wantRange && total > 0) {
+      status = 206;
+      out['Content-Range'] = `bytes 0-${total - 1}/${total}`;
+      out['Content-Length'] = String(total);
+    } else if (total > 0) {
+      out['Content-Length'] = String(total);
+    }
+    res.writeHead(status, out);
+    pre.consumed = true; // 通知后台填充循环停止继续预读，后面的数据由本次播放请求直接消费
+    let cursor = 0;
+    let closed = false;
+    const onClose = () => { if (!res.writableEnded) closed = true; };
+    res.on('close', onClose);
+    try {
+      while (!closed) {
+        while (cursor < pre.chunks.length && !closed) {
+          const chunk = pre.chunks[cursor++];
+          if (!res.write(chunk)) await waitDrainOrClose(res);
+        }
+        // 已缓冲数据全部写出后即可释放引用，避免长音频把整首缓冲留在内存里
+        if (cursor > 48) {
+          pre.chunks.splice(0, cursor);
+          cursor = 0;
+        }
+        if (closed) break;
+        if (pre.done) break;
+        await this.pumpPrefetch(pre);
+      }
+      if (!closed) res.end();
+    } catch {
+      try { res.destroy(); } catch { /* ignore */ }
+    } finally {
+      res.removeListener('close', onClose);
+      if (item.pre === pre) item.pre = null;
+      try { clearTimeout(pre.timer); } catch { /* ignore */ }
+      if (closed) {
+        try { if (pre.abort) pre.abort(); } catch { /* ignore */ }
+        try { if (pre.reader) pre.reader.cancel().catch(() => {}); } catch { /* ignore */ }
+      }
+      pre.chunks = [];
+    }
   }
 
   /** 注册本地音频文件，返回给 <audio> 使用的本地地址 */
@@ -195,6 +375,18 @@ class StreamServer {
     if (!item) {
       res.writeHead(404, { 'Content-Type': 'text/plain' });
       return res.end('expired');
+    }
+    // v5.82：如果这个流已经预缓冲过且播放器从第 0 字节开始请求，直接吃预缓冲数据（秒开切歌）
+    const rangeRaw = req.headers.range ? String(req.headers.range).trim() : '';
+    const wholeFromZero = !rangeRaw || /^bytes=0-$/.test(rangeRaw);
+    if (item.pre && wholeFromZero && req.method !== 'HEAD') {
+      const pre = item.pre;
+      const ready = await this.waitPrefetchReady(pre);
+      if (ready && item.pre === pre) {
+        await this.servePrefetched(item, pre, req, res);
+        return;
+      }
+      if (pre.error && item.pre === pre) this.dropPrefetch(token);
     }
     const ac = new AbortController();
     res.on('close', () => {

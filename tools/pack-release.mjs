@@ -179,6 +179,36 @@ try {
   }
 } catch (e) { log('准备 ffmpeg 失败:', e.message || e); }
 
+// v5.82：编译任务栏悬停辅助程序 FairyTaskbar.exe（UIA 定位任务栏按钮 + 隐藏系统缩略图预览）
+// 与 ffmpeg 一样放进 extra-resource 的 bin 目录，安装后位于 resources/audio/FairyTaskbar.exe
+try {
+  const tWinDir = process.env.WINDIR || process.env.SystemRoot || 'C:\\Windows';
+  const tCscCandidates = [
+    process.env.CSC,
+    path.join(tWinDir, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'),
+    path.join(tWinDir, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe'),
+  ].filter(Boolean);
+  const tCsc = tCscCandidates.find((p) => fs.existsSync(p));
+  const tSrc = path.join(ROOT, 'tools', 'taskbar-host', 'FairyTaskbar.cs');
+  if (tCsc && fs.existsSync(tSrc)) {
+    const wpfDir = path.join(path.dirname(tCsc), 'WPF');
+    const tOut = path.join(ROOT, 'tools', 'audio-host', 'bin', 'FairyTaskbar.exe');
+    fs.mkdirSync(path.dirname(tOut), { recursive: true });
+    run(tCsc, [
+      '/nologo', '/target:exe', '/platform:x64', '/optimize+',
+      `/out:${tOut}`,
+      '/r:System.dll', '/r:System.Core.dll',
+      `/r:${path.join(wpfDir, 'UIAutomationClient.dll')}`,
+      `/r:${path.join(wpfDir, 'UIAutomationTypes.dll')}`,
+      `/r:${path.join(wpfDir, 'WindowsBase.dll')}`,
+      tSrc,
+    ]);
+    log('任务栏悬停辅助程序:', tOut, fmt(fs.statSync(tOut).size));
+  } else {
+    log('提示：未找到 csc.exe 或 FairyTaskbar.cs，跳过任务栏辅助程序编译');
+  }
+} catch (e) { log('编译任务栏辅助程序失败:', e.message || e); }
+
 const tmpDir = path.join(os.tmpdir(), 'fairy-pack-tmp');
 fs.mkdirSync(tmpDir, { recursive: true });
 

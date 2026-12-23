@@ -97,6 +97,16 @@ function cursorScreenPoint() {
 const TRAY_HOVER_POLL_MS = 110;
 const TRAY_HOVER_HIDE_DELAY = 300;
 const TRAY_PANEL_DISPOSE_MS = 120000;
+/* v5.82：任务栏按钮悬停 —— 辅助进程用 UI Automation 定位任务栏按钮并压制 Windows 缩略图预览，
+   主进程复用同一个迷你控制组件作为悬停面板（覆盖任务栏图标与托盘图标两处入口） */
+let taskbarHelper = null;
+let taskbarHelperBuf = '';
+let taskbarHelperRestartTimer = 0;
+let taskbarHelperInfo = { ready: false, over: false, rect: null, hidden: 0, at: 0 };
+let devTaskbarOverride = null;
+let trayPanelAnchor = null; // { kind: 'tray' | 'taskbar', rect } 当前悬停面板的锚点
+let trayPanelRaiseTimers = [];
+const TASKBAR_HELPER_ARGS = ['--aumid', 'com.sona.music', '--name', 'Fairy Music'];
 /* v5.39：桌面悬浮小组件（后台托盘时显示的播放控制条窗口） */
 let widgetWin = null;
 let widgetDismissed = false;
@@ -148,6 +158,25 @@ let lastDlPayload = null;
 let dlSaveTimer = null;
 let store = null;
 let streamServer = null;
+/* v5.82：下一首预解析 / 预缓冲缓存：uid -> { at, stream }（5 分钟有效，最多 4 条） */
+const streamPrefetchCache = new Map();
+const STREAM_PREFETCH_TTL_MS = 5 * 60 * 1000;
+function streamPrefetchKey(song) {
+  if (!song || song.local) return '';
+  return String(song.uid || `${song.platform || ''}:${song.id || song.songmid || song.hash || song.title || ''}`);
+}
+function takePrefetchedStream(song) {
+  const key = streamPrefetchKey(song);
+  if (!key) return null;
+  const hit = streamPrefetchCache.get(key);
+  if (!hit) return null;
+  streamPrefetchCache.delete(key);
+  if (Date.now() - hit.at > STREAM_PREFETCH_TTL_MS) {
+    try { if (streamServer && hit.stream && hit.stream.url) streamServer.dropPrefetch(hit.stream.url); } catch { /* ignore */ }
+    return null;
+  }
+  return hit;
+}
 let downloader = null;
 let audioHost = null;
 let transcoder = null;
@@ -733,6 +762,8 @@ function ensureTrayPanel() {
     trayPanel = null;
     trayPanelPending = false;
     trayPanelPin = false;
+    trayPanelAnchor = null;
+    clearTrayPanelRaiseTimers();
   });
   try {
     trayPanel.webContents.on('before-input-event', (e, input) => {
@@ -746,11 +777,37 @@ function ensureTrayPanel() {
   return trayPanel;
 }
 
-function positionTrayPanel(panel) {
+function clearTrayPanelRaiseTimers() {
+  while (trayPanelRaiseTimers.length) {
+    try { clearTimeout(trayPanelRaiseTimers.pop()); } catch { /* ignore */ }
+  }
+}
+
+/** v5.82：光标离开锚点后补几次置顶，兜底防止 Windows 缩略图预览或资源管理器把悬停面板压在下面 */
+function raiseTrayPanelDuringHover(panel) {
+  clearTrayPanelRaiseTimers();
+  if (!panel || panel.isDestroyed()) return;
+  [170, 420, 760].forEach((ms) => {
+    const t = setTimeout(() => {
+      try {
+        if (trayPanel !== panel || panel.isDestroyed() || !panel.isVisible() || trayPanelPin) return;
+        panel.moveTop();
+      } catch { /* ignore */ }
+    }, ms);
+    if (t && typeof t.unref === 'function') t.unref();
+    trayPanelRaiseTimers.push(t);
+  });
+}
+
+function positionTrayPanel(panel, anchorInfo) {
   const pw = TRAY_PANEL_W;
   const ph = TRAY_PANEL_H;
   let anchor = null;
-  try { if (tray) anchor = tray.getBounds(); } catch { /* ignore */ }
+  if (anchorInfo && anchorInfo.rect && anchorInfo.rect.width > 0 && anchorInfo.rect.height > 0) {
+    anchor = anchorInfo.rect;
+  } else {
+    try { if (tray) anchor = tray.getBounds(); } catch { /* ignore */ }
+  }
   let wa = null;
   let x = 0;
   let y = 0;
@@ -766,10 +823,25 @@ function positionTrayPanel(panel) {
     if (inside) {
       validAnchor = true;
       wa = disp.workArea;
-      x = Math.round(cx - pw / 2);
       const midY = cy;
-      if (midY >= wa.y + wa.height / 2) y = Math.round(anchor.y - ph - 4);
-      else y = Math.round(anchor.y + anchor.height + 4);
+      const leftBar = wa.x > full.x + 8;
+      const rightBar = wa.x + wa.width < full.x + full.width - 8;
+      const topBar = wa.y > full.y + 8;
+      if (leftBar || rightBar) {
+        // 任务栏竖排在屏幕左右侧：面板放到按钮右侧 / 左侧
+        y = Math.round(cy - ph / 2);
+        x = Math.round(leftBar ? anchor.x + anchor.width + 6 : anchor.x - pw - 6);
+      } else if (topBar) {
+        x = Math.round(cx - pw / 2);
+        y = Math.round(anchor.y + anchor.height + 6);
+      } else if (midY >= wa.y + wa.height / 2) {
+        // 任务栏在底部：面板贴在按钮 / 图标上方 6px（任务栏按钮、托盘图标都走这里）
+        x = Math.round(cx - pw / 2);
+        y = Math.round(anchor.y - ph - 6);
+      } else {
+        x = Math.round(cx - pw / 2);
+        y = Math.round(anchor.y + anchor.height + 6);
+      }
     }
   }
   if (!validAnchor) {
@@ -784,9 +856,10 @@ function positionTrayPanel(panel) {
   try { panel.setPosition(x, y, false); } catch { /* ignore */ }
 }
 
-function revealTrayPanel(panel, passive) {
+function revealTrayPanel(panel, passive, anchor) {
   if (!panel || panel.isDestroyed() || appQuitting) return;
-  positionTrayPanel(panel);
+  trayPanelAnchor = anchor || null;
+  positionTrayPanel(panel, anchor);
   pushTrayPanelState();
   try {
     // v5.81：悬停弹出用 showInactive，不抢当前窗口焦点；右键 / 点击打开仍聚焦，方便键盘操作
@@ -801,11 +874,13 @@ function revealTrayPanel(panel, passive) {
   trayPanelBlurHideAt = 0;
   clearTimeout(trayHoverHideTimer);
   trayHoverHideTimer = 0;
+  if (passive && anchor && anchor.kind === 'taskbar') raiseTrayPanelDuringHover(panel);
 }
 
 /** 打开托盘迷你面板；pin 仅开发调试用（固定不因失焦隐藏）；opts.passive=true 为悬停弹出（不抢焦点） */
 function showTrayPanel(pin, opts) {
   const passive = !!(opts && opts.passive);
+  const anchor = (opts && opts.anchor) || null;
   const panel = ensureTrayPanel();
   trayPanelPin = !!pin && !app.isPackaged;
   if (panel.webContents && panel.webContents.isLoading()) {
@@ -817,20 +892,22 @@ function showTrayPanel(pin, opts) {
         settled = true;
         trayPanelPending = false;
         if (!trayPanel || trayPanel.isDestroyed()) return;
-        revealTrayPanel(trayPanel, passive);
+        revealTrayPanel(trayPanel, passive, anchor);
       };
       // 首次加载：did-finish-load 比 ready-to-show 更可靠（透明窗口在部分显卡驱动上不触发后者）
       try { panel.webContents.once('did-finish-load', reveal); } catch { /* ignore */ }
       setTimeout(reveal, 650);
     }
   } else {
-    revealTrayPanel(panel, passive);
+    revealTrayPanel(panel, passive, anchor);
   }
 }
 
 function hideTrayPanel() {
   trayPanelPin = false;
-  // v5.81：等待光标离开托盘图标后再重新允许悬停弹出，避免点击 / 右键关闭后立刻又被弹开
+  trayPanelAnchor = null;
+  clearTrayPanelRaiseTimers();
+  // v5.81：等待光标离开托盘图标 / 任务栏按钮后再重新允许悬停弹出，避免点击 / 右键关闭后立刻又被弹开
   trayHoverArmed = false;
   clearTimeout(trayHoverHideTimer);
   trayHoverHideTimer = 0;
@@ -898,25 +975,166 @@ function pointInRect(p, r, pad) {
   return p.x >= r.x - d && p.x <= r.x + r.width + d && p.y >= r.y - d && p.y <= r.y + r.height + d;
 }
 
+/* ------------------------------------------------------------------ v5.82：任务栏按钮悬停（控制组件替代缩略图预览） */
+
+function taskbarHelperPath() {
+  const name = 'FairyTaskbar.exe';
+  if (app.isPackaged) return path.join(process.resourcesPath, 'audio', name);
+  return path.join(__dirname, '..', 'tools', 'audio-host', 'bin', name);
+}
+
+function startTaskbarHelper() {
+  if (process.platform !== 'win32' || taskbarHelper || appQuitting) return;
+  if (process.env.SONA_NO_TASKBAR_HELPER === '1') return;
+  const exe = taskbarHelperPath();
+  if (!fs.existsSync(exe)) return;
+  try {
+    const { spawn } = require('child_process');
+    const child = spawn(exe, TASKBAR_HELPER_ARGS, { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    taskbarHelper = child;
+    taskbarHelperBuf = '';
+    let lastOver = false;
+    try { child.stdout.setEncoding('utf8'); } catch { /* ignore */ }
+    child.stdout.on('data', (chunk) => {
+      taskbarHelperBuf += chunk;
+      let idx;
+      while ((idx = taskbarHelperBuf.indexOf('\n')) >= 0) {
+        const line = taskbarHelperBuf.slice(0, idx).trim();
+        taskbarHelperBuf = taskbarHelperBuf.slice(idx + 1);
+        if (!line) continue;
+        let msg = null;
+        try { msg = JSON.parse(line); } catch { continue; }
+        if (!msg || msg.ev !== 'state') continue;
+        const wasOver = lastOver;
+        lastOver = !!msg.over;
+        const prevRect = taskbarHelperInfo && taskbarHelperInfo.rect;
+        taskbarHelperInfo = {
+          ready: true,
+          over: !!msg.over,
+          rect: Array.isArray(msg.rect) && msg.rect.length === 4
+            ? { l: Number(msg.rect[0]) || 0, t: Number(msg.rect[1]) || 0, w: Number(msg.rect[2]) || 0, h: Number(msg.rect[3]) || 0 }
+            : prevRect,
+          hidden: Number(msg.hidden) || 0,
+          at: Date.now(),
+        };
+        // 辅助进程刚检测到悬停就立刻弹面板，省掉主轮询的 110ms 延迟
+        if (lastOver && !wasOver) {
+          try { onTaskbarButtonOver(); } catch { /* ignore */ }
+        }
+      }
+    });
+    const onGone = () => {
+      if (taskbarHelper !== child) return;
+      taskbarHelper = null;
+      taskbarHelperInfo = { ready: false, over: false, rect: taskbarHelperInfo.rect || null, hidden: taskbarHelperInfo.hidden || 0, at: Date.now() };
+      if (appQuitting) return;
+      clearTimeout(taskbarHelperRestartTimer);
+      taskbarHelperRestartTimer = setTimeout(() => {
+        taskbarHelperRestartTimer = 0;
+        startTaskbarHelper();
+      }, 12000);
+      if (taskbarHelperRestartTimer && typeof taskbarHelperRestartTimer.unref === 'function') taskbarHelperRestartTimer.unref();
+    };
+    child.on('exit', onGone);
+    child.on('error', onGone);
+  } catch {
+    taskbarHelper = null;
+  }
+}
+
+function stopTaskbarHelper() {
+  clearTimeout(taskbarHelperRestartTimer);
+  taskbarHelperRestartTimer = 0;
+  const child = taskbarHelper;
+  taskbarHelper = null;
+  taskbarHelperInfo = { ready: false, over: false, rect: null, hidden: taskbarHelperInfo.hidden || 0, at: Date.now() };
+  if (!child) return;
+  try { if (child.stdin) { child.stdin.write('quit\n'); child.stdin.end(); } } catch { /* ignore */ }
+  try { child.kill(); } catch { /* ignore */ }
+}
+
+/** 辅助进程上报的任务栏按钮矩形（物理像素）→ 主进程 DIP 坐标 */
+function taskbarButtonDipRect() {
+  if (devTaskbarOverride) return devTaskbarOverride.rect;
+  const r = taskbarHelperInfo && taskbarHelperInfo.rect;
+  if (!r || !(r.w > 2) || !(r.h > 2)) return null;
+  try {
+    const a = screen.screenToDipPoint({ x: r.l, y: r.t });
+    const b = screen.screenToDipPoint({ x: r.l + r.w, y: r.t + r.h });
+    return normalizeTrayBounds({ x: Math.round(a.x), y: Math.round(a.y), width: Math.round(b.x - a.x), height: Math.round(b.y - a.y) });
+  } catch { return null; }
+}
+
+/** 当前是否悬停在任务栏 Fairy Music 按钮上（辅助进程已用 WindowFromPoint 排除全屏窗口遮挡任务栏的情况） */
+function taskbarHoverState(cursor) {
+  if (devTaskbarOverride) {
+    const rect = devTaskbarOverride.rect;
+    const over = !!(rect && devTaskbarOverride.visible !== false && pointInRect(cursor, rect, 2));
+    return { rect, over };
+  }
+  const rect = taskbarButtonDipRect();
+  const over = !!(rect && taskbarHelperInfo && taskbarHelperInfo.ready && taskbarHelperInfo.over);
+  return { rect, over };
+}
+
+function onTaskbarButtonOver() {
+  if (appQuitting || !trayHoverArmed) return;
+  const panelVisible = !!(trayPanel && !trayPanel.isDestroyed() && trayPanel.isVisible());
+  if (panelVisible) return;
+  const tkb = taskbarButtonDipRect();
+  if (!tkb) return;
+  trayHoverArmed = false;
+  showTrayPanel(false, { passive: true, anchor: { kind: 'taskbar', rect: tkb } });
+}
+
+/** 光标是否在锚点（托盘图标或任务栏按钮）上 */
+function hoverAnchorOverNow(cursor) {
+  const tb = trayIconBounds();
+  if (tb && pointInRect(cursor, tb, 2)) return true;
+  try { return !!taskbarHoverState(cursor).over; } catch { return false; }
+}
+
+/** 光标是否位于锚点正上方到面板之间的窄通道内（避免斜着移入面板时被误判离开） */
+function inAnchorCorridor(cursor, anchor, panelBounds) {
+  if (!anchor || !panelBounds) return false;
+  const aCx = anchor.x + anchor.width / 2;
+  const half = Math.max(18, anchor.width / 2 + 12);
+  const top = Math.min(anchor.y, panelBounds.y) - 4;
+  const bottom = Math.max(anchor.y + anchor.height, panelBounds.y + panelBounds.height) + 4;
+  return cursor.x >= aCx - half && cursor.x <= aCx + half && cursor.y >= top && cursor.y <= bottom;
+}
+
+/** 主窗口获得焦点 / 最小化时收起悬停面板（悬停面板本身不抢焦点，不会触发这条路径） */
+function hideHoverTrayPanel() {
+  if (appQuitting || trayPanelPin) return;
+  if (trayPanel && !trayPanel.isDestroyed() && trayPanel.isVisible()) hideTrayPanel();
+}
+
 /**
  * v5.81：托盘图标悬停监听（仅 Windows/Linux 需要；Electron 的 mouse-enter/mouse-leave 只在 macOS 生效）。
- * 每 110ms 读一次光标位置，悬停在托盘图标上时以不抢焦点的方式弹出迷你播放器；
- * 光标离开托盘图标与面板后延迟约 300ms 收起，移入面板操作期间保持显示。
+ * 每 110ms 读一次光标位置，悬停在托盘图标或 v5.82 任务栏按钮上时以不抢焦点的方式弹出迷你播放器；
+ * 光标离开锚点与面板后延迟约 300ms 收起，移入面板操作期间保持显示。
  */
 function startTrayHoverWatch() {
   if (trayHoverTimer || process.platform === 'darwin') return;
   trayHoverTimer = setInterval(() => {
     if (appQuitting) return;
-    const tb = trayIconBounds();
-    if (!tb) { trayHoverArmed = true; return; }
     const cursor = cursorScreenPoint();
-    const overTray = pointInRect(cursor, tb, 2);
-    if (!overTray) trayHoverArmed = true;
+    const tb = trayIconBounds();
+    const overTray = !!tb && pointInRect(cursor, tb, 2);
+    const tk = taskbarHoverState(cursor);
+    const overTaskbar = !!tk.over && !!tk.rect;
+    if (!overTray && !overTaskbar) trayHoverArmed = true;
     const panelVisible = !!(trayPanel && !trayPanel.isDestroyed() && trayPanel.isVisible());
     if (!panelVisible) {
-      if (overTray && trayHoverArmed) {
-        trayHoverArmed = false;
-        showTrayPanel(false, { passive: true });
+      if (trayHoverArmed) {
+        if (overTaskbar && tk.rect) {
+          trayHoverArmed = false;
+          showTrayPanel(false, { passive: true, anchor: { kind: 'taskbar', rect: tk.rect } });
+        } else if (overTray && tb) {
+          trayHoverArmed = false;
+          showTrayPanel(false, { passive: true, anchor: { kind: 'tray', rect: tb } });
+        }
       }
       return;
     }
@@ -924,13 +1142,16 @@ function startTrayHoverWatch() {
     try { pb = trayPanel.getBounds(); } catch { /* ignore */ }
     if (!pb) return;
     const overPanel = pointInRect(cursor, pb, 3);
-    // 托盘图标与面板之间的窄通道（面板贴在图标上方或下方 4px，斜着移入也不至于被误判离开）
-    const spanTop = Math.min(tb.y, pb.y) - 6;
-    const spanBottom = Math.max(tb.y + tb.height, pb.y + pb.height) + 6;
-    const spanLeft = Math.min(tb.x, pb.x) - 12;
-    const spanRight = Math.max(tb.x + tb.width, pb.x + pb.width) + 12;
-    const inChannel = pointInRect(cursor, { x: spanLeft, y: spanTop, width: spanRight - spanLeft, height: spanBottom - spanTop }, 0);
-    const keep = overTray || overPanel || inChannel;
+    // 锚点候选：当前有效的托盘图标、当前有效的任务栏按钮、弹出时记录的锚点（面板滑到其他位置时兜底）
+    const anchorRects = [];
+    if (tb) anchorRects.push(tb);
+    if (tk.rect) anchorRects.push(tk.rect);
+    if (trayPanelAnchor && trayPanelAnchor.rect && trayPanelAnchor.rect.width > 0) anchorRects.push(trayPanelAnchor.rect);
+    let inChannel = false;
+    for (const a of anchorRects) {
+      if (inAnchorCorridor(cursor, a, pb)) { inChannel = true; break; }
+    }
+    const keep = overTray || overTaskbar || overPanel || inChannel;
     if (keep) {
       clearTimeout(trayHoverHideTimer);
       trayHoverHideTimer = 0;
@@ -940,8 +1161,7 @@ function startTrayHoverWatch() {
         if (appQuitting || !trayPanel || trayPanel.isDestroyed() || trayPanelPin || !trayPanel.isVisible()) return;
         const c2 = cursorScreenPoint();
         const b2 = trayPanel.getBounds();
-        const t2 = trayIconBounds();
-        if (pointInRect(c2, b2, 3) || (t2 && pointInRect(c2, t2, 2))) return;
+        if (pointInRect(c2, b2, 3) || hoverAnchorOverNow(c2)) return;
         hideTrayPanel();
       }, TRAY_HOVER_HIDE_DELAY);
       if (trayHoverHideTimer && typeof trayHoverHideTimer.unref === 'function') trayHoverHideTimer.unref();
@@ -988,6 +1208,7 @@ function createTray() {
   tray.on('double-click', () => { hideTrayPanel(); showMainWindow(); });
   tray.on('right-click', () => handleTrayRightClick());
   startTrayHoverWatch();
+  startTaskbarHelper();
   applyTrayMenu();
 }
 
@@ -1176,6 +1397,7 @@ function quitApp() {
   clearTimeout(trayPanelDisposeTimer);
   trayPanelDisposeTimer = 0;
   try { stopTrayHoverWatch(); } catch { /* ignore */ }
+  try { stopTaskbarHelper(); } catch { /* ignore */ }
   clearTimeout(lyricDisposeTimer);
   lyricDisposeTimer = 0;
   hideTrayPanel();
@@ -1407,6 +1629,21 @@ function setupDevHooks() {
     trayPanel: describePanel,
     trayIconBounds: () => trayIconBounds(),
     setTrayIconRect: (r) => { devTrayIconOverride = r && r.width > 0 ? r : null; return devTrayIconOverride; },
+    setTaskbarHover: (r, visible) => {
+      devTaskbarOverride = r && r.width > 0
+        ? { rect: { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }, visible: visible !== false }
+        : null;
+      return devTaskbarOverride;
+    },
+    taskbarInfo: () => ({
+      helper: !!taskbarHelper,
+      helperPath: taskbarHelperPath(),
+      helperExists: fs.existsSync(taskbarHelperPath()),
+      info: taskbarHelperInfo,
+      dip: taskbarButtonDipRect(),
+      override: devTaskbarOverride,
+      anchor: trayPanelAnchor,
+    }),
     setCursorPoint: (p) => { devCursorPoint = p && Number.isFinite(Number(p.x)) ? { x: Math.round(Number(p.x)), y: Math.round(Number(p.y)) } : null; return devCursorPoint; },
     showTrayPanel: (pin) => { showTrayPanel(pin !== false); return describePanel(); },
     showTrayPanelPassive: () => { showTrayPanel(false, { passive: true }); return describePanel(); },
@@ -2034,6 +2271,7 @@ function createWindow() {
   });
   win.on('minimize', (e) => {
     if (appQuitting) return;
+    hideHoverTrayPanel();
     const s = (store && store.get('settings')) || {};
     if (s.minimizeToTray === true) {
       e.preventDefault();
@@ -2058,6 +2296,7 @@ function createWindow() {
     refreshTrayMenu();
   });
   win.on('focus', () => {
+    hideHoverTrayPanel();
     if (isWinShown()) exitBackground('focus');
   });
   win.on('session-end', () => { appQuitting = true; });
@@ -2606,6 +2845,11 @@ function registerIpc() {
     }
     const p = providers[song.platform];
     if (!p) throw new Error('不支持的平台');
+    // v5.82：命中上一首播放期间预解析好的流（已带开头预缓冲），免去二次解析与首段等待
+    const prefetched = takePrefetchedStream(song);
+    if (prefetched && prefetched.stream) {
+      return ok({ stream: { ...prefetched.stream, prefetched: true } });
+    }
     const quality = qualityFor(song.platform);
     const r = await p.resolveUrl(song, { quality, cookie: accounts.getCookie(song.platform), ...accountTier(song.platform) });
     const url = streamServer.registerStream({ url: r.url, headers: r.headers });
@@ -2624,6 +2868,46 @@ function registerIpc() {
         available: Array.isArray(r.available) ? r.available : null,
       },
     });
+  });
+
+  /* v5.82：在后台预解析下一首的播放地址并预缓冲开头数据，切歌时秒开 */
+  h('stream:prefetch', async (_e, song) => {
+    if (!song || !song.platform || song.local) return ok({ skipped: true });
+    const key = streamPrefetchKey(song);
+    if (!key) return ok({ skipped: true });
+    const exist = streamPrefetchCache.get(key);
+    if (exist && Date.now() - exist.at < STREAM_PREFETCH_TTL_MS) return ok({ cached: true, url: exist.stream.url });
+    const p = providers[song.platform];
+    if (!p) return ok({ skipped: true });
+    try {
+      const quality = qualityFor(song.platform);
+      const r = await p.resolveUrl(song, { quality, cookie: accounts.getCookie(song.platform), ...accountTier(song.platform) });
+      const url = streamServer.registerStream({ url: r.url, headers: r.headers });
+      try { streamServer.prefetch(url); } catch { /* ignore */ }
+      const stream = {
+        url,
+        ext: r.ext,
+        quality: r.quality || '',
+        qualityTier: r.qualityTier || '',
+        qualityDetail: r.qualityDetail || r.quality || '',
+        requestedTier: r.requestedTier || quality,
+        fallback: !!r.fallback,
+        trial: !!r.trial,
+        auto: quality === 'auto',
+        topTier: r.topTier || '',
+        available: Array.isArray(r.available) ? r.available : null,
+      };
+      streamPrefetchCache.set(key, { at: Date.now(), stream });
+      while (streamPrefetchCache.size > 4) {
+        const firstKey = streamPrefetchCache.keys().next().value;
+        const old = streamPrefetchCache.get(firstKey);
+        streamPrefetchCache.delete(firstKey);
+        try { if (old && old.stream && old.stream.url) streamServer.dropPrefetch(old.stream.url); } catch { /* ignore */ }
+      }
+      return ok({ prefetched: true, url });
+    } catch (err) {
+      return ok({ skipped: true, error: String((err && err.message) || err) });
+    }
   });
 
   // ---------- v5.73：MV / B 站视频 ----------
@@ -3678,6 +3962,7 @@ function registerIpc() {
 app.on('before-quit', () => {
   appQuitting = true;
   try { stopTrayHoverWatch(); } catch { /* ignore */ }
+  try { stopTaskbarHelper(); } catch { /* ignore */ }
   clearTimeout(trayMenuTimer);
   clearTimeout(bgTrimTimer);
   clearTimeout(bgTrimTimer2);

@@ -660,14 +660,14 @@ img {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: translateY(8px) scale(0.995);
-  transition: opacity var(--motion-slow) var(--ease-standard), transform var(--motion-slow) var(--ease-out), visibility var(--motion-slow);
+  transform: none;
+  /* v5.82：页面切换只做不透明度淡入淡出（合成层动画，不重排不重绘整页），比缩放位移过渡更顺滑省电 */
+  transition: opacity var(--motion-base) var(--ease-standard), visibility var(--motion-base);
 }
 .view.active {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transform: none;
 }
 
 /* ==========================================================================
