@@ -854,60 +854,30 @@ function ensureClassicTray() {
 }
 
 /**
- * 托盘右键迷你播放器锚点：贴近任务栏所在的屏幕边，而不是拿光标本身当锚点中心。
- * 图标收在「隐藏的图标」溢出浮层里时，光标会离开任务栏一段距离；按光标居中会把面板压到图标下方并左右错位。
+ * v5.87：托盘右键迷你播放器锚点 = 右键点击时鼠标所在的实际托盘图标。
+ * 之前按「任务栏所在屏幕边」定位，图标收在 Windows「隐藏的图标」溢出浮层里时，
+ * 图标浮在任务栏上方，面板底边贴在任务栏上沿仍会盖住图标；这里改为直接以图标位置为锚点，
+ * 在 positionTrayPanel 中把面板放到图标上方。
  */
-function trayEdgeAnchorRect() {
+function trayPopupAnchorRect() {
   const cp = cursorScreenPoint();
   const disp = screen.getDisplayNearestPoint({ x: Math.round(cp.x), y: Math.round(cp.y) });
   const full = disp.bounds;
-  const wa = disp.workArea;
-  const insetL = Math.max(0, wa.x - full.x);
-  const insetR = Math.max(0, full.x + full.width - (wa.x + wa.width));
-  const insetT = Math.max(0, wa.y - full.y);
-  const insetB = Math.max(0, full.y + full.height - (wa.y + wa.height));
-  let side = '';
-  if (Math.max(insetL, insetR, insetT, insetB) > 8) {
-    if (insetB > 8 && insetB >= Math.max(insetL, insetR, insetT)) side = 'bottom';
-    else if (insetR > 8 && insetR >= Math.max(insetL, insetT)) side = 'right';
-    else if (insetT > 8 && insetT >= insetL) side = 'top';
-    else side = 'left';
-  } else {
-    // 自动隐藏任务栏：工作区等于整屏，优先用任务栏按钮矩形判断任务栏贴在哪条边
-    let hr = null;
-    try { hr = taskbarButtonDipRect(); } catch { /* ignore */ }
-    if (hr && hr.width > 2 && hr.height > 2) {
-      const hcx = hr.x + hr.width / 2;
-      const hcy = hr.y + hr.height / 2;
-      const gaps = [
-        ['left', hcx - full.x],
-        ['right', full.x + full.width - hcx],
-        ['top', hcy - full.y],
-        ['bottom', full.y + full.height - hcy],
-      ].sort((a, b) => a[1] - b[1]);
-      side = gaps[0][0];
-    }
-    if (!side) {
-      // 没有辅助进程数据时的兜底：通知区域固定在右下角，光标在下半屏一律按底部任务栏处理
-      if (cp.y >= full.y + full.height * 0.62) side = 'bottom';
-      else {
-        const gaps = [
-          ['left', cp.x - full.x],
-          ['right', full.x + full.width - cp.x],
-          ['top', cp.y - full.y],
-          ['bottom', full.y + full.height - cp.y],
-        ].sort((a, b) => a[1] - b[1]);
-        side = gaps[0][0] === 'right' ? 'bottom' : gaps[0][0];
-      }
-    }
+  // 托盘图标未被收进溢出区且系统返回了有效矩形时优先使用它；否则用户在溢出浮层里右键，
+  // 光标此刻正落在托盘图标上，就以光标为中心构造一个图标矩形（不依赖已失效的 tray.getBounds）。
+  let rect = null;
+  try { rect = trayIconBounds(); } catch { rect = null; }
+  if (!rect || !pointInRect(cp, rect, 10)) {
+    const S = 36;
+    rect = { x: Math.round(cp.x - S / 2), y: Math.round(cp.y - S / 2), width: S, height: S };
   }
-  const S = 28;
-  const clampX = (v) => Math.min(Math.max(v, full.x + 40), full.x + full.width - 40);
-  const clampY = (v) => Math.min(Math.max(v, full.y + 40), full.y + full.height - 40);
-  if (side === 'left') return { kind: 'tray', rect: { x: full.x, y: Math.round(clampY(cp.y) - S / 2), width: S, height: S } };
-  if (side === 'right') return { kind: 'tray', rect: { x: full.x + full.width - S, y: Math.round(clampY(cp.y) - S / 2), width: S, height: S } };
-  if (side === 'top') return { kind: 'tray', rect: { x: Math.round(clampX(cp.x) - S / 2), y: full.y, width: S, height: S } };
-  return { kind: 'tray', rect: { x: Math.round(clampX(cp.x) - S / 2), y: full.y + full.height - S, width: S, height: S } };
+  // 限定在当前显示器内，防止多屏 / 高 DPI 下坐标落到屏幕之外
+  const cx = Math.min(Math.max(cp.x, full.x + 8), full.x + full.width - 8);
+  const cy = Math.min(Math.max(cp.y, full.y + 8), full.y + full.height - 8);
+  if (!pointInRect({ x: cx, y: cy }, rect, 4)) {
+    rect = { x: Math.round(cx - 18), y: Math.round(cy - 18), width: 36, height: 36 };
+  }
+  return { kind: 'tray', rect };
 }
 
 function positionTrayPanel(panel, anchorInfo, pw, ph) {
@@ -933,6 +903,18 @@ function positionTrayPanel(panel, anchorInfo, pw, ph) {
     if (inside) {
       validAnchor = true;
       wa = disp.workArea;
+      // v5.87：托盘右键弹出 —— 面板始终从托盘图标正上方弹出（图标在「隐藏的图标」浮层里也一样），
+      // 水平居中对齐图标并夹在屏幕内，避免再次盖住图标。
+      if (anchorInfo && anchorInfo.kind === 'tray') {
+        const GAP_TRAY = 10;
+        x = Math.round(cx - pw / 2);
+        y = Math.round(anchor.y - ph - GAP_TRAY);
+        if (y < full.y + 6) y = Math.round(anchor.y + anchor.height + GAP_TRAY); // 顶部任务栏放不下时才落到图标下方
+        x = Math.max(full.x + 6, Math.min(x, full.x + full.width - pw - 6));
+        y = Math.max(full.y + 6, Math.min(y, full.y + full.height - ph - 6));
+        try { panel.setPosition(x, y, false); } catch { /* ignore */ }
+        return;
+      }
       // v5.86：定位改为相对屏幕边缘 + 任务栏厚度，而不是直接拿按钮的实时坐标当面板底边。
       // 自动隐藏任务栏滑出时按钮矩形会带着整条任务栏一起移动；如果锚定按钮坐标，首次悬停拿到动画中途的坐标，
       // 面板就会偏低（下沉压到图标 / 任务栏上）。屏幕边缘与工作区留白在滑动过程中是稳定的。
@@ -1151,8 +1133,8 @@ function handleTrayRightClick() {
     return;
   }
   if (Date.now() - trayClassicLastHideAt < 180) return;
-  // v5.86.1：右键锚点贴紧任务栏所在的屏幕边（含自动隐藏 / 溢出图标浮层），面板固定在任务栏上方不再下沉错位
-  showClassicTrayPanel(false, { anchor: trayEdgeAnchorRect() });
+  // v5.87：托盘图标不再悬停弹出（悬停只保留任务栏按钮的方形迷你面板）；托盘图标改为右键弹出、左键打开主界面
+  showClassicTrayPanel(false, { anchor: trayPopupAnchorRect() });
 }
 
 /**
@@ -1333,17 +1315,15 @@ function startTrayHoverWatch() {
     const overTray = !!tb && pointInRect(cursor, tb, 2);
     const tk = taskbarHoverState(cursor);
     const overTaskbar = !!tk.over && !!tk.rect;
-    if (!overTray && !overTaskbar) trayHoverArmed = true;
+    // v5.87：只按任务栏按钮是否悬停来上膛；托盘图标不再悬停弹窗，不影响从托盘图标直接移到任务栏按钮
+    if (!overTaskbar) trayHoverArmed = true;
     const vis = visibleMiniPanel();
     if (!vis) {
       if (trayHoverArmed) {
         if (overTaskbar && tk.rect) {
           trayHoverArmed = false;
+          // v5.87：悬停只为任务栏按钮弹方形迷你面板；托盘图标悬停不再弹窗，改为右键弹出经典托盘面板（从图标上方弹出）
           showTrayPanel(false, { passive: true, anchor: { kind: 'taskbar', rect: tk.rect } });
-        } else if (overTray && tb) {
-          trayHoverArmed = false;
-          // v5.85：托盘图标悬停改回经典横向迷你播放器
-          showClassicTrayPanel(false, { passive: true, anchor: { kind: 'tray', rect: tb } });
         }
       }
       return;
@@ -1446,7 +1426,7 @@ function maybeShowTrayHint() {
       tray.displayBalloon({
         iconType: 'info',
         title: 'Fairy Music 仍在后台运行',
-        content: '音乐与下载会继续。右键托盘图标打开迷你播放器，可直接切歌、暂停与退出软件。',
+        content: '音乐与下载会继续。右键托盘图标打开迷你播放器，可直接切歌、暂停与退出软件；左键打开主界面。',
       });
     }
   } catch { /* 部分 Windows 版本禁用气泡提示，忽略即可 */ }
@@ -1888,6 +1868,7 @@ function setupDevHooks() {
     showTrayPanelPassive: () => { showTrayPanel(false, { passive: true }); return describePanel(); },
     hideTrayPanel: () => { hideAllMiniPanels(); return describePanel(); },
     trayRightClick: () => { handleTrayRightClick(); return describeClassic(); },
+    trayClick: () => { try { if (tray) tray.emit('click'); } catch { /* ignore */ } return { mainVisible: !!(win && !win.isDestroyed() && win.isVisible()), classic: describeClassic() }; },
     showClassicTray: (pin) => { showClassicTrayPanel(pin !== false); return describeClassic(); },
     showClassicTrayPassive: () => { showClassicTrayPanel(false, { passive: true }); return describeClassic(); },
     hideClassicTray: () => { hideClassicTray(); return describeClassic(); },
@@ -2808,8 +2789,7 @@ function registerIpc() {
     formatAll: formatPatch.ALL_FORMATS,
     // v5.36：热补丁 / 在线更新状态
     update: updater ? updater.info() : null,
-    // v5.38：本地音乐
-    local: localLib ? localLib.list() : null,
+    // v5.87：本地曲库（约 900KB）不再随首屏 bootstrap 同步传输；渲染层改为界面显示后再异步拉取
   }));
 
   // ---------- v5.69：一起听跨网络中继（临时 TURN 凭据） ----------

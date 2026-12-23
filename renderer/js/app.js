@@ -19685,15 +19685,13 @@
     updateFavoriteUI();
 
     try {
-      const LA0 = localApi();
-      const [dl, lib, loc] = await Promise.all([api.downloads.list(), api.library.list(), LA0 ? LA0.list().catch(() => null) : Promise.resolve(null)]);
+      // v5.87：下载列表 / 已下载曲库都很小（毫秒级），首屏只等它们；本地曲库 JSON（约 900KB、400ms+）改为窗口显示后再异步拉取
+      const [dl, lib] = await Promise.all([api.downloads.list(), api.library.list()]);
       state.tasks = dl && dl.ok ? dl.tasks || [] : [];
       for (const t of state.tasks) if (t.status === 'done') state.notifiedDone.add(t.id);
       state.library = lib && lib.ok ? lib.library || [] : [];
       rebuildLibraryMap();
       rememberSongs(state.library.map((e) => e.song));
-      if (loc && loc.ok) applyLocalState(loc);
-      else if (loc && Array.isArray(loc.songs)) applyLocalState(loc);
     } catch (err) {
       console.error('load downloads/library failed', err);
     }
@@ -19701,11 +19699,7 @@
     // 共享输出设备：只有用户确实选过输出声卡时才去枚举 Chromium 的音频输出列表。
     // v5.37：Windows 上 enumerateDevices() 会拉起 VideoCaptureService 工具进程（常驻 ~120MB 工作集），
     // 绝大多数用户用默认声卡或独占模式，没必要为此常驻一个采集进程；在设置里挑声卡时会按需再加载。
-    if (state.settings.outputDeviceId) {
-      await loadChromiumSinks();
-      await applySharedSink(false);
-    }
-
+    // v5.87：枚举设备在部分机器上要 0.4s，挪到主窗口显示后再执行，不阻塞首屏；Engine.setSink 仍会在引擎创建前写入 sinkId。
     api.onDownloads(handleTasksUpdate);
     bindLocalEvents();
     bindAudioHost();
@@ -19795,10 +19789,35 @@
       } else if (allowed.includes(srNorm)) first = srNorm;
       routeTo(first, undefined);
     }
-    refreshDevices();
+    // v5.87：设备列表（拉起 SonaAudio.exe 约 1s）不再和首屏抢主线程 / 进程资源，等主窗口显示后再读取
     refreshAllRowStates();
     // v5.72：首屏界面已按保存主题渲染完成，通知主进程可以显示窗口（避免先露出空白或错误的主题）
     try { if (api.appReady) api.appReady(); } catch { /* ignore */ }
+
+    // v5.87：以下启动工作全部挪到窗口显示之后分时执行，先把界面交给用户
+    // 1) 本地曲库：body 较大（约 900KB），异步拉取完成后刷新本地页 / 当前歌曲引用
+    setTimeout(() => {
+      try {
+        const LA = localApi();
+        if (!LA) return;
+        LA.list().then((loc) => {
+          if (loc && loc.ok) applyLocalState(loc);
+          else if (loc && Array.isArray(loc.songs)) applyLocalState(loc);
+          else return;
+          try { reconcileLocalRefs(); } catch { /* ignore */ }
+          try { if (state.route === 'local') renderLocal(); } catch { /* ignore */ }
+          try { renderQueuePanel(); } catch { /* ignore */ }
+          try { refreshAllRowStates(); } catch { /* ignore */ }
+        }).catch(() => {});
+      } catch { /* ignore */ }
+    }, 160);
+    // 2) 已选共享输出设备：枚举 Chromium 音频输出并应用 sink（放到首屏之后）
+    setTimeout(() => {
+      if (!state.settings.outputDeviceId) return;
+      loadChromiumSinks().then(() => applySharedSink(false)).catch(() => {});
+    }, 620);
+    // 3) 系统音频设备列表：读取 SonaAudio.exe 设备信息（约 1s）并校验已选设备是否仍存在
+    setTimeout(() => { try { refreshDevices(); } catch { /* ignore */ } }, 760);
 
     try {
       if (state.route === 'search' && !state.keyword.trim()) $('#searchInput').focus({ preventScroll: true });
