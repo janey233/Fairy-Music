@@ -238,8 +238,28 @@ namespace FairyTaskbar
 
         static bool PointInButton(POINT p)
         {
+            return PointInButton(p, 2);
+        }
+
+        static bool PointInButton(POINT p, int pad)
+        {
             if (!hasRect) return false;
-            return p.X >= rect.L - 1 && p.X <= rect.R + 1 && p.Y >= rect.T - 2 && p.Y <= rect.B + 2;
+            return p.X >= rect.L - pad && p.X <= rect.R + pad && p.Y >= rect.T - pad && p.Y <= rect.B + pad;
+        }
+
+        // v5.90：判断光标是否正悬停在 Fairy Music 任务栏按钮上（含少量边缘余量），供常驻事件钩子快速拦截预览窗 / 系统提示
+        static bool CursorNearOurButton()
+        {
+            POINT p;
+            if (!hasRect || !GetCursorPos(out p)) return false;
+            return PointInButton(p, 10);
+        }
+
+        // v5.90：距离任务栏点击太近时（右键菜单 / 托盘浮层刚弹出）不拦截 XAML 浮层，避免误伤系统菜单
+        static bool TaskbarClickRecent()
+        {
+            int d = unchecked(Environment.TickCount - lastTaskbarClickTick);
+            return d >= 0 && d < 1200;
         }
 
         static bool IsXamlFlyoutClass(string c)
@@ -376,6 +396,23 @@ namespace FairyTaskbar
             HidePreviewAtProbes();
             // 3) Win11 的 XAML 预览浮出层（「主机弹出窗口」）
             HideXamlFlyoutWindows();
+            // 4) v5.90：隐藏 explorer 在悬停约 1 秒后弹出的任务栏提示条（tooltips_class32，会叠在迷你面板上）
+            if (CursorNearOurButton())
+            {
+                try
+                {
+                    EnumWindows(delegate(IntPtr h, IntPtr l)
+                    {
+                        if (!IsWindowVisible(h)) return true;
+                        if (ClassOf(h) != "tooltips_class32") return true;
+                        uint pid;
+                        if (GetWindowThreadProcessId(h, out pid) == 0 || pid != trayPid) return true;
+                        if (ShowWindow(h, SW_HIDE)) hidTotal++;
+                        return true;
+                    }, IntPtr.Zero);
+                }
+                catch { }
+            }
         }
 
         static string JsonEsc(string s)
@@ -394,12 +431,22 @@ namespace FairyTaskbar
                 if (ShowWindow(hwnd, SW_HIDE)) hidTotal++;
                 return;
             }
-            if (IsXamlFlyoutClass(c) && IsExplorerXamlFlyout(hwnd, c) && !xamlPreexisting.Contains(hwnd))
+            if (IsXamlFlyoutClass(c) && IsExplorerXamlFlyout(hwnd, c) && !xamlPreexisting.Contains(hwnd) && !TaskbarClickRecent())
             {
                 if (ShowWindow(hwnd, SW_HIDE))
                 {
                     xamlHidTotal++;
                     hidTotal++;
+                }
+                return;
+            }
+            // v5.90：任务栏悬停约 1 秒后出现的系统提示条也会盖在迷你面板上，一并拦截
+            if (c == "tooltips_class32")
+            {
+                uint pid;
+                if (trayPid != 0 && GetWindowThreadProcessId(hwnd, out pid) != 0 && pid == trayPid)
+                {
+                    if (ShowWindow(hwnd, SW_HIDE)) hidTotal++;
                 }
             }
         }
@@ -408,6 +455,9 @@ namespace FairyTaskbar
         {
             if (hwnd == IntPtr.Zero) return;
             if (eventType != EVENT_OBJECT_CREATE && eventType != EVENT_OBJECT_SHOW) return;
+            // v5.90：钩子启动后就常驻，只在光标真正位于 Fairy Music 按钮附近时才处理事件（其它应用/其它图标完全不受影响）
+            if (idObject != 0 || idChild != 0) return;
+            if (!CursorNearOurButton()) return;
             try
             {
                 string c = ClassOf(hwnd);
@@ -504,6 +554,8 @@ namespace FairyTaskbar
             // v5.82.1：声明 DPI 感知，保证 GetCursorPos / WindowFromPoint 与 UIA 返回的物理像素坐标一致（高 DPI 缩放下必需）
             try { SetProcessDPIAware(); } catch { }
             if (probe) return RunProbe();
+            // v5.90：窗口事件钩子改为启动即安装并常驻，消除「光标刚进入按钮、主轮询还没切到 over」时系统预览抢先显示的一帧闪现
+            StartHideHook();
 
             Thread stdinThread = new Thread(delegate()
             {
@@ -548,7 +600,10 @@ namespace FairyTaskbar
                         prevRButtonDown = rDown;
                         // v5.86：悬停期间绝不再跨进程调用 UI Automation（读取 BoundingRectangle 可能阻塞数十毫秒，
                         // 会堵住窗口显示事件钩子的消息泵，让系统预览浮出层闪现一帧）。只要光标还在缓存矩形内就直接判定悬停。
-                        if (wasOver && hasRect && PointInButton(p))
+                        // v5.90：首次进入按钮也优先信任 4 秒内刚刷新过的缓存矩形 + WindowFromPoint 校验，
+                        // 不再每次进入都同步等一次跨进程 UIA，悬停判定可立即完成，预览 / 提示条来不及露出。
+                        long sinceFind = unchecked((long)nowTick32 - lastFindTick);
+                        if (hasRect && PointInButton(p) && btnEl != null && sinceFind >= 0 && sinceFind <= 4200 && IsTaskbarAt(WindowFromPoint(p)))
                         {
                             over = true;
                             nowTick = Environment.TickCount;
@@ -603,7 +658,6 @@ namespace FairyTaskbar
                     }
                     if (!over)
                     {
-                        StopHideHook();
                         if (wasOver) xamlPreexisting.Clear();
                     }
                     wasOver = over;
@@ -617,8 +671,8 @@ namespace FairyTaskbar
                     }
                 }
                 catch { }
-                // v5.86：悬停期间 8ms 唤醒一次消息泵，窗口显示事件一到达立刻隐藏；空闲 22ms 探测悬停，首次弹出更快
-                WaitAndPump(over ? 8 : 22);
+                // v5.90：悬停期间 6ms 唤醒一次消息泵，空闲 12ms 探测光标；配合常驻钩子把预览 / 提示条闪现压到不可见
+                WaitAndPump(over ? 6 : 12);
             }
         }
     }
