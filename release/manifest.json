@@ -1,12 +1,12 @@
 {
-  "version": "5.87.0",
-  "notes": "Fairy Music v5.87.0：托盘迷你播放器改为右键从图标正上方弹出、左键打开主界面，并大幅加快软件启动速度。\n\n- **托盘迷你播放器弹窗位置与交互**：\n  - 右键托盘图标时，经典迷你播放器改为从**托盘图标正上方**弹出（图标被收进 Windows「隐藏的图标」溢出浮层时同样适用），水平居中对齐图标并夹在屏幕内，不再盖住图标；顶部任务栏放不下时才落到图标下方。\n  - 托盘图标**悬停不再弹出任何面板**；**右键**弹出迷你播放器，**左键**打开主界面（双击仍打开主界面）。\n  - 任务栏 Fairy Music 按钮悬停弹出的方形迷你控制面板保持不变。\n- **启动速度优化（首屏界面就绪 3.3 秒 → 约 0.8 秒）**：\n  - 本地曲库（约 900KB）不再随 `app:bootstrap` 重复同步传输，改为主窗口显示后约 160ms 再异步加载，加载完成后自动刷新本地页与当前歌曲引用。\n  - 已选共享输出设备的 Chromium 声卡枚举（`enumerateDevices`，部分机器约 0.4 秒）与系统音频设备列表（启动 SonaAudio.exe，约 1 秒）全部移到窗口显示之后分时执行，不再阻塞首屏。\n  - PeerJS 的 WebRTC 能力探测（启动时同步创建 `RTCPeerConnection` 测试，部分机器约 0.75 秒）改为首次创建 Peer 时才惰性执行，不再拖慢脚本加载与首屏；一起听 / 在线状态功能不变。\n  - 下载列表与已下载曲库仍保持启动时并行读取，首屏内容与主题渲染完整性不变。",
-  "publishedAt": "2026-12-23T11:11:07.596Z",
-  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.87.0/Fairy-Music-Setup-5.87.0-x64.exe",
-  "installerSha256": "ddfac149a8ace5283fbde273bc13c42c2f09c2e4a7909833cce72193604823dd",
-  "installerSize": 151133184,
-  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.87.0/Fairy-Music-app-5.87.0.asar",
-  "asarSha256": "26eb1d19772255c03a07cb851e0611ca2300c439aca7dca3fa19e804d1c1267f",
-  "asarSize": 36340391,
-  "runtimeHash": "50783614c0d389ec685115e2639c3b863a8ebd64a015ea6ff4719c5cd0ce247f"
+  "version": "5.88.0",
+  "notes": "Fairy Music v5.88.0：修复动态 MV 封面点击冲突与设置切换封面后唱片不转动。\n\n- **动态 MV 封面左上角徽标改为独立控件**：\n  - 「MV / 动态」徽标从普通状态标签改为真正的按钮控件，摆正并对齐，支持悬停、按下、键盘 Enter / 空格与焦点样式。\n  - 点击 MV 控件打开「看 MV」；点击封面其余任意区域恢复打开封面查看 / 下载弹层，不再被看 MV 插件拦截整个封面的点击。\n  - 内置插件「看 MV · 哔哩哔哩」升级至 v1.0.1：只响应 MV 控件点击，并同步更新插件说明与系统引导文案。\n- **修复设置切换封面后唱片封面不转动**：\n  - 资源调度进入「紧张」状态时不再暂停黑胶唱片旋转（仅暂停唱针的轻微循迹摆动），避免切到唱片形状后唱片静止不动。\n  - 切换封面形状后同步当前播放状态，播放中立即旋转、暂停时停在当前角度。",
+  "publishedAt": "2026-12-23T11:35:42.143Z",
+  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.88.0/Fairy-Music-Setup-5.88.0-x64.exe",
+  "installerSha256": "fafe16e4c1c2f8b77649b62e5d3373455222733782a43866b2248203ec0ee7fc",
+  "installerSize": 151132672,
+  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.88.0/Fairy-Music-app-5.88.0.asar",
+  "asarSha256": "58c10e2cf7be336138629e13a22caf08c3033425ee3f979a1d53c0a1078c5ecb",
+  "asarSize": 36343001,
+  "runtimeHash": "98b6561a33323b31f6c52783e959779245dbc7464927233aa377fb6f57b381a8"
 }
