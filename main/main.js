@@ -83,6 +83,10 @@ let trayPanelLastHideAt = 0;
 let trayPanelBlurHideAt = 0;
 let trayPanelPin = false;
 let trayPanelPending = false;
+/* v5.89：任务栏方形面板改为「常驻显示 + 屏幕外停靠」。Win11 每次 hide()/showInactive() 都会播放约 150ms 的窗口打开
+   淡入缩放动画，透明面板里看起来就是弹出来先闪一下；保持窗口一直处于已显示状态、仅用 setPosition 移进/移出屏幕，
+   就能完全跳过系统打开动画，弹出和收起都是即时的一帧完成。 */
+let trayPanelRevealed = false;
 let trayClassicShowAt = 0;
 let trayClassicLastHideAt = 0;
 let trayClassicBlurHideAt = 0;
@@ -722,6 +726,49 @@ function refreshTrayMenu() {
   trayMenuTimer = setTimeout(applyTrayMenu, 70);
 }
 
+/** v5.89：计算屏幕外停靠坐标（在当前所有显示器的虚拟桌面之外，多屏也不会露出来） */
+function trayPanelParkPos(pw, ph) {
+  try {
+    const displays = screen.getAllDisplays();
+    let minX = Infinity, minY = Infinity;
+    for (const d of displays) {
+      if (!d || !d.bounds) continue;
+      minX = Math.min(minX, d.bounds.x);
+      minY = Math.min(minY, d.bounds.y);
+    }
+    if (Number.isFinite(minX) && Number.isFinite(minY)) {
+      return { x: Math.round(minX - pw - 96), y: Math.round(minY - ph - 96) };
+    }
+  } catch { /* ignore */ }
+  return { x: -4000 - pw, y: -4000 - ph };
+}
+
+/** v5.89：移动面板并锁定逻辑尺寸（Windows 高 DPI 下连续 setPosition 可能让无边框窗口被 DWM 边框取整每次多出 1px） */
+function moveMiniPanel(panel, x, y, pw, ph) {
+  if (!panel || panel.isDestroyed()) return;
+  const bx = Math.round(x);
+  const by = Math.round(y);
+  const bw = Math.round(pw);
+  const bh = Math.round(ph);
+  try { panel.setBounds({ x: bx, y: by, width: bw, height: bh }, false); } catch {
+    try { panel.setPosition(bx, by, false); } catch { /* ignore */ }
+  }
+}
+
+/** 把任务栏方形面板停到屏幕外（不调用 hide()，避免 Win11 打开动画与透明层闪动） */
+function parkTrayPanel(panel) {
+  if (!panel || panel.isDestroyed()) return;
+  const pos = trayPanelParkPos(TRAY_PANEL_W, TRAY_PANEL_H);
+  moveMiniPanel(panel, pos.x, pos.y, TRAY_PANEL_W, TRAY_PANEL_H);
+}
+
+/** 启动预热：在屏幕外显示一次并保持常驻渲染，之后每次悬停只移动坐标，不再触发系统显示动画 */
+function warmTrayPanel(panel) {
+  if (!panel || panel.isDestroyed() || trayPanelRevealed || appQuitting) return;
+  parkTrayPanel(panel);
+  try { if (!panel.isVisible()) panel.showInactive(); } catch { /* ignore */ }
+}
+
 function ensureTrayPanel() {
   if (trayPanel && !trayPanel.isDestroyed()) return trayPanel;
   trayPanelPending = false;
@@ -757,7 +804,7 @@ function ensureTrayPanel() {
     const sinceShow = Date.now() - trayPanelShowAt;
     const check = (delay) => setTimeout(() => {
       if (!trayPanel || trayPanel.isDestroyed() || trayPanelPin || appQuitting) return;
-      if (!trayPanel.isVisible()) return;
+      if (!trayPanelRevealed) return;
       const elapsed = Date.now() - trayPanelShowAt;
       if (elapsed < 260) {
         if (!trayPanel.isFocused()) check(260 - elapsed + 50);
@@ -775,6 +822,7 @@ function ensureTrayPanel() {
     trayPanelPending = false;
     trayPanelPin = false;
     trayPanelAnchor = null;
+    trayPanelRevealed = false;
   });
   try {
     trayPanel.webContents.on('before-input-event', (e, input) => {
@@ -782,6 +830,12 @@ function ensureTrayPanel() {
         hideTrayPanel();
         e.preventDefault();
       }
+    });
+  } catch { /* ignore */ }
+  /* v5.89：加载完成后立刻在屏幕外完成首次显示预热，确保第一次悬停也只需移动坐标、没有打开动画 */
+  try {
+    trayPanel.webContents.once('did-finish-load', () => {
+      if (trayPanel && !trayPanel.isDestroyed()) warmTrayPanel(trayPanel);
     });
   } catch { /* ignore */ }
   trayPanel.loadFile(path.join(__dirname, '..', 'renderer', 'tray-panel.html'));
@@ -912,7 +966,7 @@ function positionTrayPanel(panel, anchorInfo, pw, ph) {
         if (y < full.y + 6) y = Math.round(anchor.y + anchor.height + GAP_TRAY); // 顶部任务栏放不下时才落到图标下方
         x = Math.max(full.x + 6, Math.min(x, full.x + full.width - pw - 6));
         y = Math.max(full.y + 6, Math.min(y, full.y + full.height - ph - 6));
-        try { panel.setPosition(x, y, false); } catch { /* ignore */ }
+        moveMiniPanel(panel, x, y, pw, ph);
         return;
       }
       // v5.86：定位改为相对屏幕边缘 + 任务栏厚度，而不是直接拿按钮的实时坐标当面板底边。
@@ -967,21 +1021,27 @@ function positionTrayPanel(panel, anchorInfo, pw, ph) {
   }
   x = Math.max(wa.x + 6, Math.min(x, wa.x + wa.width - pw - 6));
   y = Math.max(wa.y + 6, Math.min(y, wa.y + wa.height - ph - 6));
-  try { panel.setPosition(x, y, false); } catch { /* ignore */ }
+  moveMiniPanel(panel, x, y, pw, ph);
 }
 
 function revealTrayPanel(panel, passive, anchor) {
   if (!panel || panel.isDestroyed() || appQuitting) return;
   trayPanelAnchor = anchor || null;
+  trayPanelRevealed = true;
   positionTrayPanel(panel, anchor, TRAY_PANEL_W, TRAY_PANEL_H);
   pushTrayPanelState();
   try {
-    // v5.81：悬停弹出用 showInactive，不抢当前窗口焦点；右键 / 点击打开仍聚焦，方便键盘操作
-    // v5.84：不再在显示后反复 moveTop（透明置顶窗口反复置顶会重绘闪动），始终置顶已在创建时设好
-    if (passive) panel.showInactive();
-    else {
-      panel.show();
-      panel.focus();
+    // v5.89：预热后窗口一直处于「已显示」状态，只移动坐标；只有页面还没预热过时才走一次 showInactive/show。
+    // 注意：对已显示的窗口重复调用 showInactive()/show() 会让 Win11 重播打开动画，所以这里只在不可见时调用。
+    if (!panel.isVisible()) {
+      // v5.81：悬停弹出用 showInactive，不抢当前窗口焦点；右键 / 点击打开仍聚焦，方便键盘操作
+      if (passive) panel.showInactive();
+      else {
+        panel.show();
+        panel.focus();
+      }
+    } else if (!passive) {
+      try { panel.focus(); } catch { /* ignore */ }
     }
   } catch { /* ignore */ }
   trayPanelShowAt = Date.now();
@@ -1017,17 +1077,19 @@ function showTrayPanel(pin, opts) {
 }
 
 function hideTrayPanel() {
+  const wasRevealed = trayPanelRevealed;
+  trayPanelRevealed = false;
   trayPanelPin = false;
   trayPanelAnchor = null;
   // v5.81：等待光标离开托盘图标 / 任务栏按钮后再重新允许悬停弹出，避免点击 / 右键关闭后立刻又被弹开
   trayHoverArmed = false;
   clearTimeout(trayHoverHideTimer);
   trayHoverHideTimer = 0;
-  if (!trayPanel || trayPanel.isDestroyed()) return;
-  if (trayPanel.isVisible()) {
-    try { trayPanel.hide(); } catch { /* ignore */ }
-    trayPanelLastHideAt = Date.now();
-  }
+  if (!trayPanel || trayPanel.isDestroyed() || !wasRevealed) return;
+  // v5.89：不调用 hide()（会触发再次显示时的系统打开动画），改为停回屏幕外
+  parkTrayPanel(trayPanel);
+  try { if (trayPanel.isFocused()) trayPanel.blur(); } catch { /* ignore */ }
+  trayPanelLastHideAt = Date.now();
   // v5.84：面板常驻隐藏（启动时已预热），不再 120 秒后销毁，保证每次悬停都是即时弹出、不重建渲染进程
 }
 
@@ -1092,12 +1154,15 @@ function hideAllMiniPanels() {
   trayHoverArmed = false;
   clearTimeout(trayHoverHideTimer);
   trayHoverHideTimer = 0;
+  const wasPanelRevealed = trayPanelRevealed;
+  trayPanelRevealed = false;
   trayPanelPin = false;
   trayPanelAnchor = null;
   trayClassicPin = false;
   trayClassicAnchor = null;
-  if (trayPanel && !trayPanel.isDestroyed() && trayPanel.isVisible()) {
-    try { trayPanel.hide(); } catch { /* ignore */ }
+  if (trayPanel && !trayPanel.isDestroyed() && wasPanelRevealed) {
+    parkTrayPanel(trayPanel);
+    try { if (trayPanel.isFocused()) trayPanel.blur(); } catch { /* ignore */ }
     trayPanelLastHideAt = Date.now();
   }
   if (trayClassic && !trayClassic.isDestroyed() && trayClassic.isVisible()) {
@@ -1108,7 +1173,7 @@ function hideAllMiniPanels() {
 
 /** 当前处于可见状态的迷你面板（任务栏方形或托盘经典） */
 function visibleMiniPanel() {
-  if (trayPanel && !trayPanel.isDestroyed() && trayPanel.isVisible()) {
+  if (trayPanel && !trayPanel.isDestroyed() && trayPanelRevealed) {
     return { panel: trayPanel, kind: 'taskbar', anchor: trayPanelAnchor, pin: trayPanelPin };
   }
   if (trayClassic && !trayClassic.isDestroyed() && trayClassic.isVisible()) {
@@ -1120,7 +1185,7 @@ function visibleMiniPanel() {
 /** 右键托盘图标：打开 / 关闭经典托盘迷你播放器；由这次右键引起的失焦关闭不会再把面板重新弹开 */
 function handleTrayRightClick() {
   if (appQuitting) return;
-  if (trayPanel && !trayPanel.isDestroyed() && trayPanel.isVisible()) hideTrayPanel();
+  if (trayPanel && !trayPanel.isDestroyed() && trayPanelRevealed) hideTrayPanel();
   const visible = !!(trayClassic && !trayClassic.isDestroyed() && trayClassic.isVisible());
   if (visible) {
     trayClassicBlurHideAt = 0;
@@ -1821,7 +1886,8 @@ function setupDevHooks() {
   if (app.isPackaged) return;
   const describePanel = () => ({
     exists: !!(trayPanel && !trayPanel.isDestroyed()),
-    visible: !!(trayPanel && !trayPanel.isDestroyed() && trayPanel.isVisible()),
+    visible: !!(trayPanel && !trayPanel.isDestroyed() && trayPanelRevealed),
+    parked: !!(trayPanel && !trayPanel.isDestroyed() && trayPanel.isVisible() && !trayPanelRevealed),
     focused: !!(trayPanel && !trayPanel.isDestroyed() && trayPanel.isFocused()),
     bounds: trayPanel && !trayPanel.isDestroyed() ? trayPanel.getBounds() : null,
     trayBounds: (() => { try { return tray ? tray.getBounds() : null; } catch { return null; } })(),
