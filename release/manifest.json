@@ -1,12 +1,12 @@
 {
-  "version": "5.91.0",
-  "notes": "Fairy Music v5.91.0\n\n一起听改为多线路并发连接，跨网络时更稳定，减少掉线和断连。\n好友在线检测改为常驻通道加点对点双通道，在线好友不再被误判为离线。\n房主可以开启“允许听众播放自己的歌”，房客点歌会同步播放给房间所有人。\n我的音乐账号组件改为紧凑横条，小窗口会自动折行。\n任务栏悬停不再弹出系统预览窗口，左键打开主界面，右键从图标上方弹出控制面板。\n优化均衡器、频谱和托盘面板的资源占用，空闲内存约 558MB，播放时 CPU 占用明显下降。\n安卓端更新到 v2.8.0：平板模式统一更名为横屏模式，手机横屏也会自动进入，并补充了低高度排版和侧栏避让弹层。",
-  "publishedAt": "2026-12-23T14:03:19.375Z",
-  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.91.0/Fairy-Music-Setup-5.91.0-x64.exe",
-  "installerSha256": "98e62c17805bc4302d08dbbd895de47d3c6ea90d4e6e04b89ba9cefb1c350828",
-  "installerSize": 150611968,
-  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.91.0/Fairy-Music-app-5.91.0.asar",
-  "asarSha256": "e54e483d08afde310d9b0c8574fcb2abf9c0d65f62e95baa47d0baa1e37ee974",
-  "asarSize": 35971427,
-  "runtimeHash": "60206beaa98ad106146f8036d7683be030be06070f42db8ba02b8b5792886390"
+  "version": "5.92.0",
+  "notes": "Fairy Music v5.92.0\r\n\r\n双端新增歌曲分享功能。\r\n电脑端歌词界面的“更多”菜单新增分享入口，可以复制分享文案、复制歌曲链接或直接打开歌曲页面。\r\n安卓端在播放页“更多”和歌曲操作面板新增分享歌曲，点击后调用系统分享发送给好友。\r\n任务栏迷你弹窗右上角新增半透明关闭控件，点击即可收起弹窗。",
+  "publishedAt": "2026-12-23T14:57:55.805Z",
+  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.92.0/Fairy-Music-Setup-5.92.0-x64.exe",
+  "installerSha256": "895287f91fc24524e600502fff755eae994136faedf6b02954884a01d08d80ef",
+  "installerSize": 149497856,
+  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.92.0/Fairy-Music-app-5.92.0.asar",
+  "asarSha256": "59aa5876842e9a5391651e321a12b6dfe94a400356378d96fcb7bba57c7156d2",
+  "asarSize": 33316352,
+  "runtimeHash": "22022c34c6f9ce263ffc167434c4871ed8b00bdbb86ea687786710730cc0d5e5"
 }
