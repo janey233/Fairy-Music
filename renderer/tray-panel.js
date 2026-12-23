@@ -24,6 +24,7 @@
     next: $('next'),
     openMain: $('openMain'),
     quitApp: $('quitApp'),
+    progressBar: $('progressBar'),
   };
 
   let pb = {
@@ -68,8 +69,13 @@
     return st;
   }
   let coverUrl = '';
-  /* v5.58：主题同步统一走 FairyThemeSync（与桌面悬浮小组件共用一套逻辑） */
+  /* v5.58：主题同步统一走 FairyThemeSync（与桌面悬浮小组件共用一套逻辑）
+     v5.81：主进程每秒推送一次状态，主题未变化时不再重写整套 CSS 变量（避免每秒重复清空 / 计算样式） */
+  let themeSig = '';
   function applyPanelTheme(state) {
+    const sig = [state.theme || '', state.font || '', JSON.stringify(state.accent || null), JSON.stringify(state.themeInfo || null)].join('|');
+    if (sig === themeSig) return;
+    themeSig = sig;
     const ts = window.FairyThemeSync;
     if (!ts) {
       document.documentElement.dataset.theme = state.theme === 'light' ? 'light' : 'dark';
@@ -79,6 +85,50 @@
     ts.applyFont(state.font);
     ts.applyAccent(state.accent);
     ts.applyThemeInfo(state.themeInfo, state.theme);
+  }
+
+  /* v5.81：底部播放进度 —— 主进程每秒同步 currentTime / duration，中间用本地时钟平滑补间 */
+  const clock = { cur: 0, dur: 0, playing: false, has: false, at: performance.now() };
+  let clockTimer = 0;
+  let lastPct = -1;
+  function clockNow() {
+    let cur = clock.cur;
+    if (clock.playing && clock.has && !pb.loading) cur += (performance.now() - clock.at) / 1000;
+    if (clock.dur > 0) cur = Math.min(cur, clock.dur);
+    return Math.max(0, cur);
+  }
+  function paintProgress() {
+    const dur = clock.dur;
+    const pct = dur > 0 ? Math.max(0, Math.min(100, (clockNow() / dur) * 100)) : 0;
+    const p = Math.round(pct * 10) / 10;
+    if (p !== lastPct && el.progressBar) {
+      lastPct = p;
+      el.progressBar.style.transform = `scaleX(${(p / 100).toFixed(4)})`;
+    }
+    const show = clock.has && dur > 0;
+    if (document.body.classList.contains('has-progress') !== show) document.body.classList.toggle('has-progress', show);
+  }
+  function ensureClockTicker() {
+    const need = clock.playing && clock.has && clock.dur > 0 && document.visibilityState !== 'hidden';
+    if (need && !clockTimer) clockTimer = setInterval(paintProgress, 250);
+    else if (!need && clockTimer) {
+      clearInterval(clockTimer);
+      clockTimer = 0;
+    }
+  }
+  document.addEventListener('visibilitychange', () => {
+    ensureClockTicker();
+    if (document.visibilityState !== 'hidden') paintProgress();
+  });
+  function setClock(next) {
+    clock.dur = Math.max(0, Number(next.duration) || 0);
+    clock.cur = Math.max(0, Number(next.currentTime) || 0);
+    clock.playing = !!next.isPlaying && !!next.hasSong && !next.loading;
+    clock.has = !!next.hasSong;
+    clock.at = performance.now();
+    lastPct = -1;
+    paintProgress();
+    ensureClockTicker();
   }
 
   function applyCover(url) {
@@ -153,6 +203,7 @@
       animate(el.fav, 'is-bump', 460);
     }
     el.fav.dataset.userClick = '0';
+    setClock(next);
   }
 
   function control(action) {

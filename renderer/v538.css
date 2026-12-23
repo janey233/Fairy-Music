@@ -111,13 +111,20 @@
 .locp-fill::after {
   content: ''; position: absolute; inset: 0;
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.4), transparent);
-  transform: translateX(-100%);
-  animation: locShimmer 1.3s ease-in-out infinite;
+  /* v5.81：高光从 translateX 扫动改为透明度呼吸（合成线程完成） */
+  transform: none;
+  animation: locShimmer 1.3s ease-in-out infinite alternate;
 }
-.loc-progress.is-indet .locp-fill { animation: locIndet 1.4s ease-in-out infinite alternate; }
+/* v5.81：不确定进度条不再逐帧改 margin-left / width（布局动画），改为整条 scaleX 往返缩放（合成线程） */
+.loc-progress.is-indet .locp-fill {
+  width: 46%;
+  margin-left: 27%;
+  transform-origin: 50% 50%;
+  animation: locIndet 1.2s ease-in-out infinite alternate;
+}
 .loc-progress.is-indet .locp-fill::after { display: none; }
-@keyframes locIndet { from { margin-left: 0; width: 26%; } to { margin-left: 74%; width: 26%; } }
-@keyframes locShimmer { to { transform: translateX(100%); } }
+@keyframes locIndet { from { transform: scaleX(0.45); } to { transform: scaleX(1); } }
+@keyframes locShimmer { from { opacity: 0.35; } to { opacity: 1; } }
 .locp-cur {
   margin-top: 6px; font-size: 12px; color: var(--text-2, rgba(255, 255, 255, 0.62));
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;

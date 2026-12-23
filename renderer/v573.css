@@ -345,22 +345,13 @@ html[data-cover-mode="mv"] #nowplaying .np-artwrap.np-mv-ready .np-disc { opacit
 html[data-cover-mode="mv"] #nowplaying .np-artwrap .np-disc {
   transition: opacity 0.55s ease;
 }
-/* 兜底动态封面（没有 MV / 加载中）：缓慢推近与平移，暂停时冻结 */
+/* 兜底动态封面（没有 MV / 加载中）：v5.81 性能 —— 去掉原先 18s 无限推近平移动画（大幅封面位图逐帧缩放），
+   改为静态轻微放大裁切，播放时不再持续占用 GPU；暂停 / 播放状态仍保留徽标呼吸点 */
 html[data-cover-mode="mv"] #nowplaying .np-artwrap .np-disc img {
   transform-origin: 50% 46%;
-  will-change: transform;
 }
 html[data-cover-mode="mv"] #nowplaying .np-mv-fallback .np-disc img {
-  animation: npMvDrift 18s ease-in-out infinite alternate;
-  animation-play-state: paused;
-}
-html[data-cover-mode="mv"] #nowplaying.np.open.np-playing .np-mv-fallback .np-disc img {
-  animation-play-state: running;
-}
-@keyframes npMvDrift {
-  0% { transform: scale(1.035) translate3d(-0.8%, -0.5%, 0); }
-  50% { transform: scale(1.085) translate3d(0.6%, 0.7%, 0); }
-  100% { transform: scale(1.045) translate3d(1%, -0.8%, 0); }
+  transform: scale(1.045);
 }
 html[data-cover-mode="mv"] #nowplaying .np-mv-shade {
   display: block;

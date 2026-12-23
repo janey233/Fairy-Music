@@ -82,6 +82,21 @@ let trayPanelLastHideAt = 0;
 let trayPanelBlurHideAt = 0;
 let trayPanelPin = false;
 let trayPanelPending = false;
+/* v5.81：Windows 托盘图标没有 hover 事件 —— 低频轮询光标位置实现「悬停弹出网易云式迷你播放器」 */
+let trayHoverTimer = 0;
+let trayHoverHideTimer = 0;
+let trayHoverArmed = true;
+/* 仅开发环境：托盘图标收在 Windows 溢出区时 tray.getBounds() 为空，自动化测试可临时指定一个虚拟托盘矩形验证悬停逻辑 */
+let devTrayIconOverride = null;
+let devCursorPoint = null;
+/** 统一读取光标屏幕坐标（DIP）；开发测试可用 devCursorPoint 模拟系统光标 */
+function cursorScreenPoint() {
+  if (devCursorPoint) return devCursorPoint;
+  try { return screen.getCursorScreenPoint(); } catch { return { x: -1, y: -1 }; }
+}
+const TRAY_HOVER_POLL_MS = 110;
+const TRAY_HOVER_HIDE_DELAY = 300;
+const TRAY_PANEL_DISPOSE_MS = 120000;
 /* v5.39：桌面悬浮小组件（后台托盘时显示的播放控制条窗口） */
 let widgetWin = null;
 let widgetDismissed = false;
@@ -331,6 +346,9 @@ function buildTrayPanelState() {
       // v5.65：随机 / 循环状态同步到悬浮小组件沉浸式控制
       shuffle: !!pb.shuffle,
       repeat: pb.repeat === 'one' ? 'one' : pb.repeat === 'all' ? 'all' : 'off',
+      // v5.81：播放进度同步到托盘迷你播放器底部细进度条
+      currentTime: Math.max(0, Number(pb.currentTime) || 0),
+      duration: Math.max(0, Number(pb.duration) || 0),
     },
     theme: trayPanelTheme(),
     // v5.56：主题风格（液态玻璃 / Poweramp 皮肤等）、明暗与主题色同步到托盘迷你播放器
@@ -601,6 +619,8 @@ function showWidget() {
     try {
       widgetWin.showInactive();
       widgetWin.setAlwaysOnTop(true, 'floating');
+      // v5.81：桌面歌词与悬浮组件同时开启时，保证组件浮在歌词画布之上，两者互不遮挡、都能操作
+      widgetWin.moveTop();
     } catch { /* ignore */ }
     pushWidgetState();
     scheduleWidgetTextSample(360);
@@ -618,6 +638,25 @@ function hideWidget() {
   if (widgetWin.isVisible()) {
     try { widgetWin.hide(); } catch { /* ignore */ }
   }
+}
+
+/** v5.81：悬浮组件可见时把它抬到置顶窗口最上层（桌面歌词窗口随后显示 / 重新布局时调用） */
+function raiseWidgetAboveLyric() {
+  if (appQuitting || !widgetWin || widgetWin.isDestroyed() || !widgetWin.isVisible()) return;
+  try {
+    widgetWin.setAlwaysOnTop(true, 'floating');
+    widgetWin.moveTop();
+  } catch { /* ignore */ }
+}
+
+/** v5.81：光标是否正落在悬浮组件窗口上（此时桌面歌词保持鼠标穿透，不抢组件的点击 / 拖动） */
+function cursorOverWidget() {
+  if (!widgetWin || widgetWin.isDestroyed() || !widgetWin.isVisible()) return false;
+  try {
+    const b = widgetWin.getBounds();
+    const p = cursorScreenPoint();
+    return pointInRect(p, b, 2);
+  } catch { return false; }
 }
 
 function applyTrayMenu() {
@@ -745,21 +784,28 @@ function positionTrayPanel(panel) {
   try { panel.setPosition(x, y, false); } catch { /* ignore */ }
 }
 
-function revealTrayPanel(panel) {
+function revealTrayPanel(panel, passive) {
   if (!panel || panel.isDestroyed() || appQuitting) return;
   positionTrayPanel(panel);
   pushTrayPanelState();
   try {
-    panel.show();
-    panel.focus();
+    // v5.81：悬停弹出用 showInactive，不抢当前窗口焦点；右键 / 点击打开仍聚焦，方便键盘操作
+    if (passive) panel.showInactive();
+    else {
+      panel.show();
+      panel.focus();
+    }
     panel.moveTop();
   } catch { /* ignore */ }
   trayPanelShowAt = Date.now();
   trayPanelBlurHideAt = 0;
+  clearTimeout(trayHoverHideTimer);
+  trayHoverHideTimer = 0;
 }
 
-/** 打开托盘迷你面板；pin 仅开发调试用（固定不因失焦隐藏） */
-function showTrayPanel(pin) {
+/** 打开托盘迷你面板；pin 仅开发调试用（固定不因失焦隐藏）；opts.passive=true 为悬停弹出（不抢焦点） */
+function showTrayPanel(pin, opts) {
+  const passive = !!(opts && opts.passive);
   const panel = ensureTrayPanel();
   trayPanelPin = !!pin && !app.isPackaged;
   if (panel.webContents && panel.webContents.isLoading()) {
@@ -771,32 +817,37 @@ function showTrayPanel(pin) {
         settled = true;
         trayPanelPending = false;
         if (!trayPanel || trayPanel.isDestroyed()) return;
-        revealTrayPanel(trayPanel);
+        revealTrayPanel(trayPanel, passive);
       };
       // 首次加载：did-finish-load 比 ready-to-show 更可靠（透明窗口在部分显卡驱动上不触发后者）
       try { panel.webContents.once('did-finish-load', reveal); } catch { /* ignore */ }
       setTimeout(reveal, 650);
     }
   } else {
-    revealTrayPanel(panel);
+    revealTrayPanel(panel, passive);
   }
 }
 
 function hideTrayPanel() {
   trayPanelPin = false;
+  // v5.81：等待光标离开托盘图标后再重新允许悬停弹出，避免点击 / 右键关闭后立刻又被弹开
+  trayHoverArmed = false;
+  clearTimeout(trayHoverHideTimer);
+  trayHoverHideTimer = 0;
   if (!trayPanel || trayPanel.isDestroyed()) return;
   if (trayPanel.isVisible()) {
     try { trayPanel.hide(); } catch { /* ignore */ }
     trayPanelLastHideAt = Date.now();
   }
-  // v5.37：托盘面板是独立渲染进程（约 50MB），收起 25 秒后销毁，下次打开时按需重建，不再一直常驻
+  // v5.37：托盘面板是独立渲染进程（约 50MB），收起后延迟销毁，下次打开时按需重建，不再一直常驻；
+  // v5.81：延长到 120 秒，反复悬停托盘图标时秒开
   clearTimeout(trayPanelDisposeTimer);
   trayPanelDisposeTimer = setTimeout(() => {
     trayPanelDisposeTimer = 0;
     if (appQuitting || !trayPanel || trayPanel.isDestroyed()) return;
     if (trayPanelPin || trayPanel.isVisible()) return;
     try { trayPanel.destroy(); } catch { /* ignore */ }
-  }, 25000);
+  }, TRAY_PANEL_DISPOSE_MS);
   if (trayPanelDisposeTimer && typeof trayPanelDisposeTimer.unref === 'function') trayPanelDisposeTimer.unref();
 }
 
@@ -816,6 +867,93 @@ function handleTrayRightClick() {
   }
   if (Date.now() - trayPanelLastHideAt < 180) return;
   showTrayPanel(false);
+}
+
+/**
+ * v5.81：校验 tray.getBounds() 是否落在任一显示器范围内（DIP）。
+ * 图标被收进 Windows「隐藏的图标」溢出区、任务栏自动隐藏或全屏游戏盖住任务栏时，系统会返回落在屏幕外的坐标；
+ * 这类矩形直接丢弃，等图标可见后再响应悬停，避免在屏幕角落误弹面板。
+ */
+function normalizeTrayBounds(b) {
+  if (!b || !(b.width > 0) || !(b.height > 0)) return null;
+  let displays = [];
+  try { displays = screen.getAllDisplays(); } catch { return null; }
+  for (const d of displays) {
+    const f = d.bounds;
+    if (b.x + b.width > f.x && b.x < f.x + f.width && b.y + b.height > f.y && b.y < f.y + f.height) return b;
+  }
+  return null;
+}
+
+/** v5.81：托盘图标矩形（自动隐藏任务栏 / 图标收进溢出区时可能不可用，返回 null） */
+function trayIconBounds() {
+  if (!tray) return null;
+  if (devTrayIconOverride) return devTrayIconOverride;
+  let b = null;
+  try { b = tray.getBounds(); } catch { return null; }
+  return normalizeTrayBounds(b);
+}
+function pointInRect(p, r, pad) {
+  const d = pad || 0;
+  return p.x >= r.x - d && p.x <= r.x + r.width + d && p.y >= r.y - d && p.y <= r.y + r.height + d;
+}
+
+/**
+ * v5.81：托盘图标悬停监听（仅 Windows/Linux 需要；Electron 的 mouse-enter/mouse-leave 只在 macOS 生效）。
+ * 每 110ms 读一次光标位置，悬停在托盘图标上时以不抢焦点的方式弹出迷你播放器；
+ * 光标离开托盘图标与面板后延迟约 300ms 收起，移入面板操作期间保持显示。
+ */
+function startTrayHoverWatch() {
+  if (trayHoverTimer || process.platform === 'darwin') return;
+  trayHoverTimer = setInterval(() => {
+    if (appQuitting) return;
+    const tb = trayIconBounds();
+    if (!tb) { trayHoverArmed = true; return; }
+    const cursor = cursorScreenPoint();
+    const overTray = pointInRect(cursor, tb, 2);
+    if (!overTray) trayHoverArmed = true;
+    const panelVisible = !!(trayPanel && !trayPanel.isDestroyed() && trayPanel.isVisible());
+    if (!panelVisible) {
+      if (overTray && trayHoverArmed) {
+        trayHoverArmed = false;
+        showTrayPanel(false, { passive: true });
+      }
+      return;
+    }
+    let pb = null;
+    try { pb = trayPanel.getBounds(); } catch { /* ignore */ }
+    if (!pb) return;
+    const overPanel = pointInRect(cursor, pb, 3);
+    // 托盘图标与面板之间的窄通道（面板贴在图标上方或下方 4px，斜着移入也不至于被误判离开）
+    const spanTop = Math.min(tb.y, pb.y) - 6;
+    const spanBottom = Math.max(tb.y + tb.height, pb.y + pb.height) + 6;
+    const spanLeft = Math.min(tb.x, pb.x) - 12;
+    const spanRight = Math.max(tb.x + tb.width, pb.x + pb.width) + 12;
+    const inChannel = pointInRect(cursor, { x: spanLeft, y: spanTop, width: spanRight - spanLeft, height: spanBottom - spanTop }, 0);
+    const keep = overTray || overPanel || inChannel;
+    if (keep) {
+      clearTimeout(trayHoverHideTimer);
+      trayHoverHideTimer = 0;
+    } else if (!trayPanelPin && trayHoverArmed && !trayHoverHideTimer) {
+      trayHoverHideTimer = setTimeout(() => {
+        trayHoverHideTimer = 0;
+        if (appQuitting || !trayPanel || trayPanel.isDestroyed() || trayPanelPin || !trayPanel.isVisible()) return;
+        const c2 = cursorScreenPoint();
+        const b2 = trayPanel.getBounds();
+        const t2 = trayIconBounds();
+        if (pointInRect(c2, b2, 3) || (t2 && pointInRect(c2, t2, 2))) return;
+        hideTrayPanel();
+      }, TRAY_HOVER_HIDE_DELAY);
+      if (trayHoverHideTimer && typeof trayHoverHideTimer.unref === 'function') trayHoverHideTimer.unref();
+    }
+  }, TRAY_HOVER_POLL_MS);
+  if (trayHoverTimer && typeof trayHoverTimer.unref === 'function') trayHoverTimer.unref();
+}
+function stopTrayHoverWatch() {
+  clearInterval(trayHoverTimer);
+  trayHoverTimer = 0;
+  clearTimeout(trayHoverHideTimer);
+  trayHoverHideTimer = 0;
 }
 
 function createTray() {
@@ -849,6 +987,7 @@ function createTray() {
   tray.on('click', () => { hideTrayPanel(); showMainWindow(); });
   tray.on('double-click', () => { hideTrayPanel(); showMainWindow(); });
   tray.on('right-click', () => handleTrayRightClick());
+  startTrayHoverWatch();
   applyTrayMenu();
 }
 
@@ -876,7 +1015,7 @@ function showMainWindow() {
   if (!mainWindowRevealed) return;
   trayPanelBlurHideAt = 0;
   widgetDismissed = false;
-  hideWidget();
+  // v5.81：不再在唤醒主界面时隐藏桌面悬浮小组件 —— 悬浮组件与桌面歌词都独立于主窗口，保持共存
   hideTrayPanel();
   try { if (win.isMinimized()) win.restore(); } catch { /* ignore */ }
   try {
@@ -885,6 +1024,7 @@ function showMainWindow() {
     win.focus();
   } catch { /* ignore */ }
   exitBackground('show');
+  if (widgetEnabled() && !widgetDismissed) showWidget();
   refreshTrayMenu();
 }
 
@@ -1035,6 +1175,7 @@ function quitApp() {
   try { if (governor) governor.stop(); } catch { /* ignore */ }
   clearTimeout(trayPanelDisposeTimer);
   trayPanelDisposeTimer = 0;
+  try { stopTrayHoverWatch(); } catch { /* ignore */ }
   clearTimeout(lyricDisposeTimer);
   lyricDisposeTimer = 0;
   hideTrayPanel();
@@ -1264,7 +1405,11 @@ function setupDevHooks() {
     closeWindow: () => { try { win?.close(); } catch { /* ignore */ } },
     windows: () => BrowserWindow.getAllWindows().map((w) => ({ id: w.id, visible: w.isVisible(), minimized: w.isMinimized(), title: w.getTitle(), bounds: w.getBounds(), url: (() => { try { return w.webContents.getURL(); } catch { return ''; } })() })),
     trayPanel: describePanel,
+    trayIconBounds: () => trayIconBounds(),
+    setTrayIconRect: (r) => { devTrayIconOverride = r && r.width > 0 ? r : null; return devTrayIconOverride; },
+    setCursorPoint: (p) => { devCursorPoint = p && Number.isFinite(Number(p.x)) ? { x: Math.round(Number(p.x)), y: Math.round(Number(p.y)) } : null; return devCursorPoint; },
     showTrayPanel: (pin) => { showTrayPanel(pin !== false); return describePanel(); },
+    showTrayPanelPassive: () => { showTrayPanel(false, { passive: true }); return describePanel(); },
     hideTrayPanel: () => { hideTrayPanel(); return describePanel(); },
     trayRightClick: () => { handleTrayRightClick(); return describePanel(); },
     panelKey: (key) => { try { if (trayPanel && !trayPanel.isDestroyed()) trayPanel.webContents.sendInputEvent({ type: 'keyDown', keyCode: String(key) }); return true; } catch { return false; } },
@@ -1555,7 +1700,10 @@ function createLyricWindow(show = true) {
   if (lyricWin && !lyricWin.isDestroyed()) {
     clearTimeout(lyricDisposeTimer);
     lyricDisposeTimer = 0;
-    if (show) lyricWin.showInactive();
+    if (show) {
+      lyricWin.showInactive();
+      raiseWidgetAboveLyric();
+    }
     return lyricWin;
   }
   clearTimeout(lyricDisposeTimer);
@@ -1628,6 +1776,7 @@ function createLyricWindow(show = true) {
     if (show) lyricWin.showInactive();
     applyLyricLock();
     if (lastDlPayload) lyricWin.webContents.send('desktop:update', lastDlPayload);
+    raiseWidgetAboveLyric();
   };
   if (lyricWin.webContents.isLoading()) lyricWin.once('ready-to-show', showWin);
   else showWin();
@@ -1661,6 +1810,7 @@ function setDesktopLyricVisible(on) {
     if (lastDlPayload && lyricWin && !lyricWin.isDestroyed()) {
       lyricWin.webContents.send('desktop:update', lastDlPayload);
     }
+    raiseWidgetAboveLyric();
   } else {
     lyricHot = false;
     lyricUnlockHot = false;
@@ -1678,6 +1828,30 @@ function setDesktopLyricVisible(on) {
   pushLyricAux();
   refreshTrayMenu();
   return !!on;
+}
+
+/**
+ * v5.81：启动时按已保存的设置恢复桌面歌词窗口。
+ * 之前只在渲染层发 dl:setVisible 时才创建歌词窗口，渲染层启动后却只发 dl:update（主进程在当时没有窗口就丢弃），
+ * 导致设置里一直勾着「桌面歌词」，但桌面上根本不显示。
+ */
+function restoreDesktopLyricOnBoot() {
+  if (appQuitting || !store) return false;
+  const s = store.get('settings');
+  if (s.desktopLyric !== true) return false;
+  if (lyricWin && !lyricWin.isDestroyed() && lyricWin.isVisible()) return true;
+  lyricLocked = !!s.desktopLyricLock;
+  lyricHot = false;
+  lyricUnlockHot = false;
+  lyricDragging = false;
+  createLyricWindow(true);
+  relayoutLyricForSettings();
+  if (lastDlPayload && lyricWin && !lyricWin.isDestroyed()) {
+    try { lyricWin.webContents.send('desktop:update', lastDlPayload); } catch { /* ignore */ }
+  }
+  raiseWidgetAboveLyric();
+  pushLyricAux();
+  return true;
 }
 
 /* ------------------------------------------------------------------ v5.72：启动首帧主题预热
@@ -1791,8 +1965,10 @@ function revealMainIfReady(force) {
     if (!win.isVisible()) win.show();
     win.focus();
   } catch { /* ignore */ }
+  // v5.81：启动时先恢复桌面歌词窗口，再显示悬浮小组件（组件随后抬到最上层，与歌词共存）
+  setTimeout(() => { try { restoreDesktopLyricOnBoot(); } catch { /* ignore */ } }, 420);
   // v5.59：悬浮小组件开启时随软件启动即显示，不依赖收进托盘
-  setTimeout(() => { try { if (widgetEnabled() && !widgetDismissed) showWidget(); } catch { /* ignore */ } }, 700);
+  setTimeout(() => { try { if (widgetEnabled() && !widgetDismissed) showWidget(); } catch { /* ignore */ } }, 760);
 }
 
 function createWindow() {
@@ -2639,6 +2815,20 @@ function registerIpc() {
       }
       if (dirty) store.set('settings', s);
     }
+    // v5.81：渲染层已在推送桌面歌词内容（说明设置里开着桌面歌词），但窗口还没创建 / 被隐藏时兜底拉起
+    try {
+      const st = store.get('settings');
+      if (st.desktopLyric === true && (!lyricWin || lyricWin.isDestroyed() || !lyricWin.isVisible())) {
+        if (!lyricWin || lyricWin.isDestroyed()) {
+          lyricLocked = !!st.desktopLyricLock;
+          createLyricWindow(true);
+          relayoutLyricForSettings();
+        } else {
+          lyricWin.showInactive();
+          raiseWidgetAboveLyric();
+        }
+      }
+    } catch { /* ignore */ }
     if (lyricWin && !lyricWin.isDestroyed()) {
       try { lyricWin.webContents.send('desktop:update', payload); } catch { /* ignore */ }
     }
@@ -2659,9 +2849,10 @@ function registerIpc() {
     pushLyricAux();
   });
   // 指针是否落在歌词文字 / 控制条上（决定窗口此刻是否接收鼠标；其余像素一律穿透）
-  ipcMain.on('dl:hot', (_e, hot) => setLyricHot(!!hot));
+  // v5.81：指针在悬浮组件上时桌面歌词一律保持穿透，避免歌词画布抢走组件的点击 / 拖动
+  ipcMain.on('dl:hot', (_e, hot) => setLyricHot(!!hot && !cursorOverWidget()));
   // v5.15：锁定状态下指针是否落在歌词旁的解锁小按钮上
-  ipcMain.on('dl:unlockHot', (_e, hot) => setLyricUnlockHot(!!hot));
+  ipcMain.on('dl:unlockHot', (_e, hot) => setLyricUnlockHot(!!hot && !cursorOverWidget()));
   // 渲染层量出的贴合尺寸：主进程按文字实际大小收紧窗口，并以水平中心为锚点伸缩
   h('dl:fit', (_e, box = {}) => {
     if (!lyricWin || lyricWin.isDestroyed()) return ok();
@@ -3486,6 +3677,7 @@ function registerIpc() {
 
 app.on('before-quit', () => {
   appQuitting = true;
+  try { stopTrayHoverWatch(); } catch { /* ignore */ }
   clearTimeout(trayMenuTimer);
   clearTimeout(bgTrimTimer);
   clearTimeout(bgTrimTimer2);

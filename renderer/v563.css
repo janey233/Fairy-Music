@@ -390,13 +390,14 @@ html[data-motion="reduced"] #nowplaying .np-edge-strip i {
   filter: drop-shadow(0 0 7px hsl(var(--np-c1, 345 78% 52%) / 0.92)) drop-shadow(0 0 2px rgba(255, 255, 255, 0.95)) !important;
   transition: opacity var(--motion-slow) var(--ease-standard), r var(--motion-slow) var(--ease-spring, cubic-bezier(0.22, 1.2, 0.36, 1));
 }
+/* v5.81：不再逐帧改 SVG r 半径（几何重绘），改为透明度呼吸 */
 #nowplaying .np-wave-dot.is-live {
   opacity: 1;
   animation: npDropPulse 2.8s ease-in-out infinite;
 }
 @keyframes npDropPulse {
-  0%, 100% { r: 4.1px; }
-  50% { r: 5px; }
+  0%, 100% { opacity: 0.62; }
+  50% { opacity: 1; }
 }
 #nowplaying .np-wave-rail:hover .np-wave-dot,
 #nowplaying .np-wave-rail.is-dragging .np-wave-dot {

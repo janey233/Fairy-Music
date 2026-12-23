@@ -109,12 +109,13 @@
 .hw-arc-wave .hw-ecg-live {
   stroke-width: 2.2;
   stroke-dasharray: 150 450;
-  stroke-dashoffset: 600;
-  animation: hwArcRun 3.2s linear infinite;
+  /* v5.81：同首页心电图 —— 不再逐帧改 stroke-dashoffset 重绘 SVG，改为透明度呼吸 */
+  stroke-dashoffset: 0;
+  animation: hwArcBreathe 2.4s ease-in-out infinite alternate;
 }
-@keyframes hwArcRun {
-  from { stroke-dashoffset: 600; }
-  to { stroke-dashoffset: 0; }
+@keyframes hwArcBreathe {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
 }
 .hw-arc-line:hover .hw-arc-wave .hw-ecg-live {
   animation-duration: var(--motion-slow);

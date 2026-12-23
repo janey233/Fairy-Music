@@ -23,6 +23,9 @@
   var cssW = 0;
   var cssH = 0;
   var dpr = 1;
+  /* v5.81：只在真正需要时（ResizeObserver / 窗口尺寸变化 / 切换落点）才重读布局尺寸，
+     不再每帧 getBoundingClientRect + clientWidth 强制同步布局 */
+  var needResize = true;
   var palette = { accent: [250, 45, 72], accent2: [255, 95, 115], glass: true };
   var gradFill = null;
   var gradIdle = null;
@@ -175,6 +178,7 @@
     if (forceResize || changed) {
       cssW = 0;
       cssH = 0;
+      needResize = true;
       resize();
     }
     return changed;
@@ -187,7 +191,10 @@
     var h = Math.max(1, Math.round(canvas.clientHeight || r.height || 140));
     if (r.width < 2 || r.height < 2) return false;
     dpr = Math.min(2, window.devicePixelRatio || 1);
-    if (w === cssW && h === cssH && canvas.width === Math.round(w * dpr)) return true;
+    if (w === cssW && h === cssH && canvas.width === Math.round(w * dpr)) {
+      needResize = false;
+      return true;
+    }
     cssW = w;
     cssH = h;
     canvas.width = Math.round(w * dpr);
@@ -196,6 +203,7 @@
     gradFill = null;
     gradIdle = null;
     gradLine = null;
+    needResize = false;
     return true;
   }
 
@@ -283,7 +291,7 @@
   }
 
   function draw(now, playing) {
-    if (!resize()) return;
+    if (needResize || !cssW || !cssH) { if (!resize()) return; }
     var viewMode = box.dataset.mode || 'bottom';
     var focusWide = viewMode === 'focus' && cssW >= 700;
     var cap = viewMode === 'cover' ? 56 : viewMode === 'focus' ? (focusWide ? MAX_BARS : 48) : MAX_BARS;
@@ -406,7 +414,7 @@
       attributeFilter: ['data-theme', 'data-fairy-theme', 'data-fairy-theme-kind', 'data-fairy-theme-tone', 'data-cover-shape', 'style'],
     });
     if (window.ResizeObserver) {
-      ro = new ResizeObserver(function () { resize(); syncRun(); });
+      ro = new ResizeObserver(function () { needResize = true; resize(); syncRun(); });
       ro.observe(box);
       var artCol = document.querySelector('#nowplaying .np-art-col');
       if (artCol) ro.observe(artCol);
@@ -415,7 +423,7 @@
     document.addEventListener('visibilitychange', onVis);
     return offState;
   }
-  function onWinResize() { syncPlacement(false); resize(); syncRun(); }
+  function onWinResize() { needResize = true; syncPlacement(false); resize(); syncRun(); }
   function onVis() {
     // 动态 MV 封面与频谱都依赖页面可见状态
     try { window.dispatchEvent(new CustomEvent('fairy-visibility', { detail: { hidden: document.hidden } })); } catch (err) { /* ignore */ }

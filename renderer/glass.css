@@ -5242,9 +5242,11 @@ html[data-theme="light"] .si-dialog {
 }
 .hc-eq i {
   width: 3px;
-  height: 5px;
+  height: 12px;
   border-radius: 2px;
   background: var(--accent);
+  transform-origin: 50% 100%;
+  /* v5.81：不再逐帧改 height 触发布局，改为固定高度 + transform: scaleY */
   animation: hc-eq 0.9s ease-in-out infinite alternate;
 }
 .hc-eq i:nth-child(2) {
@@ -5258,8 +5260,8 @@ html[data-theme="light"] .si-dialog {
   opacity: 0.55;
 }
 @keyframes hc-eq {
-  from { height: 4px; }
-  to { height: 12px; }
+  from { transform: scaleY(0.34); }
+  to { transform: scaleY(1); }
 }
 .hc-title {
   font-size: 22px;

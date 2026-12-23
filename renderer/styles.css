@@ -313,12 +313,13 @@ img {
   opacity: var(--amb-opacity);
 }
 /* v5.6：不再用 filter: blur() 做柔化（大尺寸滤镜层每一帧都要重新栅格化），
-   改为本身边缘就渐隐的 radial-gradient 光团：同样是朦胧光晕，但只需合成线程平移/缩放 */
+   改为本身边缘就渐隐的 radial-gradient 光团。
+   v5.81 性能：四团流光静止显示（不再 26–32s 无限平移缩放）—— 它们位于 sidebar / playerbar 的
+   毛玻璃折射层下方，一旦每帧移动就会迫使整条毛玻璃链逐帧重算；静止后只剩一张静态渐变，观感几乎不变却省下大量 GPU */
 .amb {
   position: absolute;
   display: block;
   border-radius: 50%;
-  will-change: transform;
 }
 .amb-1 {
   width: 80vw;
@@ -326,7 +327,6 @@ img {
   left: -27vw;
   top: -34vh;
   background: radial-gradient(closest-side, var(--amb-1) 0%, color-mix(in srgb, var(--amb-1) 45%, transparent) 46%, transparent 100%);
-  animation: ambFloat1 26s ease-in-out infinite alternate;
 }
 .amb-2 {
   width: 76vw;
@@ -334,7 +334,6 @@ img {
   right: -27vw;
   top: -32vh;
   background: radial-gradient(closest-side, var(--amb-2) 0%, color-mix(in srgb, var(--amb-2) 45%, transparent) 46%, transparent 100%);
-  animation: ambFloat2 30s ease-in-out infinite alternate;
 }
 .amb-3 {
   width: 82vw;
@@ -342,7 +341,6 @@ img {
   right: -21vw;
   bottom: -42vh;
   background: radial-gradient(closest-side, var(--amb-3) 0%, color-mix(in srgb, var(--amb-3) 45%, transparent) 46%, transparent 100%);
-  animation: ambFloat3 32s ease-in-out infinite alternate;
 }
 .amb-4 {
   width: 74vw;
@@ -350,7 +348,6 @@ img {
   left: -25vw;
   bottom: -38vh;
   background: radial-gradient(closest-side, var(--amb-4) 0%, color-mix(in srgb, var(--amb-4) 45%, transparent) 46%, transparent 100%);
-  animation: ambFloat4 28s ease-in-out infinite alternate;
 }
 .amb-grain {
   position: absolute;
@@ -3045,10 +3042,11 @@ img {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: none; }
 }
+/* v5.81：逐字点亮从「逐字改 color（每帧重绘文字）」改为只动 opacity（合成线程即可完成） */
 @keyframes v4-preview-sweep {
-  0%, 12% { color: rgba(255, 255, 255, 0.44); }
-  34%, 82% { color: #fff; }
-  100% { color: rgba(255, 255, 255, 0.44); }
+  0%, 12% { opacity: 0.28; }
+  34%, 82% { opacity: 1; }
+  100% { opacity: 0.28; }
 }
 @keyframes v3-shimmer {
   0% { background-position: 200% 0; }
@@ -6026,20 +6024,13 @@ html[data-motion="reduced"] #nowplaying .lyric-line.has-ruby rt {
 #nowplaying.np-live .np-flow {
   opacity: 1;
 }
+/* v5.81 性能：四团柔光改为静止（原先 4 层 36–74vw 渐变逐帧平移缩放，打开歌词页播放时长期占用 GPU 合成）；
+   保留随封面配色变化的空间层次，只去掉无限漂移动画，进入歌词页仍随 .np-flow 整体淡入 */
 .np-flow .nf {
   position: absolute;
   display: block;
   border-radius: 50%;
   pointer-events: none;
-  will-change: transform;
-  animation-timing-function: ease-in-out;
-  animation-iteration-count: infinite;
-  animation-direction: alternate;
-  animation-play-state: paused;
-}
-/* v5.37：流动光晕只在歌词页展开并播放时运行；收起歌词页后停在当前姿态，不再在后台空转两层大尺寸光团 */
-#nowplaying.np.open.np-live.np-playing .np-flow .nf {
-  animation-play-state: running;
 }
 /* v5.6：去掉 filter: blur() 与 mix-blend-mode: screen（两者叠加会让四层大尺寸图层每帧重新栅格/回读背景），
    渐变色标本身已经平滑衰减到 0，柔和度不变 */
@@ -6049,8 +6040,6 @@ html[data-motion="reduced"] #nowplaying .lyric-line.has-ruby rt {
   left: -16%;
   top: -26%;
   background: radial-gradient(closest-side, hsl(var(--np-c1) / 0.36), hsl(var(--np-c1) / 0.17) 42%, hsl(var(--np-c1) / 0) 76%);
-  animation-name: np-drift-a;
-  animation-duration: var(--motion-slow);
 }
 .np-flow .nf-b {
   width: 56vw;
@@ -6058,8 +6047,6 @@ html[data-motion="reduced"] #nowplaying .lyric-line.has-ruby rt {
   right: -18%;
   bottom: -30%;
   background: radial-gradient(closest-side, hsl(var(--np-c2) / 0.33), hsl(var(--np-c2) / 0.15) 44%, hsl(var(--np-c2) / 0) 78%);
-  animation-name: np-drift-b;
-  animation-duration: var(--motion-slow);
 }
 .np-flow .nf-c {
   width: 36vw;
@@ -6067,8 +6054,6 @@ html[data-motion="reduced"] #nowplaying .lyric-line.has-ruby rt {
   left: 30%;
   top: 8%;
   background: radial-gradient(closest-side, hsl(var(--np-c3) / 0.24), hsl(var(--np-c3) / 0.09) 42%, hsl(var(--np-c3) / 0) 74%);
-  animation-name: np-drift-c;
-  animation-duration: var(--motion-slow);
 }
 .np-flow .nf-d {
   width: 74vw;
@@ -6076,30 +6061,9 @@ html[data-motion="reduced"] #nowplaying .lyric-line.has-ruby rt {
   left: 10%;
   top: 44%;
   background: radial-gradient(closest-side, hsl(var(--np-c1) / 0.17), hsl(var(--np-c1) / 0.06) 44%, hsl(var(--np-c1) / 0) 76%);
-  animation-name: np-drift-d;
-  animation-duration: var(--motion-slow);
 }
-@keyframes np-drift-a {
-  0% { transform: translate3d(0, 0, 0) scale(1); }
-  50% { transform: translate3d(11vw, 9vh, 0) scale(1.14); }
-  100% { transform: translate3d(-5vw, 14vh, 0) scale(0.94); }
-}
-@keyframes np-drift-b {
-  0% { transform: translate3d(0, 0, 0) scale(1.04); }
-  50% { transform: translate3d(-12vw, -10vh, 0) scale(0.92); }
-  100% { transform: translate3d(6vw, -16vh, 0) scale(1.12); }
-}
-@keyframes np-drift-c {
-  0% { transform: translate3d(0, 0, 0) scale(0.94); }
-  50% { transform: translate3d(-14vw, 16vh, 0) scale(1.2); }
-  100% { transform: translate3d(10vw, 22vh, 0) scale(1.02); }
-}
-@keyframes np-drift-d {
-  0% { transform: translate3d(-4vw, 0, 0) scale(1); }
-  50% { transform: translate3d(8vw, -8vh, 0) scale(1.16); }
-  100% { transform: translate3d(14vw, 6vh, 0) scale(0.96); }
-}
-/* 斜向柔光带：从左上缓慢掠向右下，像一层薄薄的反光膜（渐变自带柔和边缘，无需 filter blur / screen 混合） */
+/* 斜向柔光带：像一层薄薄的反光膜（渐变自带柔和边缘，无需 filter blur / screen 混合）
+   v5.81：去掉 21s 无限横扫动画，打开歌词页时随 .np-flow 一起淡入，静止呈现柔光即可 */
 .np-sheen {
   position: absolute;
   top: -30%;
@@ -6118,22 +6082,11 @@ html[data-motion="reduced"] #nowplaying .lyric-line.has-ruby rt {
     rgba(255, 255, 255, 0) 78%
   );
   opacity: 0;
-  will-change: transform, opacity;
-  transform: translate3d(-26%, 0, 0) rotate(-6deg);
+  transform: rotate(-6deg);
+  transition: opacity var(--motion-slow) var(--ease-standard);
 }
 #nowplaying.np.open.np-live .np-sheen {
-  animation: np-sheen-sweep 21s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
-  animation-play-state: paused;
-}
-#nowplaying.np.open.np-live.np-playing .np-sheen {
-  animation-play-state: running;
-}
-@keyframes np-sheen-sweep {
-  0% { transform: translate3d(-26%, 0, 0) rotate(-6deg); opacity: 0; }
-  12% { opacity: 0.85; }
-  50% { transform: translate3d(0%, 0, 0) rotate(-6deg); opacity: 1; }
-  80% { transform: translate3d(26%, 0, 0) rotate(-6deg); opacity: 0; }
-  100% { transform: translate3d(26%, 0, 0) rotate(-6deg); opacity: 0; }
+  opacity: 0.55;
 }
 
 /* ---------- 8.2 沉浸页底部快捷控制条：桌面歌词 / 播放队列 / 独占直通 / 音量 + 静音 ---------- */
@@ -7653,9 +7606,10 @@ html[data-theme="light"] .pick-card::after {
 .pl-hero[data-kind="radio"]::after {
   animation: pick-glow 6.5s ease-in-out infinite alternate;
 }
+/* v5.81：只做透明度呼吸，不再每帧平移 / 缩放带 blur 的大圆，避免逐帧重绘 */
 @keyframes pick-glow {
-  from { transform: translate3d(0, 0, 0) scale(1); opacity: 0.46; }
-  to { transform: translate3d(-20px, 16px, 0) scale(1.12); opacity: 0.7; }
+  from { opacity: 0.46; }
+  to { opacity: 0.7; }
 }
 .pl-cover-wrap .pl-ph-glyph {
   position: absolute;
@@ -8562,7 +8516,7 @@ html[data-theme="light"] .q-card.active {
   background: radial-gradient(52% 30% at 70% 30%, transparent 43%, rgba(255, 255, 255, 0.11) 49%, transparent 55%),
     radial-gradient(44% 26% at 24% 74%, transparent 41%, rgba(255, 255, 255, 0.085) 47%, transparent 53%),
     radial-gradient(60% 42% at 52% 52%, transparent 62%, rgba(255, 255, 255, 0.05) 66%, transparent 70%);
-  animation: ambFloat1 42s ease-in-out infinite alternate;
+  /* v5.81：流光丝带静止（原先 42s 无限漂移），与光团一起消除主界面常驻动画 */
 }
 html[data-theme="light"] #ambient::after {
   background: radial-gradient(52% 30% at 70% 30%, transparent 43%, rgba(255, 255, 255, 0.5) 49%, transparent 55%),
