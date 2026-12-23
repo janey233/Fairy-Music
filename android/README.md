@@ -2,7 +2,7 @@
 
 以桌面端 Fairy Music v5.80 为模板的手机 / 平板端：Android WebView 承载界面，原生 Java 宿主负责网络请求、本地音乐扫描、MediaPlayer 播放、歌曲下载、一起听音频采集、平台账号凭证存储与官方登录 WebView、MediaSession 与后台通知，不依赖 Gradle、AndroidX、Kotlin 或 ExoPlayer。
 
-安装包：`dist/android/FairyMusic-Android-v2.6.0.apk`（约 0.86 MB，minSdk 26 / Android 8.0+，targetSdk 35，versionCode 17）。
+安装包：`dist/android/FairyMusic-Android-v2.7.0.apk`（约 0.88 MB，minSdk 26 / Android 8.0+，targetSdk 35，versionCode 18）。
 
 ## 功能
 
@@ -46,11 +46,20 @@
   - 房主控制：房主可暂停 / 播放 / 切歌 / 在房间歌单点歌；听众可发 `toggle / play / pause / seek / next / prev / playAt` 指令（70ms 节流）；三个房间开关「成员可控制播放」「共享房间歌单」「成员进出自动暂停」，关闭成员控制时回 `denied`，关闭歌单共享时队列消息 `share=false`；队列变化在 1.2s 节流后推送给听众，播放状态每 400ms 广播并在本地播放变化时立即补发。
   - 清理与容错：退出房间、关闭房间或采集流被系统中断时自动关闭 PeerJS、MQTT 会话、所有 WebRTC 连接并停止原生采集服务；采集流中断会提示并回到空闲面板，本地播放不中断。
 - **v2.5 平台账号与触控优先（平板修复）**：
-  - 平板模式修复：隐藏的播放页子面板不再以 isibility:visible; pointer-events:auto 覆盖主界面，平板布局下可正常触摸滚动、点击与滑动切页；播放页关闭后彻底不拦截主界面。
-  - 平台账号绑定：首页新增网易云 / QQ 音乐 / 酷狗音乐三个账号入口，「我的 → 平台账号」与「设置 → 平台账号绑定」同步可达；应用内原生 WebView 官方登录页 + Cookie 自动读取（platformLogin 桥），或手动粘贴 Cookie 绑定；凭证存于原生 SharedPreferences（airy_platform_accounts），HTTP / 在线解析 / QQ 解析（UIN）/ 下载 / 播放全链路自动携带 Cookie；网易云支持读取个人资料与「我的网易云歌单」，绑定面板可查看、点击打开歌单、解除绑定。
-  - 手机操作逻辑：原生上报导航方式（三键 / 双键 / 手势，Android 10+ 读取 
-avigation_mode）、宽高 / 平板标记与系统栏 / 输入法安全区；触摸后自动切换触控输入模式；支持主视图左右滑切页、左边缘右滑返回、弹层下滑关闭、播放页下滑收起（平板）/ 上滑收起（手机）、双击播放暂停与触感反馈；设置内新增手势与触感开关，并展示当前识别到的导航方式与适配说明。
+  - 平板模式修复：隐藏的播放页子面板不再以 `visibility:visible; pointer-events:auto` 覆盖主界面，平板布局下可正常触摸滚动、点击与滑动切页；播放页关闭后彻底不拦截主界面。
+  - 平台账号绑定：首页新增网易云 / QQ 音乐 / 酷狗音乐三个账号入口，「我的 → 平台账号」与「设置 → 平台账号绑定」同步可达；应用内原生 WebView 官方登录页 + Cookie 自动读取（platformLogin 桥），或手动粘贴 Cookie 绑定；凭证存于原生 SharedPreferences（`fairy_platform_accounts`），HTTP / 在线解析 / QQ 解析（UIN）/ 下载 / 播放全链路自动携带 Cookie；网易云支持读取个人资料与「我的网易云歌单」，绑定面板可查看、点击打开歌单、解除绑定。
+  - 手机操作逻辑：原生上报导航方式（三键 / 双键 / 手势，Android 10+ 读取 `navigation_mode`）、宽高 / 平板标记与系统栏 / 输入法安全区；触摸后自动切换触控输入模式；支持主视图左右滑切页、左边缘右滑返回、弹层下滑关闭、播放页下滑收起（平板）/ 上滑收起（手机）、双击播放暂停与触感反馈；设置内新增手势与触感开关，并展示当前识别到的导航方式与适配说明。
   - 平板触屏化与窄屏适配：平板侧栏热区增大、主页面提供明确返回入口、弹层 30px 大圆角 + 拖拽把手 + 可触摸滚动；≤359dp 窄屏下首页平台账号胶囊与账号面板压缩排版，平台名与绑定状态不折行。
+- **v2.6 竖屏紧凑化与设置导航**：
+  - 手机竖屏（≤759dp）重做尺寸体系：顶栏、首页搜索、每日推荐、电台、榜单、最近播放、歌曲行、歌单网格、菜单行、迷你播放条与底部导航整体收紧；320px 极窄屏首页与设置不溢出、不裁切。
+  - 设置页顶部新增「外观 / 歌词 / 播放 / 系统」四分类导航，内容整合为四张分区卡片；点击平滑滚动到位，手动滚动自动高亮，重开设置回到顶部；全部旧设置控件 id 保留。
+  - 歌词中文翻译字号：手机 12.5px → 18.5px（约 +48%），平板 13.5px → 20px。
+- **v2.7 网易云 App 扫码登录与播放提示修复**：
+  - 网易云 App 扫码登录：账号面板网易云主入口改为「App 扫码登录」，原生实现网易云 weapi（AES-128-CBC 双层 + RSA）调用 `/login/qrcode/unikey` 生成真实二维码并轮询 `/login/qrcode/client/login`：等待扫码（801）/ 已扫码待确认（802，显示昵称并覆盖蒙层）/ 已确认（803，保存 Cookie 并刷新昵称与个人歌单）/ 已过期（800，可点击刷新）/ 风控（8821，给出说明并可一键改用官方网页登录）。
+  - 同一台手机扫码：支持「保存二维码到相册」（Android 10+ 写入 Pictures/Fairy Music，按文件头保存 PNG 或 GIF）、「打开网易云音乐」（优先按包名 `com.netease.cloudmusic` 拉起，未安装回退官方 scheme）、「改用网页登录」；从网易云返回应用后自动继续轮询。
+  - 保留官方网页登录（应用内 WebView 读取 Cookie）、Cookie 手动绑定与解除绑定作为兜底。
+  - 未登录 / 会员 / 试听歌曲提示：网易云在线播放统一交给原生解析地址（修复 Android `optString("url")` 把 JSON null 读成 `"null"` 字符串以及前端回退失效外链的问题）；会员 / 登录受限歌曲不再静默连跳，直接停在当前曲目并提示「该歌曲需要会员或登录」，弹出「需要登录网易云音乐」引导，点「去绑定账号」直接打开账号面板并进入扫码登录；试听片段（30 / 45 秒，按接口 `freeTrialInfo.end` 显示）播放开始时提示一次「当前为 N 秒试听 · 在账号绑定里登录网易云可听完整版」。
+  - 扫码面板布局：手机上下堆叠、平板左右横排，320px 极窄屏不横向溢出，二维码关闭按钮触控热区 32px。
 - **首页**：基于网易云公开曲库的每日推荐（热歌榜 3778678，30 首）、心动电波随机播放、精选榜单（新歌榜、飙升榜）、最近播放；榜单带本地缓存与离线兜底。
 - **多平台搜索（v1.5，v2.0 扩展）**：搜索页可切换「网易云 / QQ 音乐 / 酷狗音乐」三个公开曲库，结果带平台标签，并可按歌曲 / 歌手 / 专辑 / 歌单分类查看。
   - 网易云：歌曲、歌手、专辑、歌单四类搜索（综合 / 最新 / 曲目多排序）、专辑详情、歌手详情、歌单详情与歌曲评论。
@@ -78,7 +87,7 @@ avigation_mode）、宽高 / 平板标记与系统栏 / 输入法安全区；触
 ## 尚未移植与已知限制
 
 - 汽水音乐需要外部签名服务和账号 token，暂未匿名接入；YouTube Music / Spotify 等账号平台也未接入。
-- 各平台个人账号登录、个人歌单同步、VIP / 付费歌曲播放未包含；当前仅支持公开曲库搜索与免费歌曲匿名播放。
+- 各平台个人歌单同步与 VIP / 付费歌曲播放：网易云已支持官方网页登录与 App 扫码登录，QQ 音乐 / 酷狗支持官方网页或 Cookie 绑定；未登录时会员曲目会提示需要会员或登录，试听曲目会标明试听时长。真实扫码确认登录依赖手机网易云 App，若线上触发风控（8821）请改用官方网页登录。
 - 桌面专属能力不在手机端照搬：WASAPI / ASIO / 多声道输出、桌面歌词、Windows 桌面悬浮窗、系统托盘、全局快捷键、文件关联、超级性能模式（安卓端另提供桌面小组件）。
 - 一起听房主需要 Android 10 及以上系统（系统 `AudioPlaybackCapture` 限制），且部分定制系统可能限制应用采集自身播放输出；不支持的设备仍可作为听众加入房间。B 站内嵌播放器在部分 WebView 机型上可能受内核限制，可点「在浏览器打开」。
 
@@ -95,17 +104,17 @@ android/
 │  │  ├─ PlaybackService.java   # MediaPlayer + MediaSession + 前台通知 + 多平台地址解析 + 小组件状态同步
 │  │  └─ TogetherCaptureService.java # 一起听房主：AudioPlaybackCapture 采集 + 127.0.0.1 PCM 流
 │  ├─ res/                      # 主题、颜色、字符串、通知、启动图标、小组件布局与 drawable
-│  └─ assets/www/               # index.html / styles.css / app.js / peerjs.min.js / tg-signal.js / app-icon.png
+│  └─ assets/www/               # index.html / styles.css / app.js / peerjs.min.js / tg-signal.js / vendor/qrcode.js / app-icon.png
 ├─ keystore/fairy-music.keystore
-└─ build-apk.ps1                # 手动构建链（aapt2 / javac / d8 / zipalign / apksigner），默认 2.4.0 / 15
+└─ build-apk.ps1                # 手动构建链（aapt2 / javac / d8 / zipalign / apksigner），默认 2.7.0 / 18
 ```
 
 ## 架构
 
 - WebView 通过 `shouldInterceptRequest` 将 `https://fairy.local/...` 映射到 `assets/www/...`，为页面提供稳定安全上下文与 localStorage。
 - 前端通过 `window.FairyNative` 调用原生桥：
-  - 同步：`sync('playerState' | 'volume' | 'hasAudioPermission' | 'device' | 'downloads' | 'networkInfo')`（`networkInfo` 返回 `connected/wifi/cellular/ethernet/vpn/metered/type`；`device` 返回 `version: 2.4.0`、`widthDp`、`heightDp`、`tablet` 等字段）
-  - 异步：`call(method, args)`，支持 `http`、`turnCreds`、`scanLocal`、`localCover`、`requestAudioPermission`、`requestNotifications`、`player`（含 `sleep` 定时指令与 `setQueue` 队列同步）、`audioFx`、`volumeSet`、`download`（start / cancel / remove / clearDone）、`setUi`、`toast`、`vibrate`、`openUrl`、`requestPinWidget`（请求系统添加桌面小组件）、`togetherCapture`（`prepare / stop / status`，请求录音权限与 MediaProjection 授权并启动 / 停止采集服务，返回本地 PCM 流端口）
+  - 同步：`sync('playerState' | 'volume' | 'hasAudioPermission' | 'device' | 'downloads' | 'networkInfo')`（`playerState` 含 `lastError`、`preview`、`previewEnd`；`networkInfo` 返回 `connected/wifi/cellular/ethernet/vpn/metered/type`；`device` 返回 `version: 2.7.0`、`widthDp`、`heightDp`、`tablet` 等字段）
+  - 异步：`call(method, args)`，支持 `http`、`turnCreds`、`scanLocal`、`localCover`、`requestAudioPermission`、`requestNotifications`、`player`（含 `sleep` 定时指令与 `setQueue` 队列同步）、`audioFx`、`volumeSet`、`download`（start / cancel / remove / clearDone）、`setUi`、`toast`、`vibrate`、`openUrl`、`requestPinWidget`（请求系统添加桌面小组件）、`platformLogin`（官方登录 WebView 读取 Cookie）、`neteaseLogin`（v2.7：`start / poll / openApp / saveQr`，扫码登录与保存二维码到相册）、`togetherCapture`（`prepare / stop / status`，请求录音权限与 MediaProjection 授权并启动 / 停止采集服务，返回本地 PCM 流端口）
 - 一起听房主采集链路：`MainActivity.togetherCapture(prepare)` 在 UI 线程检查 Android 10+、申请 `RECORD_AUDIO`，再调 `MediaProjectionManager.createScreenCaptureIntent()`；`TogetherCaptureService` 以 `mediaProjection` 前台服务类型启动，注册 `MediaProjection.Callback`，用 `AudioPlaybackCaptureConfiguration` 匹配 `USAGE_MEDIA / USAGE_GAME / USAGE_UNKNOWN` 构建 48kHz 16bit `AudioRecord`，采集线程（`THREAD_PRIORITY_URGENT_AUDIO`）每 20ms 广播分片到 `127.0.0.1` 随机端口上的 `/capture.pcm` 分块 HTTP 流（带 CORS 与 `Access-Control-Allow-Private-Network: true`，客户端队列 80 片满时丢弃最旧分片）；前端 `AudioContext` + `ScriptProcessor` 读取该流生成 `MediaStream` 供 PeerJS / MQTT 会话发送，采集流 EOF 时自动退出房间。
 - `PlaybackService` 的 `MediaPlayer` 使用 `AudioAttributes.USAGE_MEDIA / CONTENT_TYPE_MUSIC`，Android 10+ 显式设置 `ALLOW_CAPTURE_BY_ALL`，确保本应用输出可被一起听采集。
 - 桌面小组件：`PlaybackService` 在发布播放状态、切歌、停止与每约 10 秒进度刷新时调用 `FairyWidgetProvider.sync()`，把状态写入 `fairy_widget` SharedPreferences，并将封面圆角裁切缓存为 `filesDir/widget_cover.png`；小组件按钮通过服务 Intent 控制上一首 / 播放暂停 / 下一首，服务未存活时点击打开应用。
@@ -113,7 +122,7 @@ android/
 - 网络请求统一走原生 `HttpURLConnection`（4 线程池），避免 WebView CORS / Referer 差异；封面等图片由 WebView 直接加载。
 - 本地音乐使用 MediaStore 查询（`IS_MUSIC != 0` 且时长 ≥ 15 秒，最多 2500 首），封面优先读取专辑封面，失败时读取音频内嵌封面并压缩为 JPEG。
 - 播放状态由前端每 450ms 轮询原生 `getStateJson()`，原生自动切歌、错误序号与通知栏控制会同步回界面。
-- 在线队列会把 `source / mid / mediaMid / hash / hqHash` 传给原生 `PlaybackService`，当前曲目的地址由前端预解析，其余曲目在原生切歌时后台解析。
+- 在线队列会把 `source / mid / mediaMid / hash / hqHash / br` 传给原生 `PlaybackService`；QQ 音乐 / 酷狗由前端预解析当前曲目地址，网易云在线播放（含试听与会员判断）交给原生解析，其余曲目在原生切歌时后台解析；原生遇到空 URL、会员 / 登录受限或试听片段时写入准确的 `lastError / preview / previewEnd`。
 
 ## 构建
 
@@ -128,10 +137,10 @@ android/
 ```powershell
 $env:JAVA_HOME = "C:\Users\y\.tools\jdk17\extract\jdk-17.0.21.1+2"
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-pwsh -File .\android\build-apk.ps1 -VersionName 2.4.0 -VersionCode 15 -JdkBin "$env:JAVA_HOME\bin"
+pwsh -File .\android\build-apk.ps1 -VersionName 2.7.0 -VersionCode 18 -JdkBin "$env:JAVA_HOME\bin"
 ```
 
-不传版本参数时脚本默认构建 `2.6.0 / VersionCode 17`。`d8` 依赖 `JAVA_HOME` 来定位 JDK 工具，构建前请同时设置环境变量。
+不传版本参数时脚本默认构建 `2.7.0 / VersionCode 18`。`d8` 依赖 `JAVA_HOME` 来定位 JDK 工具，构建前请同时设置环境变量。
 
 可选参数：`-SdkDir`、`-BuildToolsDir`、`-AndroidJar`、`-JdkBin`、`-KeyStore`、`-KeyAlias`、`-KeyStorePass`。
 
@@ -143,7 +152,7 @@ pwsh -File .\android\build-apk.ps1 -VersionName 2.4.0 -VersionCode 15 -JdkBin "$
 
 ## 安装与权限
 
-- 将 `dist/android/FairyMusic-Android-v2.6.0.apk` 传到手机或平板覆盖安装（与 v1.4.0–v2.5.0 使用同一签名，可直接升级），或在模拟器中执行 `adb install -r <apk>`。首次安装需要允许「安装未知来源应用」。
+- 将 `dist/android/FairyMusic-Android-v2.7.0.apk` 传到手机或平板覆盖安装（与 v1.4.0–v2.6.0 使用同一签名，可直接升级），或在模拟器中执行 `adb install -r <apk>`。首次安装需要允许「安装未知来源应用」。
 - 一起听房主：首次创建房间时依次允许「录音」权限与系统「录制或投射」授权弹窗（用于采集本机播放声音，不会保存或上传画面）；Android 10 以下仅支持作为听众。
 - 桌面小组件：Android 8.0+ 可在「设置 → 添加桌面小组件」按提示固定，或长按桌面空白处从「小组件 → Fairy Music」添加 4×2 组件。
 - 本地音乐：首次点击「本地音乐」时申请 `READ_MEDIA_AUDIO`（Android 13+）或 `READ_EXTERNAL_STORAGE`（Android 8–12）。
@@ -173,3 +182,5 @@ pwsh -File .\android\build-apk.ps1 -VersionName 2.4.0 -VersionCode 15 -JdkBin "$
 - **v2.5 平台账号 / 平板与触控专项**：`v25_test.js` 46/46 通过、`v24_test.js` 34/34 通过（Electron 390×844 与 1180×820 平板视口，触摸通过 CDP `Input.dispatchTouchEvent` 注入），覆盖导航方式识别（手势 / 三键）、安全区、触控输入模式与热区、左右滑切页与开关禁用、首页 / 我的 / 设置三处平台账号入口、原生官方登录等待态与取消、登录完成写入原生存储、网易云资料与个人歌单、歌单详情打开、Cookie 手动绑定无效拒绝与 QQ 有效绑定（昵称 / UIN）、QQ 解析自动携带 Cookie 与 uin、解绑确认与原生清除、刷新后从原生持久化恢复、平板首页触摸滚动、侧栏返回按钮、弹层触摸滚动与下滑关闭、边缘右滑返回、双栏播放页显示与下滑收起、关闭播放页后主界面可滚动、我的三列账号卡片与全程零页面错误。
 - **v2.5.0 打包与真机验证**：`dist/android/FairyMusic-Android-v2.5.0.apk`（约 0.85 MB，versionCode 16 / versionName 2.5.0，minSdk 26，targetSdk 35）使用 JDK 17 构建并通过 `apksigner verify`（v2 / v3 签名）。另在 MuMu 模拟器（Android 12）上安装真实 APK 验证：276dp 窄屏手机首页 / 滚动 / 搜索 / 左右滑切页、每日推荐播放与系统 MediaSession 元数据（「两 难 / 加木」）、播放页开关与上滑收起、原生官方登录 WebView 弹窗加载与取消、系统返回键逐层关闭，以及 1067×667dp 平板布局下首页触摸滚动、设置弹层触摸滚动、平台账号面板、双栏播放页显示与封面下滑关闭均正常。
 - **v2.6 竖屏紧凑化与设置导航**：`v26_test.js` 30/30 通过、`v25_test.js` 46/46 回归通过（Electron 390×844 手机、320px 窄屏、1000×700 平板）。覆盖竖屏尺寸指标（tabbar 54 / 顶栏 44 / 标题 25 / 每日推荐封面 98 / 电台 84 / 榜单封面 58 / 菜单行 47 / 右侧留白 14）、设置四分类导航（外观 / 歌词 / 播放 / 系统）与图标、点击滚动到位并高亮、手动滚动 scroll-spy、滚到底高亮最后一项、重开设置回顶部、29 个旧设置控件 id 全部保留、设置行触控高度 ≥44px、歌词翻译字号 18.5px（相对旧版 12.5px 为 1.48 倍）、320px 首页无溢出且平台胶囊单行、设置导航不裁切、1000×700 平板布局回归与全程零页面错误。
+- **v2.7 扫码登录与播放提示专项**：`v27_test.js` 21/21 通过（Electron 390×844 手机、320px 窄屏、1000×700 平板 offscreen + 原生桥 mock）。覆盖账号面板网易云主入口为 App 扫码登录并保留网页登录 / Cookie 绑定、真实可用二维码生成（235×235 GIF）与等待状态、手机竖排与平板横排 146px 二维码布局、320px 窄屏无横向溢出且按钮完整可见、保存 PNG 到原生相册、拉起网易云 App、802 已扫码蒙层与昵称、803 保存凭证并刷新昵称、8821 风控拦截与一键切换官方网页登录绑定、二维码过期蒙层与刷新、关闭账号面板清理轮询、未登录试听提示、会员 / 登录错误弹窗且不自动连跳、点「去绑定账号」自动打开账号面板并进入扫码、点「以后再说」仅关闭弹窗、零渲染层报错。
+- **v2.7.0 打包与真机验证**：`dist/android/FairyMusic-Android-v2.7.0.apk`（约 0.88 MB，versionCode 18 / versionName 2.7.0，minSdk 26，targetSdk 35）使用 JDK 17 构建并通过 `apksigner verify`（v2 / v3 签名）。MuMu 模拟器（Android 12，1600×1000 @240dpi 横向平板）安装真实 APK 验证：未登录打开账号面板点击「App 扫码登录」由原生生成真实 unikey 与 263×263 二维码并轮询到「等待扫码」；会员曲目《不奉陪》停在当前并提示「该歌曲需要会员或登录」，弹出「需要登录网易云音乐」引导，点「去绑定账号」自动打开账号面板与真实二维码；试听曲目《愿与愁》正常出声并提示「当前为 45 秒试听」，免费曲目《海屿你》正常完整播放且无试听标记。真实 803 扫码确认登录需用手机网易云 App 完成（本轮仅在 mock 中验证 803 / 8821 分支）。

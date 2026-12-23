@@ -2642,6 +2642,60 @@ html[data-layout="tablet"] .np-cover-panel { touch-action: none; }
 .acct-pl-name { font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .acct-pl-item small { font-size: 10px; color: var(--text3); margin-top: -3px; }
 .acct-note { margin: 4px 4px 10px; }
+/* v2.7 网易云 App 扫码登录 */
+.acct-qr {
+  display: flex; flex-direction: column; gap: 9px; padding: 11px; border-radius: 16px;
+  background: linear-gradient(145deg, rgba(229, 66, 62, .13), var(--surface2) 62%);
+  border: 1px solid color-mix(in srgb, #e5423e 30%, var(--border));
+  animation: riseIn 240ms var(--ease) both;
+}
+.acct-qr-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.acct-qr-heading { display: flex; align-items: center; gap: 7px; min-width: 0; flex-wrap: wrap; }
+.acct-qr-heading b { font-size: 13.5px; font-weight: 700; }
+.acct-qr-pill { font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: var(--surface); color: var(--text3); border: 1px solid var(--border); }
+.acct-qr-pill.waiting { color: var(--accent); border-color: rgba(var(--accent-rgb), .38); background: rgba(var(--accent-rgb), .12); }
+.acct-qr-pill.scanned, .acct-qr-pill.confirmed { color: #22c997; border-color: rgba(34, 201, 151, .36); background: rgba(34, 201, 151, .12); }
+.acct-qr-pill.expired, .acct-qr-pill.blocked, .acct-qr-pill.error { color: #ff8f6b; border-color: rgba(255, 143, 107, .34); background: rgba(255, 143, 107, .1); }
+.acct-qr-x { flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--surface); border: 1px solid var(--border); color: var(--text3); font-size: 18px; line-height: 1; display: flex; align-items: center; justify-content: center; }
+.acct-qr-x:active { transform: scale(.92); }
+.acct-qr-msg { font-size: 11.5px; line-height: 1.45; color: var(--text2); margin-top: -3px; }
+.acct-qr-msg.warn { color: #ffb08f; }
+.acct-qr-main { display: flex; align-items: center; gap: 12px; }
+.acct-qr-frame {
+  position: relative; flex: none; width: 146px; height: 146px; padding: 9px; border-radius: 15px;
+  background: #fff; box-shadow: 0 10px 26px rgba(0, 0, 0, .32), 0 0 0 1px rgba(255, 255, 255, .18);
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+}
+.acct-qr-frame img { width: 100%; height: 100%; object-fit: contain; border-radius: 7px; display: block; }
+.acct-qr-frame.scanned img { opacity: .22; filter: blur(1.5px); }
+.acct-qr-frame.off img { opacity: .16; filter: blur(2px); }
+.acct-qr-frame.qr-fail { background: var(--surface); }
+.acct-qr-frame.qr-fail img { opacity: .35; }
+.acct-qr-overlay {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 5px; text-align: center; padding: 8px; background: rgba(255, 255, 255, .8); color: #52141a;
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); animation: riseIn 180ms var(--ease) both;
+}
+.acct-qr-overlay.ok b { font-size: 13px; color: #0d7a55; }
+.acct-qr-overlay.ok small { font-size: 10.5px; color: #31524a; line-height: 1.35; }
+.acct-qr-overlay-ico { width: 34px; height: 34px; border-radius: 50%; background: #22c997; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 19px; font-weight: 800; box-shadow: 0 6px 14px rgba(34, 201, 151, .36); }
+.acct-qr-overlay.dark { background: rgba(18, 18, 24, .72); color: #fff; }
+.acct-qr-overlay.dark b { font-size: 12.5px; }
+.acct-qr-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.acct-qr-steps { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 4px; font-size: 11px; line-height: 1.55; color: var(--text3); }
+.acct-qr-steps b { color: var(--text2); font-weight: 650; }
+.acct-qr-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.acct-qr-actions .pill-btn { padding: 7px 11px; font-size: 11.5px; border-radius: 11px; }
+.acct-qr-tip { font-size: 10px; color: var(--text3); line-height: 1.5; }
+.acct-qr-loading, .acct-qr-error { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text3); padding: 6px 2px; line-height: 1.5; }
+.acct-qr-error > span { flex: 1 1 100%; color: #ffb08f; }
+@media (max-width: 520px) {
+  .acct-qr-main { flex-direction: column; align-items: stretch; gap: 10px; }
+  .acct-qr-frame { align-self: center; width: 170px; height: 170px; padding: 10px; }
+  .acct-qr-side { gap: 9px; }
+  .acct-qr-actions .pill-btn { flex: 1 1 auto; justify-content: center; text-align: center; }
+  .acct-qr-steps { font-size: 11.5px; }
+}
 .link-btn.tiny { font-size: 11px; padding: 4px 8px; }
 .touch-nav-group { margin-top: 12px; }
 .touch-nav-group .set-hint { margin: 2px 4px 4px; font-size: 11px; line-height: 1.55; color: var(--text3); }

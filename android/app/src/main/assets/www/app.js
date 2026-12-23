@@ -1,6 +1,6 @@
 'use strict';
 /* ==========================================================================
-   Fairy Music Android 2.6.0
+   Fairy Music Android 2.7.0
    以桌面端 v5.77.0 为模板的移动端单页应用（手机 + 平板自适应）
    原生桥：window.FairyNative（HTTP / 本地音乐 / 播放服务 / 系统栏）
    ========================================================================== */
@@ -111,7 +111,7 @@
   let deviceState = { tablet: false, sdk: 0, model: '', navMode: 'three', navModeCode: 0, gestureNav: false, insetTop: 0, insetBottom: 0, insetLeft: 0, insetRight: 0, imeBottom: 0 };
   let inputMode = 'mouse';
 
-  const APP_VERSION = '2.6.0';
+  const APP_VERSION = '2.7.0';
   const DESKTOP_VERSION = '5.80.0';
   const GITHUB_REPO = 'janey233/Fairy-Music';
   const RELEASE_API = 'https://api.github.com/repos/' + GITHUB_REPO + '/releases/latest';
@@ -273,6 +273,7 @@
     position: 0,
     duration: 0,
     errorSeq: 0,
+    previewToastUid: '',
     requestedAt: 0,
     pendingUid: '',
     pendingUntil: 0,
@@ -341,7 +342,7 @@
   /* 下载管理状态（v1.4） */
   const downloads = { items: [], tab: 'done', pollTimer: 0, starting: new Set(), structSig: '', clearing: false };
   const aboutState = { checking: false, status: 'idle', release: null, error: '', fetchedAt: 0 };
-  const accountsState = { loaded: false, busy: '', cookies: {}, loginSeq: 0, manual: null, playlists: { netease: { loading: false, loaded: false, error: '', list: [] } }, verifyError: '' };
+  const accountsState = { loaded: false, busy: '', cookies: {}, loginSeq: 0, manual: null, qrLogin: null, qrSeq: 0, qrTimer: 0, playlists: { netease: { loading: false, loaded: false, error: '', list: [] } }, verifyError: '' };
   let qualityPanelPlatform = 'netease';
 
   const localCoverCache = new Map();
@@ -827,6 +828,7 @@
     if (sheet) { sheet.classList.remove('show'); sheet.setAttribute('aria-hidden', 'true'); }
     if (closing === 'sheetPick') pickTarget = null;
     if (closing === 'sheetTrackActions') trackActionsTrack = null;
+    if (closing === 'sheetAccounts') stopNeteaseQr(true);
     openSheetId = null;
     document.body.classList.remove('sheet-open');
     const bd = $('#backdrop');
@@ -1012,6 +1014,7 @@
   async function bindPlatform(platform) {
     const pf = accountPlatform(platform);
     if (accountsState.busy) return;
+    if (platform === 'netease') stopNeteaseQr(true);
     accountsState.busy = platform;
     accountsState.manual = null;
     renderAccountsSheet();
@@ -1068,6 +1071,7 @@
     accountsState.busy = '';
     accountsState.manual = null;
     accountsState.loginSeq++;
+    if (platform === 'netease') stopNeteaseQr(true);
     saveState();
     updateAccountUI();
     toast('已解除' + pf.name + '绑定');
@@ -1115,6 +1119,216 @@
     st.loading = false;
     if (openSheetId === 'sheetAccounts') renderAccountsSheet();
   }
+  function stopNeteaseQrTimer() {
+    if (accountsState.qrTimer) {
+      clearTimeout(accountsState.qrTimer);
+      accountsState.qrTimer = 0;
+    }
+  }
+  function stopNeteaseQr(clear) {
+    stopNeteaseQrTimer();
+    accountsState.qrSeq++;
+    if (clear) accountsState.qrLogin = null;
+  }
+  function ensureNeteaseQrImage() {
+    const q = accountsState.qrLogin;
+    if (!q || !q.url || q.dataUrl) return;
+    const img = $('#acctQrImg');
+    if (!img) return;
+    try {
+      if (typeof window.qrcode !== 'function') throw new Error('qrcode missing');
+      const qr = window.qrcode(0, 'M');
+      qr.addData(q.url);
+      qr.make();
+      q.dataUrl = qr.createDataURL(7, 2);
+      q.saveDataUrl = '';
+      img.onload = () => {
+        try {
+          const c = document.createElement('canvas');
+          const size = 512;
+          c.width = size; c.height = size;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, size, size);
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(img, 0, 0, size, size);
+          q.saveDataUrl = c.toDataURL('image/png');
+        } catch (err) { q.saveDataUrl = ''; }
+      };
+      img.src = q.dataUrl;
+    } catch (e) {
+      const frame = img.parentElement;
+      if (frame) frame.classList.add('qr-fail');
+      img.alt = '二维码生成失败，请刷新或使用网页登录';
+    }
+  }
+  function renderNeteaseQrHtml(q) {
+    if (!q) return '';
+    const st = q.status || 'loading';
+    const msg = esc(q.message || '');
+    if (!q.key) {
+      if (st === 'loading') {
+        return '<div class="acct-qr"><div class="acct-qr-loading"><span class="tg-spinner"></span><span>正在生成网易云扫码二维码…</span></div></div>';
+      }
+      return '<div class="acct-qr"><div class="acct-qr-error"><span>' + (msg || '二维码生成失败，请稍后重试') + '</span><div class="acct-qr-actions">' +
+        '<button class="pill-btn accent sm" type="button" data-acct-qr="netease">重试</button>' +
+        '<button class="pill-btn ghost sm" type="button" data-acct-qr-web="1">改用网页登录</button>' +
+        '<button class="pill-btn ghost sm" type="button" data-acct-qr-close="1">收起</button>' +
+      '</div></div></div>';
+    }
+    const scanned = st === 'scanned' || st === 'confirmed';
+    const off = st === 'expired' || st === 'blocked' || st === 'error';
+    const frameCls = scanned ? ' scanned' : (off ? ' off' : '');
+    let overlay = '';
+    if (st === 'scanned' || st === 'confirmed') {
+      overlay = '<div class="acct-qr-overlay ok"><span class="acct-qr-overlay-ico">✓</span><b>' + (st === 'confirmed' ? '登录成功' : '已扫码') + '</b><small>' + (st === 'confirmed' ? '正在保存账号…' : '请在网易云音乐中确认') + '</small></div>';
+    } else if (st === 'expired') {
+      overlay = '<div class="acct-qr-overlay dark"><b>二维码已过期</b><button class="pill-btn accent sm" type="button" data-acct-qr="netease">点击刷新</button></div>';
+    }
+    const pillText = st === 'waiting' ? '等待扫码' : (st === 'scanned' ? '待确认' : (st === 'confirmed' ? '成功' : (st === 'expired' ? '已过期' : (st === 'blocked' ? '被拦截' : '重试'))));
+    const primaryAction = (st === 'expired' || off)
+      ? '<button class="pill-btn accent sm" type="button" data-acct-qr="netease">' + (st === 'expired' ? '刷新二维码' : '重新获取二维码') + '</button>'
+      : '<button class="pill-btn accent sm" type="button" data-acct-qr-save="1"' + (st === 'confirmed' ? ' disabled' : '') + '>保存二维码到相册</button>';
+    return '<div class="acct-qr" data-qr-status="' + esc(st) + '">' +
+      '<div class="acct-qr-top"><div class="acct-qr-heading"><b>网易云 App 扫码登录</b><span class="acct-qr-pill ' + esc(st) + '">' + pillText + '</span></div>' +
+        '<button class="acct-qr-x" type="button" data-acct-qr-close="1" aria-label="收起扫码登录">×</button></div>' +
+      '<div class="acct-qr-msg' + (off ? ' warn' : '') + '">' + msg + '</div>' +
+      '<div class="acct-qr-main">' +
+        '<div class="acct-qr-frame' + frameCls + '">' +
+          (q.dataUrl ? '<img id="acctQrImg" src="' + q.dataUrl + '" alt="网易云音乐登录二维码" draggable="false">' : '<img id="acctQrImg" alt="网易云音乐登录二维码" draggable="false">') +
+          overlay +
+        '</div>' +
+        '<div class="acct-qr-side">' +
+          '<ol class="acct-qr-steps">' +
+            '<li>打开<b>网易云音乐 App</b>，点「扫一扫」扫描左侧二维码并确认登录。</li>' +
+            '<li>同一台手机：先点「保存二维码到相册」，再打开网易云音乐 → 扫一扫 → 右上角相册选择。</li>' +
+          '</ol>' +
+          '<div class="acct-qr-actions">' + primaryAction +
+            '<button class="pill-btn ghost sm" type="button" data-acct-qr-open-app="1">打开网易云音乐</button>' +
+            '<button class="pill-btn ghost sm" type="button" data-acct-qr-web="1">改用网页登录</button>' +
+          '</div>' +
+          '<small class="acct-qr-tip">扫码在网易云官方 App 内确认，凭证只保存在本机。若提示风控拦截或二维码不可用，请改用官方网页登录。</small>' +
+        '</div>' +
+      '</div></div>';
+  }
+  async function startNeteaseQrLogin() {
+    if (accountsState.busy) return;
+    stopNeteaseQrTimer();
+    const seq = ++accountsState.qrSeq;
+    accountsState.manual = null;
+    accountsState.loginSeq++;
+    accountsState.qrLogin = { loading: true, key: '', url: '', status: 'loading', message: '正在生成登录二维码…', dataUrl: '' };
+    if (openSheetId !== 'sheetAccounts') openAccountSheet('netease');
+    else renderAccountsSheet();
+    vibrate(6);
+    try {
+      const res = await NF.call('neteaseLogin', { action: 'start' }, 16000);
+      if (seq !== accountsState.qrSeq) return;
+      if (!res || !res.ok || !res.key) throw new Error((res && res.message) || '二维码生成失败，请稍后重试');
+      const url = res.url || ('https://music.163.com/login?codekey=' + res.key);
+      accountsState.qrLogin = { loading: false, key: String(res.key), url, status: 'waiting', message: '请用网易云音乐 App 扫一扫', dataUrl: '' };
+      renderAccountsSheet();
+      scheduleNeteaseQrPoll(seq, 1200);
+    } catch (e) {
+      if (seq !== accountsState.qrSeq) return;
+      accountsState.qrLogin = { loading: false, key: '', url: '', status: 'error', message: String((e && e.message) || '二维码生成失败，请稍后重试'), dataUrl: '' };
+      renderAccountsSheet();
+    }
+  }
+  function scheduleNeteaseQrPoll(seq, delay) {
+    stopNeteaseQrTimer();
+    accountsState.qrTimer = setTimeout(() => { pollNeteaseQr(seq); }, delay || 1800);
+  }
+  async function pollNeteaseQr(seq) {
+    const q = accountsState.qrLogin;
+    if (seq !== accountsState.qrSeq || !q || !q.key) return;
+    if (openSheetId !== 'sheetAccounts') return;
+    if (document.hidden) { scheduleNeteaseQrPoll(seq, 2600); return; }
+    try {
+      const res = await NF.call('neteaseLogin', { action: 'poll', key: q.key }, 16000);
+      if (seq !== accountsState.qrSeq || !accountsState.qrLogin || accountsState.qrLogin.key !== q.key) return;
+      const cur = accountsState.qrLogin;
+      if (!res) { scheduleNeteaseQrPoll(seq, 2200); return; }
+      if (res.status === 'confirmed') {
+        stopNeteaseQrTimer();
+        const cookie = String(res.cookie || '');
+        if (!cookieLooksValid('netease', cookie)) {
+          cur.status = 'blocked';
+          cur.message = res.message || '网易云没有下发登录凭证，请改用官方网页登录';
+          renderAccountsSheet();
+          return;
+        }
+        cur.status = 'confirmed';
+        cur.message = '登录成功，正在保存账号…';
+        renderAccountsSheet();
+        try {
+          await saveAccountCredentials('netease', cookie);
+          accountsState.qrLogin = null;
+          accountsState.loginSeq++;
+          toast('网易云音乐已绑定');
+          vibrate(10);
+          renderAccountsSheet();
+          refreshAccountProfile('netease');
+        } catch (e) {
+          cur.status = 'error';
+          cur.message = String((e && e.message) || '保存登录凭证失败，请重试');
+          renderAccountsSheet();
+        }
+        return;
+      }
+      if (res.status === 'scanned') {
+        const msg = res.message || '已扫码，请在网易云音乐中确认登录';
+        if (cur.status !== 'scanned' || cur.message !== msg) {
+          cur.status = 'scanned';
+          cur.message = msg;
+          renderAccountsSheet();
+          vibrate(6);
+        }
+        scheduleNeteaseQrPoll(seq, 1500);
+        return;
+      }
+      if (res.status === 'expired') {
+        stopNeteaseQrTimer();
+        cur.status = 'expired';
+        cur.message = '二维码已过期，请点击刷新';
+        renderAccountsSheet();
+        return;
+      }
+      if (res.status === 'waiting') {
+        if (cur.status !== 'waiting') { cur.status = 'waiting'; cur.message = res.message || '请用网易云音乐 App 扫一扫'; renderAccountsSheet(); }
+        scheduleNeteaseQrPoll(seq, 1800);
+        return;
+      }
+      stopNeteaseQrTimer();
+      cur.status = res.status === 'blocked' ? 'blocked' : 'error';
+      cur.message = res.message || '扫码登录失败，请改用官方网页登录';
+      renderAccountsSheet();
+    } catch (e) {
+      if (seq !== accountsState.qrSeq) return;
+      scheduleNeteaseQrPoll(seq, 2800);
+    }
+  }
+  async function saveNeteaseQr() {
+    const q = accountsState.qrLogin;
+    const png = q && q.saveDataUrl;
+    if (!q || (!q.dataUrl && !png)) { toast('二维码还没准备好，请稍候'); return; }
+    try {
+      const res = await NF.call('neteaseLogin', { action: 'saveQr', dataUrl: png || q.dataUrl }, 12000);
+      if (res && res.ok) toast('二维码已保存到相册，可打开网易云音乐 → 扫一扫 → 相册选择', 3600);
+      else toast((res && res.message) || '保存失败，请用另一台设备扫码', 3000);
+    } catch (e) {
+      toast('保存失败，请用另一台设备扫描二维码', 2800);
+    }
+  }
+  async function openNeteaseApp() {
+    try {
+      const res = await NF.call('neteaseLogin', { action: 'openApp' }, 8000);
+      if (res && res.ok) toast('已打开网易云音乐，返回后会自动继续检测登录', 2600);
+      else toast('未检测到网易云音乐 App，可直接扫码或选择网页登录', 3200);
+    } catch (e) {
+      toast('无法打开网易云音乐 App', 2400);
+    }
+  }
   function renderAccountsSheet() {
     const body = $('#acctBody');
     if (!body) return;
@@ -1122,11 +1336,13 @@
     const sub = $('#acctSub');
     if (sub) sub.textContent = bound.length ? ('已绑定 ' + bound.length + ' / 3 个平台 · 凭证仅保存在本机') : '凭证仅保存在本机，用于解析会员歌曲与个人歌单';
     let html = '<div class="acct-overview"><div class="acct-ov-main"><b>' + (bound.length ? '已绑定 ' + bound.length + ' 个平台账号' : '还没有绑定平台账号') + '</b><span>' +
-      (bound.length ? '会员曲目解析、下载与个人歌单会自动使用对应账号凭证。' : '在应用内打开官方登录页完成登录，也可以手动粘贴 Cookie 绑定。') +
+      (bound.length ? '会员曲目解析、下载与个人歌单会自动使用对应账号凭证。' : '网易云支持 App 扫码或官方网页登录，QQ音乐 / 酷狗支持网页或 Cookie 绑定。') +
       '</span></div><span class="acct-ov-badge">' + bound.length + ' / 3</span></div>';
     ACCOUNT_PLATFORMS.forEach((pf) => {
       const a = accountMeta(pf.id);
       const busy = accountsState.busy === pf.id;
+      const isNe = pf.id === 'netease';
+      const q = isNe ? accountsState.qrLogin : null;
       html += '<div class="acct-card' + (a ? ' bound' : '') + '" style="--pc:' + pf.color + '" data-acct-card="' + pf.id + '">' +
         '<div class="acct-card-head">' +
           '<span class="acct-logo big">' + icon('musicNote', 20) + '</span>' +
@@ -1134,10 +1350,14 @@
           '<span class="acct-badge' + (a ? ' on' : '') + '">' + (a ? '已绑定' : '未绑定') + '</span>' +
         '</div>' +
         '<div class="acct-actions">' +
-          '<button class="pill-btn ' + (a ? 'ghost' : 'accent') + ' sm" type="button" data-acct-bind="' + pf.id + '"' + (busy ? ' disabled' : '') + '>' + (busy ? '等待登录完成…' : (a ? '重新登录' : '绑定账号')) + '</button>' +
-          '<button class="pill-btn ghost sm" type="button" data-acct-manual="' + pf.id + '"' + (busy ? ' disabled' : '') + '>用 Cookie 绑定</button>' +
+          (isNe
+            ? '<button class="pill-btn ' + (a ? 'ghost' : 'accent') + ' sm" type="button" data-acct-qr="netease"' + (busy ? ' disabled' : '') + '>' + (q ? '重新生成二维码' : (a ? '重新扫码登录' : 'App 扫码登录')) + '</button>' +
+              '<button class="pill-btn ghost sm" type="button" data-acct-bind="netease"' + (busy ? ' disabled' : '') + '>' + (a ? '网页重新登录' : '网页登录') + '</button>'
+            : '<button class="pill-btn ' + (a ? 'ghost' : 'accent') + ' sm" type="button" data-acct-bind="' + pf.id + '"' + (busy ? ' disabled' : '') + '>' + (busy ? '等待登录完成…' : (a ? '重新登录' : '绑定账号')) + '</button>') +
+          '<button class="pill-btn ghost sm" type="button" data-acct-manual="' + pf.id + '"' + (busy ? ' disabled' : '') + '>Cookie 绑定</button>' +
           (a ? '<button class="pill-btn ghost sm danger-soft" type="button" data-acct-unbind="' + pf.id + '"' + (busy ? ' disabled' : '') + '>解除绑定</button>' : '') +
         '</div>';
+      if (isNe) html += renderNeteaseQrHtml(q);
       if (accountsState.manual && accountsState.manual.platform === pf.id) {
         html += '<div class="acct-manual"><textarea id="acctManualInput" placeholder="粘贴该平台登录后的完整 Cookie（包含 MUSIC_U / uin / qqmusic_key 或 userid / token 等字段）" spellcheck="false" autocomplete="off">' + esc(accountsState.manual.value || '') + '</textarea>' +
           '<div class="acct-manual-actions"><button class="pill-btn accent sm" type="button" data-acct-manual-save="' + pf.id + '">保存并绑定</button><button class="pill-btn ghost sm" type="button" data-acct-manual-cancel="1">取消</button></div>' +
@@ -1148,8 +1368,9 @@
       }
       html += '</div>';
     });
-    html += '<p class="profile-note acct-note">' + icon('info', 14) + '<span>登录在应用内的官方网页完成，凭证仅保存在本机并用于签名请求，不会上传到任何服务器；可随时解除绑定并清除凭证。</span></p>';
+    html += '<p class="profile-note acct-note">' + icon('info', 14) + '<span>网易云可使用 App 扫码（推荐）或在应用内官方网页登录；扫码被风控拦截时请改用网页登录。凭证仅保存在本机并用于签名请求，不会上传到任何服务器。</span></p>';
     body.innerHTML = html;
+    ensureNeteaseQrImage();
     const isNt = isAccountBound('netease');
     const pst = accountsState.playlists.netease;
     if (isNt && !pst.loading && !pst.loaded) {
@@ -2283,7 +2504,7 @@
       '<div class="about-grid">' +
         '<div><span>应用版本</span><b>v' + APP_VERSION + '</b></div>' +
         '<div><span>桌面模板</span><b>v' + DESKTOP_VERSION + '</b></div>' +
-        '<div><span>当前版本号</span><b>2.6.0 (17)</b></div>' +
+        '<div><span>当前版本号</span><b>2.7.0 (18)</b></div>' +
         '<div><span>开源仓库</span><b>janey233/Fairy-Music</b></div>' +
       '</div>' +
       '<p class="profile-note">' + icon('info', 14) + '<span>本版本新增：桌面小组件（封面 / 进度 / 播放控制）、任意歌曲操作面板与下一首播放、播放队列管理、本地音乐搜索排序、歌词时间校准。</span></p>';
@@ -6267,9 +6488,17 @@ function togetherRandomSig() {
         new Promise((_, reject) => setTimeout(() => reject(new Error('resolve timeout')), bound ? 5200 : 1900))
       ]);
       const item = data && data.data && data.data[0];
-      if (item && item.url) return String(item.url);
-    } catch (e) { /* 回退到外链地址，保证尽快开始播放 */ }
-    return neteaseOuter(track.id);
+      if (item && item.url) {
+        if (kind === 'download') return String(item.url);
+        // 30/45 秒试听片段交给原生解析，才能在播放状态里带上 preview 标记并提示用户
+        const trial = item.freeTrialInfo != null || (!bound && Number(item.fee) === 1);
+        if (!trial) return String(item.url);
+      }
+      // v2.7：拿到空地址（未登录/会员/试听）时不在前端偷偷回退外链，交给原生解析出准确原因与试听标记
+      if (kind !== 'download') return '';
+    } catch (e) { /* 解析超时或失败：在线播放交给原生再试一次并给出准确原因 */ }
+    if (kind === 'download') return neteaseOuter(track.id);
+    return '';
   }
   function defaultNativeUrl(t) {
     if (t.source === 'local') return t.url || '';
@@ -6894,7 +7123,12 @@ function togetherRandomSig() {
     else if (!player.duration) player.duration = Number(player.queue[idx].duration) || 0;
     if (Number(s.errorSeq) > player.errorSeq) {
       player.errorSeq = Number(s.errorSeq);
-      if (nextStatus === 'error') notifyPlayError();
+      if (nextStatus === 'error') notifyPlayError(s);
+    }
+    if (s.preview && nextStatus === 'playing' && player.previewToastUid !== s.trackId && !isAccountBound('netease')) {
+      player.previewToastUid = s.trackId;
+      const sec = Number(s.previewEnd) > 0 ? Number(s.previewEnd) : 30;
+      toast('当前为 ' + sec + ' 秒试听 · 在账号绑定里登录网易云可听完整版', 3200);
     }
     updatePlayerUI();
     updateActiveLyric(player.position);
@@ -6919,12 +7153,44 @@ function togetherRandomSig() {
     }
   }
   let lastErrToastAt = 0;
-  function notifyPlayError() {
+  let authPromptSeq = 0;
+  function notifyPlayError(state) {
     const now = Date.now();
-    if (now - lastErrToastAt < 2200) return;
-    lastErrToastAt = now;
+    const s = state || NF.sync('playerState') || {};
+    const errText = String(s.lastError || '');
     const cur = currentTrack();
     const name = cur ? '《' + cur.title + '》' : '这首歌';
+    if (/会员|登录|凭证/.test(errText)) {
+      if (now - lastErrToastAt >= 1600) {
+        lastErrToastAt = now;
+        const bound = isAccountBound('netease');
+        toast(bound ? '网易云账号凭证可能已失效，请在账号绑定里重新登录' : (name + '需要网易云会员或登录，绑定账号后可听完整版'), 3200);
+      }
+      const bound = isAccountBound('netease');
+      if (!bound && authPromptSeq !== player.errorSeq && openSheetId !== 'sheetAccounts' && !dialogState) {
+        authPromptSeq = player.errorSeq;
+        setTimeout(() => {
+          if (openSheetId === 'sheetAccounts' || dialogState) return;
+          openDialog({
+            title: '需要登录网易云音乐',
+            message: name + '需要网易云会员或登录。绑定网易云账号后即可播放完整版，支持 App 扫码登录或官方网页登录。',
+            confirmText: '去绑定账号',
+            cancelText: '以后再说'
+          }).then((ok) => {
+            if (!ok) return;
+            openAccountSheet('netease');
+            if (!isAccountBound('netease') && !accountsState.qrLogin) {
+              setTimeout(() => {
+                if (openSheetId === 'sheetAccounts' && !isAccountBound('netease') && !accountsState.qrLogin) startNeteaseQrLogin();
+              }, 260);
+            }
+          });
+        }, 280);
+      }
+      return;
+    }
+    if (now - lastErrToastAt < 2200) return;
+    lastErrToastAt = now;
     if (player.queue.length > 1) toast(name + '暂时无法播放，正在尝试下一首', 2200);
     else toast(name + '暂时无法播放，请稍后再试或换一首歌', 2400);
   }
@@ -7740,6 +8006,11 @@ function togetherRandomSig() {
       acctBody.addEventListener('click', (e) => {
         const b = e.target.closest('button');
         if (!b) return;
+        if (b.dataset.acctQr) { startNeteaseQrLogin(); return; }
+        if (b.dataset.acctQrClose) { stopNeteaseQr(true); renderAccountsSheet(); return; }
+        if (b.dataset.acctQrSave) { saveNeteaseQr(); return; }
+        if (b.dataset.acctQrOpenApp) { openNeteaseApp(); return; }
+        if (b.dataset.acctQrWeb) { stopNeteaseQr(true); renderAccountsSheet(); bindPlatform('netease'); return; }
         if (b.dataset.acctBind) { bindPlatform(b.dataset.acctBind); return; }
         if (b.dataset.acctManual) { openAccountManual(b.dataset.acctManual); return; }
         if (b.dataset.acctUnbind) { unbindPlatform(b.dataset.acctUnbind); return; }
@@ -8660,7 +8931,14 @@ function togetherRandomSig() {
     // 可见性
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) { saveState(); }
-      else { syncPlayerState(); }
+      else {
+        syncPlayerState();
+        const q = accountsState.qrLogin;
+        if (q && q.key && openSheetId === 'sheetAccounts' && (q.status === 'waiting' || q.status === 'scanned')) {
+          stopNeteaseQrTimer();
+          pollNeteaseQr(accountsState.qrSeq);
+        }
+      }
     });
     window.addEventListener('pagehide', saveState);
     window.addEventListener('beforeunload', saveState);

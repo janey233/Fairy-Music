@@ -7,6 +7,7 @@ import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.ContentUris;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
@@ -27,6 +28,7 @@ import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.VibrationEffect;
@@ -71,16 +73,24 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.math.BigInteger;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+
+import javax.crypto.Cipher;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 
 /**
  * Fairy Music Android 主界面：全屏 WebView + 原生桥（HTTP / 本地音乐 / 封面 / 播放服务 / 系统栏）。
@@ -1451,6 +1461,286 @@ public class MainActivity extends Activity {
         });
     }
 
+    /* ======================= v2.7 网易云 App 扫码登录（原生 weapi） ======================= */
+    private static final String NE_WEB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+    private static final String NE_IV = "0102030405060708";
+    private static final String NE_PRESET_KEY = "0CoJUm6Qyw8W8jud";
+    private static final String NE_BASE62 = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    private static final String NE_MODULUS_HEX = "00e0b509f6259df8642dbc35662901477df22677ec152b5ff68ace615bb7b725152b3ab17a876aea8a5aa76d2e417629ec4ee341f56135fccf695280104e0312ecbda92557c93870114af6c9d05c4f7f0c3685b7a46bee255932575cce10b424d813cfe4875d3e82047b97ddef52741d546b8e289dc6935b3ece0462db0a22b8e7";
+    private static final BigInteger NE_EXPONENT = BigInteger.valueOf(0x10001L);
+    private static final SecureRandom NE_RANDOM = new SecureRandom();
+
+    private static String neAesEncrypt(String text, String key) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
+        SecretKeySpec keySpec = new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "AES");
+        IvParameterSpec ivSpec = new IvParameterSpec(NE_IV.getBytes(StandardCharsets.UTF_8));
+        cipher.init(Cipher.ENCRYPT_MODE, keySpec, ivSpec);
+        return Base64.encodeToString(cipher.doFinal(text.getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP);
+    }
+
+    private static String neRandomSecret() {
+        StringBuilder sb = new StringBuilder(16);
+        for (int i = 0; i < 16; i++) sb.append(NE_BASE62.charAt(NE_RANDOM.nextInt(NE_BASE62.length())));
+        return sb.toString();
+    }
+
+    private static String neRsaEncrypt(String secret) {
+        byte[] sb = secret.getBytes(StandardCharsets.UTF_8);
+        BigInteger num = BigInteger.ZERO;
+        for (int i = sb.length - 1; i >= 0; i--) {
+            num = num.shiftLeft(8).or(BigInteger.valueOf(sb[i] & 0xff));
+        }
+        BigInteger mod = new BigInteger(NE_MODULUS_HEX, 16);
+        String hex = num.modPow(NE_EXPONENT, mod).toString(16);
+        StringBuilder out = new StringBuilder(256);
+        for (int i = hex.length(); i < 256; i++) out.append('0');
+        out.append(hex);
+        return out.toString();
+    }
+
+    private static String neWeapiBody(JSONObject data) throws Exception {
+        String text = data == null ? "{}" : data.toString();
+        String secret = neRandomSecret();
+        String params = neAesEncrypt(neAesEncrypt(text, NE_PRESET_KEY), secret);
+        String encSecKey = neRsaEncrypt(secret);
+        return "params=" + URLEncoder.encode(params, "UTF-8") + "&encSecKey=" + encSecKey;
+    }
+
+    private static String neCookieFromSetCookie(List<String> lines) {
+        Map<String, String> map = new HashMap<>();
+        if (lines != null) {
+            for (String line : lines) {
+                if (line == null) continue;
+                String first = line.split(";")[0];
+                int eq = first.indexOf('=');
+                if (eq > 0) map.put(first.substring(0, eq).trim(), first.substring(eq + 1).trim());
+            }
+        }
+        String[] keep = {"MUSIC_U", "MUSIC_A", "MUSIC_R_U", "__csrf", "__remember_me", "NMTID", "WEVNSM", "os", "mode", "info", "JSESSIONID-WYYY"};
+        StringBuilder sb = new StringBuilder();
+        for (String k : keep) {
+            String v = map.get(k);
+            if (v == null || v.isEmpty()) continue;
+            if (sb.length() > 0) sb.append("; ");
+            sb.append(k).append('=').append(v);
+        }
+        return sb.toString();
+    }
+
+    private JSONObject neWeapiPost(String path, JSONObject data) throws Exception {
+        String body = neWeapiBody(data);
+        HttpURLConnection conn = (HttpURLConnection) new URL("https://music.163.com/weapi" + path).openConnection();
+        conn.setRequestMethod("POST");
+        conn.setConnectTimeout(10000);
+        conn.setReadTimeout(12000);
+        conn.setInstanceFollowRedirects(false);
+        conn.setDoOutput(true);
+        conn.setRequestProperty("User-Agent", NE_WEB_UA);
+        conn.setRequestProperty("Referer", "https://music.163.com/");
+        conn.setRequestProperty("Origin", "https://music.163.com");
+        conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        conn.setFixedLengthStreamingMode(bytes.length);
+        OutputStream os = conn.getOutputStream();
+        os.write(bytes);
+        os.flush();
+        os.close();
+        int status = conn.getResponseCode();
+        InputStream is = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+        String text = "";
+        if (is != null) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = is.read(buf)) > 0) {
+                bos.write(buf, 0, n);
+                if (bos.size() > 1024 * 1024) break;
+            }
+            is.close();
+            text = new String(bos.toByteArray(), StandardCharsets.UTF_8);
+        }
+        List<String> setCookies = new java.util.ArrayList<>();
+        try {
+            Map<String, List<String>> hf = conn.getHeaderFields();
+            for (Map.Entry<String, List<String>> e : hf.entrySet()) {
+                if (e.getKey() != null && "Set-Cookie".equalsIgnoreCase(e.getKey()) && e.getValue() != null) {
+                    setCookies.addAll(e.getValue());
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        conn.disconnect();
+        JSONObject j;
+        try {
+            j = new JSONObject(text);
+        } catch (Exception e) {
+            j = new JSONObject();
+            j.put("code", -1);
+            j.put("message", "网易云接口返回异常");
+        }
+        JSONObject out = new JSONObject();
+        out.put("code", j.optInt("code", 0));
+        String msg = j.optString("message", "");
+        if (msg.isEmpty()) msg = j.optString("msg", "");
+        out.put("message", msg);
+        if (j.has("unikey")) out.put("unikey", j.optString("unikey", ""));
+        if (j.has("nickname")) out.put("nickname", j.optString("nickname", ""));
+        if (j.optInt("code", 0) == 803) {
+            String cookie = j.optString("cookie", "");
+            if (!cookie.contains("MUSIC_U=")) cookie = neCookieFromSetCookie(setCookies);
+            out.put("cookie", cookie);
+        }
+        return out;
+    }
+
+    private String saveQrImageToGallery(String dataUrl) {
+        JSONObject out = new JSONObject();
+        try {
+            String b64 = String.valueOf(dataUrl == null ? "" : dataUrl);
+            int comma = b64.indexOf(',');
+            if (comma >= 0) b64 = b64.substring(comma + 1);
+            byte[] png = Base64.decode(b64, Base64.DEFAULT);
+            if (png == null || png.length == 0) throw new Exception("二维码图片为空");
+            if (Build.VERSION.SDK_INT < 29) {
+                out.put("ok", false);
+                out.put("message", "当前系统版本不支持直接保存到相册，请用另一台设备扫码");
+                return out.toString();
+            }
+            boolean isGif = png.length > 3 && png[0] == 'G' && png[1] == 'I' && png[2] == 'F';
+            String mime = isGif ? "image/gif" : "image/png";
+            String fileName = isGif ? "fairy-music-netease-login.gif" : "fairy-music-netease-login.png";
+            ContentValues cv = new ContentValues();
+            cv.put(MediaStore.Images.Media.DISPLAY_NAME, fileName);
+            cv.put(MediaStore.Images.Media.MIME_TYPE, mime);
+            cv.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Fairy Music");
+            cv.put(MediaStore.Images.Media.IS_PENDING, 1);
+            Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+            if (uri == null) throw new Exception("无法写入相册");
+            OutputStream os = getContentResolver().openOutputStream(uri);
+            if (os == null) throw new Exception("无法写入相册");
+            os.write(png);
+            os.flush();
+            os.close();
+            cv.clear();
+            cv.put(MediaStore.Images.Media.IS_PENDING, 0);
+            getContentResolver().update(uri, cv, null, null);
+            out.put("ok", true);
+            out.put("uri", uri.toString());
+        } catch (Exception e) {
+            try {
+                out.put("ok", false);
+                out.put("message", e.getMessage() == null ? "保存二维码失败" : e.getMessage());
+            } catch (Exception ignored) {
+            }
+        }
+        return out.toString();
+    }
+
+    private void handleNeteaseLogin(final JSONObject a, final String cb) {
+        final String action = a.optString("action", "");
+        if ("saveQr".equals(action)) {
+            io.execute(() -> respond(cb, true, saveQrImageToGallery(a.optString("dataUrl", ""))));
+            return;
+        }
+        if ("openApp".equals(action)) {
+            ui.post(() -> {
+                JSONObject out = new JSONObject();
+                try {
+                    Intent intent = getPackageManager().getLaunchIntentForPackage("com.netease.cloudmusic");
+                    if (intent == null) {
+                        intent = new Intent(Intent.ACTION_VIEW, Uri.parse("orpheus://login"));
+                        if (intent.resolveActivity(getPackageManager()) == null) intent = null;
+                    }
+                    if (intent != null) {
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(intent);
+                        out.put("ok", true);
+                        out.put("installed", true);
+                    } else {
+                        out.put("ok", false);
+                        out.put("installed", false);
+                    }
+                } catch (Exception e) {
+                    try {
+                        out.put("ok", false);
+                        out.put("installed", false);
+                        out.put("message", String.valueOf(e.getMessage()));
+                    } catch (Exception ignored) {
+                    }
+                }
+                respond(cb, true, out.toString());
+            });
+            return;
+        }
+        io.execute(() -> {
+            JSONObject out = new JSONObject();
+            try {
+                if ("start".equals(action)) {
+                    JSONObject req = new JSONObject();
+                    req.put("type", 1);
+                    JSONObject j = neWeapiPost("/login/qrcode/unikey", req);
+                    String key = j.optString("unikey", "");
+                    if (j.optInt("code", 0) == 200 && !key.isEmpty()) {
+                        out.put("ok", true);
+                        out.put("key", key);
+                        out.put("url", "https://music.163.com/login?codekey=" + key);
+                    } else {
+                        out.put("ok", false);
+                        out.put("message", j.optString("message", "").isEmpty() ? "二维码生成失败，请稍后重试" : j.optString("message", ""));
+                        out.put("code", j.optInt("code", 0));
+                    }
+                } else if ("poll".equals(action)) {
+                    String key = a.optString("key", "");
+                    if (key.isEmpty()) {
+                        out.put("status", "error");
+                        out.put("message", "二维码信息已失效，请刷新");
+                    } else {
+                        JSONObject req = new JSONObject();
+                        req.put("key", key);
+                        req.put("type", 1);
+                        JSONObject j = neWeapiPost("/login/qrcode/client/login", req);
+                        int code = j.optInt("code", 0);
+                        if (code == 800) {
+                            out.put("status", "expired");
+                            out.put("message", "二维码已过期，点击刷新");
+                        } else if (code == 801) {
+                            out.put("status", "waiting");
+                            out.put("message", "请用网易云音乐 App 扫一扫");
+                        } else if (code == 802) {
+                            out.put("status", "scanned");
+                            String nick = j.optString("nickname", "");
+                            out.put("message", nick.isEmpty() ? "已扫码，请在网易云音乐中确认登录" : "已扫码（" + nick + "），请在网易云音乐中确认登录");
+                        } else if (code == 803) {
+                            String cookie = j.optString("cookie", "");
+                            out.put("status", "confirmed");
+                            out.put("cookie", cookie);
+                            out.put("message", cookie.contains("MUSIC_U=") ? "登录成功" : "网易云没有下发登录凭证，请改用官方网页登录");
+                        } else if (code == 8821) {
+                            out.put("status", "blocked");
+                            out.put("code", 8821);
+                            out.put("message", "网易云拦截了第三方扫码登录（风控 8821），请改用官方网页登录");
+                        } else {
+                            out.put("status", "blocked");
+                            out.put("code", code);
+                            String msg = j.optString("message", "");
+                            out.put("message", msg.isEmpty() ? "扫码登录失败，请改用官方网页登录" : msg);
+                        }
+                    }
+                } else {
+                    out.put("status", "error");
+                    out.put("message", "未知扫码操作");
+                }
+            } catch (Exception e) {
+                try {
+                    out.put("status", "error");
+                    out.put("message", "网络异常，请检查网络后重试");
+                } catch (Exception ignored) {
+                }
+            }
+            respond(cb, true, out.toString());
+        });
+    }
+
     private class Bridge {
         @JavascriptInterface
         public String sync(String method, String argsJson) {
@@ -1472,7 +1762,7 @@ public class MainActivity extends Activity {
                 }
                 if ("device".equals(method)) {
                     JSONObject o = new JSONObject();
-                    o.put("version", "2.5.0");
+                    o.put("version", "2.7.0");
                     o.put("sdk", Build.VERSION.SDK_INT);
                     o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
                     int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
@@ -1759,6 +2049,9 @@ public class MainActivity extends Activity {
                     break;
                 case "platformLogin":
                     openPlatformLogin(a, cb);
+                    break;
+                case "neteaseLogin":
+                    handleNeteaseLogin(a, cb);
                     break;
                 default:
                     respond(cb, false, "unknown method: " + method);

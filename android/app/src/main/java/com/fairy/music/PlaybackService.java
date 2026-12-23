@@ -147,6 +147,9 @@ public class PlaybackService extends Service {
         String hqHash = "";
         int br = 320000;
         long duration = 0;
+        boolean preview = false;
+        int previewEnd = 0;
+        String resolveError = "";
     }
 
     private final List<Track> queue = new ArrayList<>();
@@ -187,6 +190,8 @@ public class PlaybackService extends Service {
     private volatile int errorSeq = 0;
     private volatile String lastError = "";
     private volatile String trackId = "";
+    private volatile boolean previewMode = false;
+    private volatile int previewEndSec = 0;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final NoisyReceiver noisyReceiver = new NoisyReceiver();
@@ -378,6 +383,7 @@ public class PlaybackService extends Service {
                 t.album = o.optString("album", "");
                 t.cover = o.optString("cover", "");
                 t.url = o.optString("url", "");
+                if (t.url == null || "null".equals(t.url.trim())) t.url = "";
                 t.source = o.optString("source", "netease");
                 t.mid = o.optString("mid", "");
                 t.mediaMid = o.optString("mediaMid", "");
@@ -496,6 +502,8 @@ public class PlaybackService extends Service {
         index = i;
         Track t = queue.get(i);
         trackId = t.id;
+        previewMode = t.preview;
+        previewEndSec = t.preview ? t.previewEnd : 0;
         positionMs = 0;
         durationMs = Math.max(0, t.duration);
         lastError = "";
@@ -522,7 +530,8 @@ public class PlaybackService extends Service {
                 main.post(() -> {
                     if (rtok != resolveToken) return;
                     if (resolved == null || resolved.trim().isEmpty()) {
-                        markError("该歌曲需要会员或登录");
+                        String reason = rt.resolveError == null || rt.resolveError.isEmpty() ? "该歌曲需要会员或登录" : rt.resolveError;
+                        markError(reason);
                         return;
                     }
                     rt.url = resolved;
@@ -598,6 +607,7 @@ public class PlaybackService extends Service {
             setupFxForPlayer(mp.getAudioSessionId());
             mp.prepareAsync();
         } catch (Exception e) {
+            Log.w(TAG, "load audio failed source=" + t.source + " id=" + t.id + " err=" + e);
             markError("无法加载音频");
         }
     }
@@ -653,6 +663,9 @@ public class PlaybackService extends Service {
     }
 
     private String resolveNeteaseUrl(Track t) throws Exception {
+        t.preview = false;
+        t.previewEnd = 0;
+        t.resolveError = "";
         String rawId = t.id == null ? "" : t.id;
         if (rawId.startsWith("netease:")) rawId = rawId.substring(8);
         if (rawId.isEmpty()) return "";
@@ -661,15 +674,42 @@ public class PlaybackService extends Service {
         h.put("User-Agent", UA);
         h.put("Referer", "https://music.163.com/");
         String nc = cookieFor("netease");
-        if (!nc.isEmpty()) h.put("Cookie", nc);
+        boolean hasCookie = !nc.isEmpty();
+        if (hasCookie) h.put("Cookie", nc);
         String body = httpText("https://music.163.com/api/song/enhance/player/url?id=" + id + "&ids=%5B" + id + "%5D&br=" + t.br, "GET", null, h, 8000);
         JSONObject j = new JSONObject(body);
         JSONArray arr = j.optJSONArray("data");
         if (arr != null && arr.length() > 0) {
             JSONObject item = arr.optJSONObject(0);
-            String u = item == null ? "" : item.optString("url", "");
-            if (!u.isEmpty()) return u;
+            // Android 的 optString 会把 JSON null 读成字符串 "null"，必须先判 isNull
+            String u = (item == null || item.isNull("url")) ? "" : item.optString("url", "").trim();
+            if (!u.isEmpty() && !"null".equals(u)) {
+                boolean trial = item.optJSONObject("freeTrialInfo") != null;
+                int fee = item.optInt("fee", 0);
+                if (!trial && !hasCookie && fee == 1) trial = true;
+                t.preview = trial;
+                t.previewEnd = 0;
+                if (trial) {
+                    JSONObject ft = item.optJSONObject("freeTrialInfo");
+                    int end = ft == null ? 0 : ft.optInt("end", 0);
+                    t.previewEnd = end > 0 ? end : 30;
+                }
+                return u;
+            }
+            // v2.7：拿到空地址时直接给出准确原因，避免回退到已失效的外链后“连跳几首还是无声”
+            if (item != null) {
+                int code = item.optInt("code", 0);
+                int fee = item.optInt("fee", 0);
+                if (code == 404 || code == -110 || code == -200 || code == 301 || fee == 1 || fee == 4 || item.optJSONObject("freeTrialInfo") != null) {
+                    t.resolveError = "该歌曲需要会员或登录";
+                } else {
+                    t.resolveError = "该歌曲暂时无法播放";
+                }
+                Log.w(TAG, "resolve empty url id=" + rawId + " code=" + code + " fee=" + fee + " -> " + t.resolveError);
+                return "";
+            }
         }
+        Log.w(TAG, "resolve no data id=" + rawId + " body=" + body.substring(0, Math.min(200, body.length())));
         return "https://music.163.com/song/media/outer/url?id=" + id + ".mp3";
     }
 
@@ -761,6 +801,12 @@ public class PlaybackService extends Service {
         status = "error";
         stopTicker();
         publishState();
+        // v2.7：会员/登录类错误不做静默连跳，保留当前曲目并交由界面提示绑定账号
+        if (lastError.contains("会员") || lastError.contains("登录")) {
+            main.removeCallbacks(errorAdvance);
+            consecutiveErrors = 0;
+            return;
+        }
         consecutiveErrors++;
         int maxRetry = Math.min(Math.max(queue.size(), 1), 6);
         if (queue.size() > 1 && consecutiveErrors < maxRetry) {
@@ -1439,7 +1485,7 @@ public class PlaybackService extends Service {
     public static String getStateJson() {
         PlaybackService s = instance;
         if (s == null) {
-            return "{\"status\":\"idle\",\"index\":-1,\"mode\":1,\"position\":0,\"duration\":0,\"queueSize\":0,\"errorSeq\":0,\"lastError\":\"\",\"trackId\":\"\",\"sleepAt\":0,\"sleepEnd\":false}";
+            return "{\"status\":\"idle\",\"index\":-1,\"mode\":1,\"position\":0,\"duration\":0,\"queueSize\":0,\"errorSeq\":0,\"lastError\":\"\",\"trackId\":\"\",\"preview\":false,\"previewEnd\":0,\"sleepAt\":0,\"sleepEnd\":false}";
         }
         try {
             JSONObject o = new JSONObject();
@@ -1452,6 +1498,8 @@ public class PlaybackService extends Service {
             o.put("errorSeq", s.errorSeq);
             o.put("lastError", s.lastError == null ? "" : s.lastError);
             o.put("trackId", s.trackId == null ? "" : s.trackId);
+            o.put("preview", s.previewMode);
+            o.put("previewEnd", s.previewMode ? s.previewEndSec : 0);
             o.put("title", s.currentTrack() == null ? "" : s.currentTrack().title);
             o.put("artist", s.currentTrack() == null ? "" : s.currentTrack().artist);
             o.put("sleepAt", s.sleepAt);
