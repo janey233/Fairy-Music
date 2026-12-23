@@ -853,6 +853,12 @@ function ensureClassicTray() {
   return trayClassic;
 }
 
+/** 光标所在点对应的迷你播放器锚点（右键托盘时使用：比 tray.getBounds() 在自动隐藏任务栏上更可靠） */
+function cursorAnchorRect() {
+  const p = cursorScreenPoint();
+  return { x: Math.round(p.x - 14), y: Math.round(p.y - 14), width: 28, height: 28 };
+}
+
 function positionTrayPanel(panel, anchorInfo, pw, ph) {
   let anchor = null;
   if (anchorInfo && anchorInfo.rect && anchorInfo.rect.width > 0 && anchorInfo.rect.height > 0) {
@@ -864,6 +870,7 @@ function positionTrayPanel(panel, anchorInfo, pw, ph) {
   let x = 0;
   let y = 0;
   let validAnchor = false;
+  const GAP = 12; // 面板与任务栏 / 屏幕边缘之间保留的视觉间距（DIP）
   if (anchor && anchor.width > 0 && anchor.height > 0) {
     const cx = anchor.x + anchor.width / 2;
     const cy = anchor.y + anchor.height / 2;
@@ -875,33 +882,55 @@ function positionTrayPanel(panel, anchorInfo, pw, ph) {
     if (inside) {
       validAnchor = true;
       wa = disp.workArea;
-      const midY = cy;
-      const leftBar = wa.x > full.x + 8;
-      const rightBar = wa.x + wa.width < full.x + full.width - 8;
-      const topBar = wa.y > full.y + 8;
-      if (leftBar || rightBar) {
-        // 任务栏竖排在屏幕左右侧：面板放到按钮右侧 / 左侧
+      // v5.86：定位改为相对屏幕边缘 + 任务栏厚度，而不是直接拿按钮的实时坐标当面板底边。
+      // 自动隐藏任务栏滑出时按钮矩形会带着整条任务栏一起移动；如果锚定按钮坐标，首次悬停拿到动画中途的坐标，
+      // 面板就会偏低（下沉压到图标 / 任务栏上）。屏幕边缘与工作区留白在滑动过程中是稳定的。
+      const insetLeft = Math.max(0, wa.x - full.x);
+      const insetRight = Math.max(0, (full.x + full.width) - (wa.x + wa.width));
+      const insetTop = Math.max(0, wa.y - full.y);
+      const insetBottom = Math.max(0, (full.y + full.height) - (wa.y + wa.height));
+      let side = '';
+      if (insetLeft > 8 && insetLeft >= Math.max(insetRight, insetTop, insetBottom)) side = 'left';
+      else if (insetRight > 8 && insetRight >= Math.max(insetTop, insetBottom)) side = 'right';
+      else if (insetTop > 8 && insetTop >= insetBottom) side = 'top';
+      else if (insetBottom > 8) side = 'bottom';
+      else {
+        // 自动隐藏任务栏：workArea 等于整屏，改按锚点最靠近的屏幕边判断任务栏位置
+        const dL = cx - full.x;
+        const dR = (full.x + full.width) - cx;
+        const dT = cy - full.y;
+        const dB = (full.y + full.height) - cy;
+        const m = Math.min(dL, dR, dT, dB);
+        side = m === dL ? 'left' : m === dR ? 'right' : m === dT ? 'top' : 'bottom';
+      }
+      // 任务栏厚度：普通任务栏取工作区留白；自动隐藏时取按钮高度 / 辅助进程缓存高度 / 至少 48 DIP（Win11 任务栏高度）
+      let helperH = 0;
+      try { const hr = taskbarButtonDipRect(); if (hr && hr.height > 0) helperH = hr.height; } catch { /* ignore */ }
+      const barThickness = Math.max(insetLeft, insetRight, insetTop, insetBottom, anchor.height, helperH, 48);
+      if (side === 'left') {
+        x = Math.round(full.x + barThickness + GAP);
         y = Math.round(cy - ph / 2);
-        x = Math.round(leftBar ? anchor.x + anchor.width + 6 : anchor.x - pw - 6);
-      } else if (topBar) {
+      } else if (side === 'right') {
+        x = Math.round(full.x + full.width - barThickness - pw - GAP);
+        y = Math.round(cy - ph / 2);
+      } else if (side === 'top') {
         x = Math.round(cx - pw / 2);
-        y = Math.round(anchor.y + anchor.height + 6);
-      } else if (midY >= wa.y + wa.height / 2) {
-        // 任务栏在底部：面板贴在按钮 / 图标上方 6px（任务栏按钮、托盘图标都走这里）
-        x = Math.round(cx - pw / 2);
-        y = Math.round(anchor.y - ph - 6);
+        y = Math.round(full.y + barThickness + GAP);
       } else {
+        // 任务栏在底部：面板底边固定在任务栏上沿上方 GAP，避免下沉压住图标
         x = Math.round(cx - pw / 2);
-        y = Math.round(anchor.y + anchor.height + 6);
+        y = Math.round(full.y + full.height - barThickness - ph - GAP);
       }
     }
   }
   if (!validAnchor) {
     const disp = screen.getPrimaryDisplay();
+    const full = disp.bounds;
     wa = disp.workArea;
-    // 兜底：贴近任务栏通知区域（屏幕右下角）
-    x = wa.x + wa.width - pw - 12;
-    y = wa.y + wa.height - ph - 8;
+    const bar = Math.max((full.y + full.height) - (wa.y + wa.height), (wa.y - full.y), 48);
+    // 兜底：贴近任务栏通知区域上方的屏幕右下角（不再按可能等于整屏的 workArea 底边下沉）
+    x = full.x + full.width - pw - 12;
+    y = full.y + full.height - bar - ph - 12;
   }
   x = Math.max(wa.x + 6, Math.min(x, wa.x + wa.width - pw - 6));
   y = Math.max(wa.y + 6, Math.min(y, wa.y + wa.height - ph - 6));
@@ -1071,7 +1100,8 @@ function handleTrayRightClick() {
     return;
   }
   if (Date.now() - trayClassicLastHideAt < 180) return;
-  showClassicTrayPanel(false);
+  // v5.86：右键托盘时以光标所在点为锚点，自动隐藏任务栏 / tray.getBounds 坐标异常时也能稳稳贴在图标上方
+  showClassicTrayPanel(false, { anchor: { kind: 'tray', rect: cursorAnchorRect() } });
 }
 
 /**

@@ -4883,7 +4883,7 @@
         npQ.dataset.text = sig;
         npQ.innerHTML = `${icon(npIc)}<span>${U.esc(qText)}</span>`;
       }
-      npQ.className = `np-more-item np-quality${hiRes ? ' is-hires' : ''}${kindOf === 'master' ? ' is-master' : ''}${st && st.fallback && !st.auto ? ' is-fallback' : ''}`;
+      npQ.className = `np-quality${hiRes ? ' is-hires' : ''}${kindOf === 'master' ? ' is-master' : ''}${st && st.fallback && !st.auto ? ' is-fallback' : ''}`;
       npQ.title = q.title;
     }
 
@@ -5951,7 +5951,7 @@
     else openNpMoreMenu();
   }
   function npChromeHovered() {
-    for (const sel of ['#npTopActions', '#npSideDock', '#npVolDock', '#npQueueBtn', '#npToolsBtn', '#npQueue', '#npToolsPanel', '#npRestoreBtn', '#npMoreBtn', '#npMoreMenu', '#npHeart']) {
+    for (const sel of ['#npTopActions', '#npSideDock', '#npVolDock', '#npQueueBtn', '#npToolsBtn', '#npQueue', '#npToolsPanel', '#npRestoreBtn', '#npMoreBtn', '#npMoreMenu', '#npHeart', '#npInfo', '#npQuality']) {
       const el = $(sel);
       if (el && el.matches(':hover')) return true;
     }

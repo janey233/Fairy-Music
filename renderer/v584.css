@@ -239,9 +239,7 @@ html[data-theme="light"] #nowplaying .np-more-menu {
 html[data-theme="light"] #nowplaying .np-more-grp + .np-more-grp {
   border-top-color: rgba(30, 30, 60, 0.08);
 }
-html[data-theme="light"] #nowplaying .np-extra > .np-more-btn {
-  color: rgba(28, 28, 40, 0.72);
-}
+/* 浅色主题：歌词页背景本身仍是深色，悬停/激活时玻璃底珠变亮，图标改用深色以保持对比 */
 html[data-theme="light"] #nowplaying .np-extra > .np-more-btn:hover,
 html[data-theme="light"] #nowplaying .np-extra > .np-more-btn.is-on {
   color: #111118;
@@ -298,5 +296,116 @@ html[data-motion="reduced"] #nowplaying .np-more-menu.open {
   #nowplaying .np-more-menu,
   #nowplaying .np-more-menu.open {
     transition: none;
+  }
+}
+
+/* ==========================================================================
+ * v5.86：歌词页控件重排 ——「歌曲信息 / 音质 / 歌词与音效」从「更多」菜单拎回封面下方
+ * 常驻一行：喜欢 · 歌曲信息 · 音质胶囊 · 歌词与音效 · 更多
+ * 「更多」菜单只保留低频操作：评论、下载、一起听（合并为 歌曲 / 互动 两组）
+ * ========================================================================== */
+#nowplaying .np-extra {
+  gap: 8px;
+  padding-left: 0;
+}
+#nowplaying .np-extra > .np-info-btn,
+#nowplaying .np-extra > .np-tools-btn,
+#nowplaying .np-extra > .np-more-btn {
+  color: rgba(255, 255, 255, 0.74);
+}
+#nowplaying .np-extra > .np-info-btn:hover,
+#nowplaying .np-extra > .np-tools-btn:hover,
+#nowplaying .np-extra > .np-more-btn:hover,
+#nowplaying .np-extra > .np-info-btn.is-on,
+#nowplaying .np-extra > .np-tools-btn.is-on,
+#nowplaying .np-extra > .np-more-btn.is-on {
+  color: #fff;
+}
+#nowplaying .np-extra > .np-info-btn svg,
+#nowplaying .np-extra > .np-tools-btn svg {
+  width: 20px;
+  height: 20px;
+}
+#nowplaying .np-extra > .np-info-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+#nowplaying .np-extra > .np-info-btn:disabled:hover {
+  background: transparent;
+  color: rgba(255, 255, 255, 0.74);
+}
+#nowplaying .np-extra > button:active svg {
+  transform: scale(0.92);
+}
+
+/* 音质胶囊直接作为 .np-extra 子项：保持胶囊外形，不套用圆形图标的玻璃底珠 */
+#nowplaying .np-extra > .np-quality {
+  flex: none;
+  width: auto;
+  height: 34px;
+  padding: 0 14px;
+  gap: 6px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#nowplaying .np-extra > .np-quality::before,
+#nowplaying .np-extra > .np-quality::after {
+  display: none !important;
+  content: none !important;
+}
+#nowplaying .np-extra > .np-quality:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+#nowplaying .np-extra > .np-quality.is-hires:hover {
+  background: hsl(var(--np-c3) / 0.24);
+  color: hsl(var(--np-c3));
+}
+#nowplaying .np-extra > .np-quality.is-master:hover {
+  background: linear-gradient(100deg, hsl(var(--np-c1) / 0.95), hsl(var(--np-c2) / 0.95));
+  color: #fff;
+}
+#nowplaying .np-extra > .np-quality[hidden] {
+  display: none;
+}
+
+/* 「更多」菜单瘦身：只剩 歌曲（评论 / 下载）与 互动（一起听） */
+#nowplaying .np-extra > .np-more-menu {
+  width: 232px;
+  padding: 11px;
+  gap: 9px;
+}
+
+/* 浅色主题：歌词页背景本身仍是深色，静止态保持白色图标保证可读；悬停/激活时换上亮玻璃底珠再切深色图标 */
+html[data-theme="light"] #nowplaying .np-extra > .np-info-btn:hover,
+html[data-theme="light"] #nowplaying .np-extra > .np-info-btn:disabled:hover {
+  color: rgba(255, 255, 255, 0.74);
+}
+html[data-theme="light"] #nowplaying .np-extra > .np-tools-btn:hover,
+html[data-theme="light"] #nowplaying .np-extra > .np-more-btn:hover,
+html[data-theme="light"] #nowplaying .np-extra > .np-tools-btn.is-on,
+html[data-theme="light"] #nowplaying .np-extra > .np-more-btn.is-on {
+  color: #111118;
+}
+
+/* Poweramp 皮肤：音质保持胶囊圆角，其余圆形按钮走 flat-theme 的幽灵圆钮规则 */
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra > .np-quality {
+  border-radius: 999px !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra > .np-quality:hover {
+  background: var(--pa-accent-soft, rgba(255, 159, 28, 0.16)) !important;
+  color: var(--pa-accent, #ff9f1c) !important;
+}
+
+@media (max-height: 860px) {
+  #nowplaying .np-extra {
+    gap: 7px;
+  }
+  #nowplaying .np-extra > .np-quality {
+    height: 30px;
+    padding: 0 12px;
+    font-size: 11.5px;
   }
 }

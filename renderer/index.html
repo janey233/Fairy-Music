@@ -1335,9 +1335,12 @@
             <button id="npNext" data-icon="next" title="下一首"></button>
             <button id="npRepeat" data-icon="repeat" title="循环模式"></button>
           </div>
-          <!-- v5.84：歌词页封面下方只保留常用「喜欢」与「更多」；其余控件按分类收进更多菜单 -->
+          <!-- v5.86：封面下直接展示 喜欢 / 歌曲信息 / 音质 / 歌词与音效 / 更多；评论、下载、一起听收进「更多」 -->
           <div class="np-extra">
             <button id="npHeart" class="np-heart" data-icon="heart" title="短按收藏（黄心）· 双击平台喜欢（红心）· 长按两者都有（绿心）"></button>
+            <button id="npInfo" class="np-info-btn" type="button" title="歌曲信息" aria-label="歌曲信息" aria-pressed="false" data-icon="info"></button>
+            <button id="npQuality" class="np-quality" type="button" title="音质" hidden></button>
+            <button id="npToolsBtn" class="np-tools-btn" type="button" title="歌词调节 / 音效" aria-label="歌词调节与音效" aria-pressed="false" aria-expanded="false" aria-controls="npToolsPanel" data-icon="sliders"></button>
             <button id="npMoreBtn" class="np-more-btn" type="button" title="更多功能" aria-label="更多功能" aria-haspopup="true" aria-expanded="false" aria-controls="npMoreMenu" data-icon="more"></button>
             <div class="np-more-menu" id="npMoreMenu" role="menu" aria-label="更多功能" aria-hidden="true">
               <div class="np-more-grp">
@@ -1349,18 +1352,6 @@
                   <button id="npDownload" class="np-more-item" type="button" role="menuitem" title="下载">
                     <span class="np-more-ic" id="npDownloadIc" data-icon="download"></span><span class="np-more-t">下载</span>
                   </button>
-                  <button id="npInfo" class="np-more-item np-info-btn" type="button" role="menuitem" title="歌曲信息">
-                    <span class="np-more-ic" data-icon="info"></span><span class="np-more-t">歌曲信息</span>
-                  </button>
-                </div>
-              </div>
-              <div class="np-more-grp">
-                <div class="np-more-label">歌词与音效</div>
-                <div class="np-more-grid">
-                  <button id="npToolsBtn" class="np-more-item np-tools-btn" type="button" role="menuitem" title="歌词调节 / 音效" aria-label="歌词调节与音效" aria-pressed="false" aria-expanded="false" aria-controls="npToolsPanel">
-                    <span class="np-more-ic" data-icon="sliders"></span><span class="np-more-t">歌词与音效</span>
-                  </button>
-                  <button id="npQuality" class="np-more-item np-quality" type="button" role="menuitem" title="音质" hidden></button>
                 </div>
               </div>
               <div class="np-more-grp">

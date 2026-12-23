@@ -66,8 +66,11 @@ namespace FairyTaskbar
         static extern IntPtr DispatchMessage([In] ref MSG lpMsg);
         [DllImport("user32.dll")]
         static extern uint MsgWaitForMultipleObjects(uint nCount, IntPtr pHandles, bool bWaitAll, uint dwMilliseconds, uint dwWakeMask);
+        [DllImport("user32.dll")]
+        static extern short GetAsyncKeyState(int vKey);
 
         const int SW_HIDE = 0;
+        const uint EVENT_OBJECT_CREATE = 0x8000;
         const uint EVENT_OBJECT_SHOW = 0x8002;
         const uint WINEVENT_OUTOFCONTEXT = 0x0000;
         const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
@@ -89,6 +92,7 @@ namespace FairyTaskbar
         static bool lastOver = false;
         static bool first = true;
         static long lastEmit = 0;
+        static long lastScan = 0;
         static int hidTotal = 0;
         static int xamlHidTotal = 0;
         // Win11 新任务栏的悬停缩略图是 explorer 的 XAML 浮出层窗口（Xaml_WindowedPopupClass「主机弹出窗口」）。
@@ -96,6 +100,13 @@ namespace FairyTaskbar
         static HashSet<IntPtr> xamlPreexisting = new HashSet<IntPtr>();
         static bool wasOver = false;
         static uint trayPid = 0;
+        // v5.86.1：Win11 的 XAML 预览宿主窗口（Xaml_WindowedPopupClass「主机弹出窗口」）会被系统复用且长期保持可见状态，
+        // 如果悬停开始时它刚好可见并被记入 xamlPreexisting，后续预览内容复用到同一窗口就再也不会被隐藏（系统预览暴露）。
+        // 因此只有用户在任务栏上刚刚点过鼠标（右键菜单 / 音量等系统浮出层）时才豁免已存在的浮出层，普通悬停一律隐藏。
+        static int lastTaskbarClickTick = -100000;
+        static bool prevLButtonDown = false;
+        static bool prevRButtonDown = false;
+        static int nowTick32 = 0;
 
         static string ClassOf(IntPtr h)
         {
@@ -373,27 +384,34 @@ namespace FairyTaskbar
             return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", " ").Replace("\n", " ");
         }
 
-        // v5.85：系统任务栏预览浮出层（XAML 主机 / Win10 缩略图窗）刚显示的一瞬间就隐藏，
-        // 避免轮询间隔内出现一帧预览闪现；已有窗口（如事先打开的右键菜单）仍按快照放行。
+        // v5.86：系统预览窗（Win10 缩略图窗 / Win11 XAML 主机浮出层）的创建与显示事件都在这里拦截。
+        // 注意：绝不能用 WM_CLOSE 销毁 XAML 浮出层（实测会让 Win11 任务栏 XAML 的 UIA 树失效，找不到应用按钮，
+        // 必须重启 explorer 才能恢复）。这里只在 CREATE / SHOW 时 ShowWindow(SW_HIDE)，让它在第一帧绘制前就隐藏。
+        static void SuppressPreviewWindow(IntPtr hwnd, string c)
+        {
+            if (IsLegacyPreviewClass(c))
+            {
+                if (ShowWindow(hwnd, SW_HIDE)) hidTotal++;
+                return;
+            }
+            if (IsXamlFlyoutClass(c) && IsExplorerXamlFlyout(hwnd, c) && !xamlPreexisting.Contains(hwnd))
+            {
+                if (ShowWindow(hwnd, SW_HIDE))
+                {
+                    xamlHidTotal++;
+                    hidTotal++;
+                }
+            }
+        }
+
         static void WinEventProc(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
         {
-            if (eventType != EVENT_OBJECT_SHOW || hwnd == IntPtr.Zero) return;
+            if (hwnd == IntPtr.Zero) return;
+            if (eventType != EVENT_OBJECT_CREATE && eventType != EVENT_OBJECT_SHOW) return;
             try
             {
                 string c = ClassOf(hwnd);
-                if (IsLegacyPreviewClass(c))
-                {
-                    if (ShowWindow(hwnd, SW_HIDE)) hidTotal++;
-                    return;
-                }
-                if (IsXamlFlyoutClass(c) && IsExplorerXamlFlyout(hwnd, c) && !xamlPreexisting.Contains(hwnd))
-                {
-                    if (ShowWindow(hwnd, SW_HIDE))
-                    {
-                        xamlHidTotal++;
-                        hidTotal++;
-                    }
-                }
+                SuppressPreviewWindow(hwnd, c);
             }
             catch { }
         }
@@ -401,7 +419,7 @@ namespace FairyTaskbar
         static void StartHideHook()
         {
             if (winEventHook != IntPtr.Zero) return;
-            try { winEventHook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, IntPtr.Zero, winEventDelegate, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS); }
+            try { winEventHook = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, IntPtr.Zero, winEventDelegate, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS); }
             catch { winEventHook = IntPtr.Zero; }
         }
 
@@ -519,22 +537,68 @@ namespace FairyTaskbar
                     POINT p;
                     if (GetCursorPos(out p))
                     {
-                        bool ok = RefreshRect(false);
-                        if (ok)
+                        nowTick32 = Environment.TickCount;
+                        bool lDown = (GetAsyncKeyState(0x01) & 0x8000) != 0;
+                        bool rDown = (GetAsyncKeyState(0x02) & 0x8000) != 0;
+                        if ((lDown && !prevLButtonDown) || (rDown && !prevRButtonDown))
                         {
-                            over = PointInButton(p);
-                            if (over)
-                            {
-                                // 悬停刚开始：记下此刻已存在的 XAML 浮出层（例如先打开的右键菜单），只隐藏之后新冒出来的预览层
-                                if (!wasOver) SnapshotXamlFlyouts();
-                                StartHideHook();
-                                HideThumbnailPreviews();
-                            }
+                            if (IsTaskbarAt(WindowFromPoint(p))) lastTaskbarClickTick = nowTick32;
+                        }
+                        prevLButtonDown = lDown;
+                        prevRButtonDown = rDown;
+                        // v5.86：悬停期间绝不再跨进程调用 UI Automation（读取 BoundingRectangle 可能阻塞数十毫秒，
+                        // 会堵住窗口显示事件钩子的消息泵，让系统预览浮出层闪现一帧）。只要光标还在缓存矩形内就直接判定悬停。
+                        if (wasOver && hasRect && PointInButton(p))
+                        {
+                            over = true;
+                            nowTick = Environment.TickCount;
                         }
                         else
                         {
-                            // 光标不在任务栏上：保留上一次的矩形供主程序判断位置，但悬停状态必须是 false
-                            over = false;
+                            bool ok = RefreshRect(false);
+                            if (ok)
+                            {
+                                over = PointInButton(p);
+                                if (!over && wasOver)
+                                {
+                                    // 自动隐藏任务栏滑动时缓存的按钮矩形会滞后：光标仍在任务栏上就强制刷新一次再判断
+                                    try
+                                    {
+                                        if (IsTaskbarAt(WindowFromPoint(p)))
+                                        {
+                                            RefreshRect(true);
+                                            over = PointInButton(p);
+                                        }
+                                    }
+                                    catch { }
+                                }
+                            }
+                            else
+                            {
+                                // 光标不在任务栏上：保留上一次的矩形供主程序判断位置，但悬停状态必须是 false
+                                over = false;
+                            }
+                        }
+                        if (over)
+                        {
+                            // 悬停刚开始：记下此刻已存在的 XAML 浮出层（例如先打开的右键菜单），只隐藏之后新冒出来的预览层
+                            if (!wasOver)
+                            {
+                                // 只有刚刚在任务栏上点过鼠标（例如先打开了右键菜单或系统托盘浮出层）才豁免已存在的浮出层；
+                                // 否则清空豁免表，避免复用的 XAML 宿主窗口把悬停预览也一并放行。
+                                bool keepExisting = unchecked(nowTick32 - lastTaskbarClickTick) < 7000 && unchecked(nowTick32 - lastTaskbarClickTick) >= 0;
+                                if (keepExisting) SnapshotXamlFlyouts();
+                                else xamlPreexisting.Clear();
+                                lastScan = 0;
+                            }
+                            StartHideHook();
+                            // 钩子负责即时隐藏；轮询兜底降到约 60ms 一次，避免悬停期间占用消息泵
+                            long scanNow = Environment.TickCount;
+                            if (lastScan == 0 || scanNow - lastScan >= 60)
+                            {
+                                lastScan = scanNow;
+                                HideThumbnailPreviews();
+                            }
                         }
                     }
                     if (!over)
@@ -553,8 +617,8 @@ namespace FairyTaskbar
                     }
                 }
                 catch { }
-                // v5.85：悬停期间用窗口显示事件钩子即时隐藏预览，12ms 轮询仅作兜底（系统预览不再闪现一帧）；空闲 30ms 探测悬停
-                WaitAndPump(over ? 12 : 30);
+                // v5.86：悬停期间 8ms 唤醒一次消息泵，窗口显示事件一到达立刻隐藏；空闲 22ms 探测悬停，首次弹出更快
+                WaitAndPump(over ? 8 : 22);
             }
         }
     }
