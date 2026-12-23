@@ -117,8 +117,9 @@ let bgReason = '';
 let bgTrimTimer = 0;
 let bgTrimTimer2 = 0;
 let trayMenuTimer = 0;
-const TRAY_PANEL_W = 388;
-const TRAY_PANEL_H = 164;
+// v5.83：悬停迷你控制组件改为正方形（上封面、中歌名、下上一首 / 播放 / 下一首 / 爱心）
+const TRAY_PANEL_W = 240;
+const TRAY_PANEL_H = 240;
 let trayPlayback = {
   hasSong: false,
   title: '',

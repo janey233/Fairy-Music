@@ -24,36 +24,33 @@
           <span class="cover-sheen" aria-hidden="true"></span>
         </div>
 
-        <div class="main">
-          <div class="head">
-            <div class="text">
-              <div class="title" id="title">Fairy Music</div>
-              <div class="artist" id="artist">还没有播放歌曲</div>
-            </div>
-            <button class="fav" id="fav" type="button" aria-label="喜爱" aria-pressed="false" title="喜爱">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12.05 20.55c-.32-.26-7.72-5.52-8.28-11.05-.38-3.32 1.9-5.95 4.72-5.74 1.62.12 3.02 1.02 3.56 2.3.66-1.38 2.16-2.42 3.98-2.32 2.82.15 4.92 2.62 4.52 5.86-.62 5.42-7.92 10.7-8.2 10.95-.1.09-.2.09-.3 0z"/>
-              </svg>
-            </button>
-          </div>
+        <!-- v5.83：正方形迷你组件 —— 上封面、中歌名歌手、下操作条（上一首 / 播放 / 下一首 / 爱心） -->
+        <div class="meta">
+          <div class="title" id="title">Fairy Music</div>
+          <div class="artist" id="artist">还没有播放歌曲</div>
+        </div>
 
-          <div class="controls">
-            <button class="ctl" id="prev" type="button" aria-label="上一首" title="上一首">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M18.2 5.2c.34-.44 1.04-.12 1.04.44v12.72c0 .58-.74.84-1.1.42l-8.72-6.45c-.48-.4-.46-1.08.03-1.48L18.2 5.2z" fill="currentColor" stroke="none"/>
-                <rect x="4.95" y="4.95" width="2.55" height="14.1" rx="1.22" transform="rotate(-1.6 6.2 12)" fill="currentColor" stroke="none"/>
-              </svg>
-            </button>
-            <button class="ctl play" id="play" type="button" aria-label="播放" title="播放">
-              <span class="play-ico" id="playIco" aria-hidden="true"></span>
-            </button>
-            <button class="ctl" id="next" type="button" aria-label="下一首" title="下一首">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M5.8 5.2c-.34-.44-1.04-.12-1.04.44v12.72c0 .58.74.84 1.1.42l8.72-6.45c.48-.4.46-1.08-.03-1.48L5.8 5.2z" fill="currentColor" stroke="none"/>
-                <rect x="16.5" y="4.95" width="2.55" height="14.1" rx="1.22" transform="rotate(1.6 17.8 12)" fill="currentColor" stroke="none"/>
-              </svg>
-            </button>
-          </div>
+        <div class="controls">
+          <button class="ctl" id="prev" type="button" aria-label="上一首" title="上一首">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M18.2 5.2c.34-.44 1.04-.12 1.04.44v12.72c0 .58-.74.84-1.1.42l-8.72-6.45c-.48-.4-.46-1.08.03-1.48L18.2 5.2z" fill="currentColor" stroke="none"/>
+              <rect x="4.95" y="4.95" width="2.55" height="14.1" rx="1.22" transform="rotate(-1.6 6.2 12)" fill="currentColor" stroke="none"/>
+            </svg>
+          </button>
+          <button class="ctl play" id="play" type="button" aria-label="播放" title="播放">
+            <span class="play-ico" id="playIco" aria-hidden="true"></span>
+          </button>
+          <button class="ctl" id="next" type="button" aria-label="下一首" title="下一首">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5.8 5.2c-.34-.44-1.04-.12-1.04.44v12.72c0 .58.74.84 1.1.42l8.72-6.45c.48-.4.46-1.08-.03-1.48L5.8 5.2z" fill="currentColor" stroke="none"/>
+              <rect x="16.5" y="4.95" width="2.55" height="14.1" rx="1.22" transform="rotate(1.6 17.8 12)" fill="currentColor" stroke="none"/>
+            </svg>
+          </button>
+          <button class="fav" id="fav" type="button" aria-label="喜爱" aria-pressed="false" title="喜爱">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12.05 20.55c-.32-.26-7.72-5.52-8.28-11.05-.38-3.32 1.9-5.95 4.72-5.74 1.62.12 3.02 1.02 3.56 2.3.66-1.38 2.16-2.42 3.98-2.32 2.82.15 4.92 2.62 4.52 5.86-.62 5.42-7.92 10.7-8.2 10.95-.1.09-.2.09-.3 0z"/>
+            </svg>
+          </button>
         </div>
       </div>
 

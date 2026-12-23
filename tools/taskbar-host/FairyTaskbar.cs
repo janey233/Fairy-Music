@@ -2,9 +2,11 @@
 // 作用：
 //   1. 通过 UI Automation 找到 Fairy Music 在任务栏上的按钮位置（支持 Win10 传统任务栏与 Win11 XAML 任务栏）；
 //   2. 轮询鼠标是否悬停在该按钮上（用 WindowFromPoint 校验，全屏游戏/窗口遮挡任务栏时不会误判）；
-//   3. 悬停期间隐藏 Windows 自带的 TaskListThumbnailWnd 缩略图预览窗口，让主程序弹出的迷你控制组件取而代之。
+//   3. 悬停期间隐藏 Windows 自带的缩略图预览窗口（Win10 的 TaskListThumbnailWnd；Win11 新任务栏的
+//      Xaml_WindowedPopupClass「主机弹出窗口」/ XamlExplorerHostIslandWindow 悬停浮出层），让主程序弹出的迷你控制组件取而代之。
 // 进程只通过 stdout 输出单行 JSON 事件，stdin 收到 quit 或关闭时退出。
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -26,6 +28,8 @@ namespace FairyTaskbar
         [DllImport("user32.dll")]
         static extern bool GetCursorPos(out POINT p);
         [DllImport("user32.dll")]
+        static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")]
         static extern IntPtr WindowFromPoint(POINT p);
         [DllImport("user32.dll")]
         static extern IntPtr GetAncestor(IntPtr h, uint flags);
@@ -41,6 +45,10 @@ namespace FairyTaskbar
         static extern bool EnumWindows(EnumProc cb, IntPtr l);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         static extern IntPtr FindWindow(string cls, string title);
+        [DllImport("user32.dll")]
+        static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
 
         const int SW_HIDE = 0;
         static string aumid = "com.sona.music";
@@ -57,6 +65,12 @@ namespace FairyTaskbar
         static bool first = true;
         static long lastEmit = 0;
         static int hidTotal = 0;
+        static int xamlHidTotal = 0;
+        // Win11 新任务栏的悬停缩略图是 explorer 的 XAML 浮出层窗口（Xaml_WindowedPopupClass「主机弹出窗口」）。
+        // 记录悬停开始时就已经可见的 XAML 浮出层（例如用户先打开的右键菜单），只隐藏悬停期间新冒出来的预览层。
+        static HashSet<IntPtr> xamlPreexisting = new HashSet<IntPtr>();
+        static bool wasOver = false;
+        static uint trayPid = 0;
 
         static string ClassOf(IntPtr h)
         {
@@ -186,7 +200,71 @@ namespace FairyTaskbar
             return p.X >= rect.L - 1 && p.X <= rect.R + 1 && p.Y >= rect.T - 2 && p.Y <= rect.B + 2;
         }
 
-        static void HideThumbnailPreviews()
+        static bool IsXamlFlyoutClass(string c)
+        {
+            // Win11 新任务栏的悬停缩略图宿主：Xaml_WindowedPopupClass（标题「主机弹出窗口」）；
+            // 部分版本为 XamlExplorerHostIslandWindow。二者都属于 explorer 的顶层 XAML 浮出层。
+            return c == "Xaml_WindowedPopupClass" || c == "XamlExplorerHostIslandWindow";
+        }
+
+        static bool IsExplorerXamlFlyout(IntPtr h, string cls)
+        {
+            if (!IsXamlFlyoutClass(cls)) return false;
+            uint pid;
+            if (GetWindowThreadProcessId(h, out pid) == 0) return false;
+            if (trayPid != 0) return pid == trayPid;
+            // 兜底：拿不到任务栏 pid 时，只隐藏标题为「主机弹出窗口」/“Host popup window”的浮出层
+            StringBuilder sb = new StringBuilder(128);
+            try { GetWindowText(h, sb, sb.Capacity); } catch { }
+            string t = sb.ToString();
+            return t == "主机弹出窗口" || t == "Host popup window";
+        }
+
+        // 悬停预览浮出层的候选探测点：以按钮中心为起点，沿上下左右四个方向各探几个距离。
+// 底部任务栏的预览卡片在按钮正上方（宽卡片横向覆盖按钮两侧），顶部任务栏在正下方，侧边任务栏在左右两侧。
+        static POINT[] ProbePoints()
+        {
+            int cx = (rect.L + rect.R) / 2;
+            int cy = (rect.T + rect.B) / 2;
+            int[] ds = new int[] { 28, 70, 130, 190 };
+            POINT[] pts = new POINT[ds.Length * 4];
+            int n = 0;
+            for (int i = 0; i < ds.Length; i++)
+            {
+                int d = ds[i];
+                pts[n].X = cx; pts[n].Y = rect.T - d; n++;
+                pts[n].X = cx; pts[n].Y = rect.B + d; n++;
+                pts[n].X = rect.L - d; pts[n].Y = cy; n++;
+                pts[n].X = rect.R + d; pts[n].Y = cy; n++;
+            }
+            return pts;
+        }
+
+        static bool IsLegacyPreviewClass(string c)
+        {
+            return c == "TaskListThumbnailWnd" || c == "TaskListThumbnailWndEx";
+        }
+
+        // 悬停开始时记录已经存在的 explorer XAML 浮出层（例如用户先打开的右键菜单），只隐藏之后冒出来的预览层
+        static void SnapshotXamlFlyouts()
+        {
+            xamlPreexisting.Clear();
+            try
+            {
+                EnumWindows(delegate(IntPtr h, IntPtr l)
+                {
+                    if (!IsWindowVisible(h)) return true;
+                    string c = ClassOf(h);
+                    if (IsXamlFlyoutClass(c) && IsExplorerXamlFlyout(h, c)) xamlPreexisting.Add(h);
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch { }
+        }
+
+        // Win11 的 XAML 预览浮出层（Xaml_WindowedPopupClass「主机弹出窗口」，GetWindowRect 为 0x0，WindowFromPoint 也穿不透），
+        // 只能通过 EnumWindows 枚举顶层窗口并隐藏悬停期间新冒出来的那一个。
+        static void HideXamlFlyoutWindows()
         {
             try
             {
@@ -194,19 +272,68 @@ namespace FairyTaskbar
                 {
                     if (!IsWindowVisible(h)) return true;
                     string c = ClassOf(h);
-                    if (c == "TaskListThumbnailWnd" || c == "TaskListThumbnailWndEx")
+                    if (!IsXamlFlyoutClass(c)) return true;
+                    if (!IsExplorerXamlFlyout(h, c)) return true;
+                    if (xamlPreexisting.Contains(h)) return true;
+                    if (ShowWindow(h, SW_HIDE))
+                    {
+                        xamlHidTotal++;
+                        hidTotal++;
+                    }
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch { }
+        }
+
+        // v5.82.1：实测当前 Win11 的预览窗口 TaskListThumbnailWnd 位于任务栏按钮上方的探测点上（WindowFromPoint 命中，
+        // 它的 GetWindowRect 在枚举时并不可靠）。因此直接用 WindowFromPoint 探测预览区域并隐藏命中的缩略图窗口。
+        static void HidePreviewAtProbes()
+        {
+            try
+            {
+                POINT[] pts = ProbePoints();
+                HashSet<IntPtr> seen = new HashSet<IntPtr>();
+                for (int i = 0; i < pts.Length; i++)
+                {
+                    IntPtr h = WindowFromPoint(pts[i]);
+                    if (h == IntPtr.Zero || !seen.Add(h)) continue;
+                    if (!IsWindowVisible(h)) continue;
+                    string c = ClassOf(h);
+                    if (IsLegacyPreviewClass(c))
+                    {
+                        if (ShowWindow(h, SW_HIDE)) hidTotal++;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        static void HideThumbnailPreviews()
+        {
+            // 1) Win10 / 旧版任务栏：传统 TaskListThumbnailWnd 缩略图窗口（顶层 EnumWindows 兜底）
+            try
+            {
+                EnumWindows(delegate(IntPtr h, IntPtr l)
+                {
+                    if (!IsWindowVisible(h)) return true;
+                    string c = ClassOf(h);
+                    if (IsLegacyPreviewClass(c))
                     {
                         RECT r;
                         if (GetWindowRect(h, out r))
                         {
-                            ShowWindow(h, SW_HIDE);
-                            hidTotal++;
+                            if (ShowWindow(h, SW_HIDE)) hidTotal++;
                         }
                     }
                     return true;
                 }, IntPtr.Zero);
             }
             catch { }
+            // 2) 当前 Win11 任务栏的缩略图预览窗口（按钮上方探测区域命中即隐藏）
+            HidePreviewAtProbes();
+            // 3) Win11 的 XAML 预览浮出层（「主机弹出窗口」）
+            HideXamlFlyoutWindows();
         }
 
         static string JsonEsc(string s)
@@ -225,7 +352,8 @@ namespace FairyTaskbar
                     (rect.R - rect.L).ToString(CultureInfo.InvariantCulture) + "," + (rect.B - rect.T).ToString(CultureInfo.InvariantCulture) + "]";
             }
             string line = "{\"ev\":\"state\",\"over\":" + (over ? "true" : "false") + ",\"hasRect\":" + (hasRect ? "true" : "false") + rectPart +
-                ",\"hidden\":" + hidTotal.ToString(CultureInfo.InvariantCulture) + "}";
+                ",\"hidden\":" + hidTotal.ToString(CultureInfo.InvariantCulture) +
+                ",\"xh\":" + xamlHidTotal.ToString(CultureInfo.InvariantCulture) + "}";
             try { Console.Out.WriteLine(line); Console.Out.Flush(); } catch { }
         }
 
@@ -264,6 +392,8 @@ namespace FairyTaskbar
                 else if (args[i] == "--probe") probe = true;
             }
             try { Console.OutputEncoding = new UTF8Encoding(false); } catch { }
+            // v5.82.1：声明 DPI 感知，保证 GetCursorPos / WindowFromPoint 与 UIA 返回的物理像素坐标一致（高 DPI 缩放下必需）
+            try { SetProcessDPIAware(); } catch { }
             if (probe) return RunProbe();
 
             Thread stdinThread = new Thread(delegate()
@@ -286,17 +416,27 @@ namespace FairyTaskbar
 
             while (true)
             {
+                bool over = false;
                 try
                 {
+                    if (trayPid == 0)
+                    {
+                        IntPtr tb = FindWindow("Shell_TrayWnd", null);
+                        if (tb != IntPtr.Zero) GetWindowThreadProcessId(tb, out trayPid);
+                    }
                     POINT p;
-                    bool over = false;
                     if (GetCursorPos(out p))
                     {
                         bool ok = RefreshRect(false);
                         if (ok)
                         {
                             over = PointInButton(p);
-                            if (over) HideThumbnailPreviews();
+                            if (over)
+                            {
+                                // 悬停刚开始：记下此刻已存在的 XAML 浮出层（例如先打开的右键菜单），只隐藏之后新冒出来的预览层
+                                if (!wasOver) SnapshotXamlFlyouts();
+                                HideThumbnailPreviews();
+                            }
                         }
                         else
                         {
@@ -304,6 +444,8 @@ namespace FairyTaskbar
                             over = false;
                         }
                     }
+                    if (!over && wasOver) xamlPreexisting.Clear();
+                    wasOver = over;
                     long now = Environment.TickCount;
                     if (first || over != lastOver || now - lastEmit > 1100)
                     {
@@ -314,7 +456,8 @@ namespace FairyTaskbar
                     }
                 }
                 catch { }
-                Thread.Sleep(55);
+                // 悬停期间高频（约 12ms）巡查并隐藏系统预览浮出层，把预览闪现压到不足一帧
+                Thread.Sleep(over ? 12 : 55);
             }
         }
     }

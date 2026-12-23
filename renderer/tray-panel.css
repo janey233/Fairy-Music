@@ -98,28 +98,29 @@ html[data-theme="light"] .card::before {
     linear-gradient(112deg, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0) 40%);
 }
 
+/* v5.83：正方形迷你组件 —— 上封面、中歌名、下操作条 */
 .player {
   position: relative;
   z-index: 1;
   display: flex;
-  align-items: stretch;
-  gap: 14px;
+  flex-direction: column;
+  align-items: center;
   flex: 1;
   min-height: 0;
-  padding: 13px 16px 8px 15px;
+  padding: 10px 14px 2px;
 }
 
-/* ---------- 封面 ---------- */
+/* ---------- 封面（居中置顶） ---------- */
 .cover {
   position: relative;
   flex: none;
-  width: 82px;
-  height: 82px;
-  border-radius: 15px;
+  width: 96px;
+  height: 96px;
+  border-radius: 17px;
   overflow: hidden;
   background: var(--cover-bg);
   box-shadow:
-    0 8px 18px rgba(0, 0, 0, 0.28),
+    0 9px 20px rgba(0, 0, 0, 0.3),
     inset 0 0 0 1px rgba(255, 255, 255, 0.14);
 }
 html[data-theme="light"] .cover {
@@ -152,8 +153,8 @@ html[data-theme="light"] .cover {
   transition: opacity var(--motion-fast) var(--ease-standard);
 }
 .cover-ph svg {
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.7;
@@ -171,60 +172,50 @@ html[data-theme="light"] .cover {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(0, 0, 0, 0.18);
 }
 
-/* ---------- 右侧信息与按钮 ---------- */
-.main {
-  flex: 1;
+/* ---------- 中间：歌名 + 歌手（居中单行省略） ---------- */
+.meta {
+  flex: none;
+  width: 100%;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 1px 0 0;
-}
-.head {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-}
-.text {
-  flex: 1;
-  min-width: 0;
-  padding-top: 1px;
+  margin-top: 7px;
+  text-align: center;
 }
 .title {
-  font-size: 15.5px;
+  font-size: 14.5px;
   font-weight: 650;
   letter-spacing: 0.01em;
-  line-height: 21px;
+  line-height: 19px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .artist {
-  margin-top: 4px;
-  font-size: 12.5px;
+  margin-top: 2px;
+  font-size: 11.5px;
   font-weight: 450;
-  line-height: 17px;
+  line-height: 14px;
   color: var(--text-2);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-/* 喜爱：扁平纯图形，无圆框 / 无玻璃底珠；激活色跟随三态心形（黄=我的歌 / 红=平台喜欢 / 绿=两者都有） */
+/* 喜爱（放在底部操作条右侧，与上一首 / 播放 / 下一首同一行）：扁平纯图形，无圆框 / 无玻璃底珠；激活色跟随三态心形（黄=我的歌 / 红=平台喜欢 / 绿=两者都有） */
 .fav {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  margin: -2px -3px 0 0;
+  position: absolute;
+  right: 0;
+  top: 50%;
+  width: 30px;
+  height: 30px;
+  margin-top: -15px;
   display: grid;
   place-items: center;
   color: var(--text-2);
-  transition: color var(--motion-base) var(--ease-standard), transform var(--motion-base) cubic-bezier(0.2, 0.9, 0.3, 1.3);
+  transition: color var(--motion-base) var(--ease-standard);
 }
 .fav svg {
-  width: 21px;
-  height: 21px;
+  width: 20px;
+  height: 20px;
   display: block;
   overflow: visible;
   fill: none;
@@ -232,12 +223,12 @@ html[data-theme="light"] .cover {
   stroke-width: 1.85;
   stroke-linecap: round;
   stroke-linejoin: round;
-  transition: fill var(--motion-base) var(--ease-standard), stroke var(--motion-base) var(--ease-standard);
+  transition: fill var(--motion-base) var(--ease-standard), stroke var(--motion-base) var(--ease-standard), transform var(--motion-base) cubic-bezier(0.2, 0.9, 0.3, 1.3);
 }
 .fav:hover:not(:disabled) { color: var(--fav); }
 .fav.is-on { color: var(--like-color, var(--fav)); }
 .fav.is-on svg { fill: currentColor; }
-.fav:active:not(:disabled) { transform: scale(0.86); }
+.fav:active:not(:disabled) svg { transform: scale(0.86); }
 .fav.is-bump svg { animation: favPop var(--motion-slow) cubic-bezier(0.2, 0.9, 0.3, 1.25); }
 @keyframes favPop {
   0% { transform: scale(1); }
@@ -247,29 +238,31 @@ html[data-theme="light"] .cover {
 }
 .fav:disabled, .ctl:disabled, .foot-btn:disabled { opacity: 0.38; }
 
-/* 播放控制 */
+/* 播放控制条：上一首 / 播放（居中大圆钮）/ 下一首，爱心绝对定位在行末 */
 .controls {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 20px;
+  gap: 12px;
+  width: 100%;
   height: 42px;
-  margin-top: 2px;
+  margin-top: 4px;
 }
 .ctl {
   position: relative;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   color: var(--text);
   opacity: 0.9;
   transition: background var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard), opacity var(--motion-base) var(--ease-standard), transform var(--motion-base) cubic-bezier(0.2, 0.9, 0.3, 1.25);
 }
 .ctl svg {
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
   display: block;
 }
 .ctl:hover:not(:disabled) { background: var(--hover); opacity: 1; }
@@ -277,8 +270,8 @@ html[data-theme="light"] .cover {
 
 /* 主播放键：与主界面播放条一致的主题色圆钮 + 顶部柔光（v5.34：跟随主题色） */
 .ctl.play {
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   opacity: 1;
   color: #fff;
   background: linear-gradient(180deg, var(--accent-hi) 0%, var(--accent) 58%, var(--accent-deep) 100%);
@@ -322,9 +315,9 @@ html[data-theme="light"] .cover {
 /* v5.81：播放进度细线 —— 贴在底部操作条上沿，仅用 transform: scaleX 更新（不触发布局） */
 .progress {
   position: absolute;
-  left: 11px;
-  right: 11px;
-  bottom: 35px;
+  left: 13px;
+  right: 13px;
+  bottom: 29px;
   height: 2px;
   z-index: 2;
   border-radius: 2px;
@@ -350,7 +343,7 @@ html[data-fairy-theme-kind="poweramp"] .progress i {
   background: var(--pa-accent, #ff9f1c);
 }
 
-/* 底部细条：仅保留回到主界面与退出 */
+/* 底部细条：回到主界面与退出（紧凑一行，带顶部 1px 分隔） */
 .foot {
   position: relative;
   z-index: 1;
@@ -358,27 +351,27 @@ html[data-fairy-theme-kind="poweramp"] .progress i {
   align-items: center;
   justify-content: space-between;
   flex: none;
-  height: 35px;
-  padding: 0 10px 3px 11px;
+  height: 25px;
+  padding: 1px 12px 3px;
+  margin: 0 12px;
   border-top: 1px solid var(--divider);
-  margin: 0 11px;
 }
 .foot-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 7px;
-  border-radius: 8px;
+  gap: 5px;
+  height: 21px;
+  padding: 0 5px;
+  border-radius: 7px;
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: 10.5px;
   font-weight: 500;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   transition: color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard);
 }
 .foot-btn svg {
-  width: 15px;
-  height: 15px;
+  width: 13px;
+  height: 13px;
   display: block;
   fill: none;
   stroke: currentColor;
@@ -396,6 +389,7 @@ html[data-fairy-theme-kind="poweramp"] .progress i {
 body.is-empty .title { color: var(--text); }
 body.is-empty .fav { visibility: hidden; }
 body.is-empty .controls { opacity: 0.75; }
+/* 空状态下爱心隐藏后，把 prev / play / next 整组居中（爱心是绝对定位不占位，天然居中） */
 
 html[data-motion="reduced"] .fav.is-bump svg,
 html[data-motion="reduced"] .play-ico svg.spin { animation: none; }
