@@ -1,0 +1,302 @@
+/* ==========================================================================
+ * v5.84：歌词页封面下方控件分类收纳
+ * 原来一排 6 个圆形图标 + 分割线 + 音质胶囊，视觉拥挤；现在只保留常用的「喜欢」和「更多」，
+ * 其余功能按「歌曲 / 歌词与音效 / 互动」三类收进从「更多」上方展开的玻璃菜单里。
+ * ========================================================================== */
+#nowplaying .np-extra {
+  position: relative;
+  gap: 10px;
+  margin-top: 10px;
+}
+#nowplaying .np-extra > .np-more-btn {
+  color: rgba(255, 255, 255, 0.74);
+}
+#nowplaying .np-extra > .np-more-btn:hover,
+#nowplaying .np-extra > .np-more-btn.is-on {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
+#nowplaying .np-extra > .np-more-btn svg {
+  width: 21px;
+  height: 21px;
+}
+
+#nowplaying .np-more-menu {
+  --npm-bg: linear-gradient(162deg, rgba(38, 38, 45, 0.94) 0%, rgba(21, 21, 26, 0.97) 100%);
+  --npm-fg: rgba(255, 255, 255, 0.94);
+  --npm-fg-strong: #ffffff;
+  --npm-sub: rgba(255, 255, 255, 0.42);
+  --npm-item: rgba(255, 255, 255, 0.06);
+  --npm-hover: rgba(255, 255, 255, 0.13);
+  --npm-line: rgba(255, 255, 255, 0.12);
+  --npm-shadow: 0 18px 44px rgba(0, 0, 0, 0.52), 0 4px 12px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 12px);
+  z-index: 6;
+  width: 292px;
+  max-width: calc(100vw - 32px);
+  padding: 12px;
+  border-radius: 18px;
+  border: 1px solid var(--npm-line);
+  background: var(--npm-bg);
+  box-shadow: var(--npm-shadow);
+  -webkit-backdrop-filter: blur(24px) saturate(1.25);
+  backdrop-filter: blur(24px) saturate(1.25);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  transform: translate(-50%, 7px) scale(0.97);
+  transform-origin: 50% 100%;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.16s var(--ease-standard, ease), transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.2),
+    visibility 0s linear 0.2s;
+}
+#nowplaying .np-more-menu.open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate(-50%, 0) scale(1);
+  transition: opacity 0.16s var(--ease-standard, ease), transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.2),
+    visibility 0s linear 0s;
+}
+#nowplaying .np-more-grp {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+#nowplaying .np-more-grp + .np-more-grp {
+  padding-top: 9px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+#nowplaying .np-more-label {
+  padding: 0 4px;
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 14px;
+  letter-spacing: 0.09em;
+  color: var(--npm-sub);
+}
+#nowplaying .np-more-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#nowplaying .np-more-menu .np-more-item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  width: auto;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--npm-item);
+  color: var(--npm-fg);
+  font-size: 12.5px;
+  font-weight: 550;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease;
+}
+#nowplaying .np-more-menu .np-more-item:hover {
+  background: var(--npm-hover);
+  color: var(--npm-fg-strong);
+}
+#nowplaying .np-more-menu .np-more-item:active {
+  transform: scale(0.96);
+}
+#nowplaying .np-more-menu .np-more-item:focus-visible {
+  outline: 2px solid var(--accent, #fa2d48);
+  outline-offset: 1px;
+}
+#nowplaying .np-more-menu .np-more-item svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+}
+#nowplaying .np-more-menu .np-more-item .np-more-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  opacity: 0.86;
+}
+#nowplaying .np-more-menu .np-more-item .np-more-t {
+  line-height: 1;
+}
+#nowplaying .np-more-menu .np-more-item.is-on {
+  color: var(--accent, #fa2d48);
+}
+#nowplaying .np-more-menu .np-more-item.is-on svg {
+  fill: none;
+}
+#nowplaying .np-more-menu .np-more-item.is-done {
+  color: #34c759;
+}
+#nowplaying .np-more-menu .np-more-item.act-task .np-more-ic svg {
+  animation: spin 1s linear infinite;
+}
+
+/* 一起听按钮在旧版里被写成独立的 38px 圆形浮钮（带 !important），收进菜单后要还原成同样的功能块 */
+html #nowplaying .np-more-menu #npTogether.np-more-item.np-cup-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  place-items: initial !important;
+  width: auto !important;
+  height: 34px !important;
+  padding: 0 10px !important;
+  gap: 6px !important;
+  border: 0 !important;
+  border-radius: 10px !important;
+  background: var(--npm-item) !important;
+  color: var(--npm-fg) !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  transform: none;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease !important;
+}
+html #nowplaying .np-more-menu #npTogether.np-more-item.np-cup-btn:hover {
+  background: var(--npm-hover) !important;
+  color: var(--npm-fg-strong) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+html #nowplaying .np-more-menu #npTogether.np-more-item.np-cup-btn:active {
+  background: var(--npm-hover) !important;
+  transform: scale(0.96) !important;
+}
+html #nowplaying .np-more-menu #npTogether.np-more-item.np-cup-btn svg {
+  width: 16px !important;
+  height: 16px !important;
+  transform: none !important;
+}
+html #nowplaying .np-more-menu #npTogether.np-more-item.np-cup-btn:hover svg,
+html #nowplaying .np-more-menu #npTogether.np-more-item.np-cup-btn:active svg {
+  transform: none !important;
+}
+html #nowplaying .np-more-menu #npTogether.np-more-item.np-cup-btn::before,
+html #nowplaying .np-more-menu #npTogether.np-more-item.np-cup-btn::after {
+  display: none !important;
+  content: none !important;
+}
+html #nowplaying .np-more-menu #npTogether.np-more-item.np-cup-btn.is-on {
+  color: var(--accent, #fa2d48) !important;
+  background: var(--npm-hover) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* 音质：沿用原来的胶囊内容（图标 + 文本），在菜单里变成同样的功能块 */
+#nowplaying .np-more-menu .np-more-item.np-quality {
+  gap: 5px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: var(--npm-item);
+  color: var(--npm-fg);
+  font-size: 12px;
+  font-weight: 650;
+}
+#nowplaying .np-more-menu .np-more-item.np-quality:hover {
+  background: var(--npm-hover);
+  color: var(--npm-fg-strong);
+}
+#nowplaying .np-more-menu .np-more-item.np-quality svg {
+  width: 14px;
+  height: 14px;
+  opacity: 0.86;
+}
+#nowplaying .np-more-menu .np-more-item.np-quality span {
+  line-height: 1;
+}
+
+/* 浅色主题 */
+html[data-theme="light"] #nowplaying .np-more-menu {
+  --npm-bg: linear-gradient(162deg, rgba(255, 255, 255, 0.97) 0%, rgba(244, 244, 250, 0.98) 100%);
+  --npm-fg: rgba(23, 23, 32, 0.92);
+  --npm-fg-strong: #0d0d14;
+  --npm-sub: rgba(23, 23, 40, 0.46);
+  --npm-item: rgba(20, 20, 45, 0.055);
+  --npm-hover: rgba(20, 20, 45, 0.1);
+  --npm-line: rgba(30, 30, 60, 0.1);
+  --npm-shadow: 0 18px 44px rgba(30, 30, 70, 0.2), 0 4px 12px rgba(30, 30, 70, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+html[data-theme="light"] #nowplaying .np-more-grp + .np-more-grp {
+  border-top-color: rgba(30, 30, 60, 0.08);
+}
+html[data-theme="light"] #nowplaying .np-extra > .np-more-btn {
+  color: rgba(28, 28, 40, 0.72);
+}
+html[data-theme="light"] #nowplaying .np-extra > .np-more-btn:hover,
+html[data-theme="light"] #nowplaying .np-extra > .np-more-btn.is-on {
+  color: #111118;
+  background: rgba(20, 20, 40, 0.09);
+}
+
+/* Poweramp 皮肤 */
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-more-menu {
+  --npm-bg: var(--pa-card, #1d1a16);
+  --npm-fg: var(--pa-text, #f5efe2);
+  --npm-fg-strong: var(--pa-text, #f5efe2);
+  --npm-sub: var(--pa-text2, #b3a68f);
+  --npm-item: var(--pa-bg2, #121110);
+  --npm-hover: var(--pa-accent-soft, rgba(255, 159, 28, 0.16));
+  --npm-line: var(--pa-border, #3a332a);
+  --npm-shadow: none;
+  border-radius: var(--pa-radius, 12px);
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-more-grp + .np-more-grp {
+  border-top-color: var(--pa-border, #3a332a);
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-more-menu .np-more-item {
+  border-radius: max(6px, calc(var(--pa-radius, 12px) - 4px));
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-more-menu .np-more-item.is-on {
+  color: var(--pa-accent, #ff9f1c);
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-more-menu .np-more-item.np-quality {
+  background: var(--pa-accent-soft, rgba(255, 159, 28, 0.16)) !important;
+  color: var(--pa-accent, #ff9f1c) !important;
+  border: 0 !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-more-menu #npTogether.np-more-item.np-cup-btn {
+  background: var(--npm-item) !important;
+  color: var(--npm-fg) !important;
+  border: 0 !important;
+  border-radius: max(6px, calc(var(--pa-radius, 12px) - 4px)) !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-more-menu #npTogether.np-more-item.np-cup-btn.is-on {
+  color: var(--pa-accent, #ff9f1c) !important;
+  background: var(--pa-accent-soft, rgba(255, 159, 28, 0.16)) !important;
+}
+
+@media (max-height: 860px) {
+  #nowplaying .np-extra {
+    margin-top: 8px;
+  }
+}
+html[data-motion="reduced"] #nowplaying .np-more-menu,
+html[data-motion="reduced"] #nowplaying .np-more-menu.open {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  #nowplaying .np-more-menu,
+  #nowplaying .np-more-menu.open {
+    transition: none;
+  }
+}

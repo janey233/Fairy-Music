@@ -58,6 +58,7 @@ namespace FairyTaskbar
         static AutomationElement btnEl = null;
         static IntPtr btnRoot = IntPtr.Zero;
         static long lastFindTick = 0;
+        static long lastRectTick = 0;
         static long nowTick = 0;
         static bool hasRect = false;
         static RECT rect;
@@ -166,9 +167,12 @@ namespace FairyTaskbar
                 btnRoot = root;
                 btnEl = FindButton(root);
                 lastFindTick = now;
+                lastRectTick = 0;
             }
             nowTick = now;
             if (btnEl == null) return false;
+            // v5.84：UIA 跨进程读取 BoundingRectangle 较慢，按钮没移动时 180ms 内复用缓存，降低辅助进程占用与抖动
+            if (lastRectTick != 0 && now - lastRectTick <= 180) return true;
             try
             {
                 System.Windows.Rect r = btnEl.Current.BoundingRectangle;
@@ -176,6 +180,7 @@ namespace FairyTaskbar
                 {
                     btnEl = null;
                     lastFindTick = 0;
+                    lastRectTick = 0;
                     return false;
                 }
                 rect.L = (int)Math.Round(r.X);
@@ -183,6 +188,7 @@ namespace FairyTaskbar
                 rect.R = (int)Math.Round(r.X + r.Width);
                 rect.B = (int)Math.Round(r.Y + r.Height);
                 hasRect = true;
+                lastRectTick = now;
                 return true;
             }
             catch
@@ -190,6 +196,7 @@ namespace FairyTaskbar
                 // 任务栏重建 / 按钮暂时消失（例如主窗口隐藏到托盘）
                 btnEl = null;
                 lastFindTick = 0;
+                lastRectTick = 0;
                 return false;
             }
         }
@@ -456,8 +463,8 @@ namespace FairyTaskbar
                     }
                 }
                 catch { }
-                // 悬停期间高频（约 12ms）巡查并隐藏系统预览浮出层，把预览闪现压到不足一帧
-                Thread.Sleep(over ? 12 : 55);
+                // v5.84：悬停期间约 16ms 巡查一次并隐藏系统预览浮出层（足够压住闪现），空闲 32ms 探测悬停（原先 55ms，弹起更快）
+                Thread.Sleep(over ? 16 : 32);
             }
         }
     }

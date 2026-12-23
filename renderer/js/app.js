@@ -4727,7 +4727,10 @@
     if (b.dataset.key !== key) {
       b.dataset.key = key;
       b.dataset.iconKey = `${key}:${name}`;
-      b.innerHTML = icon(name, key === 'task' ? 'spin' : '');
+      // v5.84：按钮收进「更多」分类菜单后保留文字标签，只替换左侧图标
+      const ic = b.querySelector('.np-more-ic');
+      if (ic) ic.innerHTML = icon(name, key === 'task' ? 'spin' : '');
+      else b.innerHTML = icon(name, key === 'task' ? 'spin' : '');
       b.title = title;
     }
   }
@@ -4880,7 +4883,7 @@
         npQ.dataset.text = sig;
         npQ.innerHTML = `${icon(npIc)}<span>${U.esc(qText)}</span>`;
       }
-      npQ.className = `np-quality${hiRes ? ' is-hires' : ''}${kindOf === 'master' ? ' is-master' : ''}${st && st.fallback && !st.auto ? ' is-fallback' : ''}`;
+      npQ.className = `np-more-item np-quality${hiRes ? ' is-hires' : ''}${kindOf === 'master' ? ' is-master' : ''}${st && st.fallback && !st.auto ? ' is-fallback' : ''}`;
       npQ.title = q.title;
     }
 
@@ -5916,8 +5919,39 @@
      在 15s 无操作后淡出并收回到屏幕外；此时屏幕右缘露出一条细长透明条，鼠标移上去或按下按键即可唤回 */
   let npIdleTimer = 0;
   let npLastActivity = 0;
+  /* v5.84：歌词页「更多」分类收纳菜单（歌曲 / 歌词与音效 / 互动） */
+  function npMoreMenuOpen() {
+    const menu = $('#npMoreMenu');
+    return !!(menu && menu.classList.contains('open'));
+  }
+  function openNpMoreMenu() {
+    if (!state.npOpen) return;
+    const menu = $('#npMoreMenu');
+    const btn = $('#npMoreBtn');
+    if (!menu || !btn) return;
+    menu.classList.add('open');
+    menu.setAttribute('aria-hidden', 'false');
+    btn.classList.add('is-on');
+    btn.setAttribute('aria-expanded', 'true');
+    wakeNpChrome();
+  }
+  function closeNpMoreMenu() {
+    const menu = $('#npMoreMenu');
+    const btn = $('#npMoreBtn');
+    if (!menu) return;
+    menu.classList.remove('open');
+    menu.setAttribute('aria-hidden', 'true');
+    if (btn) {
+      btn.classList.remove('is-on');
+      btn.setAttribute('aria-expanded', 'false');
+    }
+  }
+  function toggleNpMoreMenu() {
+    if (npMoreMenuOpen()) closeNpMoreMenu();
+    else openNpMoreMenu();
+  }
   function npChromeHovered() {
-    for (const sel of ['#npTopActions', '#npSideDock', '#npVolDock', '#npQueueBtn', '#npToolsBtn', '#npQueue', '#npToolsPanel', '#npRestoreBtn']) {
+    for (const sel of ['#npTopActions', '#npSideDock', '#npVolDock', '#npQueueBtn', '#npToolsBtn', '#npQueue', '#npToolsPanel', '#npRestoreBtn', '#npMoreBtn', '#npMoreMenu', '#npHeart']) {
       const el = $(sel);
       if (el && el.matches(':hover')) return true;
     }
@@ -5928,6 +5962,7 @@
     if (state.npToolsOpen) return true;
     if (state.queueOpen) return true;
     if (state.npToolsPanelOpen) return true;
+    if (npMoreMenuOpen()) return true;
     if (state.waveSeeking) return true;
     const vol = $('#npVolume');
     if (vol && vol.matches(':active')) return true;
@@ -6041,6 +6076,7 @@
   function setNpFocus(on) {
     const el = $('#nowplaying');
     if (!el) return;
+    closeNpMoreMenu();
     on = !!on;
     const changed = state.npFocus !== on;
     const art = $('#npArt');
@@ -6190,6 +6226,7 @@
   function closeNowPlaying() {
     const el = $('#nowplaying');
     if (!state.npOpen && !el.classList.contains('open')) return;
+    closeNpMoreMenu();
     if (document.activeElement && el.contains(document.activeElement)) document.activeElement.blur();
     el.classList.remove('open');
     el.classList.remove('np-focus');
@@ -6288,6 +6325,7 @@
   /* ----- v5.54：歌词调节弹窗 — 顶部滑块切换双页（歌词调节 / 音效调整） ----- */
   function toggleNpToolsPanel(force, silent) {
     const open = force === undefined ? !state.npToolsPanelOpen : !!force;
+    if (open) closeNpMoreMenu();
     if (open && state.queueOpen) toggleQueuePanel(false, true);
     state.npToolsPanelOpen = open;
     const panel = $('#npToolsPanel');
@@ -6702,6 +6740,7 @@
   }
   function openSongInfo(song) {
     if (!song) return;
+    closeNpMoreMenu();
     const layer = $('#songInfoLayer');
     if (!layer) return;
     fillSongInfo(song);
@@ -6877,6 +6916,7 @@
     if (song.local) { toast('本地歌曲没有平台评论', 'info', null, 2000); return; }
     const pf = song.platform || '';
     if (!pf || !U.PLATFORMS[pf]) { toast('这首歌没有可查询评论的平台', 'info', null, 2000); return; }
+    closeNpMoreMenu();
     const layer = $('#cmtLayer');
     if (!layer) return;
     cmtState.song = song;
@@ -18078,6 +18118,20 @@
       if (t.closest(inNp ? '#npQueueBtn' : '#pbQueueBtn')) return;
       closeQueuePanel();
     }, true);
+    $('#npMoreBtn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleNpMoreMenu();
+    });
+    // 点击菜单内任一功能后收起菜单（具体功能的点击处理先执行，例如音质需要读取按钮位置）
+    $('#npMoreMenu')?.addEventListener('click', (e) => {
+      if (e.target.closest('button')) closeNpMoreMenu();
+    });
+    // 点击窗口内其余地方关闭「更多」菜单
+    document.addEventListener('pointerdown', (e) => {
+      if (!npMoreMenuOpen()) return;
+      if (e.target.closest('#npMoreMenu, #npMoreBtn')) return;
+      closeNpMoreMenu();
+    }, true);
     $('#npToolsBtn')?.addEventListener('click', () => toggleNpToolsPanel(undefined));
     $('#npToolsClose')?.addEventListener('click', () => toggleNpToolsPanel(false));
     $('#npToolsBackdrop')?.addEventListener('click', () => toggleNpToolsPanel(false));
@@ -18956,6 +19010,10 @@
         return;
       }
       if (e.key === 'Escape') {
+        if (npMoreMenuOpen()) {
+          closeNpMoreMenu();
+          return;
+        }
         const lpL = $('#lpLayer');
         if (lpL && lpL.classList.contains('open')) {
           closeLpDialog();

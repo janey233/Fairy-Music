@@ -76,7 +76,7 @@ let lyricWin = null;
 let lyricDisposeTimer = 0;
 let tray = null;
 let trayPanel = null;
-let trayPanelDisposeTimer = 0;
+let trayPanelWarmTimer = 0;
 let trayPanelShowAt = 0;
 let trayPanelLastHideAt = 0;
 let trayPanelBlurHideAt = 0;
@@ -94,9 +94,8 @@ function cursorScreenPoint() {
   if (devCursorPoint) return devCursorPoint;
   try { return screen.getCursorScreenPoint(); } catch { return { x: -1, y: -1 }; }
 }
-const TRAY_HOVER_POLL_MS = 110;
-const TRAY_HOVER_HIDE_DELAY = 300;
-const TRAY_PANEL_DISPOSE_MS = 120000;
+const TRAY_HOVER_POLL_MS = 50;
+const TRAY_HOVER_HIDE_DELAY = 280;
 /* v5.82：任务栏按钮悬停 —— 辅助进程用 UI Automation 定位任务栏按钮并压制 Windows 缩略图预览，
    主进程复用同一个迷你控制组件作为悬停面板（覆盖任务栏图标与托盘图标两处入口） */
 let taskbarHelper = null;
@@ -105,7 +104,6 @@ let taskbarHelperRestartTimer = 0;
 let taskbarHelperInfo = { ready: false, over: false, rect: null, hidden: 0, at: 0 };
 let devTaskbarOverride = null;
 let trayPanelAnchor = null; // { kind: 'tray' | 'taskbar', rect } 当前悬停面板的锚点
-let trayPanelRaiseTimers = [];
 const TASKBAR_HELPER_ARGS = ['--aumid', 'com.sona.music', '--name', 'Fairy Music'];
 /* v5.39：桌面悬浮小组件（后台托盘时显示的播放控制条窗口） */
 let widgetWin = null;
@@ -117,7 +115,7 @@ let bgReason = '';
 let bgTrimTimer = 0;
 let bgTrimTimer2 = 0;
 let trayMenuTimer = 0;
-// v5.83：悬停迷你控制组件改为正方形（上封面、中歌名、下上一首 / 播放 / 下一首 / 爱心）
+// v5.84：极简正方形迷你组件 —— 只保留封面、歌名歌手与操作条
 const TRAY_PANEL_W = 240;
 const TRAY_PANEL_H = 240;
 let trayPlayback = {
@@ -711,8 +709,6 @@ function refreshTrayMenu() {
 
 function ensureTrayPanel() {
   if (trayPanel && !trayPanel.isDestroyed()) return trayPanel;
-  clearTimeout(trayPanelDisposeTimer);
-  trayPanelDisposeTimer = 0;
   trayPanelPending = false;
   trayPanel = new BrowserWindow({
     width: TRAY_PANEL_W,
@@ -764,7 +760,6 @@ function ensureTrayPanel() {
     trayPanelPending = false;
     trayPanelPin = false;
     trayPanelAnchor = null;
-    clearTrayPanelRaiseTimers();
   });
   try {
     trayPanel.webContents.on('before-input-event', (e, input) => {
@@ -776,28 +771,6 @@ function ensureTrayPanel() {
   } catch { /* ignore */ }
   trayPanel.loadFile(path.join(__dirname, '..', 'renderer', 'tray-panel.html'));
   return trayPanel;
-}
-
-function clearTrayPanelRaiseTimers() {
-  while (trayPanelRaiseTimers.length) {
-    try { clearTimeout(trayPanelRaiseTimers.pop()); } catch { /* ignore */ }
-  }
-}
-
-/** v5.82：光标离开锚点后补几次置顶，兜底防止 Windows 缩略图预览或资源管理器把悬停面板压在下面 */
-function raiseTrayPanelDuringHover(panel) {
-  clearTrayPanelRaiseTimers();
-  if (!panel || panel.isDestroyed()) return;
-  [170, 420, 760].forEach((ms) => {
-    const t = setTimeout(() => {
-      try {
-        if (trayPanel !== panel || panel.isDestroyed() || !panel.isVisible() || trayPanelPin) return;
-        panel.moveTop();
-      } catch { /* ignore */ }
-    }, ms);
-    if (t && typeof t.unref === 'function') t.unref();
-    trayPanelRaiseTimers.push(t);
-  });
 }
 
 function positionTrayPanel(panel, anchorInfo) {
@@ -864,18 +837,17 @@ function revealTrayPanel(panel, passive, anchor) {
   pushTrayPanelState();
   try {
     // v5.81：悬停弹出用 showInactive，不抢当前窗口焦点；右键 / 点击打开仍聚焦，方便键盘操作
+    // v5.84：不再在显示后反复 moveTop（透明置顶窗口反复置顶会重绘闪动），始终置顶已在创建时设好
     if (passive) panel.showInactive();
     else {
       panel.show();
       panel.focus();
     }
-    panel.moveTop();
   } catch { /* ignore */ }
   trayPanelShowAt = Date.now();
   trayPanelBlurHideAt = 0;
   clearTimeout(trayHoverHideTimer);
   trayHoverHideTimer = 0;
-  if (passive && anchor && anchor.kind === 'taskbar') raiseTrayPanelDuringHover(panel);
 }
 
 /** 打开托盘迷你面板；pin 仅开发调试用（固定不因失焦隐藏）；opts.passive=true 为悬停弹出（不抢焦点） */
@@ -897,7 +869,7 @@ function showTrayPanel(pin, opts) {
       };
       // 首次加载：did-finish-load 比 ready-to-show 更可靠（透明窗口在部分显卡驱动上不触发后者）
       try { panel.webContents.once('did-finish-load', reveal); } catch { /* ignore */ }
-      setTimeout(reveal, 650);
+      setTimeout(reveal, 420);
     }
   } else {
     revealTrayPanel(panel, passive, anchor);
@@ -907,7 +879,6 @@ function showTrayPanel(pin, opts) {
 function hideTrayPanel() {
   trayPanelPin = false;
   trayPanelAnchor = null;
-  clearTrayPanelRaiseTimers();
   // v5.81：等待光标离开托盘图标 / 任务栏按钮后再重新允许悬停弹出，避免点击 / 右键关闭后立刻又被弹开
   trayHoverArmed = false;
   clearTimeout(trayHoverHideTimer);
@@ -917,16 +888,7 @@ function hideTrayPanel() {
     try { trayPanel.hide(); } catch { /* ignore */ }
     trayPanelLastHideAt = Date.now();
   }
-  // v5.37：托盘面板是独立渲染进程（约 50MB），收起后延迟销毁，下次打开时按需重建，不再一直常驻；
-  // v5.81：延长到 120 秒，反复悬停托盘图标时秒开
-  clearTimeout(trayPanelDisposeTimer);
-  trayPanelDisposeTimer = setTimeout(() => {
-    trayPanelDisposeTimer = 0;
-    if (appQuitting || !trayPanel || trayPanel.isDestroyed()) return;
-    if (trayPanelPin || trayPanel.isVisible()) return;
-    try { trayPanel.destroy(); } catch { /* ignore */ }
-  }, TRAY_PANEL_DISPOSE_MS);
-  if (trayPanelDisposeTimer && typeof trayPanelDisposeTimer.unref === 'function') trayPanelDisposeTimer.unref();
+  // v5.84：面板常驻隐藏（启动时已预热），不再 120 秒后销毁，保证每次悬停都是即时弹出、不重建渲染进程
 }
 
 /** 右键托盘图标：打开 / 关闭迷你播放器；由这次右键引起的失焦关闭不会再把面板重新弹开 */
@@ -1018,7 +980,7 @@ function startTaskbarHelper() {
           hidden: Number(msg.hidden) || 0,
           at: Date.now(),
         };
-        // 辅助进程刚检测到悬停就立刻弹面板，省掉主轮询的 110ms 延迟
+        // 辅助进程刚检测到悬停就立刻弹面板，省掉主轮询的延迟（v5.84：主轮询 50ms，辅助进程空闲 32ms）
         if (lastOver && !wasOver) {
           try { onTaskbarButtonOver(); } catch { /* ignore */ }
         }
@@ -1113,7 +1075,7 @@ function hideHoverTrayPanel() {
 
 /**
  * v5.81：托盘图标悬停监听（仅 Windows/Linux 需要；Electron 的 mouse-enter/mouse-leave 只在 macOS 生效）。
- * 每 110ms 读一次光标位置，悬停在托盘图标或 v5.82 任务栏按钮上时以不抢焦点的方式弹出迷你播放器；
+ * v5.84：每 50ms 读一次光标位置（原先 110ms），悬停在托盘图标或任务栏按钮上时以不抢焦点的方式弹出迷你播放器；
  * 光标离开锚点与面板后延迟约 300ms 收起，移入面板操作期间保持显示。
  */
 function startTrayHoverWatch() {
@@ -1211,6 +1173,14 @@ function createTray() {
   startTrayHoverWatch();
   startTaskbarHelper();
   applyTrayMenu();
+  // v5.84：启动后提前把悬停面板创建好并加载完成（隐藏、不占焦点），第一次悬停也能秒开
+  clearTimeout(trayPanelWarmTimer);
+  trayPanelWarmTimer = setTimeout(() => {
+    trayPanelWarmTimer = 0;
+    if (appQuitting || (trayPanel && !trayPanel.isDestroyed())) return;
+    try { ensureTrayPanel(); } catch { /* ignore */ }
+  }, 1200);
+  if (trayPanelWarmTimer && typeof trayPanelWarmTimer.unref === 'function') trayPanelWarmTimer.unref();
 }
 
 function maybeShowTrayHint() {
@@ -1255,6 +1225,8 @@ function hideMainToTray() {
   if (!win || win.isDestroyed() || appQuitting) return;
   if (!inBackground) enterBackground('tray');
   try { win.hide(); } catch { /* ignore */ }
+  // v5.84：收进托盘时确保悬停面板已经预热，随后悬停任务栏按钮或托盘图标可立即弹出
+  try { ensureTrayPanel(); } catch { /* ignore */ }
   maybeShowTrayHint();
   refreshTrayMenu();
 }
@@ -1395,15 +1367,13 @@ function quitApp() {
   clearTimeout(governorTrimTimer);
   governorTrimTimer = 0;
   try { if (governor) governor.stop(); } catch { /* ignore */ }
-  clearTimeout(trayPanelDisposeTimer);
-  trayPanelDisposeTimer = 0;
+  clearTimeout(trayPanelWarmTimer);
+  trayPanelWarmTimer = 0;
   try { stopTrayHoverWatch(); } catch { /* ignore */ }
   try { stopTaskbarHelper(); } catch { /* ignore */ }
   clearTimeout(lyricDisposeTimer);
   lyricDisposeTimer = 0;
   hideTrayPanel();
-  clearTimeout(trayPanelDisposeTimer);
-  trayPanelDisposeTimer = 0;
   try { if (trayPanel && !trayPanel.isDestroyed()) trayPanel.destroy(); } catch { /* ignore */ }
   trayPanel = null;
   try { if (widgetWin && !widgetWin.isDestroyed()) widgetWin.destroy(); } catch { /* ignore */ }

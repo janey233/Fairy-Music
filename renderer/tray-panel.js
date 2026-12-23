@@ -17,14 +17,12 @@
     artist: $('artist'),
     cover: $('cover'),
     coverWrap: $('coverWrap'),
+    meta: $('meta'),
     fav: $('fav'),
     play: $('play'),
     playIco: $('playIco'),
     prev: $('prev'),
     next: $('next'),
-    openMain: $('openMain'),
-    quitApp: $('quitApp'),
-    progressBar: $('progressBar'),
   };
 
   let pb = {
@@ -37,6 +35,7 @@
     heart: 'none',
     cover: '',
   };
+  let renderSig = '';
   /* v5.66：与主界面 / 悬浮组件共用三态心形（黄=我的歌 / 红=平台喜欢 / 绿=两者都有） */
   const HEART_COLOR = { local: '#ffcf3f', platform: '#ff4d6d', both: '#35d07f' };
   const HEART_TIP = {
@@ -87,50 +86,6 @@
     ts.applyThemeInfo(state.themeInfo, state.theme);
   }
 
-  /* v5.81：底部播放进度 —— 主进程每秒同步 currentTime / duration，中间用本地时钟平滑补间 */
-  const clock = { cur: 0, dur: 0, playing: false, has: false, at: performance.now() };
-  let clockTimer = 0;
-  let lastPct = -1;
-  function clockNow() {
-    let cur = clock.cur;
-    if (clock.playing && clock.has && !pb.loading) cur += (performance.now() - clock.at) / 1000;
-    if (clock.dur > 0) cur = Math.min(cur, clock.dur);
-    return Math.max(0, cur);
-  }
-  function paintProgress() {
-    const dur = clock.dur;
-    const pct = dur > 0 ? Math.max(0, Math.min(100, (clockNow() / dur) * 100)) : 0;
-    const p = Math.round(pct * 10) / 10;
-    if (p !== lastPct && el.progressBar) {
-      lastPct = p;
-      el.progressBar.style.transform = `scaleX(${(p / 100).toFixed(4)})`;
-    }
-    const show = clock.has && dur > 0;
-    if (document.body.classList.contains('has-progress') !== show) document.body.classList.toggle('has-progress', show);
-  }
-  function ensureClockTicker() {
-    const need = clock.playing && clock.has && clock.dur > 0 && document.visibilityState !== 'hidden';
-    if (need && !clockTimer) clockTimer = setInterval(paintProgress, 250);
-    else if (!need && clockTimer) {
-      clearInterval(clockTimer);
-      clockTimer = 0;
-    }
-  }
-  document.addEventListener('visibilitychange', () => {
-    ensureClockTicker();
-    if (document.visibilityState !== 'hidden') paintProgress();
-  });
-  function setClock(next) {
-    clock.dur = Math.max(0, Number(next.duration) || 0);
-    clock.cur = Math.max(0, Number(next.currentTime) || 0);
-    clock.playing = !!next.isPlaying && !!next.hasSong && !next.loading;
-    clock.has = !!next.hasSong;
-    clock.at = performance.now();
-    lastPct = -1;
-    paintProgress();
-    ensureClockTicker();
-  }
-
   function applyCover(url) {
     if (url === coverUrl) return;
     coverUrl = url;
@@ -169,6 +124,24 @@
   function render(state) {
     if (!state || !state.playback) return;
     const next = state.playback;
+    /* v5.84：主进程每秒都会推一次状态（含进度），迷你组件已不显示进度；
+       只在真正影响画面的字段变化时才更新 DOM，避免隐藏期间和悬停时无谓重绘造成闪动 */
+    const sig = [
+      next.hasSong ? 1 : 0,
+      next.title || '',
+      next.artist || '',
+      next.isPlaying ? 1 : 0,
+      next.loading ? 1 : 0,
+      next.favorited ? 1 : 0,
+      heartOf(next),
+      next.cover || '',
+      state.theme || '',
+      state.font || '',
+      JSON.stringify(state.accent || null),
+      JSON.stringify(state.themeInfo || null),
+    ].join('\u0001');
+    if (sig === renderSig) return;
+    renderSig = sig;
     const prevHeart = heartOf(pb);
     pb = next;
 
@@ -203,7 +176,6 @@
       animate(el.fav, 'is-bump', 460);
     }
     el.fav.dataset.userClick = '0';
-    setClock(next);
   }
 
   function control(action) {
@@ -229,8 +201,18 @@
     if (addLocal) animate(el.fav, 'is-bump', 460);
     control('fav-current');
   });
-  el.openMain.addEventListener('click', () => control('open-main'));
-  el.quitApp.addEventListener('click', () => control('quit'));
+  // v5.84：点击封面或歌名 / 歌手区域直接打开主界面（不再单独占一行放「打开主界面 / 退出」）
+  const openMain = () => control('open-main');
+  el.coverWrap.addEventListener('click', openMain);
+  el.meta.addEventListener('click', openMain);
+  for (const node of [el.coverWrap, el.meta]) {
+    node.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openMain();
+      }
+    });
+  }
 
   // 键盘快捷键：空格播放/暂停，左右切歌（面板聚焦时）
   window.addEventListener('keydown', (e) => {
