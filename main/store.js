@@ -338,7 +338,7 @@ function normalizePeaceSettings(raw) {
     .filter((p) => p && typeof p === 'object' && p.id)
     .map((p) => ({
       id: String(p.id).slice(0, 80),
-      source: 'import',
+      source: String(p.id).startsWith('opra:') ? 'opra' : 'import',
       file: String(p.file || '').slice(0, 120),
       name: String(p.name || '导入方案').replace(/[\r\n<>]/g, '').trim().slice(0, 80),
       description: String(p.description || '').replace(/[\r\n<>]/g, '').trim().slice(0, 160),

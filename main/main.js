@@ -13,6 +13,7 @@ const { DownloadManager } = require('./downloader');
 const { providers } = require('./providers');
 const { AudioHost } = require('./audio-host');
 const peaceEq = require('./peace-eq');
+const opraEq = require('./opra-eq');
 const { Transcoder } = require('./transcoder');
 const { Accounts } = require('./accounts');
 const { PLATFORMS } = require('./quality');
@@ -4049,6 +4050,20 @@ function registerIpc() {
       }
     }
     return ok({ canceled: false, presets, errors });
+  });
+
+  // v6.0：OPRA 开源耳机方案库搜索（按耳机型号搜索；首次搜索下载并缓存，支持中文品牌名）
+  h('audio:opraSearch', async (_e, opts = {}) => {
+    try {
+      const r = await opraEq.search(app.getPath('userData'), {
+        query: String(opts.query || ''),
+        limit: Number(opts.limit) || 36,
+        force: !!opts.force,
+      });
+      return ok(r);
+    } catch (err) {
+      return ok({ ok: false, query: String(opts.query || ''), items: [], total: 0, error: (err && err.message) || '在线方案库暂时不可用' });
+    }
   });
 
   h('audio:exclusiveStart', async (_e, opts = {}) => {

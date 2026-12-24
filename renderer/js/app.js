@@ -304,7 +304,10 @@
     exInfo: null,
     eqBuilt: false,
     // v6.0：Peace 设备调音方案（扫描结果 / 当前生效方案 / 加载状态）
-    peace: { presets: [], dirs: [], loading: false, loaded: false, error: '', resolvedId: '' },
+    peace: {
+      presets: [], dirs: [], loading: false, loaded: false, error: '', resolvedId: '',
+      query: '', results: [], searchQuery: '', searchLoading: false, searchError: '', searchTotal: 0, searchSeq: 0, searchTimer: 0,
+    },
     queue: [],
     queueIndex: -1,
     repeat: 'off',
@@ -11758,6 +11761,88 @@
     if (p.test) parts.push('测试用');
     return parts.join(' · ');
   }
+  function peaceSourceLabel(x) {
+    if (!x) return '';
+    if (x.source === 'opra' || String(x.id || '').startsWith('opra:')) return 'OPRA 在线';
+    if (x.source === 'peace') return '本机 Peace';
+    if (x.source === 'live') return 'Peace 当前';
+    if (x.source === 'import') return '已导入';
+    return '方案';
+  }
+  function peaceUsablePresets() {
+    return allPeacePresets().filter((x) => x && Array.isArray(x.filters) && x.filters.length);
+  }
+  function peaceLocalMatches(query) {
+    const list = peaceUsablePresets();
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) return list.slice(0, 40);
+    const tokens = q.split(/\s+/).filter(Boolean);
+    return list.filter((x) => {
+      const hay = `${x.name || ''} ${x.device || ''} ${x.description || ''} ${peaceSourceLabel(x)}`.toLowerCase();
+      return tokens.every((t) => hay.includes(t));
+    }).slice(0, 40);
+  }
+  function peaceResultMeta(x) {
+    const bits = [peaceSourceLabel(x)];
+    if (x.source === 'opra' || String(x.id || '').startsWith('opra:')) {
+      if (x.description) bits.push(x.description);
+    } else if (x.device) {
+      bits.push(String(x.device).split(',')[0]);
+    }
+    bits.push(`${(x.filters || []).length} 段`);
+    return bits.filter(Boolean).join(' · ');
+  }
+  function peaceResultRow(x, appliedId) {
+    const active = appliedId && x.id === appliedId;
+    return `<button type="button" class="peace-result${active ? ' active' : ''}" data-peace-apply="${U.esc(x.id)}" title="${U.esc(x.name)} · ${U.esc(peaceResultMeta(x))}">
+      <span class="peace-res-main"><b class="peace-res-name">${U.esc(x.name)}</b><small class="peace-res-meta">${U.esc(peaceResultMeta(x))}</small></span>
+      <span class="peace-res-go">${active ? '已应用' : '应用'}</span>
+    </button>`;
+  }
+  function peaceResultsMarkup() {
+    const p = ensurePeace();
+    const q = String(state.peace.query || '').trim();
+    const local = peaceLocalMatches(q);
+    const online = (q && state.peace.searchQuery === q) ? (state.peace.results || []) : [];
+    const rows = [];
+    const seen = new Set();
+    for (const x of local) {
+      if (!x || !x.id || seen.has(x.id)) continue;
+      seen.add(x.id);
+      rows.push(peaceResultRow(x, p.mode === 'manual' ? p.presetId : ''));
+    }
+    for (const x of online) {
+      if (!x || !x.id || seen.has(x.id)) continue;
+      seen.add(x.id);
+      rows.push(peaceResultRow(x, p.mode === 'manual' ? p.presetId : ''));
+    }
+    const hints = [];
+    if (!q) {
+      hints.push('本机与已导入方案 · 输入耳机型号可搜索 OPRA 在线方案库（6000+ 款耳机）');
+    } else {
+      if (state.peace.searchLoading) hints.push('正在搜索 OPRA 在线方案库…');
+      else if (state.peace.searchError) hints.push(`在线搜索失败：${state.peace.searchError}`);
+      else if (q.length < 2) hints.push('至少输入 2 个字符即可在线搜索耳机方案');
+      else if (online.length) hints.push(`在线找到 ${state.peace.searchTotal || online.length} 个方案，显示前 ${online.length} 个`);
+      else if (state.peace.searchQuery === q) hints.push('在线方案库没有匹配的型号，可换个英文型号或品牌再试');
+    }
+    const listHtml = rows.length
+      ? rows.join('')
+      : `<div class="peace-empty">${state.peace.searchLoading ? '正在加载在线方案库…' : (q ? '没有找到匹配的方案' : '本机暂无可用方案，可点击「导入方案」或直接搜索耳机型号')}</div>`;
+    return `${listHtml}${hints.length ? `<div class="peace-note">${U.esc(hints.join(' · '))}</div>` : ''}`;
+  }
+  function renderPeaceResults() {
+    const box = $('#peaceResults');
+    if (!box) return;
+    box.innerHTML = peaceResultsMarkup();
+  }
+  function peaceDeviceSearchName(dev) {
+    let s = String((dev && dev.name) || '').trim();
+    const m = /[（(]([^()（）]+)[)）]\s*$/.exec(s);
+    if (m) s = m[1].trim();
+    s = s.replace(/\b(high definition audio device|headphones?|headset|speakers?)\b/gi, '').replace(/\s+/g, ' ').trim();
+    return s.slice(0, 60);
+  }
   function peaceCardMarkup() {
     const p = ensurePeace();
     const presets = allPeacePresets().filter((x) => x && Array.isArray(x.filters));
@@ -11769,16 +11854,8 @@
     if (state.peace.loading) statusBits.push('正在读取 Peace 配置…');
     else if (state.peace.error) statusBits.push(state.peace.error);
     else if (!state.peace.loaded) statusBits.push('尚未读取本机 Peace 配置');
-    else if (!usable.length) statusBits.push('未找到可用的 Peace 方案，可导入 .peace 或 AutoEQ ParametricEQ.txt');
-    else statusBits.push(`已读取 ${usable.length} 个方案${state.peace.dirs && state.peace.dirs[0] ? ` · ${state.peace.dirs[0]}` : ''}`);
-    const opts = [];
-    if (p.mode === 'manual') {
-      opts.push(`<option value="">选择一个调音方案…</option>`);
-      for (const x of presets) {
-        const label = `${x.test ? '［测试］' : ''}${x.name}${x.device ? ` · ${String(x.device).split(',')[0]}` : ''}（${(x.filters || []).length} 段）`;
-        opts.push(`<option value="${U.esc(x.id)}"${p.presetId === x.id ? ' selected' : ''}>${U.esc(label)}</option>`);
-      }
-    }
+    else if (!usable.length) statusBits.push('未找到本机 Peace 方案，可导入 .peace / AutoEQ 文本，或直接搜索在线方案');
+    else statusBits.push(`已读取 ${usable.length} 个本机方案${state.peace.dirs && state.peace.dirs[0] ? ` · ${state.peace.dirs[0]}` : ''}`);
     const activeName = resolved ? resolved.name : '无匹配方案';
     const filters = resolved && resolved.filters ? resolved.filters : [];
     const filterLine = filters.length
@@ -11787,32 +11864,42 @@
     const mapKey = dev ? (deviceGuidOf(dev) || dev.id) : '';
     const boundId = mapKey ? (p.map[mapKey] || '') : '';
     const bound = boundId ? peacePresetById(boundId) : null;
+    const manual = p.mode === 'manual';
+    const q = String(state.peace.query || '');
     return `
       <div class="peace-head">
         <div class="peace-title">
-          <b>Peace 设备调音</b>
-          <small>读取本机 Peace / Equalizer APO 方案，按输出设备自动匹配参数均衡</small>
+          <b>设备音效特调</b>
+          <small>搜索耳机型号选择方案并应用，或读取本机 Peace / Equalizer APO 配置自动匹配</small>
         </div>
-        <button class="fx-switch${p.enabled ? ' on' : ''}" data-peace-toggle type="button" role="switch" aria-checked="${p.enabled}" aria-label="开启或关闭 Peace 设备调音"><span></span></button>
+        <button class="fx-switch${p.enabled ? ' on' : ''}" data-peace-toggle type="button" role="switch" aria-checked="${p.enabled}" aria-label="开启或关闭设备音效特调"><span></span></button>
       </div>
       <div class="peace-grid">
         <div class="peace-row"><span class="peace-k">当前输出</span><b class="peace-v" title="${U.esc(devName)}">${U.esc(devName)}</b></div>
         <div class="peace-row"><span class="peace-k">匹配模式</span>
-          <div class="peace-seg" role="tablist" aria-label="Peace 匹配模式">
-            <button type="button" class="${p.mode === 'auto' ? 'active' : ''}" data-peace-mode="auto" role="tab" aria-selected="${p.mode === 'auto'}">自动匹配设备</button>
-            <button type="button" class="${p.mode === 'manual' ? 'active' : ''}" data-peace-mode="manual" role="tab" aria-selected="${p.mode === 'manual'}">手动选择方案</button>
+          <div class="peace-seg" role="tablist" aria-label="设备音效特调模式">
+            <button type="button" class="${!manual ? 'active' : ''}" data-peace-mode="auto" role="tab" aria-selected="${!manual}">自动匹配设备</button>
+            <button type="button" class="${manual ? 'active' : ''}" data-peace-mode="manual" role="tab" aria-selected="${manual}">自选方案</button>
           </div>
         </div>
-        ${p.mode === 'manual' ? `<div class="peace-row"><span class="peace-k">调音方案</span><select class="peace-select" data-peace-select aria-label="选择 Peace 调音方案">${opts.join('')}</select></div>` : `
         <div class="peace-row"><span class="peace-k">生效方案</span><b class="peace-v peace-active${resolved ? '' : ' off'}">${U.esc(activeName)}</b></div>
         ${resolved ? `<div class="peace-row"><span class="peace-k">方案参数</span><span class="peace-meta">${U.esc(peacePresetMeta(resolved))}</span></div>` : ''}
-        ${bound ? `<div class="peace-row"><span class="peace-k">设备绑定</span><span class="peace-meta">${U.esc(bound.name)}</span></div>` : ''}`}
+        ${!manual && bound ? `<div class="peace-row"><span class="peace-k">设备绑定</span><span class="peace-meta">${U.esc(bound.name)}</span></div>` : ''}
       </div>
+      ${manual ? `<div class="peace-picker">
+        <div class="peace-search-row">
+          <span class="peace-search-ic">${icon('search')}</span>
+          <input class="peace-search" data-peace-search type="search" autocomplete="off" spellcheck="false" placeholder="搜索耳机型号，如 HD 650 / AirPods / 水月雨" value="${U.esc(q)}" aria-label="搜索耳机调音方案">
+          <button type="button" class="peace-btn ghost peace-search-cur" data-peace-search-device title="用当前输出设备名称搜索">搜当前设备</button>
+        </div>
+        <div class="peace-results" id="peaceResults">${peaceResultsMarkup()}</div>
+      </div>` : ''}
       ${filterLine ? `<div class="peace-filters" title="${U.esc(filters.map(fmtPeaceFilter).join(' · '))}">${U.esc(filterLine)}</div>` : ''}
       <div class="peace-foot">
         <div class="peace-actions">
-          ${p.mode === 'auto' && resolved ? `<button type="button" class="peace-btn" data-peace-bind title="把这套方案固定绑定给当前输出设备">绑定到当前设备</button>` : ''}
-          ${p.mode === 'auto' && bound ? `<button type="button" class="peace-btn ghost" data-peace-unbind>解除绑定</button>` : ''}
+          ${!manual && resolved ? `<button type="button" class="peace-btn" data-peace-bind title="把这套方案固定绑定给当前输出设备">绑定到当前设备</button>` : ''}
+          ${!manual ? `<button type="button" class="peace-btn" data-peace-browse>搜索并自选方案</button>` : ''}
+          ${!manual && bound ? `<button type="button" class="peace-btn ghost" data-peace-unbind>解除绑定</button>` : ''}
           <button type="button" class="peace-btn ghost" data-peace-rescan>${state.peace.loading ? '读取中…' : '重新扫描'}</button>
           <button type="button" class="peace-btn ghost" data-peace-import>导入方案</button>
         </div>
@@ -11836,6 +11923,92 @@
       : (p.enabled ? `${icon('sliders')}<span>Peace 调音已开启，当前设备暂无匹配方案</span>` : '');
     container.hidden = !p.enabled;
   }
+  function schedulePeaceOnlineSearch(q, delay = 420) {
+    const s = state.peace;
+    if (s.searchTimer) { clearTimeout(s.searchTimer); s.searchTimer = 0; }
+    const query = String(q || '').trim();
+    if (query.length < 2) {
+      s.searchSeq += 1;
+      s.searchLoading = false;
+      s.searchError = '';
+      s.results = [];
+      s.searchQuery = '';
+      s.searchTotal = 0;
+      return;
+    }
+    s.searchTimer = setTimeout(() => {
+      s.searchTimer = 0;
+      runPeaceOnlineSearch(query).catch(() => {});
+    }, delay);
+  }
+  async function runPeaceOnlineSearch(q) {
+    const s = state.peace;
+    const query = String(q == null ? s.query : q).trim();
+    if (query.length < 2) { renderPeaceResults(); return; }
+    if (!api.audio || !api.audio.opraSearch) {
+      s.searchError = '当前版本不支持在线方案搜索';
+      s.searchLoading = false;
+      renderPeaceResults();
+      return;
+    }
+    const seq = ++s.searchSeq;
+    s.searchLoading = true;
+    s.searchError = '';
+    s.searchQuery = query;
+    s.results = [];
+    s.searchTotal = 0;
+    renderPeaceResults();
+    let r = null;
+    try { r = await api.audio.opraSearch({ query, limit: 36 }); } catch { r = null; }
+    if (seq !== s.searchSeq) return;
+    s.searchLoading = false;
+    if (r && r.ok) {
+      s.results = Array.isArray(r.items) ? r.items : [];
+      s.searchTotal = Number(r.total) || s.results.length;
+      s.searchError = '';
+    } else {
+      s.results = [];
+      s.searchTotal = 0;
+      s.searchError = (r && r.error) || '网络不可用';
+    }
+    if (String(s.query || '').trim() !== query) return;
+    renderPeaceResults();
+  }
+  function applyPeacePreset(preset) {
+    if (!preset || !Array.isArray(preset.filters) || !preset.filters.length) return;
+    const isOpra = preset.source === 'opra' || String(preset.id || '').startsWith('opra:');
+    const copy = {
+      id: String(preset.id),
+      source: isOpra ? 'opra' : (preset.source === 'import' ? 'import' : (preset.source || 'import')),
+      file: String(preset.file || (isOpra ? 'OPRA 在线方案' : '')).slice(0, 120),
+      name: String(preset.name || '调音方案').replace(/[\r\n<>]/g, '').trim().slice(0, 100),
+      description: String(preset.description || '').replace(/[\r\n<>]/g, '').trim().slice(0, 180),
+      device: String(preset.device || '').replace(/[\r\n<>]/g, '').trim().slice(0, 100),
+      deviceGuid: preset.deviceGuid || '',
+      preamp: Math.max(-30, Math.min(30, Number(preset.preamp) || 0)),
+      filters: preset.filters.slice(0, Math.max(1, Engine.PEQ_MAX || 20)).map((f) => ({
+        type: f.type || 'peaking',
+        freq: Math.max(10, Math.min(24000, Number(f.freq) || 1000)),
+        gain: Math.max(-30, Math.min(30, Number(f.gain) || 0)),
+        q: Math.max(0.05, Math.min(30, Number(f.q) || 0.7)),
+      })),
+      test: false,
+      lastConfig: false,
+    };
+    const exists = !!peacePresetById(copy.id);
+    // 注意：peacePresetById 内部会规范化 state.settings.peace，必须在它之后再取引用
+    const p = ensurePeace();
+    if (!exists) {
+      const imp = p.imported.filter((x) => x.id !== copy.id);
+      imp.push(copy);
+      p.imported = imp.slice(-40);
+    }
+    p.mode = 'manual';
+    p.presetId = copy.id;
+    p.enabled = true;
+    commitPeace(true);
+    toast(`已应用「${copy.name}」`, 'ok', null, 2400);
+  }
   function bindPeaceEvents(root) {
     if (!root || root.dataset.peaceBound) return;
     root.dataset.peaceBound = '1';
@@ -11855,9 +12028,31 @@
         if (p.mode === 'manual' && !p.presetId) {
           const cur = state.peace.resolvedId || '';
           const first = allPeacePresets().find((x) => x.filters && x.filters.length && !x.test);
-          p.presetId = cur || (first ? first.id : '');
+          const p2 = ensurePeace();
+          p2.presetId = cur || (first ? first.id : '');
         }
         commitPeace(true);
+        return;
+      }
+      if (btn.hasAttribute('data-peace-browse')) {
+        const cur = state.peace.resolvedId || '';
+        const first = allPeacePresets().find((x) => x.filters && x.filters.length && !x.test);
+        const p = ensurePeace();
+        p.mode = 'manual';
+        if (!p.presetId) p.presetId = cur || (first ? first.id : '');
+        commitPeace(true);
+        setTimeout(() => { const inp = $('#setPeaceCard [data-peace-search]'); if (inp) { try { inp.focus(); } catch { /* ignore */ } } }, 40);
+        return;
+      }
+      if (btn.hasAttribute('data-peace-search-device')) {
+        const q = peaceDeviceSearchName(displayOutputDevice());
+        state.peace.query = q;
+        renderPeaceCard();
+        if (q.length >= 2) {
+          schedulePeaceOnlineSearch(q, 0);
+        }
+        const inp = $('#setPeaceCard [data-peace-search]');
+        if (inp) { try { inp.focus(); inp.select(); } catch { /* ignore */ } }
         return;
       }
       if (btn.hasAttribute('data-peace-bind')) {
@@ -11883,16 +12078,33 @@
         toast('已解除当前设备的调音绑定', 'ok', null, 2200);
         return;
       }
+      if (btn.hasAttribute('data-peace-apply')) {
+        const id = btn.dataset.peaceApply || '';
+        const hit = (state.peace.results || []).find((x) => x.id === id) || peacePresetById(id);
+        if (hit) applyPeacePreset(hit);
+        return;
+      }
       if (btn.hasAttribute('data-peace-rescan')) { scanPeace(true); return; }
       if (btn.hasAttribute('data-peace-import')) { importPeacePresets(); return; }
     });
-    root.addEventListener('change', (e) => {
-      const sel = e.target.closest('[data-peace-select]');
-      if (!sel) return;
-      const p = ensurePeace();
-      p.mode = 'manual';
-      p.presetId = sel.value || '';
-      commitPeace(true);
+    root.addEventListener('input', (e) => {
+      const inp = e.target.closest('[data-peace-search]');
+      if (!inp) return;
+      state.peace.query = inp.value;
+      renderPeaceResults();
+      schedulePeaceOnlineSearch(inp.value, 420);
+    });
+    root.addEventListener('keydown', (e) => {
+      const inp = e.target.closest('[data-peace-search]');
+      if (!inp) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        schedulePeaceOnlineSearch(inp.value, 0);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        if (inp.value) { inp.value = ''; state.peace.query = ''; renderPeaceResults(); schedulePeaceOnlineSearch('', 0); }
+        else { try { inp.blur(); } catch { /* ignore */ } }
+      }
     });
   }
   function commitPeace(persist = true) {

@@ -1,12 +1,12 @@
 {
-  "version": "5.95.0",
-  "notes": "Fairy Music v5.95.0 · 安卓 v2.13.0\n\n电脑端新增设备监听，在播放栏与播放页实时显示当前正在使用的音频输出设备，插拔耳机或切换声卡时自动更新。\n电脑端新增 Peace 设备调音，可读取本机 Peace / Equalizer APO 调音方案并按输出设备自动匹配应用，也支持手动选择、设备绑定与导入 .peace 或 AutoEQ 文本。\n电脑端音频引擎接入参数均衡链，Peace 方案启用时自动接管十段均衡与音调增强，避免叠加失真。\n安卓端新增设备监听，播放页与设置页实时显示当前蓝牙、有线、USB 或手机扬声器输出设备。",
-  "publishedAt": "2026-12-24T06:36:47.488Z",
-  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.95.0/Fairy-Music-Setup-5.95.0-x64.exe",
-  "installerSha256": "f25079b822bb07b608584475d88b552d6a808aea30e020e34650936c550c2eb7",
-  "installerSize": 150672384,
-  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.95.0/Fairy-Music-app-5.95.0.asar",
-  "asarSha256": "6af3f81d5a6c530c7604cca58b940ce56e92223f7e51e3fe153d00acdcad068a",
-  "asarSize": 36198070,
-  "runtimeHash": "43230c6445f72940ccd7876295f894f49f51bc656dc76a34a9537a1130f55b24"
+  "version": "6.0.0",
+  "notes": "Fairy Music v6.0.0 · 安卓 v2.13.0\n\n电脑端设备音效特调支持自选不同调音方案并一键应用，应用后自动接管参数均衡。\n电脑端接入 OPRA 开源耳机方案库，可按耳机型号或中文品牌搜索并匹配 12000 多个调音方案。\n电脑端主界面播放栏与歌词播放页的输出设备控件缩小为更紧凑的胶囊样式。\n电脑端继续完善设备监听与 Peace 方案兼容，优化方案搜索、应用与持久化体验。",
+  "publishedAt": "2026-12-24T07:07:27.147Z",
+  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.0.0/Fairy-Music-Setup-6.0.0-x64.exe",
+  "installerSha256": "0bade321234f04fb1946ee84202d1e23f03e70c06cbfd1677330bf672665ce21",
+  "installerSize": 150678528,
+  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.0.0/Fairy-Music-app-6.0.0.asar",
+  "asarSha256": "8c15dce190a141a1993183dbd0146da8e05f8496bfc2ebf0c36aaa8bfab02539",
+  "asarSize": 36223357,
+  "runtimeHash": "697602beda82790a781ee4397dd4da7775cbdd50662251d81f4d5c09fd43f902"
 }

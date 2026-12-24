@@ -182,6 +182,7 @@ contextBridge.exposeInMainWorld('sona', {
     onDevicesChanged: (cb) => on('audio:devices-changed', cb),
     peaceScan: (opts) => invoke('audio:peaceScan', opts || {}),
     peaceImport: () => invoke('audio:peaceImport'),
+    opraSearch: (opts) => invoke('audio:opraSearch', opts || {}),
   },
 
   win: {
