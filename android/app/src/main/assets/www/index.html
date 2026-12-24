@@ -55,7 +55,8 @@
       <div class="home-head">
         <div class="eyebrow"><i class="dot"></i><span id="dateText">—</span></div>
         <h1 id="greeting">你好</h1>
-        <p class="home-sub">每日推荐、榜单和最近播放都在这里。</p>
+        <p class="home-sub">今天想听点什么？</p>
+        <button class="home-customize" id="btnHomeLayout" type="button" aria-label="自定义首页栏目"><span data-icon="settings" data-size="13"></span><span>栏目</span></button>
       </div>
 
       <button class="resume-card" id="resumeCard" type="button" hidden aria-label="继续上次播放">
@@ -77,53 +78,63 @@
         <span class="search-entry-text">搜索歌曲、歌手、专辑</span>
         <span class="search-entry-tag" id="homeSourceTag">网易云</span>
       </button>
-      <div class="home-accounts" id="homeAccounts" aria-label="平台账号绑定"></div>
-
-      <div class="section-head">
-        <div><h2>每日推荐</h2><span class="sub" id="dailySub">每天 6:00 更新</span></div>
-        <button class="link-btn" id="playDaily"><span data-icon="play" data-size="13"></span>播放全部</button>
-      </div>
-      <div class="daily-scroll" id="dailyScroll">
-        <div class="daily-card sk-card"><div class="sk sk-cover"></div><div class="sk sk-line w70"></div><div class="sk sk-line w45"></div></div>
-        <div class="daily-card sk-card"><div class="sk sk-cover"></div><div class="sk sk-line w70"></div><div class="sk sk-line w45"></div></div>
-        <div class="daily-card sk-card"><div class="sk sk-cover"></div><div class="sk sk-line w70"></div><div class="sk sk-line w45"></div></div>
-        <div class="daily-card sk-card"><div class="sk sk-cover"></div><div class="sk sk-line w70"></div><div class="sk sk-line w45"></div></div>
+      <div class="home-sec" data-home-sec="accounts">
+        <div class="home-accounts" id="homeAccounts" aria-label="平台账号绑定"></div>
       </div>
 
-      <div class="section-head">
-        <div><h2>心动电波</h2><span class="sub">在每日推荐里随机漫游</span></div>
-      </div>
-      <div class="radio-card" id="radioCard">
-        <div class="radio-visual" aria-hidden="true">
-          <svg viewBox="0 0 120 120">
-            <circle class="rv rv1" cx="60" cy="60" r="52"/>
-            <circle class="rv rv2" cx="60" cy="60" r="39"/>
-            <circle class="rv rv3" cx="60" cy="60" r="26"/>
-            <circle class="rv-dot" cx="60" cy="8" r="3.2"/>
-            <circle class="rv-dot d2" cx="19" cy="60" r="2.4"/>
-          </svg>
-          <div class="radio-cover" id="radioCover"><span data-icon="music" data-size="24"></span></div>
+      <div class="home-sec" data-home-sec="daily">
+        <div class="section-head">
+          <div><h2>每日推荐</h2><span class="sub" id="dailySub">每天 6:00 更新</span></div>
+          <button class="link-btn" id="playDaily"><span data-icon="play" data-size="13"></span>播放全部</button>
         </div>
-        <div class="radio-info">
-          <b>心动电波</b>
-          <p id="radioText">从每日推荐里随机播放一首。</p>
+        <div class="daily-scroll" id="dailyScroll">
+          <div class="daily-card sk-card"><div class="sk sk-cover"></div><div class="sk sk-line w70"></div><div class="sk sk-line w45"></div></div>
+          <div class="daily-card sk-card"><div class="sk sk-cover"></div><div class="sk sk-line w70"></div><div class="sk sk-line w45"></div></div>
+          <div class="daily-card sk-card"><div class="sk sk-cover"></div><div class="sk sk-line w70"></div><div class="sk sk-line w45"></div></div>
+          <div class="daily-card sk-card"><div class="sk sk-cover"></div><div class="sk sk-line w70"></div><div class="sk sk-line w45"></div></div>
         </div>
-        <button class="radio-play" id="radioPlay" aria-label="播放心动电波" data-icon="play"></button>
       </div>
 
-      <div class="section-head">
-        <div><h2>精选榜单</h2><span class="sub">网易云实时榜单</span></div>
-      </div>
-      <div class="charts" id="chartList">
-        <div class="chart-card sk-card"><div class="sk chart-art"></div><div class="chart-info"><div class="sk sk-line w60"></div><div class="sk sk-line w85"></div><div class="sk sk-line w75"></div></div></div>
-        <div class="chart-card sk-card"><div class="sk chart-art"></div><div class="chart-info"><div class="sk sk-line w60"></div><div class="sk sk-line w85"></div><div class="sk sk-line w75"></div></div></div>
+      <div class="home-sec" data-home-sec="radio">
+        <div class="section-head">
+          <div><h2>心动电波</h2><span class="sub">在每日推荐里随机漫游</span></div>
+        </div>
+        <div class="radio-card" id="radioCard">
+          <div class="radio-visual" aria-hidden="true">
+            <svg viewBox="0 0 120 120">
+              <circle class="rv rv1" cx="60" cy="60" r="52"/>
+              <circle class="rv rv2" cx="60" cy="60" r="39"/>
+              <circle class="rv rv3" cx="60" cy="60" r="26"/>
+              <circle class="rv-dot" cx="60" cy="8" r="3.2"/>
+              <circle class="rv-dot d2" cx="19" cy="60" r="2.4"/>
+            </svg>
+            <div class="radio-cover" id="radioCover"><span data-icon="music" data-size="24"></span></div>
+          </div>
+          <div class="radio-info">
+            <b>心动电波</b>
+            <p id="radioText">从每日推荐里随机播放一首。</p>
+          </div>
+          <button class="radio-play" id="radioPlay" aria-label="播放心动电波" data-icon="play"></button>
+        </div>
       </div>
 
-      <div class="section-head">
-        <div><h2>最近播放</h2><span class="sub">最近听过的歌曲</span></div>
-        <button class="link-btn" id="clearRecent">清空</button>
+      <div class="home-sec" data-home-sec="charts">
+        <div class="section-head">
+          <div><h2>精选榜单</h2><span class="sub">网易云实时榜单</span></div>
+        </div>
+        <div class="charts" id="chartList">
+          <div class="chart-card sk-card"><div class="sk chart-art"></div><div class="chart-info"><div class="sk sk-line w60"></div><div class="sk sk-line w85"></div><div class="sk sk-line w75"></div></div></div>
+          <div class="chart-card sk-card"><div class="sk chart-art"></div><div class="chart-info"><div class="sk sk-line w60"></div><div class="sk sk-line w85"></div><div class="sk sk-line w75"></div></div></div>
+        </div>
       </div>
-      <div class="recent-row" id="recentRow"></div>
+
+      <div class="home-sec" data-home-sec="recent">
+        <div class="section-head">
+          <div><h2>最近播放</h2><span class="sub">最近听过的歌曲</span></div>
+          <button class="link-btn" id="clearRecent">清空</button>
+        </div>
+        <div class="recent-row" id="recentRow"></div>
+      </div>
     </section>
 
     <!-- 搜索 -->
@@ -154,7 +165,7 @@
       </div>
       <div id="searchSuggest" class="hint-block">
         <div class="hint-title">热门搜索</div>
-        <div class="chips" id="searchHot"></div>
+        <div class="chips hot-words" id="searchHot"></div>
         <div class="hint-title hint-title-row" id="historyTitle" style="display:none">
           <span>最近搜索</span>
           <button class="link-btn tiny" id="clearHistory" type="button">清空</button>
@@ -170,7 +181,7 @@
     <section class="view" id="view-mine">
       <div class="page-head mine-head">
         <div class="eyebrow"><i class="dot"></i><span>我的音乐</span></div>
-        <h1>我的歌</h1>
+        <h1>我的音乐</h1>
       </div>
 
       <div class="profile-card">
@@ -178,7 +189,7 @@
           <button class="profile-avatar" id="profileAvatar" type="button" aria-label="编辑我的资料"><img src="app-icon.png" alt=""></button>
           <div class="profile-text">
             <b id="profileName">Fairy</b>
-            <span>头像、昵称与听歌记录仅保存在本机</span>
+            <span>记录只保存在本机 · 点击编辑资料</span>
           </div>
           <button class="icon-btn soft" id="editName" aria-label="编辑我的资料" data-icon="edit"></button>
         </div>
@@ -190,11 +201,25 @@
         </div>
       </div>
 
-      <div class="section-head">
-        <div><h2>平台账号</h2><span class="sub">绑定后解锁会员曲库与个人歌单</span></div>
-        <button class="link-btn" id="btnManageAccounts" type="button"><span data-icon="link" data-size="13"></span>管理</button>
+      <!-- v2.12：参考网易云「我的」快捷入口，音乐内容优先 -->
+      <div class="mine-quick" id="mineQuick" aria-label="快捷入口">
+        <button type="button" data-mine-quick="recent">
+          <span class="mq-ico" data-icon="clock" data-size="18"></span>
+          <b>最近播放</b><small id="mqRecentSub">0 首</small>
+        </button>
+        <button type="button" data-mine-quick="local">
+          <span class="mq-ico" data-icon="music" data-size="18"></span>
+          <b>本地音乐</b><small id="mqLocalSub">扫描本地</small>
+        </button>
+        <button type="button" data-mine-quick="download">
+          <span class="mq-ico" data-icon="download" data-size="18"></span>
+          <b>下载管理</b><small id="mqDownloadSub">离线缓存</small>
+        </button>
+        <button type="button" data-mine-quick="radio">
+          <span class="mq-ico" data-icon="disc" data-size="18"></span>
+          <b>心动电波</b><small>随机漫游</small>
+        </button>
       </div>
-      <div class="account-mini-list" id="mineAccounts"></div>
 
       <div class="section-head">
         <div><h2>我的歌单</h2><span class="sub">收藏、最近播放和自建歌单</span></div>
@@ -207,6 +232,12 @@
         <button class="link-btn" id="btnScanLocal"><span data-icon="refresh" data-size="14"></span>扫描</button>
       </div>
       <div class="local-card" id="localCard"></div>
+
+      <div class="section-head">
+        <div><h2>平台账号</h2><span class="sub">绑定后解锁会员曲库与个人歌单</span></div>
+        <button class="link-btn" id="btnManageAccounts" type="button"><span data-icon="link" data-size="13"></span>管理</button>
+      </div>
+      <div class="account-mini-list" id="mineAccounts"></div>
 
       <div class="section-head">
         <div><h2>更多</h2></div>
@@ -239,7 +270,7 @@
         </button>
         <button class="menu-row" id="mineAbout">
           <span class="menu-ico" data-icon="info" data-size="19"></span>
-          <span class="menu-main"><b>关于与更新</b><small>Android 2.11.0</small></span>
+          <span class="menu-main"><b>关于与更新</b><small>Android 2.12.0</small></span>
           <span data-icon="chevronRight" data-size="18"></span>
         </button>
       </div>
@@ -414,6 +445,8 @@
           <div class="np-tags">
             <span class="chip" id="npAlbum">—</span>
             <span class="chip accent" id="npSource">网易云</span>
+            <span class="chip" id="npQuality" hidden>320k</span>
+            <span class="chip speed" id="npSpeedChip" hidden>1.0×</span>
           </div>
         </div>
         <button class="np-lyric-preview" id="npLyricPreview">在歌词页查看完整歌词</button>
@@ -675,7 +708,7 @@
             <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
           </button>
         </div>
-        <div class="about-line">Fairy Music · Android 2.11.0</div>
+        <div class="about-line">Fairy Music · Android 2.12.0</div>
       </div>
     </div>
   </section>
@@ -688,6 +721,19 @@
       <button class="icon-btn soft" id="moreClose" aria-label="关闭" data-icon="close"></button>
     </div>
     <div class="sheet-body" id="moreBody"></div>
+  </section>
+
+  <!-- 首页栏目自定义（v2.12） -->
+  <section class="sheet small-sheet" id="sheetHomeLayout" aria-hidden="true">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head">
+      <div class="sheet-head-main"><h2>首页栏目</h2><span>选择想在首页看到的模块</span></div>
+      <div class="sheet-head-actions">
+        <button class="link-btn tiny" id="homeLayoutReset" type="button">恢复默认</button>
+        <button class="icon-btn soft" id="homeLayoutClose" aria-label="关闭" data-icon="close"></button>
+      </div>
+    </div>
+    <div class="sheet-body" id="homeLayoutBody"></div>
   </section>
 
   <!-- 歌曲评论 -->

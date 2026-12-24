@@ -19,6 +19,7 @@ import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.MediaPlayer;
+import android.media.PlaybackParams;
 import android.media.audiofx.BassBoost;
 import android.media.audiofx.Equalizer;
 import android.media.audiofx.LoudnessEnhancer;
@@ -67,6 +68,7 @@ public class PlaybackService extends Service {
     public static final String ACTION_PREV = "com.fairy.music.PREV";
     public static final String ACTION_SEEK = "com.fairy.music.SEEK";
     public static final String ACTION_MODE = "com.fairy.music.MODE";
+    public static final String ACTION_SPEED = "com.fairy.music.SPEED";
     public static final String ACTION_SLEEP = "com.fairy.music.SLEEP";
     public static final String ACTION_STOP = "com.fairy.music.STOP";
 
@@ -185,6 +187,7 @@ public class PlaybackService extends Service {
     private volatile String status = "idle"; // idle / preparing / playing / paused / ended / error
     private volatile int index = -1;
     private volatile int mode = 1; // 0 顺序播放 1 列表循环 2 单曲循环 3 随机播放
+    private volatile float playbackSpeed = 1f;
     private volatile long positionMs = 0;
     private volatile long durationMs = 0;
     private volatile int errorSeq = 0;
@@ -349,6 +352,9 @@ public class PlaybackService extends Service {
                     mode = clampMode(intent.getIntExtra("mode", mode));
                     publishState();
                     break;
+                case ACTION_SPEED:
+                    applySpeedCommand(intent.getLongExtra("value", 100));
+                    break;
                 case ACTION_SLEEP:
                     applySleepCommand(intent.getLongExtra("value", 0));
                     break;
@@ -367,6 +373,36 @@ public class PlaybackService extends Service {
     private static int clampMode(int m) {
         if (m < 0 || m > 3) return 1;
         return m;
+    }
+
+    /* v2.12：播放倍速（0.5x ~ 2.0x，保持原音高；仅播放中动态生效，暂停后恢复播放时自动带上） */
+    private void applySpeedCommand(long percent) {
+        if (percent < 50) percent = 50;
+        if (percent > 200) percent = 200;
+        playbackSpeed = percent / 100f;
+        if (player != null && "playing".equals(status)) applyPlaybackSpeed(player);
+        publishState();
+    }
+
+    private void applyPlaybackSpeed(MediaPlayer mp) {
+        if (mp == null || Build.VERSION.SDK_INT < 23) return;
+        float target = playbackSpeed;
+        try {
+            PlaybackParams params = null;
+            try {
+                params = mp.getPlaybackParams();
+            } catch (Exception ignored) {
+            }
+            if (params == null) params = new PlaybackParams();
+            params.setSpeed(target);
+            mp.setPlaybackParams(params);
+        } catch (Exception e) {
+            Log.w(TAG, "applyPlaybackSpeed failed", e);
+            if (playbackSpeed != 1f) {
+                playbackSpeed = 1f;
+                publishState();
+            }
+        }
     }
 
     private List<Track> parseQueueList(String json) {
@@ -583,6 +619,7 @@ public class PlaybackService extends Service {
                     try {
                         requestAudioFocus();
                         p.start();
+                        applyPlaybackSpeed(p);
                         status = "playing";
                         startTicker();
                     } catch (Exception e) {
@@ -833,6 +870,7 @@ public class PlaybackService extends Service {
             wantPlaying = true;
             requestAudioFocus();
             mp.start();
+            applyPlaybackSpeed(mp);
             positionMs = 0;
             status = "playing";
             startTicker();
@@ -956,6 +994,7 @@ public class PlaybackService extends Service {
                     if (mp.getDuration() > 0) {
                         requestAudioFocus();
                         mp.start();
+                        applyPlaybackSpeed(mp);
                         status = "playing";
                         startTicker();
                     }
@@ -1466,6 +1505,10 @@ public class PlaybackService extends Service {
                 i.setAction(ACTION_MODE);
                 i.putExtra("mode", (int) value);
                 break;
+            case "speed":
+                i.setAction(ACTION_SPEED);
+                i.putExtra("value", value);
+                break;
             case "sleep":
                 i.setAction(ACTION_SLEEP);
                 i.putExtra("value", value);
@@ -1485,13 +1528,14 @@ public class PlaybackService extends Service {
     public static String getStateJson() {
         PlaybackService s = instance;
         if (s == null) {
-            return "{\"status\":\"idle\",\"index\":-1,\"mode\":1,\"position\":0,\"duration\":0,\"queueSize\":0,\"errorSeq\":0,\"lastError\":\"\",\"trackId\":\"\",\"preview\":false,\"previewEnd\":0,\"sleepAt\":0,\"sleepEnd\":false}";
+            return "{\"status\":\"idle\",\"index\":-1,\"mode\":1,\"speed\":1.0,\"position\":0,\"duration\":0,\"queueSize\":0,\"errorSeq\":0,\"lastError\":\"\",\"trackId\":\"\",\"preview\":false,\"previewEnd\":0,\"sleepAt\":0,\"sleepEnd\":false}";
         }
         try {
             JSONObject o = new JSONObject();
             o.put("status", s.status);
             o.put("index", s.index);
             o.put("mode", s.mode);
+            o.put("speed", s.playbackSpeed);
             o.put("position", s.positionMs);
             o.put("duration", s.durationMs);
             o.put("queueSize", s.queue.size());
@@ -1506,7 +1550,7 @@ public class PlaybackService extends Service {
             o.put("sleepEnd", s.sleepAfterTrack);
             return o.toString();
         } catch (Exception e) {
-            return "{\"status\":\"idle\",\"index\":-1,\"mode\":1,\"position\":0,\"duration\":0,\"queueSize\":0,\"sleepAt\":0,\"sleepEnd\":false}";
+            return "{\"status\":\"idle\",\"index\":-1,\"mode\":1,\"speed\":1.0,\"position\":0,\"duration\":0,\"queueSize\":0,\"sleepAt\":0,\"sleepEnd\":false}";
         }
     }
 
