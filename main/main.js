@@ -4130,7 +4130,7 @@ function registerIpc() {
       else if (trayClassic && !trayClassic.isDestroyed() && e.sender === trayClassic.webContents) hideClassicTray();
     }
     else if (act === 'quit') { hideAllMiniPanels(); quitApp(); }
-    else if (act === 'prev' || act === 'next' || act === 'play-pause' || act === 'fav-current') {
+    else if (act === 'prev' || act === 'next' || act === 'play-pause' || act === 'fav-current' || act === 'like-platform' || act === 'like-both') {
       if (win && !win.isDestroyed() && win.webContents) win.webContents.send('tray:action', { type: act });
     }
     return ok();

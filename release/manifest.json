@@ -1,12 +1,12 @@
 {
-  "version": "5.94.0",
-  "notes": "Fairy Music v5.94.0\r\n\r\n电脑端一起听新增听众操作确认与自动重试，弱网下暂停、拖动和切歌不再丢失。\r\n电脑端一起听新增静默检测与自动重连，连接假死或音频中断时会自动恢复。\r\n电脑端一起听新增超时听众清理，断线或半开连接会及时移出房间。\r\n电脑端一起听修复房主队列播完、主动停播和听众当 DJ 时播放状态不同步的问题。\r\n电脑端一起听完善听众当 DJ 时的歌单共享与切歌同步，其他听众可直接操作歌单。\r\n电脑端一起听修复听众结束自己播放后长时间不切回房主的问题。\r\n电脑端一起听优化弱网重连抖动，减少同时重连造成的线路拥挤。",
-  "publishedAt": "2026-12-24T04:32:03.784Z",
-  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.94.0/Fairy-Music-Setup-5.94.0-x64.exe",
-  "installerSha256": "8e797b8f963bac4a71487e87b8433837d47c3d235c9f0e322c8c91bb9d3ebdc4",
-  "installerSize": 149505536,
-  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.94.0/Fairy-Music-app-5.94.0.asar",
-  "asarSha256": "cca70ed701fe3622e221df9ce281e02e908f961ce095165a89905c8822361207",
-  "asarSize": 33367838,
-  "runtimeHash": "3939eae94a1623abe860bc752495d2df90dec63a58c22c1d214be62aa178c71c"
+  "version": "5.94.1",
+  "notes": "Fairy Music v5.94.1\n\n电脑端托盘和任务栏弹窗的爱心支持短按收藏（黄心）、双击平台喜欢（红心或绿心）和长按两者都有（绿心）。\n托盘和任务栏弹窗的爱心切换后立即反馈，平台请求完成前不会闪回旧状态。",
+  "publishedAt": "2026-12-24T05:44:27.026Z",
+  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.94.1/Fairy-Music-Setup-5.94.1-x64.exe",
+  "installerSha256": "c2a56591e6bba631c72b0a452123666e7ca869645e58f64750e955882fb1ad1d",
+  "installerSize": 150657024,
+  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.94.1/Fairy-Music-app-5.94.1.asar",
+  "asarSha256": "e914f08859f9bd2f5cb86582a815e84b7e08e946068279b13b96023c1e028080",
+  "asarSize": 36125014,
+  "runtimeHash": "b810ae36bc25e2da8ae31881f1dfd7d542beda89a88320dbfd55a87ece96f55c"
 }

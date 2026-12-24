@@ -10779,6 +10779,25 @@
       });
       return;
     }
+    /* v5.94.1：托盘 / 任务栏弹窗爱心与主界面统一三态手势 —— 双击平台喜欢（红心），长按两者都有（绿心） */
+    if (type === 'like-platform') {
+      const s = state.current;
+      if (!s) return;
+      Promise.resolve(togglePlatformLike(s, {})).catch(() => {}).finally(() => {
+        pushTrayState(true);
+        setTimeout(() => pushTrayState(true), 500);
+      });
+      return;
+    }
+    if (type === 'like-both') {
+      const s = state.current;
+      if (!s) return;
+      Promise.resolve(toggleBothLike(s)).catch(() => {}).finally(() => {
+        pushTrayState(true);
+        setTimeout(() => pushTrayState(true), 500);
+      });
+      return;
+    }
     if (type === 'mute-toggle') {
       toggleMute();
       pushTrayState(true);

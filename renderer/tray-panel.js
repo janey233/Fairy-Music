@@ -39,12 +39,12 @@
   let renderSig = '';
   /* v5.66：与主界面 / 悬浮组件共用三态心形（黄=我的歌 / 红=平台喜欢 / 绿=两者都有） */
   const HEART_COLOR = { local: '#ffcf3f', platform: '#ff4d6d', both: '#35d07f' };
-  const HEART_TIP = {
-    none: '收藏（黄心）',
-    local: '已收藏（黄心）· 点击取消收藏',
-    platform: '平台已喜欢（红心）· 点击收藏（绿心）',
-    both: '已收藏并喜欢（绿心）· 点击取消收藏',
-  };
+  function heartTip(st, hasPlatform) {
+    if (st === 'both') return '已收藏并喜欢（绿心）· 短按取消收藏，双击取消平台喜欢，长按取消两者';
+    if (st === 'platform') return '平台已喜欢（红心）· 短按收藏，双击取消平台喜欢，长按收藏并喜欢';
+    if (st === 'local') return hasPlatform ? '已收藏（黄心）· 短按取消收藏，双击喜欢到平台，长按收藏并喜欢' : '已收藏（黄心）· 短按取消收藏';
+    return hasPlatform ? '短按收藏（黄心）· 双击平台我喜欢（红心）· 长按两者都有（绿心）' : '短按收藏（黄心）';
+  }
   function heartOf(state) {
     const h = state && state.heart;
     if (h === 'both' || h === 'platform' || h === 'local' || h === 'none') return h;
@@ -56,6 +56,26 @@
     if (st === 'platform') return 'both';
     return 'local';
   }
+  function nextHeartAfterPlatform(st) {
+    if (st === 'both') return 'local';
+    if (st === 'platform') return 'none';
+    if (st === 'local') return 'both';
+    return 'platform';
+  }
+  /* v5.94.1：主进程每秒都会推送状态；用户手势后短暂保留乐观结果，避免平台请求返回前心形来回闪 */
+  let optimisticHeart = '';
+  let optimisticUntil = 0;
+  function effectivePlayback(next) {
+    if (!optimisticHeart) return next;
+    const actual = heartOf(next);
+    if (actual === optimisticHeart || performance.now() > optimisticUntil) {
+      optimisticHeart = '';
+      optimisticUntil = 0;
+      return next;
+    }
+    const hasLocal = optimisticHeart === 'local' || optimisticHeart === 'both';
+    return Object.assign({}, next, { heart: optimisticHeart, favorited: hasLocal });
+  }
   function paintFav(heart, has) {
     const st = has ? heart : 'none';
     const on = st !== 'none';
@@ -64,7 +84,7 @@
     el.fav.classList.toggle('is-both', st === 'both');
     el.fav.style.setProperty('--like-color', HEART_COLOR[st] || HEART_COLOR.local);
     el.fav.setAttribute('aria-pressed', String(on));
-    el.fav.title = HEART_TIP[st] || HEART_TIP.none;
+    el.fav.title = heartTip(st, !!(pb && pb.platform));
     el.fav.setAttribute('aria-label', el.fav.title);
     return st;
   }
@@ -124,7 +144,7 @@
 
   function render(state) {
     if (!state || !state.playback) return;
-    const next = state.playback;
+    const next = effectivePlayback(state.playback);
     /* v5.84：主进程每秒都会推一次状态（含进度），迷你组件已不显示进度；
        只在真正影响画面的字段变化时才更新 DOM，避免隐藏期间和悬停时无谓重绘造成闪动 */
     const sig = [
@@ -189,19 +209,99 @@
   el.prev.addEventListener('click', () => control('prev'));
   el.next.addEventListener('click', () => control('next'));
   el.play.addEventListener('click', () => control('play-pause'));
-  el.fav.addEventListener('click', () => {
+  /* v5.94.1：与主界面播放栏 / 歌词页同一套三态心形手势
+     短按 = 收藏到「我的歌」（黄心），260ms 内双击 = 平台我喜欢（红心），按住 520ms = 两者都有（绿心） */
+  function applyHeartGesture(kind) {
     if (el.fav.disabled || !pb.hasSong) return;
     const cur = heartOf(pb);
-    const nextHeart = nextHeartAfterFav(cur);
+    let nextHeart;
+    let action;
+    let ttl;
+    if (kind === 'long') {
+      nextHeart = cur === 'both' ? 'none' : 'both';
+      action = 'like-both';
+      ttl = 2400;
+    } else if (kind === 'platform') {
+      nextHeart = nextHeartAfterPlatform(cur);
+      action = 'like-platform';
+      ttl = 2200;
+    } else {
+      nextHeart = nextHeartAfterFav(cur);
+      action = 'fav-current';
+      ttl = 1600;
+    }
+    optimisticHeart = nextHeart;
+    optimisticUntil = performance.now() + ttl;
     const addLocal = nextHeart === 'local' || nextHeart === 'both';
-    pb.heart = nextHeart;
-    pb.favorited = addLocal;
-    // 乐观切换，主界面随后推送真实状态校正
+    pb = Object.assign({}, pb, { heart: nextHeart, favorited: addLocal });
+    // 乐观切换，主界面随后推送真实状态校正；期间不被每秒心跳覆盖回旧心形
     paintFav(nextHeart, true);
     el.fav.dataset.userClick = addLocal ? '1' : '0';
-    if (addLocal) animate(el.fav, 'is-bump', 460);
-    control('fav-current');
-  });
+    if (addLocal) animate(el.fav, 'is-bump', kind === 'long' ? 520 : 460);
+    control(action);
+  }
+  (function bindHeartGestures() {
+    const btn = el.fav;
+    let pressTimer = 0;
+    let pressing = false;
+    let longFired = false;
+    let sx = 0;
+    let sy = 0;
+    let clickTimer = 0;
+    let clickCount = 0;
+    const clearPress = () => { if (pressTimer) { clearTimeout(pressTimer); pressTimer = 0; } };
+    btn.addEventListener('pointerdown', (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      if (btn.disabled || !pb.hasSong) return;
+      pressing = true;
+      longFired = false;
+      sx = e.clientX;
+      sy = e.clientY;
+      clearPress();
+      pressTimer = setTimeout(() => {
+        pressTimer = 0;
+        if (!pressing || btn.disabled || !pb.hasSong) return;
+        longFired = true;
+        clickCount = 0;
+        if (clickTimer) { clearTimeout(clickTimer); clickTimer = 0; }
+        applyHeartGesture('long');
+      }, 520);
+    });
+    btn.addEventListener('pointermove', (e) => {
+      if (!pressing) return;
+      if (Math.abs(e.clientX - sx) > 8 || Math.abs(e.clientY - sy) > 8) {
+        pressing = false;
+        clearPress();
+      }
+    });
+    const endPress = () => { pressing = false; clearPress(); };
+    btn.addEventListener('pointerup', endPress);
+    btn.addEventListener('pointercancel', endPress);
+    btn.addEventListener('pointerleave', endPress);
+    btn.addEventListener('click', (e) => {
+      if (longFired) {
+        longFired = false;
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (btn.disabled || !pb.hasSong) return;
+      clickCount++;
+      if (clickTimer) clearTimeout(clickTimer);
+      if (clickCount >= 2) {
+        clickCount = 0;
+        clickTimer = 0;
+        applyHeartGesture('platform');
+        return;
+      }
+      clickTimer = setTimeout(() => {
+        clickTimer = 0;
+        clickCount = 0;
+        applyHeartGesture('fav');
+      }, 260);
+    });
+    btn.addEventListener('contextmenu', (e) => e.preventDefault());
+  })();
   // v5.84：点击封面或歌名 / 歌手区域直接打开主界面（不再单独占一行放「打开主界面 / 退出」）
   const openMain = () => control('open-main');
   el.coverWrap.addEventListener('click', openMain);
