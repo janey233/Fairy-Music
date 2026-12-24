@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { shouldTerminateRunningForPack } from './release-helpers.mjs';
+import { buildWeb } from './build-web.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(__filename), '..');
@@ -170,6 +171,8 @@ const IGNORE = [
   '^/(dist|release|test|tests|tools|docs|预览图|build|installer)($|/)',
   '^/\\.git($|/)', '^/\\.github($|/)',
   '^/(package-lock\\.json|\\.gitignore)$',
+  '^/\\.cache($|/)',
+  '^/src($|/)',
   '^/node_modules/kuromoji/test($|/)',
   '^/node_modules/kuromoji/build($|/)',
   '^/node_modules/doublearray/test($|/)',
@@ -221,6 +224,12 @@ try {
     log('提示：未找到 csc.exe 或 FairyTaskbar.cs，跳过任务栏辅助程序编译');
   }
 } catch (e) { log('编译任务栏辅助程序失败:', e.message || e); }
+
+// 打包前自动执行桌面端前端构建（esbuild 打包压缩 JS + 10 层 CSS 合并压缩），保证 app.asar 内产物与源码同步
+// 不改动上方 IGNORE 与下方 computeRuntimeHash（runtimeHash 只哈希 app.asar 之外的运行库文件）
+log('自动构建桌面端前端产物（tools/build-web.mjs --target desktop）…');
+await buildWeb({ root: ROOT, target: 'desktop', write: true, minify: true });
+log('桌面端前端产物已同步');
 
 const tmpDir = path.join(os.tmpdir(), 'fairy-pack-tmp');
 fs.mkdirSync(tmpDir, { recursive: true });

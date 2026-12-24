@@ -7,13 +7,18 @@
   "author": "Fairy",
   "license": "MIT",
   "scripts": {
+    "prestart": "node tools/build-web.mjs",
     "start": "electron .",
+    "build:web": "node tools/build-web.mjs",
+    "build:web:dev": "node tools/build-web.mjs --dev",
+    "test:unit": "node --test \"test/unit/*.test.mjs\"",
     "pack": "node tools/pack-release.mjs --clean",
     "installer": "node tools/pack-release.mjs --clean --installer",
     "hotpatch": "node tools/make-hotpatch.mjs",
     "publish": "node tools/publish.mjs"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "@electron/packager": "^20.3.1",
     "electron": "^45.8.1"
   },

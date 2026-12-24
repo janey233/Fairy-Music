@@ -9,3 +9,4 @@ Thumbs.db
 
 tools/audio-host/bin/FairyTaskbar.exe
 tools/.cache/
+.cache/

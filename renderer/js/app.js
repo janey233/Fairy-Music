@@ -16487,7 +16487,7 @@
       prevExclusive: false,
       mqttBus: null, mqttPc: null, mqttGuestSig: '',
       mqttHostBus: null, mqttHostPcs: new Map(), mqttHostReady: false,
-      guestDj: null, selfDj: false, hostSaved: null, selfDjRev: 0, hostHandover: false, djSyncTimer: 0, peerRetryTimer: 0,
+      guestDj: null, selfDj: false, hostSaved: null, selfDjRev: 0, hostHandover: false, djSyncTimer: 0,
       pendingCmd: null, cmdSeq: 0, lastSyncReqAt: 0, audioIssueSince: 0, djQueueSig: '', guestSweepAt: 0,
     };
   }

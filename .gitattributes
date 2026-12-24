@@ -1,1 +1,7 @@
 *.sh text eol=lf
+renderer/dist-web/*.js text eol=lf
+renderer/dist-web/*.css text eol=lf
+renderer/index.html text eol=lf
+android/app/src/main/assets/www/*.js text eol=lf
+android/app/src/main/assets/www/*.css text eol=lf
+android/app/src/main/assets/www/index.html text eol=lf

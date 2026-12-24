@@ -37,13 +37,19 @@ jobs:
       - name: Syntax check
         shell: pwsh
         run: |
-          $files = @('main', 'renderer/js', 'tools') | ForEach-Object { Get-ChildItem $_ -Recurse -File -Include *.js, *.mjs, *.cjs }
+          $files = @('main', 'renderer/js', 'tools', 'shared', 'src') | Where-Object { Test-Path $_ } | ForEach-Object { Get-ChildItem $_ -Recurse -File -Include *.js, *.mjs, *.cjs }
           $failed = 0
           foreach ($f in $files) {
             node --check $f.FullName
             if ($LASTEXITCODE -ne 0) { $failed++; Write-Host "::error file=$($f.FullName)::syntax error" }
           }
           if ($failed -gt 0) { exit 1 }
+
+      - name: Verify web build sync
+        run: node tools/build-web.mjs --check
+
+      - name: Unit tests
+        run: npm run test:unit
 
       - name: Read version
         id: ver

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectStylesheetLinks, collectHotpatchInclude } from '../../tools/release-helpers.mjs';
+import { DESKTOP_CSS_ORDER } from '../../tools/build-web.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../..');
@@ -71,22 +72,23 @@ function nonNoneBackdropDecls(body) {
   return hits;
 }
 
-test('生产 index.html 样式表收敛为固定顺序的 10 个模块，theme-boot.js 最先同步执行', () => {
+test('生产 index.html 收敛为单个 esbuild 合并压缩样式表（级联顺序保持 10 模块），theme-boot.js 最先同步执行', () => {
   const html = fs.readFileSync(path.join(RENDERER, 'index.html'), 'utf8');
   const links = collectStylesheetLinks(html);
-  assert.deepEqual(links, EXPECTED_10);
-  assert.equal(new Set(links).size, 10, '样式表 href 不得重复');
-  for (const href of links) {
-    assert.ok(!/^v\d/i.test(href), `不得残留版本补丁样式 ${href}`);
-    assert.notEqual(href, 'flat-theme.css');
-    assert.ok(fs.existsSync(path.join(RENDERER, href)), `${href} 必须存在于磁盘`);
+  assert.deepEqual(links, ['dist-web/bundle.css'], '主界面应只加载合并后的 bundle.css');
+  assert.deepEqual(Array.from(DESKTOP_CSS_ORDER), EXPECTED_10, 'build-web 的 10 模块级联顺序必须与约定完全一致');
+  assert.ok(fs.existsSync(path.join(RENDERER, 'dist-web/bundle.css')), 'dist-web/bundle.css 必须已由构建生成在磁盘');
+  for (const name of EXPECTED_10) {
+    assert.ok(fs.existsSync(path.join(RENDERER, name)), `语义样式源模块 ${name} 必须保留在磁盘作为构建源`);
+    assert.ok(!/^v\d/i.test(name) && name !== 'flat-theme.css');
   }
   const bootIdx = html.indexOf('<script src="theme-boot.js"></script>');
   const firstLinkIdx = html.indexOf('<link rel="stylesheet"');
-  assert.ok(bootIdx > 0 && firstLinkIdx > bootIdx, 'theme-boot.js 必须在所有样式表之前同步执行');
+  assert.ok(bootIdx > 0 && firstLinkIdx > bootIdx, 'theme-boot.js 必须在样式表之前同步执行');
+  assert.ok(html.indexOf('<script src="dist-web/app.js"></script>') > 0, '主界面应引用打包后的 dist-web/app.js');
 });
 
-test('renderer 根目录无遗留 v*.css / flat-theme.css 死文件，且所有 CSS 均被 HTML 引用', () => {
+test('renderer 根目录无遗留 v*.css / flat-theme.css 死文件，且所有根 CSS 均属于构建源或被辅助 HTML 引用', () => {
   const cssFiles = fs.readdirSync(RENDERER).filter((f) => f.endsWith('.css'));
   assert.deepEqual(cssFiles.filter((f) => /^v\d/i.test(f)), []);
   assert.ok(!cssFiles.includes('flat-theme.css'));
@@ -96,7 +98,9 @@ test('renderer 根目录无遗留 v*.css / flat-theme.css 死文件，且所有 
     const html = fs.readFileSync(path.join(RENDERER, hf), 'utf8');
     for (const link of collectStylesheetLinks(html)) referenced.add(link);
   }
-  for (const cf of cssFiles) assert.ok(referenced.has(cf), `未被任何 HTML 引用的孤儿样式 ${cf}`);
+  for (const cf of cssFiles) {
+    assert.ok(EXPECTED_10.includes(cf) || referenced.has(cf), `孤儿样式 ${cf}：既不在构建顺序内也未被任何 HTML 引用`);
+  }
 });
 
 test('4 个辅助窗口样式表首项仍为 motion.css 且文件齐全', () => {
@@ -162,9 +166,10 @@ test('Poweramp 扁平皮肤与性能/关玻璃守卫、隐藏窗口动画暂停�
     || hasRule('html.perf-mode', /background-color:\s*rgba\(18,\s*19,\s*24,\s*0\.96\)\s*!important/), '.perf-mode 需有不透明深底色保证文字清晰');
 });
 
-test('热补丁白名单自动跟随 10 个新样式表且不包含已删除补丁文件', () => {
+test('热补丁白名单包含构建产物 dist-web、js、assets 且不包含已删除补丁文件', () => {
   const list = collectHotpatchInclude(RENDERER);
-  for (const f of EXPECTED_10) assert.ok(list.includes(f), `热补丁清单缺少 ${f}`);
+  assert.ok(list.includes('dist-web'), '热补丁清单必须包含构建目录 dist-web');
+  assert.ok(list.includes('js') && list.includes('assets'), '热补丁清单仍需包含 js 与 assets');
   assert.ok(!list.some((x) => /^v\d+\.css$/.test(x) || x === 'flat-theme.css'), '热补丁清单不得包含已删版本补丁');
 });
 

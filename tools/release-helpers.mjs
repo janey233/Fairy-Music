@@ -35,10 +35,12 @@ function isSafeRelativeAsset(rel) {
 /**
  * 从 renderer/*.html 实际引用的 stylesheet 与根目录脚本推导热补丁白名单。
  * 避免手写 v538~v554 等补丁清单与实际加载文件漂移、漏掉后加的 CSS 或把已删除文件写进 zip。
+ * 同时覆盖 build-web.mjs 生成的 dist-web/ 目录（合并压缩后的 bundle.css / app.js）。
  */
 export function collectHotpatchInclude(rendererDir) {
   if (!rendererDir || !fs.existsSync(rendererDir)) return [];
   const out = new Set(['js', 'assets']);
+  if (fs.existsSync(path.join(rendererDir, 'dist-web'))) out.add('dist-web');
   const htmlFiles = fs.readdirSync(rendererDir)
     .filter((f) => f.toLowerCase().endsWith('.html') && fs.statSync(path.join(rendererDir, f)).isFile())
     .sort((a, b) => (a === 'index.html' ? -1 : b === 'index.html' ? 1 : a.localeCompare(b)));

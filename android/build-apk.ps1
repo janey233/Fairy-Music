@@ -20,7 +20,8 @@ param(
   [string]$OutputDir = "",
   [string]$KeyStore = "",
   [string]$KeyStorePass = "fairy-music-android",
-  [string]$KeyAlias = "fairymusic"
+  [string]$KeyAlias = "fairymusic",
+  [switch]$SkipWebBuild
 )
 
 $ErrorActionPreference = "Stop"
@@ -91,6 +92,14 @@ $aapt2 = Join-Path $BuildToolsDir "aapt2.exe"
 $d8 = Join-Path $BuildToolsDir "d8.bat"
 $zipalign = Join-Path $BuildToolsDir "zipalign.exe"
 $apksigner = Join-Path $BuildToolsDir "apksigner.bat"
+
+# 0. 打包前自动从 src/android + shared/ 同源构建并同步 Web 前端到 app/src/main/assets/www
+if (-not $SkipWebBuild) {
+  $webProjectRoot = Split-Path $androidDir -Parent
+  $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+  if (-not $nodeCmd) { throw "未找到 node：安卓打包前需运行 tools/build-web.mjs 同步前端产物（可用 -SkipWebBuild 显式跳过）。" }
+  Invoke-Checked $nodeCmd.Source @((Join-Path $webProjectRoot "tools\build-web.mjs"), "--target", "android") "同步同源 Web 前端产物（tools/build-web.mjs --target android）"
+}
 
 $work = Join-Path $androidDir "build\manual"
 if (Test-Path $work) { Remove-Item -LiteralPath $work -Recurse -Force }
