@@ -1,12 +1,12 @@
 {
-  "version": "5.93.0",
-  "notes": "Fairy Music v5.93.0\r\n\r\n电脑端一起听在最小化或托盘后台运行时保持全速同步，不再因后台节流掉线。\r\n双端一起听备用线路启用低延迟音频与网络调优，弱网时更稳定、延迟更低。\r\n双端一起听房主关闭房间时会通知所有听众，听众立即退出而不再空等重连。\r\n电脑端一起听修复关闭成员控制后听众仍可能远程操作房主播放的问题。\r\n电脑端一起听新增“结束播放，切回房主”和“收回播放权”按钮，听众播放自己的歌时随时可切回。\r\n电脑端一起听听众播放自己的歌会按房主时钟校准进度，并即时广播播放、暂停与切歌状态。\r\n安卓端一起听新增“允许听众播放自己的歌”，安卓房主可以接收并转发听众的音乐，安卓听众也能播放自己的歌给全房间听。\r\n安卓端一起听完善备用线路低延迟连接、房主关闭房间通知与听众端连接清理。\r\n安卓端一起听房主状态时长单位与电脑端统一，电脑端听众看到安卓房主的播放进度更准确。",
-  "publishedAt": "2026-12-24T03:08:01.581Z",
-  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.93.0/Fairy-Music-Setup-5.93.0-x64.exe",
-  "installerSha256": "cbd57980d35ac376e6ddeb4c07ae2dbbc970efdd04369b0ec9e562d3b97f3530",
-  "installerSize": 149502976,
-  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.93.0/Fairy-Music-app-5.93.0.asar",
-  "asarSha256": "f3b3176df24021ac13b9463e61e67b63d05b31d4c205e2307161b71a70aa093f",
-  "asarSize": 33352305,
-  "runtimeHash": "ffd88360e24e786418c66deb00a4cf15aeb867e0da47d01d9279a49b84e6f92f"
+  "version": "5.94.0",
+  "notes": "Fairy Music v5.94.0\r\n\r\n电脑端一起听新增听众操作确认与自动重试，弱网下暂停、拖动和切歌不再丢失。\r\n电脑端一起听新增静默检测与自动重连，连接假死或音频中断时会自动恢复。\r\n电脑端一起听新增超时听众清理，断线或半开连接会及时移出房间。\r\n电脑端一起听修复房主队列播完、主动停播和听众当 DJ 时播放状态不同步的问题。\r\n电脑端一起听完善听众当 DJ 时的歌单共享与切歌同步，其他听众可直接操作歌单。\r\n电脑端一起听修复听众结束自己播放后长时间不切回房主的问题。\r\n电脑端一起听优化弱网重连抖动，减少同时重连造成的线路拥挤。",
+  "publishedAt": "2026-12-24T04:32:03.784Z",
+  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.94.0/Fairy-Music-Setup-5.94.0-x64.exe",
+  "installerSha256": "8e797b8f963bac4a71487e87b8433837d47c3d235c9f0e322c8c91bb9d3ebdc4",
+  "installerSize": 149505536,
+  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.94.0/Fairy-Music-app-5.94.0.asar",
+  "asarSha256": "cca70ed701fe3622e221df9ce281e02e908f961ce095165a89905c8822361207",
+  "asarSize": 33367838,
+  "runtimeHash": "3939eae94a1623abe860bc752495d2df90dec63a58c22c1d214be62aa178c71c"
 }
