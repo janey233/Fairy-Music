@@ -1,12 +1,12 @@
 {
-  "version": "5.92.0",
-  "notes": "Fairy Music v5.92.0\r\n\r\n双端新增歌曲分享功能。\r\n电脑端歌词界面的“更多”菜单新增分享入口，可以复制分享文案、复制歌曲链接或直接打开歌曲页面。\r\n安卓端在播放页“更多”和歌曲操作面板新增分享歌曲，点击后调用系统分享发送给好友。\r\n任务栏迷你弹窗右上角新增半透明关闭控件，点击即可收起弹窗。",
-  "publishedAt": "2026-12-23T14:57:55.805Z",
-  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.92.0/Fairy-Music-Setup-5.92.0-x64.exe",
-  "installerSha256": "895287f91fc24524e600502fff755eae994136faedf6b02954884a01d08d80ef",
-  "installerSize": 149497856,
-  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.92.0/Fairy-Music-app-5.92.0.asar",
-  "asarSha256": "59aa5876842e9a5391651e321a12b6dfe94a400356378d96fcb7bba57c7156d2",
-  "asarSize": 33316352,
-  "runtimeHash": "22022c34c6f9ce263ffc167434c4871ed8b00bdbb86ea687786710730cc0d5e5"
+  "version": "5.93.0",
+  "notes": "Fairy Music v5.93.0\r\n\r\n电脑端一起听在最小化或托盘后台运行时保持全速同步，不再因后台节流掉线。\r\n双端一起听备用线路启用低延迟音频与网络调优，弱网时更稳定、延迟更低。\r\n双端一起听房主关闭房间时会通知所有听众，听众立即退出而不再空等重连。\r\n电脑端一起听修复关闭成员控制后听众仍可能远程操作房主播放的问题。\r\n电脑端一起听新增“结束播放，切回房主”和“收回播放权”按钮，听众播放自己的歌时随时可切回。\r\n电脑端一起听听众播放自己的歌会按房主时钟校准进度，并即时广播播放、暂停与切歌状态。\r\n安卓端一起听新增“允许听众播放自己的歌”，安卓房主可以接收并转发听众的音乐，安卓听众也能播放自己的歌给全房间听。\r\n安卓端一起听完善备用线路低延迟连接、房主关闭房间通知与听众端连接清理。\r\n安卓端一起听房主状态时长单位与电脑端统一，电脑端听众看到安卓房主的播放进度更准确。",
+  "publishedAt": "2026-12-24T03:08:01.581Z",
+  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.93.0/Fairy-Music-Setup-5.93.0-x64.exe",
+  "installerSha256": "cbd57980d35ac376e6ddeb4c07ae2dbbc970efdd04369b0ec9e562d3b97f3530",
+  "installerSize": 149502976,
+  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.93.0/Fairy-Music-app-5.93.0.asar",
+  "asarSha256": "f3b3176df24021ac13b9463e61e67b63d05b31d4c205e2307161b71a70aa093f",
+  "asarSize": 33352305,
+  "runtimeHash": "ffd88360e24e786418c66deb00a4cf15aeb867e0da47d01d9279a49b84e6f92f"
 }
