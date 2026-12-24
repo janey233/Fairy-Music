@@ -5,6 +5,8 @@
  *   node tools/pack-release.mjs              # 只打瘦身后的免安装目录 dist/Fairy Music-win32-x64
  *   node tools/pack-release.mjs --installer  # 同时调用 Inno Setup 编译安装包到 dist/installer
  *   node tools/pack-release.mjs --clean      # 先清空 dist 再打
+ *   node tools/pack-release.mjs --no-kill    # 不结束正在运行的 Fairy Music / SonaAudio（本地验证用）
+ *   SONA_PACK_OUT=<dir>                       # 指定输出目录，避免清空本地 dist 产物
  *
  * 瘦身点：
  *   - 不把测试夹具、预览图、tools（它们以 extra-resource 的 bin 形式单独进入 resources/bin）打进 app.asar
@@ -18,13 +20,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { shouldTerminateRunningForPack } from './release-helpers.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(__filename), '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const VERSION = pkg.version;
 const APP_NAME = pkg.productName || 'Fairy Music';
-const OUT_DIR = path.join(ROOT, 'dist');
+const OUT_DIR = process.env.SONA_PACK_OUT ? path.resolve(process.env.SONA_PACK_OUT) : path.join(ROOT, 'dist');
 const OUT_NAME = `${APP_NAME}-win32-x64`;
 const OUT_APP = path.join(OUT_DIR, OUT_NAME);
 
@@ -141,10 +144,14 @@ function run(cmd, args, opts = {}) {
 /* ------------------------------------------------------------------ */
 /* 0. 准备：停掉可能正在占用 dist 的进程、清理旧目录                      */
 /* ------------------------------------------------------------------ */
-if (process.platform === 'win32') {
-  for (const name of ['Fairy Music', 'SonaAudio']) {
-    spawnSync('taskkill', ['/IM', `${name}.exe`, '/F', '/T'], { stdio: 'ignore' });
+if (shouldTerminateRunningForPack({ argv, env: process.env })) {
+  if (process.platform === 'win32') {
+    for (const name of ['Fairy Music', 'SonaAudio']) {
+      spawnSync('taskkill', ['/IM', `${name}.exe`, '/F', '/T'], { stdio: 'ignore' });
+    }
   }
+} else {
+  log('已跳过结束运行中的进程（--no-kill / SONA_PACK_NO_KILL=1）');
 }
 if (wantClean && fs.existsSync(OUT_DIR)) fs.rmSync(OUT_DIR, { recursive: true, force: true });
 if (fs.existsSync(OUT_APP)) fs.rmSync(OUT_APP, { recursive: true, force: true });

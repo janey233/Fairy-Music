@@ -211,6 +211,13 @@
     V._rootVars = true;
     V._rootT = 0;
     const step = (now) => {
+      if (document.hidden || (document.documentElement && document.documentElement.classList.contains('win-anim-paused'))) {
+        // 后台/窗口暂停时不再逐帧补间（避免恢复后颜色卡在半途），直接落终值
+        stopTween();
+        V.shown = target;
+        writeVars(target);
+        return;
+      }
       const k = clamp((now - start) / DUR, 0, 1);
       const e = 1 - Math.pow(1 - k, 3); // easeOutCubic
       if (k >= 1) {

@@ -14,6 +14,20 @@ const on = (channel, cb) => {
   return () => ipcRenderer.removeListener(channel, listener);
 };
 
+/* 窗口节流桥（主窗口与桌面歌词窗共用本 preload）：
+   DOM class 与 DOM CustomEvent 在主世界与隔离世界之间共享；window 自定义属性在隔离世界间不共享，故不走 window */
+let winAnimPaused = false;
+function applyWinAnimPausedClass() {
+  const el = document.documentElement;
+  if (el) el.classList.toggle('win-anim-paused', winAnimPaused);
+}
+ipcRenderer.on('win:throttle', (_e, data) => {
+  winAnimPaused = !!(data && data.paused);
+  applyWinAnimPausedClass();
+  try { document.dispatchEvent(new CustomEvent('win:throttle', { detail: { paused: winAnimPaused } })); } catch { /* ignore */ }
+});
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applyWinAnimPausedClass, { once: true });
+
 contextBridge.exposeInMainWorld('sona', {
   bootstrap: () => invoke('app:bootstrap'),
   // v5.72：首屏已渲染完成，通知主进程显示主窗口
@@ -218,6 +232,7 @@ contextBridge.exposeInMainWorld('sona', {
   perf: {
     metrics: () => invoke('perf:metrics'),
     relaunch: () => invoke('perf:relaunch'),
+    onGpuFallback: (cb) => on('gpu:fallback', cb),
   },
   // v5.61：智能资源调度状态与内存压力回调
   resource: {

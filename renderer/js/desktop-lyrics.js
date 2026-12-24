@@ -155,8 +155,12 @@
     S.animRaf = 0;
   }
 
+  function animPaused() {
+    return !!(document.hidden || (document.documentElement && document.documentElement.classList.contains('win-anim-paused')));
+  }
+
   function scheduleAnim() {
-    if (S.animRaf || !S.playing || document.hidden || !S.chars.length || !S.karaoke) return;
+    if (S.animRaf || !S.playing || animPaused() || !S.chars.length || !S.karaoke) return;
     if (S.anchorP >= 1) return;
     S.animPaintAt = 0;
     S.animRaf = requestAnimationFrame(animTick);
@@ -164,7 +168,7 @@
 
   function animTick(ts) {
     S.animRaf = 0;
-    if (!S.playing || document.hidden || !S.chars.length || !S.karaoke) return;
+    if (!S.playing || animPaused() || !S.chars.length || !S.karaoke) return;
     const now = typeof ts === 'number' ? ts : performance.now();
     const elapsed = Math.max(0, now - S.anchorAt) / 1000;
     const p = S.anchorP + elapsed / S.lineDur;
@@ -688,7 +692,11 @@
     setTimeout(() => api.ready(), 160);
   }
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) stopAnim();
+    if (animPaused()) stopAnim();
     else scheduleAnim();
+  });
+  document.addEventListener('win:throttle', () => {
+    if (animPaused()) stopAnim();
+    else scheduleAnim(); // 紧接着主进程会补发 lastDlPayload 触发 anchorProgress 重新对齐逐字位置
   });
 })();

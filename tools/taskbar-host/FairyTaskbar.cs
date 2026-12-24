@@ -110,6 +110,12 @@ namespace FairyTaskbar
         static bool prevLButtonDown = false;
         static bool prevRButtonDown = false;
         static int nowTick32 = 0;
+        // v6.3：光标位置缓存与轻量探测节流（减少 WindowFromPoint / 跨进程 UIA 调用频率）
+        static int lastCursorX = -2147483647;
+        static int lastCursorY = -2147483647;
+        static long lastCursorProbeTick = 0;
+        static bool cachedOnTaskbar = false;
+        static long lastProbeScan = 0;
 
         static string ClassOf(IntPtr h)
         {
@@ -193,7 +199,7 @@ namespace FairyTaskbar
             long now = Environment.TickCount;
             nowTick = now;
             if (root == IntPtr.Zero) { rectTrusted = false; return false; }
-            if (forceFind || btnEl == null || btnRoot != root || lastFindTick == 0 || now - lastFindTick > 4000)
+            if (forceFind || btnEl == null || btnRoot != root || lastFindTick == 0 || now - lastFindTick > 15000)
             {
                 btnRoot = root;
                 btnEl = FindButton(root);
@@ -201,8 +207,8 @@ namespace FairyTaskbar
                 lastRectTick = 0;
             }
             if (btnEl == null) { rectTrusted = false; return false; }
-            // UIA 跨进程读取 BoundingRectangle 较慢：120ms 内复用缓存，后台预热保证缓存足够新
-            if (lastRectTick != 0 && now - lastRectTick <= 120 && rectTrusted) return true;
+            // UIA 跨进程读取 BoundingRectangle 较慢：250ms 内复用缓存，后台预热保证缓存足够新
+            if (lastRectTick != 0 && now - lastRectTick <= 250 && rectTrusted) return true;
             try
             {
                 System.Windows.Rect r = btnEl.Current.BoundingRectangle;
@@ -250,17 +256,18 @@ namespace FairyTaskbar
             return RefreshRectForRoot(root, forceFind);
         }
 
-        // v5.91：后台预热按钮矩形。空闲时每 1.4s 刷新一次，光标在任务栏上时每 160ms 刷新一次；
-        // 钩子回调里如果发现矩形超过 500ms 没更新（例如刚启动 / 任务栏重建），也会同步补刷一次再判断。
-        static void PreloadRect(bool onTaskbar)
+        // v6.3：后台预热按钮矩形降频——空闲每 4s、光标在任务栏未悬停时每 180ms 刷一次；
+        // 悬停期间（allowUia=false）完全不做跨进程 UIA，避免阻塞 WinEvent 钩子消息泵。
+        static void PreloadRect(bool onTaskbar, bool allowUia)
         {
+            if (!allowUia) return;
             long now = Environment.TickCount;
             nowTick32 = (int)now;
             long age = unchecked(now - lastRectTick);
-            bool stale = !rectTrusted || btnEl == null || age < 0 || age > (onTaskbar ? 160 : 1400);
+            long minGap = onTaskbar ? 180 : 4000;
+            bool stale = !rectTrusted || btnEl == null || age < 0 || age > minGap;
             if (!stale) return;
             long sinceTry = unchecked(now - lastPreloadTry);
-            long minGap = onTaskbar ? 160 : 1400;
             if (sinceTry >= 0 && sinceTry < minGap) return;
             lastPreloadTry = now;
             IntPtr root = IntPtr.Zero;
@@ -272,7 +279,7 @@ namespace FairyTaskbar
             if (root == IntPtr.Zero) root = FindWindow("Shell_TrayWnd", null);
             if (root != IntPtr.Zero)
             {
-                bool force = btnRoot != root || unchecked(now - lastFindTick) > 4000 || btnEl == null;
+                bool force = btnRoot != root || unchecked(now - lastFindTick) > 15000 || btnEl == null;
                 RefreshRectForRoot(root, force);
             }
         }
@@ -655,6 +662,7 @@ namespace FairyTaskbar
             while (true)
             {
                 bool over = false;
+                bool onTaskbarNow = false;
                 try
                 {
                     PumpMessages();
@@ -675,13 +683,21 @@ namespace FairyTaskbar
                         }
                         prevLButtonDown = lDown;
                         prevRButtonDown = rDown;
-                        // v5.91：后台持续预热按钮矩形，避免光标进入按钮的瞬间还拿着过期矩形导致钩子漏掉第一帧预览
-                        bool onTaskbar = IsTaskbarAt(WindowFromPoint(p));
-                        PreloadRect(onTaskbar);
+                        // v6.3：光标未移动时 120ms 内复用 WindowFromPoint 结果；移动时即时重算，命中精度不变
+                        bool moved = (p.X != lastCursorX || p.Y != lastCursorY);
+                        if (moved || lastCursorProbeTick == 0 || unchecked(nowTick32 - lastCursorProbeTick) > 120 || unchecked(nowTick32 - lastCursorProbeTick) < 0)
+                        {
+                            lastCursorX = p.X;
+                            lastCursorY = p.Y;
+                            lastCursorProbeTick = nowTick32;
+                            cachedOnTaskbar = IsTaskbarAt(WindowFromPoint(p));
+                        }
+                        bool onTaskbar = cachedOnTaskbar;
+                        onTaskbarNow = onTaskbar;
                         // v5.86：悬停期间绝不再跨进程调用 UI Automation（读取 BoundingRectangle 可能阻塞数十毫秒，
                         // 会堵住窗口显示事件钩子的消息泵，让系统预览浮出层闪现一帧）。只要光标还在缓存矩形内就直接判定悬停。
                         long sinceFind = unchecked((long)nowTick32 - lastFindTick);
-                        if (hasRect && rectTrusted && PointInButton(p) && btnEl != null && sinceFind >= 0 && sinceFind <= 4200 && onTaskbar)
+                        if (hasRect && rectTrusted && PointInButton(p) && btnEl != null && sinceFind >= 0 && sinceFind <= 20000 && onTaskbar)
                         {
                             over = true;
                             nowTick = Environment.TickCount;
@@ -712,6 +728,8 @@ namespace FairyTaskbar
                                 over = false;
                             }
                         }
+                        // 预热放在 over 判定之后：悬停期间 allowUia=false，绝不跨进程读 UIA
+                        PreloadRect(onTaskbar && !over, onTaskbar && !over);
                         if (over)
                         {
                             // 悬停刚开始：记下此刻已存在的 XAML 浮出层（例如先打开的右键菜单），只隐藏之后新冒出来的预览层
@@ -723,11 +741,17 @@ namespace FairyTaskbar
                                 if (keepExisting) SnapshotXamlFlyouts();
                                 else xamlPreexisting.Clear();
                                 lastScan = 0;
+                                lastProbeScan = 0;
                             }
                             StartHideHook();
-                            // 钩子负责即时隐藏；轮询兜底约 25ms 一次，避免悬停期间占用消息泵
+                            // 钩子负责 0ms 即时隐藏；轮询只作兜底：轻量点探测约 35ms 一次，全量 EnumWindows 兜底放宽到 120ms
                             long scanNow = Environment.TickCount;
-                            if (lastScan == 0 || scanNow - lastScan >= 25)
+                            if (lastProbeScan == 0 || scanNow - lastProbeScan >= 35 || scanNow - lastProbeScan < 0)
+                            {
+                                lastProbeScan = scanNow;
+                                HidePreviewAtProbes();
+                            }
+                            if (lastScan == 0 || scanNow - lastScan >= 120 || scanNow - lastScan < 0)
                             {
                                 lastScan = scanNow;
                                 HideThumbnailPreviews();
@@ -740,7 +764,7 @@ namespace FairyTaskbar
                     }
                     wasOver = over;
                     long now = Environment.TickCount;
-                    if (first || over != lastOver || now - lastEmit > 1100)
+                    if (first || over != lastOver || now - lastEmit > 3000)
                     {
                         first = false;
                         lastOver = over;
@@ -749,8 +773,9 @@ namespace FairyTaskbar
                     }
                 }
                 catch { }
-                // v5.90：悬停期间 6ms 唤醒一次消息泵，空闲 12ms 探测光标；配合常驻钩子把预览 / 提示条闪现压到不可见
-                WaitAndPump(over ? 6 : 12);
+                // v6.3：自适应消息泵超时——光标不在任务栏时 40ms 低频轮询；一旦有任何窗口 CREATE/SHOW 事件，
+                // MsgWaitForMultipleObjects(QS_ALLINPUT) 仍会被即时消息唤醒，常驻钩子 0ms 拦截完全不受影响。
+                WaitAndPump(over ? 8 : (onTaskbarNow ? 16 : 40));
             }
         }
     }

@@ -179,13 +179,15 @@
     isValidQuality(platform, id) {
       return id === 'auto' || qualityTiers(platform).some((q) => q.id === id);
     },
-    /** 代理任意图片（头像 / 歌单封面），带平台 Referer */
-    imgProxy(url, platform) {
+    /** 代理任意图片（头像 / 歌单封面），带平台 Referer；可选 size（16–511px）请求服务端缩放缩略图，不传保持原图地址逐字节不变 */
+    imgProxy(url, platform, size) {
       if (!url) return '';
       if (!/^https?:\/\//i.test(url)) return url;
       if (!Util.base) return url;
       const ref = PLATFORMS[platform]?.referer || '';
-      return `${Util.base}/img?u=${encodeURIComponent(url)}${ref ? '&r=' + encodeURIComponent(ref) : ''}`;
+      const s = Number(size);
+      const thumb = Number.isFinite(s) && s >= 16 && s < 512 ? `&s=${Math.round(s)}` : '';
+      return `${Util.base}/img?u=${encodeURIComponent(url)}${ref ? '&r=' + encodeURIComponent(ref) : ''}${thumb}`;
     },
     platformName(id) {
       return PLATFORMS[id]?.name || id;
@@ -196,13 +198,15 @@
     platformColor(id) {
       return PLATFORMS[id]?.color || '#888';
     },
-    /** 将歌曲封面转换为本地代理地址（带平台 Referer，避免防盗链） */
-    coverSrc(song) {
+    /** 将歌曲封面转换为本地代理地址（带平台 Referer，避免防盗链）；可选 size 请求缩略图，不传返回原图 */
+    coverSrc(song, size) {
       if (!song) return '';
-      if (song.coverFile && Util.base) return `${Util.base}/cover/${encodeURIComponent(song.coverFile)}`;
+      const s = Number(size);
+      const q = Number.isFinite(s) && s >= 16 && s < 512 ? Math.round(s) : 0;
+      if (song.coverFile && Util.base) return `${Util.base}/cover/${encodeURIComponent(song.coverFile)}${q ? `?s=${q}` : ''}`;
       if (song.cover && Util.base) {
         const ref = PLATFORMS[song.platform]?.referer || '';
-        return `${Util.base}/img?u=${encodeURIComponent(song.cover)}${ref ? '&r=' + encodeURIComponent(ref) : ''}`;
+        return `${Util.base}/img?u=${encodeURIComponent(song.cover)}${ref ? '&r=' + encodeURIComponent(ref) : ''}${q ? `&s=${q}` : ''}`;
       }
       return PLACEHOLDER;
     },

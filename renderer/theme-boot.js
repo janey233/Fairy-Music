@@ -15,6 +15,10 @@
     root.setAttribute('data-theme-pref', b.pref || (light ? 'light' : 'dark'));
     root.setAttribute('data-scheme', light ? 'light' : 'dark');
     root.setAttribute('data-boot-theme', light ? 'light' : 'dark');
+    if (b.perfMode) {
+      root.classList.add('perf-mode');
+      root.setAttribute('data-perf', 'super');
+    }
     if (b.style === 'flat') {
       root.setAttribute('data-fairy-theme', 'flat');
       root.setAttribute('data-fairy-theme-kind', 'poweramp');

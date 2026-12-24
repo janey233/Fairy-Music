@@ -20,6 +20,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { collectHotpatchInclude } from './release-helpers.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RENDERER = path.join(ROOT, 'renderer');
@@ -47,32 +48,8 @@ if (!notes) {
   else notes = `${pkg.productName || pkg.name} v${version}`;
 }
 
-/** 热补丁包含的渲染层文件（白名单，避免把测试/临时文件打进去） */
-const INCLUDE = [
-  'index.html',
-  'desktop-lyrics.html',
-  'tray-panel.html',
-  'styles.css',
-  'glass.css',
-  'v538.css',
-  'v539.css',
-  'v541.css',
-  'v542.css',
-  'v543.css',
-  'v545.css',
-  'v548.css',
-  'v549.css',
-  'v550.css',
-  'v551.css',
-  'v552.css',
-  'v553.css',
-  'v554.css',
-  'desktop-lyrics.css',
-  'tray-panel.css',
-  'tray-panel.js',
-  'js',
-  'assets',
-];
+/** 热补丁包含的渲染层文件（白名单，避免把测试/临时文件打进去）：按各 HTML 实际引用的 CSS/根脚本自动收集 */
+const INCLUDE = collectHotpatchInclude(RENDERER);
 
 function sha256File(file) {
   return new Promise((resolve, reject) => {

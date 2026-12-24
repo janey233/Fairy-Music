@@ -333,7 +333,8 @@
         return;
       }
       this.target = target;
-      if (jump || this.reduced) {
+      const animPaused = document.hidden || (document.documentElement && document.documentElement.classList.contains('win-anim-paused'));
+      if (jump || this.reduced || animPaused) {
         this.stopSpring();
         this.pos = target;
         this.vel = 0;
@@ -349,6 +350,13 @@
     step(ts) {
       if (!this.raf) return;
       this.raf = 0;
+      if (document.hidden || (document.documentElement && document.documentElement.classList.contains('win-anim-paused'))) {
+        this.pos = this.target;
+        this.vel = 0;
+        this.lastTs = 0;
+        this.inner.style.transform = `translateY(${-this.pos}px)`;
+        return;
+      }
       const dt = this.lastTs ? Math.min(0.05, Math.max(0.001, (ts - this.lastTs) / 1000)) : 0.016;
       this.lastTs = ts;
       const STIFF = 150;

@@ -28,6 +28,8 @@ const powerampSkin = require('./poweramp-skin');
 const { suggest } = require('./suggest');
 const mediaVideo = require('./media-video');
 const { ResourceGovernor } = require('./resource-governor');
+const { createThrottledSender } = require('./ipc-throttle');
+const gpuPolicy = require('./gpu-policy');
 
 app.setAppUserModelId('com.sona.music');
 /* v6.0：启动耗时硬指标（进程起点 → 首帧绘制 → 窗口显示） */
@@ -36,39 +38,52 @@ let mainPaintAt = 0;
 let mainShownAt = 0;
 let rendererReadyAt = 0;
 let lastBootStats = null;
-/* v5.59：超级性能模式在最早阶段读取设置；开启后关闭硬件加速并收紧 V8 堆
-   v5.61：读取智能资源调度开关，在进程启动前收窄 V8 线程池 / libuv 线程池 / 光栅线程，减少空闲线程常驻占用 */
-let superPerfBoot = false;
+/* 超级性能模式（v6.3 重构）：默认始终开启 GPU 硬件加速与 GPU 合成；superPerf 只通过根节点 .perf-mode
+   关闭毛玻璃模糊、彩色外发光与非必要动画，不再关闭硬件加速、不压缩 V8 堆（避免 GC 抖动爆音）。
+   唯一会触发软件渲染降级的路径：检测到 GPU 进程异常崩溃后的 30 分钟保护期内启动（持续稳定 5 分钟自动清除）。 */
+let superPerfBoot = false; // 仅表示首帧即带 .perf-mode 视觉状态
 let smartResourceBoot = true;
+let bootGpuFallbackRec = null;
+let bootGpuFallback = false;
+function gpuFallbackFilePath() {
+  try { return path.join(app.getPath('userData'), 'gpu-fallback.json'); } catch { return ''; }
+}
 try {
   if (process.env.SONA_USER_DATA) app.setPath('userData', path.resolve(process.env.SONA_USER_DATA));
-  if (process.env.FAIRY_SUPER_PERF === '1') superPerfBoot = true;
-  else {
-    const raw = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'sona-db.json'), 'utf8'));
-    superPerfBoot = !!(raw && raw.settings && raw.settings.superPerf);
-    smartResourceBoot = !(raw && raw.settings && raw.settings.smartResource === false);
+} catch { /* ignore */ }
+try {
+  let raw = null;
+  try { raw = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'sona-db.json'), 'utf8')); } catch { raw = null; }
+  superPerfBoot = process.env.FAIRY_SUPER_PERF === '1' || !!(raw && raw.settings && raw.settings.superPerf);
+  smartResourceBoot = !(raw && raw.settings && raw.settings.smartResource === false);
+  const fbFile = gpuFallbackFilePath();
+  let fbRaw = null;
+  try { fbRaw = JSON.parse(fs.readFileSync(fbFile, 'utf8')); } catch { fbRaw = null; }
+  bootGpuFallbackRec = gpuPolicy.normalizeFallbackRecord(fbRaw, Date.now());
+  bootGpuFallback = !!bootGpuFallbackRec;
+  if (fbRaw && !bootGpuFallbackRec && fbFile) {
+    try { fs.rmSync(fbFile, { force: true }); } catch { /* ignore */ } // 过期/无效保护记录顺手清理
   }
-} catch { superPerfBoot = false; }
-const BOOT_CORES = Math.max(1, (os.availableParallelism && os.availableParallelism()) || (os.cpus() && os.cpus().length) || 4);
-const BOOT_V8_POOL = superPerfBoot ? 1 : smartResourceBoot ? Math.max(1, Math.min(2, BOOT_CORES - 1)) : Math.max(1, Math.min(4, BOOT_CORES - 1));
-const BOOT_UV_POOL = superPerfBoot ? 1 : smartResourceBoot ? Math.max(2, Math.min(3, BOOT_CORES - 1)) : Math.max(2, Math.min(4, BOOT_CORES - 1));
-const BOOT_RASTER_THREADS = superPerfBoot ? 1 : smartResourceBoot ? Math.max(1, Math.min(2, Math.floor(BOOT_CORES / 2))) : Math.max(2, Math.min(4, BOOT_CORES));
-// v5.61：libuv 线程池（fs / dns / crypto）在首次异步调用前设置才生效
-try { process.env.UV_THREADPOOL_SIZE = String(BOOT_UV_POOL); } catch { /* ignore */ }
-// v5.25：允许渲染层在后台低内存模式主动触发 V8 垃圾回收（window.gc）
-try { app.commandLine.appendSwitch('js-flags', superPerfBoot ? '--expose-gc --max-old-space-size=96' : '--expose-gc'); } catch { /* ignore */ }
-if (smartResourceBoot || superPerfBoot) {
-  try { app.commandLine.appendSwitch('v8-pool-size', String(BOOT_V8_POOL)); } catch { /* ignore */ }
-  if (!superPerfBoot) {
-    try { app.commandLine.appendSwitch('num-raster-threads', String(BOOT_RASTER_THREADS)); } catch { /* ignore */ }
-  }
+} catch {
+  superPerfBoot = process.env.FAIRY_SUPER_PERF === '1';
+  smartResourceBoot = true;
+  bootGpuFallbackRec = null;
+  bootGpuFallback = false;
 }
-if (superPerfBoot) {
+const BOOT_CORES = Math.max(1, (os.availableParallelism && os.availableParallelism()) || (os.cpus() && os.cpus().length) || 4);
+const BOOT_V8_POOL = smartResourceBoot ? Math.max(1, Math.min(2, BOOT_CORES - 1)) : Math.max(1, Math.min(4, BOOT_CORES - 1));
+const BOOT_UV_POOL = smartResourceBoot ? Math.max(2, Math.min(3, BOOT_CORES - 1)) : Math.max(2, Math.min(4, BOOT_CORES - 1));
+const BOOT_RASTER_THREADS = smartResourceBoot ? Math.max(1, Math.min(2, Math.floor(BOOT_CORES / 2))) : Math.max(2, Math.min(4, BOOT_CORES));
+// libuv 线程池（fs / dns / crypto）在首次异步调用前设置才生效；超级性能模式不再强压线程池到 1
+try { process.env.UV_THREADPOOL_SIZE = String(BOOT_UV_POOL); } catch { /* ignore */ }
+// v5.25：允许渲染层在后台低内存模式主动触发 V8 垃圾回收（window.gc）；不设 --max-old-space-size 上限避免频繁 GC
+try { app.commandLine.appendSwitch('js-flags', '--expose-gc'); } catch { /* ignore */ }
+if (smartResourceBoot) {
+  try { app.commandLine.appendSwitch('v8-pool-size', String(BOOT_V8_POOL)); } catch { /* ignore */ }
+  try { app.commandLine.appendSwitch('num-raster-threads', String(BOOT_RASTER_THREADS)); } catch { /* ignore */ }
+}
+if (bootGpuFallback) {
   try { app.disableHardwareAcceleration(); } catch { /* ignore */ }
-  try { app.commandLine.appendSwitch('disable-gpu'); } catch { /* ignore */ }
-  try { app.commandLine.appendSwitch('disable-gpu-compositing'); } catch { /* ignore */ }
-  try { app.commandLine.appendSwitch('disable-software-rasterizer'); } catch { /* ignore */ }
-  try { app.commandLine.appendSwitch('renderer-process-limit', '1'); } catch { /* ignore */ }
 }
 // v5.50：共享输出按 Windows「扬声器配置」使用多声道布局（4.0 / 5.1 / 7.1）；立体声设备不受影响
 try { app.commandLine.appendSwitch('try-supported-channel-layouts'); } catch { /* ignore */ }
@@ -103,6 +118,8 @@ let trayClassicBlurHideAt = 0;
 let trayClassicPin = false;
 let trayClassicPending = false;
 let trayClassicIdleTimer = 0;
+let trayClassicRevealed = false;
+let trayPanelParkDisposeTimer = 0;
 /* v5.81：Windows 托盘图标没有 hover 事件 —— 低频轮询光标位置实现「悬停弹出网易云式迷你播放器」 */
 let trayHoverTimer = 0;
 let trayHoverHideTimer = 0;
@@ -277,6 +294,145 @@ function isWinShown() {
   return !!(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized());
 }
 
+/* ==================== v6.3：GPU 崩溃自动降级、窗口节流与 IPC 节流基础设施 ==================== */
+let gpuFallbackActive = bootGpuFallback;
+let gpuCleanClearTimer = 0;
+let lastGpuCrashHandledAt = 0;
+let dlProgressThrottle = null;
+let downloadsThrottle = null;
+let localProgressThrottle = null;
+let audioPosThrottle = null;
+let widgetStateThrottle = null;
+let trayPanelProgressThrottle = null;
+let trayClassicProgressThrottle = null;
+let lastTrayTooltip = '';
+let lastTrayMetaSig = '';
+
+function isLyricWinShown() {
+  return !!(lyricWin && !lyricWin.isDestroyed() && lyricWin.isVisible() && !lyricWin.isMinimized());
+}
+function isWidgetWinShown() {
+  return !!(widgetWin && !widgetWin.isDestroyed() && widgetWin.isVisible() && !widgetWin.isMinimized());
+}
+
+/** 统一设置窗口背景节流 + 通知渲染层暂停/恢复装饰动画（幂等去重，避免重复 IPC） */
+function setWinPaused(bw, paused, opts = {}) {
+  if (!bw || bw.isDestroyed()) return;
+  paused = !!paused;
+  const throttle = opts && opts.throttle !== undefined ? !!opts.throttle : paused;
+  try { bw.webContents.setBackgroundThrottling(throttle); } catch { /* ignore */ }
+  if (bw.__fairyWinPaused !== paused || (opts && opts.force)) {
+    bw.__fairyWinPaused = paused;
+    try { bw.webContents.send('win:throttle', { paused }); } catch { /* ignore */ }
+  }
+}
+
+function flushMainUiThrottled() {
+  for (const t of [audioPosThrottle, downloadsThrottle, localProgressThrottle, widgetStateThrottle, trayPanelProgressThrottle]) {
+    try { if (t) t.flush(); } catch { /* ignore */ }
+  }
+}
+
+/** 主窗口：隐藏/最小化开启节流并暂停装饰 rAF/CSS 动画；一起听活跃时定时器豁免（保持推流/心跳准时），但动画照停 */
+function applyMainWindowThrottle() {
+  if (!win || win.isDestroyed()) return;
+  const shown = isWinShown();
+  const timerThrottle = shown ? false : !togetherActive;
+  setWinPaused(win, !shown, { throttle: timerThrottle });
+  if (shown) flushMainUiThrottled();
+}
+
+function syncLyricWinThrottle(force = false) {
+  if (!lyricWin || lyricWin.isDestroyed()) return;
+  const shown = isLyricWinShown();
+  setWinPaused(lyricWin, !shown, { throttle: !shown, force });
+  if (shown) {
+    try { lyricWin.webContents.send('desktop:aux', dlAux()); } catch { /* ignore */ }
+    if (dlProgressThrottle) try { dlProgressThrottle.flush(); } catch { /* ignore */ }
+    if (lastDlPayload) { try { lyricWin.webContents.send('desktop:update', lastDlPayload); } catch { /* ignore */ } }
+  } else if (dlProgressThrottle) {
+    try { dlProgressThrottle.cancel(); } catch { /* ignore */ } // 隐藏时不发逐字进度，恢复时由 lastDlPayload 重建
+  }
+}
+
+function syncWidgetWinThrottle() {
+  if (!widgetWin || widgetWin.isDestroyed()) return;
+  const shown = isWidgetWinShown();
+  setWinPaused(widgetWin, !shown, { throttle: !shown });
+  if (shown) {
+    try { widgetStateThrottle && widgetStateThrottle.flush(); } catch { /* ignore */ }
+    try { pushWidgetState(); } catch { /* ignore */ }
+  }
+}
+
+function trayMetaSignature(p) {
+  if (!p || typeof p !== 'object') return '';
+  return JSON.stringify([
+    p.hasSong, p.title, p.artist, p.platform, p.isPlaying, p.loading, p.favorited, p.heart,
+    p.desktopLyric, p.cover, p.volume, p.muted, p.duration, p.shuffle, p.repeat,
+  ]);
+}
+
+// 小组件与经典托盘面板均有本地 250ms 时钟补间，纯进度对时最多每 2 秒一次；元数据/播放状态变化立即推
+widgetStateThrottle = createThrottledSender({
+  intervalMs: 2000,
+  canSend: isWidgetWinShown,
+  send: () => { try { pushWidgetState(); } catch { /* ignore */ } },
+});
+trayPanelProgressThrottle = createThrottledSender({
+  intervalMs: 2000,
+  canSend: () => trayPanelRevealed || (trayClassicRevealed && !!(trayClassic && !trayClassic.isDestroyed() && trayClassic.isVisible())),
+  send: () => { try { pushTrayPanelState(false); } catch { /* ignore */ } },
+});
+
+function writeGpuFallbackRecord(rec) {
+  const f = gpuFallbackFilePath();
+  if (!f) return;
+  try {
+    const tmp = `${f}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(rec), 'utf8');
+    fs.renameSync(tmp, f);
+  } catch { /* ignore */ }
+}
+
+function clearGpuFallbackRecord() {
+  const f = gpuFallbackFilePath();
+  if (f) { try { fs.rmSync(f, { force: true }); } catch { /* ignore */ } }
+}
+
+/** 连续稳定运行 5 分钟无 GPU 崩溃，清除降级保护，让下次启动恢复 GPU 硬件加速 */
+function armGpuCleanClearTimer() {
+  clearTimeout(gpuCleanClearTimer);
+  gpuCleanClearTimer = setTimeout(() => {
+    gpuCleanClearTimer = 0;
+    clearGpuFallbackRecord();
+  }, gpuPolicy.GPU_CLEAN_CLEAR_MS);
+  if (gpuCleanClearTimer && typeof gpuCleanClearTimer.unref === 'function') gpuCleanClearTimer.unref();
+}
+
+function handleGpuProcessCrash(details, sourceEvent) {
+  if (appQuitting) return;
+  if (!gpuPolicy.isGpuCrash(details, sourceEvent)) return;
+  const nowTs = Date.now();
+  if (nowTs - lastGpuCrashHandledAt < 5000) return; // 单次崩溃常触发多条子进程退出事件，合并去抖
+  lastGpuCrashHandledAt = nowTs;
+  const rec = gpuPolicy.buildGpuFallbackRecord(details || {}, (details && details.reason) || 'gpu-crash', nowTs);
+  writeGpuFallbackRecord(rec);
+  gpuFallbackActive = true;
+  armGpuCleanClearTimer();
+  // 运行期立即停用重型 SVG 折射滤镜并切到无模糊 perf 视觉，避免 GPU 进程重启后立刻再次崩溃；下次启动若仍在保护期则走软件渲染
+  for (const bw of BrowserWindow.getAllWindows()) {
+    try { if (bw && !bw.isDestroyed()) bw.webContents.send('gpu:fallback', { active: true, reason: rec.reason }); } catch { /* ignore */ }
+  }
+}
+
+try {
+  app.on('child-process-gone', (_e, details) => handleGpuProcessCrash(details, 'child-process-gone'));
+  app.on('gpu-process-crashed', (_e, killed) => handleGpuProcessCrash({ reason: killed ? 'killed' : 'crashed' }, 'gpu-process-crashed'));
+} catch { /* ignore */ }
+
+if (bootGpuFallbackRec) armGpuCleanClearTimer();
+
 /** 各平台后台保持开关：缺省全部开启 */
 function trayKeepSettings() {
   const s = (store && store.get('settings')) || {};
@@ -418,12 +574,15 @@ function buildTrayPanelState() {
   };
 }
 
-function pushTrayPanelState() {
+function pushTrayPanelState(force = false) {
+  const sendSquare = !!(trayPanel && !trayPanel.isDestroyed() && (force || trayPanelRevealed));
+  const sendClassic = !!(trayClassic && !trayClassic.isDestroyed() && (force || (trayClassicRevealed && trayClassic.isVisible())));
+  if (!sendSquare && !sendClassic) return; // 未展示的面板只从 getState 或 reveal 时拉取，不常驻收 IPC
   const state = buildTrayPanelState();
-  if (trayPanel && !trayPanel.isDestroyed()) {
+  if (sendSquare) {
     try { trayPanel.webContents.send('trayPanel:state', state); } catch { /* ignore */ }
   }
-  if (trayClassic && !trayClassic.isDestroyed()) {
+  if (sendClassic) {
     try { trayClassic.webContents.send('trayPanel:state', state); } catch { /* ignore */ }
   }
 }
@@ -493,8 +652,8 @@ function buildWidgetState() {
 }
 
 function pushWidgetState() {
-  // v5.58：悬浮小组件隐藏时不发送 IPC，显示前统一由 showWidget() 补推最新状态
-  if (!widgetWin || widgetWin.isDestroyed() || !widgetWin.isVisible()) return;
+  // 悬浮小组件不可见时不构建状态、不发 IPC；显示前由 showWidget() / show 事件补推最新状态
+  if (!isWidgetWinShown()) return;
   try { widgetWin.webContents.send('widget:state', buildWidgetState()); } catch { /* ignore */ }
 }
 
@@ -649,11 +808,14 @@ function ensureWidget() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
-      backgroundThrottling: false,
+      backgroundThrottling: true,
       spellcheck: false,
     },
   });
   try { widgetWin.setAlwaysOnTop(true, 'floating'); } catch { /* ignore */ }
+  setWinPaused(widgetWin, true, { throttle: true }); // 初始隐藏：先节流并暂停动画，show 时同步解除
+  widgetWin.on('show', () => { syncWidgetWinThrottle(); });
+  widgetWin.on('hide', () => { setWinPaused(widgetWin, true, { throttle: true }); });
   try { const st = (store && store.get('settings')) || {}; const op = Number(st.widgetOpacity); if (Number.isFinite(op)) widgetWin.setOpacity(Math.max(0.55, Math.min(1, op))); } catch { /* ignore */ }
   widgetWin.on('move', () => {
     clearTimeout(widgetMoveTimer);
@@ -677,6 +839,7 @@ function showWidget() {
     if (!widgetWin || widgetWin.isDestroyed() || appQuitting) return;
     if (!widgetEnabled() || widgetDismissed) return;
     try {
+      setWinPaused(widgetWin, false, { throttle: false }); // 先解除节流与动画暂停再显示，首帧即流畅
       widgetWin.showInactive();
       widgetWin.setAlwaysOnTop(true, 'floating');
       // v5.81：桌面歌词与悬浮组件同时开启时，保证组件浮在歌词画布之上，两者互不遮挡、都能操作
@@ -698,6 +861,7 @@ function hideWidget() {
   if (widgetWin.isVisible()) {
     try { widgetWin.hide(); } catch { /* ignore */ }
   }
+  setWinPaused(widgetWin, true, { throttle: true });
 }
 
 /** v5.81：悬浮组件可见时把它抬到置顶窗口最上层（桌面歌词窗口随后显示 / 重新布局时调用） */
@@ -728,14 +892,16 @@ function applyTrayMenu() {
     tip = `Fairy Music · ${pb.isPlaying ? '正在播放' : pb.loading ? '正在加载' : '已暂停'}：${pb.title || '未知歌曲'}${pb.artist ? ` — ${pb.artist}` : ''}`;
   }
   if (tip.length > 120) tip = tip.slice(0, 119) + '…';
-  try { tray.setToolTip(tip); } catch { /* ignore */ }
-  pushTrayPanelState();
+  if (tip !== lastTrayTooltip) {
+    lastTrayTooltip = tip;
+    try { tray.setToolTip(tip); } catch { /* ignore */ }
+  }
+  pushTrayPanelState(false);
   pushWidgetState();
 }
 
 function refreshTrayMenu() {
-  if (!tray || appQuitting) return;
-  clearTimeout(trayMenuTimer);
+  if (!tray || appQuitting || trayMenuTimer) return; // 不反复重置定时器，避免高频进度输入导致尾缘永不触发
   trayMenuTimer = setTimeout(applyTrayMenu, 70);
 }
 
@@ -771,8 +937,22 @@ function moveMiniPanel(panel, x, y, pw, ph) {
 /** 把任务栏方形面板停到屏幕外（不调用 hide()，避免 Win11 打开动画与透明层闪动） */
 function parkTrayPanel(panel) {
   if (!panel || panel.isDestroyed()) return;
+  setWinPaused(panel, true, { throttle: true }); // 屏幕外停靠期间开启节流并停掉所有装饰动画/rAF
   const pos = trayPanelParkPos(TRAY_PANEL_W, TRAY_PANEL_H);
   moveMiniPanel(panel, pos.x, pos.y, TRAY_PANEL_W, TRAY_PANEL_H);
+}
+
+/* 补充长空闲保护：屏幕外停靠 5 分钟仍未被使用则释放渲染进程（下次悬停/失焦预热按需重建），
+   避免非活跃时段长期多占一个约 110MB 的 Chromium 渲染进程。 */
+function scheduleTrayPanelParkDispose() {
+  clearTimeout(trayPanelParkDisposeTimer);
+  trayPanelParkDisposeTimer = setTimeout(() => {
+    trayPanelParkDisposeTimer = 0;
+    if (appQuitting || !trayPanel || trayPanel.isDestroyed()) return;
+    if (trayPanelRevealed || trayPanelPin || trayPanelPending) return;
+    try { trayPanel.destroy(); } catch { /* ignore */ }
+  }, 5 * 60 * 1000);
+  if (trayPanelParkDisposeTimer && typeof trayPanelParkDisposeTimer.unref === 'function') trayPanelParkDisposeTimer.unref();
 }
 
 /** v5.91：主窗口保持焦点期间释放任务栏迷你面板渲染进程，省下约 110MB 内存；
@@ -809,7 +989,10 @@ function warmTrayPanelAfterBlur(delay) {
 function warmTrayPanel(panel) {
   if (!panel || panel.isDestroyed() || trayPanelRevealed || appQuitting) return;
   parkTrayPanel(panel);
+  setWinPaused(panel, true, { throttle: true }); // showInactive 内部触发 show 事件，这里再次明确保持 park 暂停态
   try { if (!panel.isVisible()) panel.showInactive(); } catch { /* ignore */ }
+  setWinPaused(panel, true, { throttle: true });
+  scheduleTrayPanelParkDispose();
 }
 
 function ensureTrayPanel() {
@@ -835,11 +1018,14 @@ function ensureTrayPanel() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
-      backgroundThrottling: false,
+      backgroundThrottling: true,
       spellcheck: false,
     },
   });
   try { trayPanel.setAlwaysOnTop(true, 'pop-up-menu'); } catch { /* ignore */ }
+  setWinPaused(trayPanel, true, { throttle: true });
+  // 注意：trayPanel 的「可见」是屏幕内坐标（trayPanelRevealed），park 在屏幕外时 isVisible() 仍为 true，不能按 isVisible() 解除暂停
+  trayPanel.on('hide', () => { if (!trayPanelRevealed) setWinPaused(trayPanel, true, { throttle: true }); });
   trayPanel.on('blur', () => {
     if (trayPanelPin || appQuitting) return;
     // v5.27：右键托盘打开面板时 Windows 可能先短暂失焦再激活，也可能用户点托盘把它关掉。
@@ -863,6 +1049,8 @@ function ensureTrayPanel() {
   trayPanel.on('closed', () => {
     clearTimeout(trayPanelIdleTimer);
     trayPanelIdleTimer = 0;
+    clearTimeout(trayPanelParkDisposeTimer);
+    trayPanelParkDisposeTimer = 0;
     trayPanel = null;
     trayPanelPending = false;
     trayPanelPin = false;
@@ -911,11 +1099,19 @@ function ensureClassicTray() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
-      backgroundThrottling: false,
+      backgroundThrottling: true,
       spellcheck: false,
     },
   });
   try { trayClassic.setAlwaysOnTop(true, 'pop-up-menu'); } catch { /* ignore */ }
+  trayClassicRevealed = false;
+  setWinPaused(trayClassic, true, { throttle: true });
+  trayClassic.on('show', () => { trayClassicRevealed = true; setWinPaused(trayClassic, false, { throttle: false }); });
+  trayClassic.on('hide', () => {
+    trayClassicRevealed = false;
+    setWinPaused(trayClassic, true, { throttle: true });
+    if (!appQuitting) scheduleClassicTrayIdleDispose();
+  });
   trayClassic.on('blur', () => {
     if (trayClassicPin || appQuitting) return;
     const sinceShow = Date.now() - trayClassicShowAt;
@@ -937,6 +1133,7 @@ function ensureClassicTray() {
   trayClassic.on('closed', () => {
     clearTimeout(trayClassicIdleTimer);
     trayClassicIdleTimer = 0;
+    trayClassicRevealed = false;
     trayClassic = null;
     trayClassicPending = false;
     trayClassicPin = false;
@@ -1073,11 +1270,15 @@ function positionTrayPanel(panel, anchorInfo, pw, ph) {
 
 function revealTrayPanel(panel, passive, anchor) {
   if (!panel || panel.isDestroyed() || appQuitting) return;
+  clearTimeout(trayPanelParkDisposeTimer);
+  trayPanelParkDisposeTimer = 0;
   cancelTrayPanelIdleDispose();
   trayPanelAnchor = anchor || null;
   trayPanelRevealed = true;
+  // 在把窗口移进屏幕前第一行就解除节流与动画暂停，并推送最新状态，保证首帧立即可动且不闪空白
+  setWinPaused(panel, false, { throttle: false, force: true });
   positionTrayPanel(panel, anchor, TRAY_PANEL_W, TRAY_PANEL_H);
-  pushTrayPanelState();
+  pushTrayPanelState(true);
   try {
     // v5.89：预热后窗口一直处于「已显示」状态，只移动坐标；只有页面还没预热过时才走一次 showInactive/show。
     // 注意：对已显示的窗口重复调用 showInactive()/show() 会让 Win11 重播打开动画，所以这里只在不可见时调用。
@@ -1134,13 +1335,14 @@ function hideTrayPanel() {
   trayHoverArmed = false;
   clearTimeout(trayHoverHideTimer);
   trayHoverHideTimer = 0;
-  if (!trayPanel || trayPanel.isDestroyed() || !wasRevealed) return;
-  // v5.89：不调用 hide()（会触发再次显示时的系统打开动画），改为停回屏幕外
+  if (!trayPanel || trayPanel.isDestroyed()) return;
+  if (!wasRevealed) { setWinPaused(trayPanel, true, { throttle: true }); return; }
+  // v5.89：不调用 hide()（会触发再次显示时的系统打开动画），改为停回屏幕外（parkTrayPanel 内部同步暂停动画/节流）
   parkTrayPanel(trayPanel);
   try { if (trayPanel.isFocused()) trayPanel.blur(); } catch { /* ignore */ }
   trayPanelLastHideAt = Date.now();
   if (win && !win.isDestroyed() && win.isVisible() && win.isFocused()) scheduleTrayPanelIdleDispose();
-  // v5.84：面板常驻隐藏（启动时已预热），不再 120 秒后销毁，保证每次悬停都是即时弹出、不重建渲染进程
+  else scheduleTrayPanelParkDispose();
 }
 
 /** v5.91：经典托盘面板不再常驻占内存 —— 30 秒未使用就释放渲染进程；再次右键时按需重建 */
@@ -1161,8 +1363,11 @@ function revealClassicTray(panel, passive, anchor) {
   clearTimeout(trayClassicIdleTimer);
   trayClassicIdleTimer = 0;
   trayClassicAnchor = anchor || null;
+  trayClassicRevealed = true;
+  // 在 position/show 之前先设 revealed 并解除暂停节流，确保 pushTrayPanelState 不被可见性过滤丢弃
+  setWinPaused(panel, false, { throttle: false, force: true });
   positionTrayPanel(panel, anchor, TRAY_CLASSIC_W, TRAY_CLASSIC_H);
-  pushTrayPanelState();
+  pushTrayPanelState(true);
   try {
     if (passive) panel.showInactive();
     else {
@@ -1204,6 +1409,7 @@ function showClassicTrayPanel(pin, opts) {
 function hideClassicTray() {
   trayClassicPin = false;
   trayClassicAnchor = null;
+  trayClassicRevealed = false;
   trayHoverArmed = false;
   clearTimeout(trayHoverHideTimer);
   trayHoverHideTimer = 0;
@@ -1212,6 +1418,7 @@ function hideClassicTray() {
     try { trayClassic.hide(); } catch { /* ignore */ }
     trayClassicLastHideAt = Date.now();
   }
+  setWinPaused(trayClassic, true, { throttle: true });
   scheduleClassicTrayIdleDispose();
 }
 
@@ -1226,14 +1433,24 @@ function hideAllMiniPanels() {
   trayPanelAnchor = null;
   trayClassicPin = false;
   trayClassicAnchor = null;
-  if (trayPanel && !trayPanel.isDestroyed() && wasPanelRevealed) {
-    parkTrayPanel(trayPanel);
-    try { if (trayPanel.isFocused()) trayPanel.blur(); } catch { /* ignore */ }
-    trayPanelLastHideAt = Date.now();
+  trayClassicRevealed = false;
+  if (trayPanel && !trayPanel.isDestroyed()) {
+    if (wasPanelRevealed) {
+      parkTrayPanel(trayPanel);
+      try { if (trayPanel.isFocused()) trayPanel.blur(); } catch { /* ignore */ }
+      trayPanelLastHideAt = Date.now();
+    } else {
+      setWinPaused(trayPanel, true, { throttle: true });
+    }
+    if (win && !win.isDestroyed() && win.isVisible() && win.isFocused()) scheduleTrayPanelIdleDispose();
+    else scheduleTrayPanelParkDispose();
   }
-  if (trayClassic && !trayClassic.isDestroyed() && trayClassic.isVisible()) {
-    try { trayClassic.hide(); } catch { /* ignore */ }
-    trayClassicLastHideAt = Date.now();
+  if (trayClassic && !trayClassic.isDestroyed()) {
+    if (trayClassic.isVisible()) {
+      try { trayClassic.hide(); } catch { /* ignore */ }
+      trayClassicLastHideAt = Date.now();
+    }
+    setWinPaused(trayClassic, true, { throttle: true });
   }
   if (trayClassic && !trayClassic.isDestroyed()) scheduleClassicTrayIdleDispose();
 }
@@ -1286,12 +1503,18 @@ function normalizeTrayBounds(b) {
 }
 
 /** v5.81：托盘图标矩形（自动隐藏任务栏 / 图标收进溢出区时可能不可用，返回 null） */
+let trayIconBoundsCache = null;
+let trayIconBoundsCacheAt = 0;
 function trayIconBounds() {
   if (!tray) return null;
   if (devTrayIconOverride) return devTrayIconOverride;
+  const now = Date.now();
+  if (trayIconBoundsCache && now - trayIconBoundsCacheAt < 300) return trayIconBoundsCache;
   let b = null;
   try { b = tray.getBounds(); } catch { return null; }
-  return normalizeTrayBounds(b);
+  trayIconBoundsCache = normalizeTrayBounds(b);
+  trayIconBoundsCacheAt = now;
+  return trayIconBoundsCache;
 }
 function pointInRect(p, r, pad) {
   const d = pad || 0;
@@ -1440,8 +1663,16 @@ function hideHoverTrayPanel() {
  */
 function startTrayHoverWatch() {
   if (trayHoverTimer || process.platform === 'darwin') return;
-  trayHoverTimer = setInterval(() => {
+  // v6.3：自适应定时器——面板显示期间与光标在按钮上时保持 TRAY_HOVER_POLL_MS 原间隔，
+  // 其余空闲时间降到 250ms（即时弹窗由辅助进程 ev:'state' 边沿消息触发，250ms 仅为兜底），避免每秒 20 次空转。
+  const scheduleNext = (delay) => {
+    trayHoverTimer = setTimeout(tick, delay);
+    if (trayHoverTimer && typeof trayHoverTimer.unref === 'function') trayHoverTimer.unref();
+  };
+  const tick = () => {
     if (appQuitting) return;
+    let nextDelay = TRAY_HOVER_POLL_MS;
+    try {
     const cursor = cursorScreenPoint();
     const tb = trayIconBounds();
     const overTray = !!tb && pointInRect(cursor, tb, 2);
@@ -1449,17 +1680,18 @@ function startTrayHoverWatch() {
     const overTaskbar = !!tk.over && !!tk.rect;
     // v5.87：只按任务栏按钮是否悬停来上膛；托盘图标不再悬停弹窗，不影响从托盘图标直接移到任务栏按钮
     if (!overTaskbar) trayHoverArmed = true;
-    const vis = visibleMiniPanel();
-    if (!vis) {
-      if (trayHoverArmed) {
-        if (overTaskbar && tk.rect) {
-          trayHoverArmed = false;
-          // v5.87：悬停只为任务栏按钮弹方形迷你面板；托盘图标悬停不再弹窗，改为右键弹出经典托盘面板（从图标上方弹出）
-          showTrayPanel(false, { passive: true, anchor: { kind: 'taskbar', rect: tk.rect } });
+      const vis = visibleMiniPanel();
+      if (!vis) {
+        nextDelay = overTaskbar ? TRAY_HOVER_POLL_MS : 250;
+        if (trayHoverArmed) {
+          if (overTaskbar && tk.rect) {
+            trayHoverArmed = false;
+            // v5.87：悬停只为任务栏按钮弹方形迷你面板；托盘图标悬停不再弹窗，改为右键弹出经典托盘面板（从图标上方弹出）
+            showTrayPanel(false, { passive: true, anchor: { kind: 'taskbar', rect: tk.rect } });
+          }
         }
+        return;
       }
-      return;
-    }
     const panel = vis.panel;
     let pb = null;
     try { pb = panel.getBounds(); } catch { /* ignore */ }
@@ -1490,11 +1722,15 @@ function startTrayHoverWatch() {
         hideAllMiniPanels();
       }, TRAY_HOVER_HIDE_DELAY);
       if (trayHoverHideTimer && typeof trayHoverHideTimer.unref === 'function') trayHoverHideTimer.unref();
+      }
+    } catch { /* ignore */ } finally {
+      if (!appQuitting) scheduleNext(nextDelay);
     }
-  }, TRAY_HOVER_POLL_MS);
-  if (trayHoverTimer && typeof trayHoverTimer.unref === 'function') trayHoverTimer.unref();
+  };
+  scheduleNext(TRAY_HOVER_POLL_MS);
 }
 function stopTrayHoverWatch() {
+  clearTimeout(trayHoverTimer);
   clearInterval(trayHoverTimer);
   trayHoverTimer = 0;
   clearTimeout(trayHoverHideTimer);
@@ -1664,9 +1900,7 @@ function trimWorkingSets(onlyPids) {
 }
 
 function applyBackgroundThrottle() {
-  try {
-    if (win && !win.isDestroyed() && win.webContents) win.webContents.setBackgroundThrottling(inBackground && !togetherActive);
-  } catch { /* ignore */ }
+  applyMainWindowThrottle();
 }
 
 function scheduleBackgroundTrim(lowMemory) {
@@ -1702,6 +1936,7 @@ function enterBackground(reason) {
     hasDesktopLyric: !!(lyricWin && !lyricWin.isDestroyed() && lyricWin.isVisible()),
   });
   scheduleBackgroundTrim(lowMemory);
+  try { if (streamServer && typeof streamServer.trimImageCaches === 'function') streamServer.trimImageCaches(!!lowMemory); } catch { /* ignore */ }
   try { if (governor) governor.setBackground(!togetherActive); } catch { /* ignore */ }
   // v5.39：开启桌面悬浮小组件插件后，软件退到后台托盘时在桌面上悬浮播放控制条
   if (widgetEnabled() && !widgetDismissed) {
@@ -1730,6 +1965,8 @@ function exitBackground(reason) {
 
 function quitApp() {
   appQuitting = true;
+  clearTimeout(trayPanelParkDisposeTimer);
+  clearTimeout(gpuCleanClearTimer);
   clearTimeout(trayMenuTimer);
   clearTimeout(bgTrimTimer);
   clearTimeout(bgTrimTimer2);
@@ -1871,8 +2108,22 @@ async function bootstrap() {
   await streamServer.start();
 
   audioHost = new AudioHost(resolveHelperPath());
+  // 独占 pos 高频推送节流：窗口可见合并到 25fps（40ms）；隐藏时保留 2Hz（500ms）心跳，
+  // 保证听歌时长统计（statsTick 按时间差累计）与桌面歌词切句继续推进；非 pos 事件立即直发并丢弃过期 pending pos。
+  audioPosThrottle = createThrottledSender({
+    intervalMs: () => (isWinShown() ? 40 : 500),
+    canSend: () => !!(win && !win.isDestroyed()),
+    send: (ev) => { try { win.webContents.send('audio:host-event', ev); } catch { /* ignore */ } },
+  });
   audioHost.on('event', (ev) => {
-    if (win && !win.isDestroyed()) win.webContents.send('audio:host-event', ev);
+    if (!ev || typeof ev !== 'object') return;
+    if (ev.event === 'pos') {
+      if (audioPosThrottle) audioPosThrottle.push(ev);
+      else if (win && !win.isDestroyed()) { try { win.webContents.send('audio:host-event', ev); } catch { /* ignore */ } }
+      return;
+    }
+    if (audioPosThrottle) audioPosThrottle.cancel();
+    if (win && !win.isDestroyed()) { try { win.webContents.send('audio:host-event', ev); } catch { /* ignore */ } }
   });
 
   accounts = new Accounts(store, (statuses) => {
@@ -1912,7 +2163,14 @@ async function bootstrap() {
       };
     },
     onChange: (tasks) => {
-      if (win && !win.isDestroyed()) win.webContents.send('downloads:update', tasks);
+      if (!downloadsThrottle) {
+        downloadsThrottle = createThrottledSender({
+          intervalMs: 180,
+          canSend: isWinShown,
+          send: (list) => { try { win.webContents.send('downloads:update', list); } catch { /* ignore */ } },
+        });
+      }
+      downloadsThrottle.push(tasks); // 不可见时只留最新一份，恢复可见 flush 补达
     },
   });
 
@@ -1930,9 +2188,18 @@ async function bootstrap() {
     coversDir,
     governor,
     onChange: (type, payload) => {
-      if (type === 'progress') sendToWin('local:progress', payload);
-      else if (type === 'update') sendToWin('local:update', payload);
-      else if (type === 'done') sendToWin('local:done', payload);
+      if (!localProgressThrottle) {
+        localProgressThrottle = createThrottledSender({
+          intervalMs: 150,
+          canSend: isWinShown,
+          send: (p) => { try { win.webContents.send('local:progress', p); } catch { /* ignore */ } },
+        });
+      }
+      if (type === 'progress') localProgressThrottle.push(payload);
+      else {
+        localProgressThrottle.cancel(); // 终态结构更新立即发送，丢弃过期进度
+        sendToWin(`local:${type === 'done' ? 'done' : 'update'}`, payload);
+      }
     },
   });
 
@@ -2223,7 +2490,7 @@ function relayoutLyricForSettings() {
 }
 
 function pushLyricAux() {
-  if (lyricWin && !lyricWin.isDestroyed()) {
+  if (isLyricWinShown()) {
     try { lyricWin.webContents.send('desktop:aux', dlAux()); } catch { /* ignore */ }
   }
   if (win && !win.isDestroyed()) {
@@ -2293,7 +2560,9 @@ function createLyricWindow(show = true) {
     clearTimeout(lyricDisposeTimer);
     lyricDisposeTimer = 0;
     if (show) {
+      setWinPaused(lyricWin, false, { throttle: false });
       lyricWin.showInactive();
+      if (lastDlPayload) { try { lyricWin.webContents.send('desktop:update', lastDlPayload); } catch { /* ignore */ } }
       raiseWidgetAboveLyric();
     }
     return lyricWin;
@@ -2352,10 +2621,11 @@ function createLyricWindow(show = true) {
       nodeIntegration: false,
       sandbox: false,
       spellcheck: false,
-      backgroundThrottling: false,
+      backgroundThrottling: true,
     },
   });
   try { lyricWin.setAlwaysOnTop(true, 'screen-saver'); } catch { /* ignore */ }
+  setWinPaused(lyricWin, true, { throttle: true }); // 初始 show:false，先节流；显示时同步解除
   try { lyricWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch { /* ignore */ }
   lyricLocked = !!s.desktopLyricLock;
   lyricHot = false;
@@ -2365,13 +2635,18 @@ function createLyricWindow(show = true) {
   lyricWin.loadURL(`${streamServer.base}/app/desktop-lyrics.html`);
   const showWin = () => {
     if (!lyricWin || lyricWin.isDestroyed()) return;
-    if (show) lyricWin.showInactive();
+    if (show) {
+      setWinPaused(lyricWin, false, { throttle: false });
+      lyricWin.showInactive();
+    }
     applyLyricLock();
     if (lastDlPayload) lyricWin.webContents.send('desktop:update', lastDlPayload);
     raiseWidgetAboveLyric();
   };
   if (lyricWin.webContents.isLoading()) lyricWin.once('ready-to-show', showWin);
   else showWin();
+  lyricWin.on('show', () => { syncLyricWinThrottle(true); });
+  lyricWin.on('hide', () => { syncLyricWinThrottle(); });
   lyricWin.on('moved', saveDesktopPos);
   lyricWin.on('closed', () => {
     lyricWin = null;
@@ -2406,7 +2681,7 @@ function setDesktopLyricVisible(on) {
   } else {
     lyricHot = false;
     lyricUnlockHot = false;
-    if (lyricWin && !lyricWin.isDestroyed()) lyricWin.hide();
+    if (lyricWin && !lyricWin.isDestroyed()) { lyricWin.hide(); syncLyricWinThrottle(); }
     // v5.37：关闭桌面歌词 15 秒后销毁悬浮窗（独立渲染进程约 50MB），再次开启时按需重建
     clearTimeout(lyricDisposeTimer);
     lyricDisposeTimer = setTimeout(() => {
@@ -2543,7 +2818,7 @@ function computeBootTheme() {
     vars['--accent-soft'] = `rgba(${bootRgb(p)}, ${dark ? 0.17 : 0.11})`;
     vars['--accent-glow'] = `rgba(${bootRgb(p)}, ${dark ? 0.42 : 0.34})`;
   }
-  return { pref, theme, style: isFlat ? 'flat' : 'glass', flatSkin, bg, vars };
+  return { pref, theme, style: isFlat ? 'flat' : 'glass', flatSkin, bg, vars, perfMode: !!(superPerfBoot || gpuFallbackActive) };
 }
 
 /** v5.72：等首帧绘制完成且渲染层首屏 UI 就绪后再显示主窗口（带超时兜底），避免露出空白/旧主题画面 */
@@ -2600,12 +2875,13 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: false,
       spellcheck: false,
-      backgroundThrottling: false,
+      backgroundThrottling: true,
       // v5.51：一起听听众端远程音频流无需再次手势即可播放
       autoplayPolicy: 'no-user-gesture-required',
     },
   };
   win = new BrowserWindow(opts);
+  win.webContents.setBackgroundThrottling(true); // 首屏 reveal 前处于隐藏状态，先节流，show 事件立即解除
   win.loadURL(`${streamServer.base}/app/index.html`);
   // 页面加载完后把桌面歌词的辅助状态（解锁快捷键 / 锁定 / 字号）同步给主界面
   win.webContents.on('did-finish-load', () => {
@@ -2626,6 +2902,13 @@ function createWindow() {
   });
   win.on('maximize', () => win.webContents.send('win:maximized', true));
   win.on('unmaximize', () => win.webContents.send('win:maximized', false));
+  // 隐藏 / 最小化时开启节流并暂停 rAF / CSS 装饰动画；恢复可见时解除节流、恢复动画并补发节流缓存的最新进度
+  win.on('show', applyMainWindowThrottle);
+  win.on('hide', applyMainWindowThrottle);
+  win.on('minimize', applyMainWindowThrottle);
+  win.on('restore', applyMainWindowThrottle);
+  win.on('focus', applyMainWindowThrottle);
+  win.on('did-finish-load', applyMainWindowThrottle);
 
   /* v5.25：关闭 → 隐藏到托盘；最小化 → 进入后台低内存（可选直接收进托盘） */
   win.on('close', (e) => {
@@ -2753,6 +3036,7 @@ function openPlatformWebLogin(platform) {
     nodeIntegration: false,
     sandbox: true,
     spellcheck: false,
+    backgroundThrottling: true,
   };
   if (cfg.preload) webPreferences.preload = path.join(__dirname, cfg.preload);
   const w = new BrowserWindow({
@@ -3433,7 +3717,7 @@ function registerIpc() {
     if (lastDlPayload) {
       lastDlPayload.colorMode = s.desktopLyricColorMode;
       lastDlPayload.color = s.desktopLyricColor;
-      if (lyricWin && !lyricWin.isDestroyed()) {
+      if (isLyricWinShown()) {
         try { lyricWin.webContents.send('desktop:update', lastDlPayload); } catch { /* ignore */ }
       }
     }
@@ -3475,23 +3759,26 @@ function registerIpc() {
           createLyricWindow(true);
           relayoutLyricForSettings();
         } else {
+          setWinPaused(lyricWin, false, { throttle: false });
           lyricWin.showInactive();
           raiseWidgetAboveLyric();
         }
       }
     } catch { /* ignore */ }
-    if (lyricWin && !lyricWin.isDestroyed()) {
+    if (isLyricWinShown()) {
       try { lyricWin.webContents.send('desktop:update', payload); } catch { /* ignore */ }
     }
   });
-  // v5.37：逐字进度单独走轻量通道（播放中约 20 次/秒只发一个 0–1 的数字），
-  // 不再整份歌词 + 注音分段反复序列化后经 IPC 传递
+  // v5.37：逐字进度单独走轻量通道；v6.3 起合并到 ≤29fps 且窗口不可见时暂停推送（恢复可见由 lastDlPayload 重建）
+  dlProgressThrottle = createThrottledSender({
+    intervalMs: 34,
+    canSend: isLyricWinShown,
+    send: (v) => { try { lyricWin.webContents.send('desktop:progress', v); } catch { /* ignore */ } },
+  });
   ipcMain.on('dl:progress', (_e, p) => {
     const v = Math.max(0, Math.min(1, Number(p) || 0));
     if (lastDlPayload) lastDlPayload.progress = v;
-    if (lyricWin && !lyricWin.isDestroyed() && lyricWin.isVisible()) {
-      try { lyricWin.webContents.send('desktop:progress', v); } catch { /* ignore */ }
-    }
+    if (dlProgressThrottle) dlProgressThrottle.push(v);
   });
   ipcMain.on('dl:ready', () => {
     if (lyricWin && !lyricWin.isDestroyed() && lastDlPayload) {
@@ -4504,8 +4791,17 @@ function registerIpc() {
       shuffle: !!payload.shuffle,
       repeat: payload.repeat === 'one' ? 'one' : payload.repeat === 'all' ? 'all' : 'off',
     };
-    refreshTrayMenu();
-    pushWidgetState();
+    const sig = trayMetaSignature(trayPlayback);
+    if (sig !== lastTrayMetaSig) {
+      // 切歌 / 播放暂停 / 收藏爱心 / 模式 / 歌词开关变化：立即刷新托盘 tooltip 与可见面板（零延迟反馈）
+      lastTrayMetaSig = sig;
+      if (trayMenuTimer) { clearTimeout(trayMenuTimer); trayMenuTimer = 0; }
+      applyTrayMenu();
+    } else {
+      // 纯进度变化：由面板本地 250ms 时钟补间显示，这里只做 2s 低频对时，消除每秒十几次的无效 IPC
+      if (widgetStateThrottle) widgetStateThrottle.push(1);
+      if (trayPanelProgressThrottle) trayPanelProgressThrottle.push(1);
+    }
   });
 
   /* v5.59：超级性能模式 —— 进程资源读数与应用重启 */
@@ -4525,7 +4821,7 @@ function registerIpc() {
     } catch { /* ignore */ }
     let heapMB = 0;
     try { heapMB = (e && e.sender) ? await e.sender.executeJavaScript('(performance && performance.memory) ? Math.round(performance.memory.usedJSHeapSize/1048576) : 0', true).catch(() => 0) : 0; } catch { heapMB = 0; }
-    return ok({ memoryMB, rendererMB, mainMB, heapMB, cpu: Math.round(cpu * 10) / 10, processes: procs, superPerfBoot, totalMB: Math.round((process.memoryUsage().rss || 0) / 1048576), resource: governor ? governor.getStatus() : null,
+    return ok({ memoryMB, rendererMB, mainMB, heapMB, cpu: Math.round(cpu * 10) / 10, processes: procs, superPerfBoot: superPerfBoot || gpuFallbackActive, gpuAccelerated: !gpuFallbackActive, gpuFallback: gpuFallbackActive, totalMB: Math.round((process.memoryUsage().rss || 0) / 1048576), resource: governor ? governor.getStatus() : null,
       boot: {
         bootMs: lastBootStats ? lastBootStats.bootMs : (mainShownAt ? mainShownAt - BOOT_START_MS : 0),
         paintMs: mainPaintAt ? mainPaintAt - BOOT_START_MS : 0,
@@ -4544,6 +4840,13 @@ function registerIpc() {
 
 app.on('before-quit', () => {
   appQuitting = true;
+  clearTimeout(trayPanelParkDisposeTimer);
+  trayPanelParkDisposeTimer = 0;
+  clearTimeout(gpuCleanClearTimer);
+  gpuCleanClearTimer = 0;
+  for (const t of [audioPosThrottle, downloadsThrottle, localProgressThrottle, widgetStateThrottle, trayPanelProgressThrottle, dlProgressThrottle]) {
+    try { if (t) t.dispose(); } catch { /* ignore */ }
+  }
   try { stopTrayHoverWatch(); } catch { /* ignore */ }
   try { stopTaskbarHelper(); } catch { /* ignore */ }
   clearTimeout(trayMenuTimer);

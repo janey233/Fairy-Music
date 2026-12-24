@@ -9,6 +9,19 @@ const on = (channel, cb) => {
   return () => ipcRenderer.removeListener(channel, listener);
 };
 
+/* 窗口隐藏/park 到屏幕外时暂停 CSS 装饰动画与 rAF，恢复可见第一帧前由主进程先解除暂停 */
+let winAnimPaused = false;
+function applyWinAnimPausedClass() {
+  const el = document.documentElement;
+  if (el) el.classList.toggle('win-anim-paused', winAnimPaused);
+}
+ipcRenderer.on('win:throttle', (_e, data) => {
+  winAnimPaused = !!(data && data.paused);
+  applyWinAnimPausedClass();
+  try { document.dispatchEvent(new CustomEvent('win:throttle', { detail: { paused: winAnimPaused } })); } catch { /* ignore */ }
+});
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applyWinAnimPausedClass, { once: true });
+
 contextBridge.exposeInMainWorld('sonaTray', {
   getState: () => invoke('trayPanel:getState'),
   control: (action) => invoke('trayPanel:control', action),

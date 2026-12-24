@@ -6,45 +6,27 @@
   <title>Fairy Music</title>
   <!-- v5.72：首帧主题引导。必须在任何样式表之前同步执行，避免启动时先闪出默认深色界面 -->
   <script src="theme-boot.js"></script>
+  <!-- 样式层按职责收敛为 10 个固定顺序模块，替代 v5.38~v6.12 版本补丁叠加 -->
+  <!-- 1. motion.css：动画关键帧与动效基础（与辅助窗口共用，保持首位） -->
+  <!-- 2. styles.css：设计令牌、主题变量、字体与基础重置 -->
+  <!-- 3. glass.css：液态玻璃材质与 4 类容器毛玻璃白名单 -->
+  <!-- 4. layout.css：应用骨架、侧栏、顶栏与页面布局 -->
+  <!-- 5. components.css：列表行、卡片、按钮与通用控件 -->
+  <!-- 6. player-bar.css：底部播放栏与播放队列面板 -->
+  <!-- 7. lyrics.css：沉浸歌词页与歌词控制组件 -->
+  <!-- 8. modals.css：弹窗、菜单、抽屉与浮动层 -->
+  <!-- 9. settings.css：设置页与表单控件 -->
+  <!-- 10. skins.css：Poweramp 扁平皮肤与性能/关玻璃守卫（最后覆盖） -->
   <link rel="stylesheet" href="motion.css">
-<link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="glass.css">
-  <link rel="stylesheet" href="v538.css">
-  <link rel="stylesheet" href="v539.css">
-  <link rel="stylesheet" href="v541.css">
-  <link rel="stylesheet" href="v542.css">
-<link rel="stylesheet" href="v543.css">
-<link rel="stylesheet" href="v545.css">
-<link rel="stylesheet" href="v548.css">
-<link rel="stylesheet" href="v549.css">
-<link rel="stylesheet" href="v550.css">
-<link rel="stylesheet" href="v551.css">
-<link rel="stylesheet" href="v552.css">
-<link rel="stylesheet" href="v553.css">
-<link rel="stylesheet" href="v554.css">
-<link rel="stylesheet" href="v555.css">
-<link rel="stylesheet" href="v557.css">
-  <link rel="stylesheet" href="v559.css">
-  <link rel="stylesheet" href="v5592.css">
-  <link rel="stylesheet" href="v5593.css">
-  <link rel="stylesheet" href="v560.css">
-  <link rel="stylesheet" href="v561.css">
-  <link rel="stylesheet" href="flat-theme.css">
-<link rel="stylesheet" href="v562.css">
-<link rel="stylesheet" href="v563.css">
-  <link rel="stylesheet" href="v564.css">
-  <link rel="stylesheet" href="v565.css">
-  <link rel="stylesheet" href="v566.css">
-  <link rel="stylesheet" href="v573.css">
-  <link rel="stylesheet" href="v574.css">
-<link rel="stylesheet" href="v570.css">
-<link rel="stylesheet" href="v571.css">
-<link rel="stylesheet" href="v575.css">
-<link rel="stylesheet" href="v584.css">
-<link rel="stylesheet" href="v600.css">
-  <link rel="stylesheet" href="v610.css">
-  <link rel="stylesheet" href="v611.css">
-  <link rel="stylesheet" href="v612.css">
+  <link rel="stylesheet" href="layout.css">
+  <link rel="stylesheet" href="components.css">
+  <link rel="stylesheet" href="player-bar.css">
+  <link rel="stylesheet" href="lyrics.css">
+  <link rel="stylesheet" href="modals.css">
+  <link rel="stylesheet" href="settings.css">
+  <link rel="stylesheet" href="skins.css">
 </head>
 <body>
   <!-- 手绘笔触滤镜：给图标加一点铅笔抖动的边缘 -->
@@ -1113,7 +1095,7 @@
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">超级性能模式 <span class="set-state" id="setSuperPerfState">已关闭</span></div>
-                      <div class="set-desc">关闭模糊、阴影与动效，停用多余缓存；重启后生效</div>
+                      <div class="set-desc">关闭毛玻璃模糊、发光阴影与多余动画（保留 GPU 加速），立即生效</div>
                     </div>
                     <button class="switch" id="setSuperPerf" role="switch" aria-checked="false" title="开启 / 关闭超级性能模式"><span class="switch-knob"></span></button>
                   </div>
@@ -1802,6 +1784,8 @@
   <script src="js/themes.js"></script>
   <script src="js/spectrum.js"></script>
   <script src="js/onboarding.js"></script>
+  <script src="js/lru-cache.js"></script>
+  <script src="js/scheduler.js"></script>
   <script src="js/app.js"></script>
   <script src="js/plugins.js"></script>
 </body>

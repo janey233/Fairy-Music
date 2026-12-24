@@ -6,6 +6,18 @@ const { contextBridge, ipcRenderer } = require('electron');
 const invoke = (channel, ...args) => ipcRenderer.invoke(channel, ...args);
 const send = (channel, ...args) => ipcRenderer.send(channel, ...args);
 
+let winAnimPaused = false;
+function applyWinAnimPausedClass() {
+  const el = document.documentElement;
+  if (el) el.classList.toggle('win-anim-paused', winAnimPaused);
+}
+ipcRenderer.on('win:throttle', (_e, data) => {
+  winAnimPaused = !!(data && data.paused);
+  applyWinAnimPausedClass();
+  try { document.dispatchEvent(new CustomEvent('win:throttle', { detail: { paused: winAnimPaused } })); } catch { /* ignore */ }
+});
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applyWinAnimPausedClass, { once: true });
+
 contextBridge.exposeInMainWorld('sonaWidget', {
   getState: () => invoke('widget:getState'),
   control: (action, value) => invoke('widget:control', action, value),

@@ -129,7 +129,8 @@
     if (document.body.classList.contains('has-progress') !== show) document.body.classList.toggle('has-progress', show);
   }
   function ensureClockTicker() {
-    const need = clock.playing && clock.has && clock.dur > 0 && document.visibilityState !== 'hidden';
+    const paused = document.documentElement && document.documentElement.classList.contains('win-anim-paused');
+    const need = clock.playing && clock.has && clock.dur > 0 && document.visibilityState !== 'hidden' && !paused;
     if (need && !clockTimer) clockTimer = setInterval(paintProgress, 250);
     else if (!need && clockTimer) {
       clearInterval(clockTimer);
@@ -139,6 +140,10 @@
   document.addEventListener('visibilitychange', () => {
     ensureClockTicker();
     if (document.visibilityState !== 'hidden') paintProgress();
+  });
+  document.addEventListener('win:throttle', () => {
+    ensureClockTicker();
+    if (!document.documentElement.classList.contains('win-anim-paused')) paintProgress();
   });
   function setClock(next) {
     clock.dur = Math.max(0, Number(next.duration) || 0);

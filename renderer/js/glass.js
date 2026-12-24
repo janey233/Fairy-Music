@@ -6,7 +6,7 @@
    - 每个几何只生成一次滤镜（feImage + feDisplacementMap），尺寸变化时自动重建；元素移除后清理滤镜
    - v5.24：去掉指针跟随的径向镜面高光（移动时整块大面板都会重绘 + 重算 backdrop-filter），
      只保留静态的边缘高光与内阴影；同时跳过隐藏/已移除元素的滤镜构建与扫描
-   只作用于侧栏、播放条、搜索框、浮层、弹窗与沉浸歌词页的悬浮控件；普通内容卡片不折射。
+   只作用于侧栏、播放条、当前打开的浮层/弹窗面板；搜索框、普通内容卡片、按钮与列表行不折射、不套毛玻璃。
    ========================================================================== */
 (function () {
   'use strict';
@@ -14,17 +14,48 @@
   const NS = 'http://www.w3.org/2000/svg';
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-  /* 需要液态玻璃的元素与档位 */
+  /* 需要液态玻璃的元素与档位（毛玻璃预算：只保留侧栏、顶栏、底部播放栏与当前打开的浮层/菜单/弹窗壳；
+     与 glass.css 末尾的白名单模糊规则保持一致，关闭态与列表/卡片/按钮绝不写入内联 backdrop-filter） */
   const TARGETS = [
-    { sel: '#sidebar', kind: 'chrome' },
-    { sel: '#playerbar', kind: 'chrome' },
-    { sel: '.searchfield', kind: 'pill' },
-    /* v5.19：歌词页的圆形悬浮按钮（收起 / 桌面歌词 / 工具面板 / 恢复）改为纯透明图标，不再套液态玻璃 */
-    { sel: '.np-lt-panel, .np-queue, .np-tools-panel, .queue-panel, .popmenu, .acct-dialog, .font-pick-pop', kind: 'float' },
-    /* v5.37：歌词页顶部胶囊与底部控制条不再套边缘折射（底层光晕播放时逐帧流动，
-       会给这两个常驻控件带来每帧一次的 SVG 位移滤镜重算）；改由 CSS 的半透明玻璃填充与描边呈现 */
+    { sel: '#sidebar, #topbar, #playerbar', kind: 'chrome' },
+    { sel: '#menuLayer.open .popmenu, .queue-panel.open, #nowplaying .np-queue.open, #nowplaying .np-tools-panel.open, .np-lt.open .np-lt-panel, #nowplaying .np-more-menu.open, .search-suggest:not([hidden]), .font-pick-pop:not([hidden])', kind: 'float' },
+    { sel: '#accountLayer.open .acct-dialog, #dlPickLayer.open .dlp-dialog, #songInfoLayer.open .si-dialog, #cmtLayer.open .cmt-dialog, #togetherLayer.open .tg-dialog, #lpLayer.open .tg-dialog, #shareLayer.open .sh-dialog, #profileLayer .pf-dialog', kind: 'float' },
   ];
   const WATCH_SEL = TARGETS.map((t) => t.sel).join(',');
+
+  /* 超级性能模式（.perf-mode）、关闭玻璃档位或 Poweramp 扁平皮肤下绝不写入内联 backdrop-filter 或恢复 SVG 折射 */
+  function perfModeActive() {
+    const el = document.documentElement;
+    return !!(el && (el.classList.contains('perf-mode') || el.getAttribute('data-perf') === 'super'));
+  }
+
+  function isGlassBlocked() {
+    const root = document.documentElement;
+    if (!root) return true;
+    return perfModeActive()
+      || G.level === 'off'
+      || root.getAttribute('data-glass') === 'off'
+      || root.getAttribute('data-fairy-theme-kind') === 'poweramp';
+  }
+
+  function kindForElement(el) {
+    for (const t of TARGETS) {
+      try { if (el.matches(t.sel)) return t.kind; } catch { /* ignore */ }
+    }
+    return null;
+  }
+
+  function isVisibleNow(el) {
+    try {
+      if (!el || !el.isConnected || el.hidden) return false;
+      if (el.getAttribute('aria-hidden') === 'true') return false;
+      if (el.closest('[hidden]')) return false;
+      if (!el.getClientRects().length) return false;
+      // 白名单本身已限定 .open / :not([hidden])，此处不再卡 cs.visibility：
+      // 抽屉/浮层的 visibility 常带过渡延迟，首帧仍为 hidden，等过渡结束不会触发 MutationObserver。
+      return getComputedStyle(el).display !== 'none';
+    } catch { return false; }
+  }
 
   /* 档位 → 几何参数（bezel 边缘透镜宽度，disp 最大位移像素，blur 背景虚化，sat 饱和度）
      v5.23：向 iOS 26 的「中心清透、边缘折射」靠拢——中心几乎不糊，只保留极轻的模糊，
@@ -179,17 +210,7 @@
     G.filters.delete(key);
   }
 
-  /* 清理已经离开 DOM 的浮层（菜单 / 队列 / 账号弹窗等）：取消监听并回收它们独占的滤镜 */
-  function prune() {
-    let dropped = false;
-    for (const [el, st] of G.entries) {
-      if (el.isConnected) continue;
-      if (G.ro) { try { G.ro.unobserve(el); } catch { /* ignore */ } }
-      G.queue.delete(el);
-      G.entries.delete(el);
-      dropped = true;
-    }
-    if (!dropped) return;
+  function gcFilters() {
     const used = new Set();
     for (const st of G.entries.values()) if (st.key) used.add(st.key);
     for (const key of Array.from(G.filters.keys())) {
@@ -197,9 +218,32 @@
     }
   }
 
+  function unregister(el) {
+    if (!el) return;
+    G.queue.delete(el);
+    if (G.ro) { try { G.ro.unobserve(el); } catch { /* ignore */ } }
+    try {
+      el.style.removeProperty('-webkit-backdrop-filter');
+      el.style.removeProperty('backdrop-filter');
+      el.classList.remove('sg-liquid');
+      el.removeAttribute('data-sg-kind');
+    } catch { /* ignore */ }
+    G.entries.delete(el);
+  }
+
+  /* 清理已经离开 DOM 或不再符合白名单/可见条件的浮层：取消监听、清掉内联模糊并回收不再引用的滤镜 */
+  function prune() {
+    for (const el of Array.from(G.entries.keys())) {
+      if (!el.isConnected || !kindForElement(el) || !isVisibleNow(el)) unregister(el);
+    }
+    gcFilters();
+  }
+
   function applyTo(el) {
+    if (G.suspended || isGlassBlocked()) return;
     const st = G.entries.get(el);
     if (!st || !el.isConnected) return;
+    if (!kindForElement(el) || !isVisibleNow(el)) return;
     const w = el.offsetWidth;
     const h = el.offsetHeight;
     if (w < 8 || h < 8) return;
@@ -252,11 +296,12 @@
   }
 
   function scheduleBuild(el) {
-    if (G.suspended || !el.isConnected) return;
+    if (G.suspended || isGlassBlocked() || !el.isConnected) return;
     G.queue.add(el);
     if (G.buildRaf) return;
     G.buildRaf = requestAnimationFrame(() => {
       G.buildRaf = 0;
+      if (G.suspended || isGlassBlocked()) { G.queue.clear(); return; }
       const list = Array.from(G.queue);
       G.queue.clear();
       for (const node of list) applyTo(node);
@@ -264,7 +309,12 @@
   }
 
   function register(el, kind) {
-    if (G.suspended || G.entries.has(el)) return;
+    if (G.suspended || isGlassBlocked() || !kind) return;
+    const prev = G.entries.get(el);
+    if (prev) {
+      if (prev.kind !== kind) { prev.kind = kind; prev.key = ''; scheduleBuild(el); }
+      return;
+    }
     el.classList.add('sg-liquid');
     el.setAttribute('data-sg-kind', kind);
     G.entries.set(el, { kind, w: 0, h: 0, key: '', ro: null });
@@ -276,27 +326,32 @@
 
   function scan() {
     G.scanRaf = 0;
-    if (G.suspended) return;
+    if (G.suspended || isGlassBlocked()) return;
     prune();
     const list = document.querySelectorAll(WATCH_SEL);
     for (const el of list) {
-      if (G.entries.has(el)) continue;
-      let kind = 'float';
-      for (const t of TARGETS) {
-        try {
-          if (el.matches(t.sel)) { kind = t.kind; break; }
-        } catch { /* ignore */ }
-      }
-      register(el, kind);
+      if (!isVisibleNow(el)) continue;
+      const kind = kindForElement(el);
+      if (kind) register(el, kind);
     }
+    gcFilters();
   }
 
   function scheduleScan() {
     if (G.suspended || G.scanRaf) return;
+    if (isGlassBlocked()) {
+      // 进入性能模式 / 关玻璃 / Poweramp 时若已有注册项，兜底清理一次内联模糊
+      if (G.entries.size) {
+        for (const el of Array.from(G.entries.keys())) unregister(el);
+        gcFilters();
+      }
+      return;
+    }
     G.scanRaf = requestAnimationFrame(scan);
   }
 
-  /* v5.25：后台低内存模式 —— 断开监听、清空队列并回收所有透镜滤镜 / 内联 backdrop-filter，恢复时重新扫描重建 */
+  /* v5.25：后台低内存模式 —— 断开监听、清空队列并回收所有透镜滤镜 / 内联 backdrop-filter，恢复时重新扫描重建
+     监听 class / hidden / aria-hidden / data-fairy-theme-kind 属性变化，确保面板关闭或切皮肤时立即撤销内联模糊 */
   function observeMutations() {
     try {
       if (G.mo) G.mo.disconnect();
@@ -306,6 +361,7 @@
         if (G.suspended) return;
         let hit = false;
         for (const m of muts) {
+          if (m.type === 'attributes') { hit = true; break; }
           for (const n of m.addedNodes) {
             if (n.nodeType === 1 && mayContainGlass(n)) { hit = true; break; }
           }
@@ -317,7 +373,12 @@
         }
         if (hit) scheduleScan();
       });
-      G.mo.observe(document.documentElement, { childList: true, subtree: true });
+      G.mo.observe(document.documentElement, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['class', 'hidden', 'aria-hidden', 'data-fairy-theme-kind'],
+      });
     } catch { /* ignore */ }
   }
 
@@ -331,21 +392,12 @@
       try { G.mo.disconnect(); } catch { /* ignore */ }
       G.mo = null;
     }
-    for (const el of G.entries.keys()) {
-      if (G.ro) {
-        try { G.ro.unobserve(el); } catch { /* ignore */ }
-      }
-      try {
-        el.style.removeProperty('-webkit-backdrop-filter');
-        el.style.removeProperty('backdrop-filter');
-      } catch { /* ignore */ }
-    }
-    G.entries.clear();
+    for (const el of Array.from(G.entries.keys())) unregister(el);
     for (const key of Array.from(G.filters.keys())) removeFilter(key);
   }
 
   function resume() {
-    if (!G.suspended) return;
+    if (!G.suspended || isGlassBlocked()) return;
     // 「关闭」档位下不恢复液态玻璃（由 CSS 接管为纯色面板）
     if (G.level === 'off') return;
     G.suspended = false;
@@ -359,6 +411,7 @@
     const prev = G.level;
     G.level = lv;
     document.documentElement.dataset.glass = lv;
+    if (isGlassBlocked()) { suspend(); return lv; }
     if (lv === prev) return lv;
     if (lv === 'off') {
       suspend();
@@ -414,6 +467,11 @@
         if (G.entries.has(e.target)) scheduleBuild(e.target);
       }
     });
+    if (isGlassBlocked()) {
+      G.suspended = true; // 首帧即 perf-mode / 关玻璃 / Poweramp：不扫描、不挂 MutationObserver，直到恢复再 resume
+      document.documentElement.dataset.glass = document.documentElement.dataset.glass || 'full';
+      return;
+    }
     scan();
     observeMutations();
     // 兜底：应用启动完成后延迟补扫一次（捕获初始化后才插入的浮层）

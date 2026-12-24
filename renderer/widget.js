@@ -109,7 +109,8 @@
     }
   }
   function ensureClockTicker() {
-    const need = clock.playing && clock.has && document.visibilityState !== 'hidden';
+    const paused = document.documentElement && document.documentElement.classList.contains('win-anim-paused');
+    const need = clock.playing && clock.has && document.visibilityState !== 'hidden' && !paused;
     if (need && !clockTimer) {
       clockTimer = setInterval(paintTime, 250);
     } else if (!need && clockTimer) {
@@ -120,6 +121,10 @@
   document.addEventListener('visibilitychange', () => {
     ensureClockTicker();
     if (document.visibilityState !== 'hidden') paintTime();
+  });
+  document.addEventListener('win:throttle', () => {
+    ensureClockTicker();
+    if (!document.documentElement.classList.contains('win-anim-paused')) paintTime();
   });
   function setClockFrom(next) {
     clock.dur = Math.max(0, Number(next.duration) || 0);

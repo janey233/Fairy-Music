@@ -15,6 +15,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { Readable } = require('node:stream');
 const { DEFAULT_UA } = require('./providers/http');
+const { createByteLru } = require('../renderer/js/lru-cache');
 
 const AUDIO_MIME = {
   '.mp3': 'audio/mpeg',
@@ -43,6 +44,42 @@ function guessImageType(buf) {
   return 'image/jpeg';
 }
 
+/* 列表小封面缩略图分桶：只有显式带 ?s= 参数的请求才走缩略图，默认返回原图保证原有用法像素级不变 */
+const THUMB_SIZE_BUCKETS = [48, 64, 96, 112, 128, 160, 192, 240, 256, 320, 384, 512];
+function normalizeThumbSize(raw) {
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n) || n < 16 || n >= 512) return 0;
+  for (const b of THUMB_SIZE_BUCKETS) {
+    if (n <= b) return b;
+  }
+  return 0;
+}
+
+let nativeImageLoader = null;
+function setNativeImageLoaderForTest(fn) { nativeImageLoader = fn; }
+
+function loadNativeImage() {
+  if (nativeImageLoader) return nativeImageLoader();
+  try { return require('electron').nativeImage; } catch { return null; }
+}
+
+function buildThumbItem(orig, targetPx) {
+  if (!targetPx || !orig || !orig.buf || orig.buf.length < 64) return null;
+  const ni = loadNativeImage();
+  if (!ni || typeof ni.createFromBuffer !== 'function') return null;
+  try {
+    const img = ni.createFromBuffer(orig.buf);
+    if (!img || (img.isEmpty && img.isEmpty())) return null;
+    const sz = img.getSize();
+    // 原图本身已小于目标尺寸时无需缩放，避免二次压缩损失画质
+    if (!sz || !sz.width || !sz.height || Math.max(sz.width, sz.height) <= targetPx * 1.15) return null;
+    const resized = img.resize({ width: targetPx, height: targetPx, quality: 'good' });
+    const out = resized.toJPEG(86);
+    if (!out || !out.length) return null;
+    return { buf: out, type: 'image/jpeg' };
+  } catch { return null; }
+}
+
 /* v5.82：下一首预缓冲 —— 先把开头 1.5MB 读进内存并保持上游连接，真正切歌时 /s/:token 直接从缓冲续传 */
 const PREBUFFER_BYTES = 1536 * 1024;
 const PREBUFFER_TTL_MS = 4 * 60 * 1000;
@@ -67,7 +104,9 @@ class StreamServer {
     this.streams = new Map(); // token -> { url, headers }
     this.files = new Map(); // token -> filePath
     this.fileTokens = new Map(); // filePath -> token
-    this.imageCache = new Map(); // key -> { buf, type }
+    // v6.3：图片内存缓存改为字节 + 条数双上限 LRU（.get 自动刷新热度，超限自动驱逐最老项）
+    this.imageCache = createByteLru({ maxEntries: 160, maxBytes: 96 * 1024 * 1024, sizeOf: (v) => (v && v.buf ? v.buf.length : 0) });
+    this.thumbCache = createByteLru({ maxEntries: 480, maxBytes: 32 * 1024 * 1024, sizeOf: (v) => (v && v.buf ? v.buf.length : 0) });
     this.imageInflight = new Map(); // key -> Promise
     this.coverDir = '';
     this.audioDir = '';
@@ -313,7 +352,7 @@ class StreamServer {
     if (u.pathname.startsWith('/s/')) return this.handleStream(u.pathname.slice(3), req, res);
     if (u.pathname.startsWith('/f/')) return this.handleFile(u.pathname.slice(3), req, res);
     if (u.pathname === '/img') return this.handleImage(u, res);
-    if (u.pathname.startsWith('/cover/')) return this.handleCover(decodeURIComponent(u.pathname.slice(7)), res);
+    if (u.pathname.startsWith('/cover/')) return this.handleCover(decodeURIComponent(u.pathname.slice(7)), res, u);
     if (u.pathname === '/app' || u.pathname.startsWith('/app/')) return this.handleApp(u, req, res);
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     res.end('not found');
@@ -479,7 +518,8 @@ class StreamServer {
   }
 
   async fetchImage(key, url, referer) {
-    if (this.imageCache.has(key)) return this.imageCache.get(key);
+    const hit = this.imageCache.get(key);
+    if (hit) return hit; // LRU .get 命中即刷新热度
     if (this.imageInflight.has(key)) return this.imageInflight.get(key);
     const task = (async () => {
       const r = await fetch(url, {
@@ -493,11 +533,7 @@ class StreamServer {
       if (!buf.length) throw new Error('empty image');
       if (buf.length > 20 * 1024 * 1024) throw new Error('image too large');
       const item = { buf, type: guessImageType(buf) };
-      this.imageCache.set(key, item);
-      if (this.imageCache.size > 600) {
-        const first = this.imageCache.keys().next().value;
-        this.imageCache.delete(first);
-      }
+      this.imageCache.set(key, item); // LRU 按条数 + 96MB 字节预算自动驱逐最老项
       return item;
     })();
     this.imageInflight.set(key, task);
@@ -508,6 +544,25 @@ class StreamServer {
     }
   }
 
+  /* 按尺寸桶取缩略图：共享同一份原图缓存，不重复下载；nativeImage 不可用或原图已够小时回退原图 */
+  async fetchScaledImage(key, url, referer, bucket) {
+    const orig = await this.fetchImage(key, url, referer);
+    if (!bucket) return orig;
+    const tKey = `${key}|s${bucket}`;
+    const tHit = this.thumbCache.get(tKey);
+    if (tHit) return tHit;
+    const thumb = buildThumbItem(orig, bucket);
+    if (!thumb) return orig;
+    this.thumbCache.set(tKey, thumb);
+    return thumb;
+  }
+
+  /* 后台低内存 / 内存压力时主动收缩图片缓存，仅释放字节缓冲，不改 URL 映射 */
+  trimImageCaches(aggressive = false) {
+    this.imageCache.trim(aggressive ? 16 * 1024 * 1024 : 48 * 1024 * 1024, aggressive ? 40 : 96);
+    this.thumbCache.trim(aggressive ? 4 * 1024 * 1024 : 12 * 1024 * 1024, aggressive ? 80 : 200);
+  }
+
   async handleImage(u, res) {
     const url = u.searchParams.get('u') || '';
     const referer = u.searchParams.get('r') || '';
@@ -516,7 +571,8 @@ class StreamServer {
       return res.end('bad url');
     }
     try {
-      const item = await this.fetchImage(`${url}|${referer}`, url, referer);
+      const bucket = normalizeThumbSize(u.searchParams.get('s'));
+      const item = await this.fetchScaledImage(`${url}|${referer}`, url, referer, bucket);
       res.writeHead(200, {
         'Content-Type': item.type,
         'Content-Length': item.buf.length,
@@ -530,20 +586,28 @@ class StreamServer {
     }
   }
 
-  async handleCover(name, res) {
+  async handleCover(name, res, u) {
     if (!this.coverDir || name.includes('..') || name.includes('/') || name.includes('\\')) {
       res.writeHead(404);
       return res.end();
     }
     try {
-      const buf = await fsp.readFile(path.join(this.coverDir, name));
+      const bucket = u ? normalizeThumbSize(u.searchParams.get('s')) : 0;
+      const tKey = `cover:${name}|s${bucket}`;
+      let item = bucket ? this.thumbCache.get(tKey) : null;
+      if (!item) {
+        const buf = await fsp.readFile(path.join(this.coverDir, name));
+        const orig = { buf, type: guessImageType(buf) };
+        item = (bucket && buildThumbItem(orig, bucket)) || orig;
+        if (bucket && item !== orig) this.thumbCache.set(tKey, item);
+      }
       res.writeHead(200, {
-        'Content-Type': guessImageType(buf),
-        'Content-Length': buf.length,
+        'Content-Type': item.type,
+        'Content-Length': item.buf.length,
         'Cache-Control': 'public, max-age=2592000',
         'Access-Control-Allow-Origin': '*',
       });
-      res.end(buf);
+      res.end(item.buf);
     } catch {
       res.writeHead(404);
       res.end();
@@ -551,4 +615,4 @@ class StreamServer {
   }
 }
 
-module.exports = { StreamServer };
+module.exports = { StreamServer, normalizeThumbSize, buildThumbItem, setNativeImageLoaderForTest };

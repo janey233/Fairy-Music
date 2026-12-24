@@ -367,6 +367,16 @@
   audio.crossOrigin = 'anonymous';
   const mqDark = window.matchMedia('(prefers-color-scheme: dark)');
 
+  /* v6.3：纯 UI 轮询统一调度器（所有任务共享一个底层定时器；窗口隐藏/暂停时自动跳过非关键 UI 轮询）。
+     一起听广播、心跳、看门狗、音频同步等实时网络定时器仍保留原生 setInterval，不走这里。 */
+  function winAnimPaused() {
+    return !!(document.documentElement && document.documentElement.classList.contains('win-anim-paused'));
+  }
+  const uiScheduler = (window.FairyScheduler && typeof window.FairyScheduler.createScheduler === 'function')
+    ? window.FairyScheduler.createScheduler({ isBackground: () => document.hidden || winAnimPaused() })
+    : null;
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && uiScheduler) uiScheduler.poke(); });
+
   /* ------------------------------------------------------------------ 工具 */
   function cleanSong(song) {
     if (!song) return song;
@@ -1987,7 +1997,7 @@
           const info = PLATFORM_ACCOUNT_INFO[p] || { name: U.platformName(p), color: U.platformColor(p) };
           const a = acctOf(p);
           const inner = a.avatar
-            ? `<img src="${U.esc(U.imgProxy(a.avatar, p))}" alt="" data-fallback="1" draggable="false">`
+            ? `<img src="${U.esc(U.imgProxy(a.avatar, p))}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">`
             : icon(p);
           return `<span class="hs-peek-i" style="--pc:${info.color}" title="${U.esc(info.name)}">${inner}</span>`;
         }).join('')}${logged.length > 5 ? `<span class="hs-peek-more">+${logged.length - 5}</span>` : ''}</span>`
@@ -2119,7 +2129,7 @@
       const cover = U.coverSrc(cur);
       const playLabel = state.isPlaying ? '暂停' : ((state.currentTime || 0) > 1 ? '继续播放' : '播放');
       hero = `<div class="hc-card${state.isPlaying ? ' is-playing' : ''}" style="--pc:${U.platformColor(cur.platform)}">
-        <button class="hc-cover" type="button" data-act="home-open-np" title="打开播放界面"><img src="${U.esc(cover)}" alt="" data-fallback="1" draggable="false"><span class="hc-cover-veil"></span><span class="hc-cover-play">${icon('play')}</span></button>
+        <button class="hc-cover" type="button" data-act="home-open-np" title="打开播放界面"><img src="${U.esc(cover)}" alt="" decoding="async" data-fallback="1" draggable="false"><span class="hc-cover-veil"></span><span class="hc-cover-play">${icon('play')}</span></button>
         <div class="hc-main">
           <div class="hc-kicker"><span class="hc-eq" aria-hidden="true"><i></i><i></i><i></i></span>${state.isPlaying ? '正在播放' : '上次听到这里'}</div>
           <div class="hc-title">${U.esc(cur.title || '未知歌曲')}</div>
@@ -2184,7 +2194,7 @@
     return `<section class="home-sec hr-sec">
       <div class="hr-card" style="--pc:${U.platformColor(p)}">
         <button class="hr-cover" type="button" data-act="home-radar-open" title="打开私人雷达">
-          ${cover ? `<img src="${U.esc(U.imgProxy(cover, p))}" alt="" data-fallback="1" draggable="false">` : `<span class="hr-cover-ph">${icon('radar')}</span>`}
+          ${cover ? `<img src="${U.esc(U.imgProxy(cover, p, 240))}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">` : `<span class="hr-cover-ph">${icon('radar')}</span>`}
           <span class="hr-cover-veil"></span>
           <span class="hr-cover-play">${icon('play')}</span>
         </button>
@@ -3302,12 +3312,12 @@
   function extCardHTML(type, item) {
     const p = item.platform || state.scope;
     const k = extMetaKey(type, p, item);
-    const coverSrc = item.cover ? U.imgProxy(item.cover, p) : '';
+    const coverSrc = item.cover ? U.imgProxy(item.cover, p, 240) : '';
     const isArtist = type === 'artist';
     const fallbackIc = isArtist ? 'user' : type === 'album' ? 'album' : 'list';
     const fallbackBg = isArtist ? 'linear-gradient(140deg, hsl(var(--h1) 60% 58%), hsl(var(--h2) 62% 46%))' : `background:${U.gradientFor(p + item.id)}`;
     const cover = coverSrc
-      ? `<img src="${U.esc(coverSrc)}" alt="" loading="lazy" data-fallback="1" draggable="false">`
+      ? `<img src="${U.esc(coverSrc)}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">`
       : `<span class="pl-ph" style="${isArtist ? 'background:' + fallbackBg : fallbackBg}">${icon(fallbackIc)}</span>`;
     const metaParts = [];
     const sub = item.creator || item.artist || '';
@@ -3464,7 +3474,7 @@
       const full = state.local.byUid.get(song.uid);
       if (full && full.coverFile) coverSong = full;
     }
-    const cover = U.coverSrc(coverSong);
+    const cover = U.coverSrc(coverSong, 112);
     const vip = song.vip ? '<span class="badge-vip">VIP</span>' : '';
     const pill = showPill ? `<span class="src-pill" style="--c:${U.platformColor(song.platform)}">${U.esc(U.platformShort(song.platform))}</span>` : '';
     const album = song.album && song.album !== '哔哩哔哩视频' ? song.album : '';
@@ -4628,7 +4638,7 @@
     wave.classList.remove('hud-below', 'hud-above');
     wave.style.removeProperty('--hud-cx');
     if (!el.classList.contains('np-focus') || !el.classList.contains('open')) return;
-    // v5.59：轴心 / 舞台 / 角落布局由 v559.css 固定 HUD 位置，不再走左侧竖排的避让计算
+    // v5.59：轴心 / 舞台 / 角落布局由歌词模块样式（归并后位于 lyrics.css）固定 HUD 位置，不再走左侧竖排的避让计算
     if (['axis', 'stage', 'corner'].includes(el.dataset.focusLayout || 'classic')) return;
     const rr = rail.getBoundingClientRect();
     if (rr.width < 4 || rr.height < 4) return;
@@ -4880,7 +4890,7 @@
     if (state.bgApplied === key) return;
     if (!state.npOpen && !force) return;
     state.bgApplied = key;
-    const cover = U.coverSrc(s);
+    const cover = U.coverSrc(s, 128);
     const hasArt = !!(s.cover || s.coverFile);
     const front = layers[state.bgFront % layers.length];
     const next = layers[(state.bgFront + 1) % layers.length];
@@ -5604,19 +5614,24 @@
   /* ------------------------------------------------------------------ v5.82：下一首预解析 / 预缓冲 + 封面解码预热 */
   let nextPrefetchTimer = 0;
   let nextPrefetchSeq = 0;
-  const coverWarmMap = new Map();
+  // v6.3：封面预热从 320 张无界 FIFO 改为 64 条上限的 LRU（命中即刷新热度，超限自动淘汰最久未用项）
+  const coverWarmMap = (window.FairyLRU && typeof window.FairyLRU.createByteLru === 'function')
+    ? window.FairyLRU.createByteLru({ maxEntries: 64, sizeOf: () => 0 })
+    : new Map();
   /** 把封面图放进常驻 Image 引用并异步解码，切歌 / 切页时封面不再重新下载或卡顿解码 */
   function warmImageUrl(url) {
     const u = String(url || '');
     if (!u || u.length < 6) return;
     try {
-      if (coverWarmMap.has(u)) return;
+      if (coverWarmMap.get(u)) return; // LRU get 命中同时刷新最近使用顺序
       const img = new Image();
       img.decoding = 'async';
       img.src = u;
       coverWarmMap.set(u, img);
       if (typeof img.decode === 'function') img.decode().catch(() => {});
-      if (coverWarmMap.size > 320) coverWarmMap.delete(coverWarmMap.keys().next().value);
+      if (typeof coverWarmMap.trim !== 'function' && coverWarmMap.size > 64) {
+        coverWarmMap.delete(coverWarmMap.keys().next().value); // 仅回退 Map 分支使用
+      }
     } catch { /* ignore */ }
   }
   function warmSongArt(song) {
@@ -6084,7 +6099,7 @@
   function lyricTick(ts) {
     state.lyricRaf = 0;
     if (!state.npOpen) return;
-    if (!state.isPlaying || document.hidden) return;
+    if (!state.isPlaying || document.hidden || winAnimPaused()) return;
     const now = typeof ts === 'number' ? ts : performance.now();
     if (now - lyricTickAt < LYRIC_TICK_MS - 2) {
       state.lyricRaf = requestAnimationFrame(lyricTick);
@@ -6099,7 +6114,7 @@
 
   function startLyricTick() {
     if (state.lyricRaf) return;
-    if (!state.npOpen || !state.isPlaying || document.hidden) return;
+    if (!state.npOpen || !state.isPlaying || document.hidden || winAnimPaused()) return;
     lyricTickAt = 0;
     state.lyricRaf = requestAnimationFrame(lyricTick);
   }
@@ -6112,6 +6127,17 @@
   // 窗口重新可见时（最小化恢复 / 从遮挡后回来）如果歌词页还开着且在播放，续上进度动画
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && state.npOpen && state.isPlaying && !state.loading) startLyricTick();
+  });
+  // 主进程窗口级暂停（隐藏 / 最小化，含 togetherActive 定时器豁免场景）：显式停掉装饰 rAF，恢复时按最新进度续上
+  document.addEventListener('win:throttle', (e) => {
+    const paused = (e && e.detail && typeof e.detail.paused === 'boolean') ? e.detail.paused : winAnimPaused();
+    if (paused || winAnimPaused()) {
+      stopLyricTick();
+    } else {
+      if (state.npOpen && state.isPlaying && !state.loading) startLyricTick();
+      if (uiScheduler) uiScheduler.poke();
+      try { pushTrayState(true); } catch { /* ignore */ }
+    }
   });
 
   // v5.37：窗口切到后台（用户在用别的软件）时，暂停纯装饰性的环境光团 / 流光动画，
@@ -6752,7 +6778,7 @@
     }
     return `<button class="qp-item${cur ? ' current' : ''}" data-act="queue-jump" data-index="${i}" data-abs="${abs}"${canDrag ? ' draggable="true"' : ''}>
       ${canDrag ? `<span class="qp-grip" aria-hidden="true">${icon('grip')}</span>` : ''}
-      <img src="${U.esc(U.coverSrc(s))}" data-fallback="1" alt="" loading="lazy" decoding="async" draggable="false">
+      <img src="${U.esc(U.coverSrc(s, 112))}" data-fallback="1" alt="" loading="lazy" decoding="async" draggable="false">
       <div class="qp-info"><div class="qp-name">${U.esc(s.title)}</div><div class="qp-artist">${U.esc(s.artist)}</div></div>
       ${vote}
       ${eq}
@@ -7705,7 +7731,7 @@
       btns.push(['task-remove', 'trash', '移除记录']);
     }
     return `<div class="dl-item${cls}" data-task="${t.id}">
-      <img class="dl-cover" src="${U.esc(U.coverSrc(s))}" data-fallback="1" alt="" draggable="false">
+      <img class="dl-cover" src="${U.esc(U.coverSrc(s, 128))}" data-fallback="1" alt="" loading="lazy" decoding="async" draggable="false">
       <div class="dl-main">
         <div class="dl-title"><span class="src-pill" style="--c:${U.platformColor(s.platform)}">${U.esc(U.platformShort(s.platform))}</span><span class="dl-title-text">${U.esc(s.title || '未知歌曲')}</span></div>
         <div class="dl-sub">${U.esc(s.artist || '')}${t.quality ? `<span class="dl-q">${U.esc(t.quality)}</span>` : ''}</div>
@@ -9147,7 +9173,7 @@
       const live = statsLiveSong(it.uid);
       const src = U.coverSrc(live || it) || '';
       const cover = src
-        ? `<img src="${U.esc(src)}" alt="" data-fallback="1" loading="lazy" draggable="false">`
+        ? `<img src="${U.esc(src)}" alt="" data-fallback="1" loading="lazy" decoding="async" draggable="false">`
         : icon('note');
       const ms = Number(it.ms) || 0;
       const plays = Number(it.plays) || 0;
@@ -9615,11 +9641,15 @@
     }
   }
   function startLibrarySyncAuto() {
+    if (uiScheduler) uiScheduler.unregister('library-sync-auto');
     clearInterval(libSyncAutoTimer);
-    libSyncAutoTimer = setInterval(() => {
+    libSyncAutoTimer = 0;
+    const poll = () => {
       const ls = state.settings.librarySync || {};
       if (state.booted && ls.auto !== false && ls.dir && !document.hidden) runLibrarySync(false);
-    }, 45000);
+    };
+    if (uiScheduler) uiScheduler.register('library-sync-auto', poll, 45000);
+    else libSyncAutoTimer = setInterval(poll, 45000);
     window.addEventListener('focus', () => scheduleLibrarySyncSoon(2600));
   }
 
@@ -10165,19 +10195,45 @@
     });
   }
 
-  /* v5.59：超级性能模式 —— 运行时关闭特效与预取；重启后主进程关闭硬件加速 */
+  /* 超级性能模式：保留 GPU 合成，根节点 .perf-mode 去毛玻璃与发光、停用非必要动画；GPU 崩溃保护时也自动进入。
+     立即生效、无需重启；不再调用 window.gc 强制全量回收（避免播放线程卡顿），内存整理交给后台既有低内存逻辑。 */
   let perfMetricsTimer = 0;
+  let gpuRuntimeFallback = !!(window.__fairyBootTheme && window.__fairyBootTheme.perfMode && state.settings.superPerf !== true);
+  function isPerfVisualOn() {
+    return state.settings.superPerf === true || gpuRuntimeFallback;
+  }
   function applySuperPerfRuntime() {
-    const on = state.settings.superPerf === true;
-    document.documentElement.dataset.perf = on ? 'super' : 'off';
+    const on = isPerfVisualOn();
+    const root = document.documentElement;
+    root.classList.toggle('perf-mode', on);
+    root.classList.toggle('gpu-fallback', gpuRuntimeFallback);
+    root.dataset.perf = on ? 'super' : 'off';
     if (on) {
-      document.documentElement.dataset.motion = 'reduced';
-      try { if (state.plPreviewCache && state.plPreviewCache.clear) state.plPreviewCache.clear(); } catch { /* ignore */ }
-      try { if (state.plCache && state.plCache.clear) state.plCache.clear(); } catch { /* ignore */ }
-      try { window.gc && window.gc(); } catch { /* ignore */ }
+      root.dataset.motion = 'reduced';
+      try { if (window.SonaGlass && typeof window.SonaGlass.suspend === 'function') window.SonaGlass.suspend(); } catch { /* ignore */ }
+      try { if (typeof coverWarmMap.trim === 'function') coverWarmMap.trim(0, 24); } catch { /* ignore */ }
+      if (state.settings.superPerf === true) {
+        try { if (state.plPreviewCache && state.plPreviewCache.clear) state.plPreviewCache.clear(); } catch { /* ignore */ }
+        try { if (state.plCache && state.plCache.clear) state.plCache.clear(); } catch { /* ignore */ }
+      }
     } else {
       applyMotion();
+      try {
+        if (window.SonaGlass) {
+          applyGlassLevel(); // 同步档位（防 perf 期间改过玻璃档位），再显式 resume（处理 lv===prev 提前返回的边界）
+          if (typeof window.SonaGlass.resume === 'function') window.SonaGlass.resume();
+        }
+      } catch { /* ignore */ }
+      try { if (typeof coverWarmMap.trim === 'function') coverWarmMap.trim(0, 64); } catch { /* ignore */ }
     }
+  }
+  if (api.perf && typeof api.perf.onGpuFallback === 'function') {
+    api.perf.onGpuFallback(() => {
+      if (!gpuRuntimeFallback) {
+        gpuRuntimeFallback = true;
+        applySuperPerfRuntime();
+      }
+    });
   }
   async function refreshPerfMetrics() {
     const el = $('#perfMetrics');
@@ -10187,10 +10243,13 @@
       const r = await api.perf.metrics();
       if (!r || !r.ok) return;
       const cpu = Number(r.cpu) || 0;
-      el.textContent = `内存 ${r.memoryMB || 0} MB（界面 ${r.rendererMB || 0} MB） · CPU ${cpu.toFixed(1)}%${r.superPerfBoot ? ' · 硬件加速已关闭' : ''}`;
+      el.textContent = `内存 ${r.memoryMB || 0} MB（界面 ${r.rendererMB || 0} MB） · CPU ${cpu.toFixed(1)}%${r.gpuFallback ? ' · GPU 异常保护（去模糊）' : ''}`;
+      if (btn) btn.hidden = true; // 超级性能模式即时生效，不再提供「重启应用」入口（DOM 与 IPC 保留兼容）
+      if (r.gpuFallback && !gpuRuntimeFallback) {
+        gpuRuntimeFallback = true;
+        applySuperPerfRuntime();
+      }
       if (r.resource) applyResourceState(r.resource);
-      const want = state.settings.superPerf === true;
-      if (btn) btn.hidden = (!!r.superPerfBoot === want);
       renderPerfKernelMetrics(r.boot || null);
     } catch { /* ignore */ }
   }
@@ -10223,19 +10282,22 @@
     }
   });
   function startPerfMetricsPolling() {
+    if (uiScheduler) uiScheduler.unregister('perf-metrics');
     clearInterval(perfMetricsTimer);
     perfMetricsTimer = 0;
     if (state.settingsTab !== 'background' || state.route !== 'settings' || document.hidden) return;
     refreshPerfMetrics();
-    // v5.68：离开设置页或切到后台时自动停止轮询，不再空转 IPC
-    perfMetricsTimer = setInterval(() => {
+    // v5.68 / v6.3：离开设置页或切到后台时自动停止轮询，并合并进统一调度器单 timer
+    const tick = () => {
       if (state.route !== 'settings' || state.settingsTab !== 'background' || document.hidden) {
-        clearInterval(perfMetricsTimer);
-        perfMetricsTimer = 0;
+        if (uiScheduler) uiScheduler.unregister('perf-metrics');
+        if (perfMetricsTimer) { clearInterval(perfMetricsTimer); perfMetricsTimer = 0; }
         return;
       }
       refreshPerfMetrics();
-    }, 3000);
+    };
+    if (uiScheduler) uiScheduler.register('perf-metrics', tick, 3000);
+    else perfMetricsTimer = setInterval(tick, 3000);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) startPerfMetricsPolling(); });
   async function toggleSuperPerf(on) {
@@ -10248,7 +10310,7 @@
     if (sw) { sw.classList.toggle('on', want); sw.setAttribute('aria-checked', String(want)); }
     try { await persistSettings({ superPerf: want }); } catch { /* ignore */ }
     refreshPerfMetrics();
-    toast(want ? '已开启超级性能模式：界面特效与预取已停用，重启软件可进一步关闭硬件加速' : '已关闭超级性能模式', 'ok', null, 2800);
+    toast(want ? '已开启超级性能模式：已关闭毛玻璃模糊、发光阴影与多余动画（GPU 保持开启，立即生效）' : '已关闭超级性能模式', 'ok', null, 2600);
   }
   async function toggleSmartResource(on) {
     const want = !!on;
@@ -11395,7 +11457,7 @@
     bgState.lowMemory = false;
     bgState.hidden = false;
     try {
-      if (window.SonaGlass && typeof window.SonaGlass.resume === 'function') window.SonaGlass.resume();
+      if (!isPerfVisualOn() && window.SonaGlass && typeof window.SonaGlass.resume === 'function') window.SonaGlass.resume();
     } catch { /* ignore */ }
     try {
       if (state.route === 'search') renderSearchBody();
@@ -11423,7 +11485,7 @@
     try { updateFavoriteUI(); pushTrayState(true); } catch { /* ignore */ }
     if (state.npOpen && state.isPlaying && !state.loading) startLyricTick();
     try {
-      if (window.SonaGlass && typeof window.SonaGlass.refresh === 'function') window.SonaGlass.refresh();
+      if (!isPerfVisualOn() && window.SonaGlass && typeof window.SonaGlass.refresh === 'function') window.SonaGlass.refresh();
     } catch { /* ignore */ }
   }
 
@@ -11450,6 +11512,7 @@
       releaseBackgroundMemory(info.keepPlatforms || null);
       return;
     }
+    if (uiScheduler) uiScheduler.poke();
     if (!bgState.active) {
       root.classList.remove('bg-lowmem', 'bg-hidden');
       return;
@@ -13555,7 +13618,7 @@
   }
 
   function plPreviewImgHTML(src, platform) {
-    return `<img src="${U.esc(U.imgProxy(src, platform))}" alt="" loading="lazy" data-fallback="1" draggable="false">`;
+    return `<img src="${U.esc(U.imgProxy(src, platform, 240))}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">`;
   }
 
   function plPlaceholderHTML(pl, seed = '') {
@@ -13905,7 +13968,7 @@
 
   function artistCardHTML(a) {
     const cover = a.cover
-      ? `<img src="${U.esc(U.imgProxy(a.cover, state.myPlatform))}" alt="" loading="lazy" data-fallback="1" draggable="false">`
+      ? `<img src="${U.esc(U.imgProxy(a.cover, state.myPlatform, 240))}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">`
       : `<span class="artist-ph" style="background:${U.gradientFor(state.myPlatform + a.name)}">${U.esc(a.name.slice(0, 1))}</span>`;
     return `<button class="artist-card" type="button" data-act="my-artist" data-name="${U.esc(a.name)}" title="${U.esc(a.name)}">
       <span class="artist-avatar">${cover}</span>
@@ -13916,9 +13979,9 @@
 
   function albumCardHTML(a, opts = {}) {
     const platform = opts.platform || a.platform || state.myPlatform;
-    const coverSrc = a.cover ? U.imgProxy(a.cover, platform) : '';
+    const coverSrc = a.cover ? U.imgProxy(a.cover, platform, 240) : '';
     const cover = coverSrc
-      ? `<img src="${U.esc(coverSrc)}" alt="" loading="lazy" data-fallback="1" draggable="false">`
+      ? `<img src="${U.esc(coverSrc)}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">`
       : `<span class="pl-ph" style="background:${U.gradientFor(platform + a.name)}">${icon('album')}</span>`;
     const act = opts.act || 'my-album';
     return `<button class="pl-card album-card" type="button" data-act="${act}" data-name="${U.esc(a.name)}" data-platform="${U.esc(platform)}" title="${U.esc(a.name)}">
@@ -15309,6 +15372,7 @@
     const P = state.presence;
     clearTimeout(P.retryTimer);
     clearTimeout(P.mqttRetryTimer);
+    if (uiScheduler) uiScheduler.unregister('presence-poll');
     clearInterval(P.pollTimer);
     P.pollTimer = 0;
     P.spawnSeq += 1;
@@ -17694,7 +17758,7 @@
     else if (T.role === 'guest' && T.selfDj) live = '我在唱';
     else if (T.role === 'guest' && T.state && T.state.dj) live = `${T.state.dj.name || '听众'}直播`;
     return `<div class="tg-now">
-      <img src="${U.esc(cover)}" alt="" draggable="false">
+      <img src="${U.esc(cover)}" alt="" decoding="async" draggable="false">
       <div class="tg-now-main">
         <div class="tg-now-title">${U.esc(s.title || '—')}</div>
         <div class="tg-now-sub">${U.esc(s.artist || '未知歌手')}${s.album ? ' · ' + U.esc(s.album) : ''}</div>
@@ -17924,11 +17988,19 @@
     const P = state.presence;
     if (state.togetherFriends.length) {
       if (!P.checkedAt || Date.now() - P.checkedAt > 15000) refreshPresence(false);
+      if (uiScheduler) uiScheduler.unregister('presence-poll');
       clearInterval(P.pollTimer);
-      P.pollTimer = setInterval(() => {
-        if (!isTogetherModalOpen()) { clearInterval(P.pollTimer); P.pollTimer = 0; return; }
+      P.pollTimer = 0;
+      const poll = () => {
+        if (!isTogetherModalOpen()) {
+          if (uiScheduler) uiScheduler.unregister('presence-poll');
+          if (P.pollTimer) { clearInterval(P.pollTimer); P.pollTimer = 0; }
+          return;
+        }
         if (state.togetherFriends.length && !P.checking && !P.inviting) refreshPresence(true);
-      }, 25000);
+      };
+      if (uiScheduler) uiScheduler.register('presence-poll', poll, 25000);
+      else P.pollTimer = setInterval(poll, 25000);
     }
   }
   function closeTogetherModal() {
@@ -17939,6 +18011,7 @@
     if (ae && layer.contains(ae) && typeof ae.blur === 'function') { try { ae.blur(); } catch { /* ignore */ } }
     layer.classList.remove('open');
     layer.setAttribute('aria-hidden', 'true');
+    if (uiScheduler) uiScheduler.unregister('presence-poll');
     clearInterval(state.presence.pollTimer);
     state.presence.pollTimer = 0;
   }
@@ -19576,17 +19649,26 @@
     C.status = '正在建立加密通道…';
     C.statusType = '';
     C.startedAt = Date.now();
+    if (uiScheduler) uiScheduler.unregister('pair-countdown');
     clearInterval(C.tick);
-    C.tick = setInterval(() => {
+    C.tick = 0;
+    const tickPair = () => {
       const cur = state.pairing;
-      if (cur.role !== 'send') return;
+      if (cur.role !== 'send') {
+        if (uiScheduler) uiScheduler.unregister('pair-countdown');
+        if (C.tick) { clearInterval(C.tick); C.tick = 0; }
+        return;
+      }
       const left = Math.max(0, 180 - Math.floor((Date.now() - cur.startedAt) / 1000));
       const el = $('#pairCountdown');
       if (el) el.textContent = left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : '已过期';
       if (left <= 0) {
+        if (uiScheduler) uiScheduler.unregister('pair-countdown');
         pairFail('设备码已过期，请重新生成');
       }
-    }, 1000);
+    };
+    if (uiScheduler) uiScheduler.register('pair-countdown', tickPair, 1000);
+    else C.tick = setInterval(tickPair, 1000);
     renderAccountModal();
     peer.on('open', () => {
       const cur = state.pairing;
@@ -19697,14 +19779,23 @@
     C.status = '正在连接旧设备…';
     C.statusType = '';
     C.startedAt = Date.now();
+    if (uiScheduler) uiScheduler.unregister('pair-countdown');
     clearInterval(C.tick);
-    C.tick = setInterval(() => {
+    C.tick = 0;
+    const tickPair = () => {
       const cur = state.pairing;
-      if (cur.role !== 'recv') return;
+      if (cur.role !== 'recv') {
+        if (uiScheduler) uiScheduler.unregister('pair-countdown');
+        if (C.tick) { clearInterval(C.tick); C.tick = 0; }
+        return;
+      }
       const left = Math.max(0, 60 - Math.floor((Date.now() - cur.startedAt) / 1000));
       const el = $('#pairCountdown');
       if (el) el.textContent = left > 0 ? `${left} 秒` : '已超时';
-    }, 1000);
+      if (left <= 0 && uiScheduler) uiScheduler.unregister('pair-countdown');
+    };
+    if (uiScheduler) uiScheduler.register('pair-countdown', tickPair, 1000);
+    else C.tick = setInterval(tickPair, 1000);
     renderAccountModal();
     let gotBundle = false;
     peer.on('open', () => {

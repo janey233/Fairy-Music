@@ -241,6 +241,7 @@
     var c = cfg();
     if (!c.enabled) return false;
     if (!(np.classList.contains('open') && !document.hidden && box.isConnected)) return false;
+    if (document.documentElement && document.documentElement.classList.contains('win-anim-paused')) return false;
     if (np.classList.contains('np-focus')) return !!(c.focus && box.dataset.mode === 'focus');
     if (c.mode === 'cover' && !coverAllowed()) return false;
     return true;
@@ -427,6 +428,7 @@
     }
     window.addEventListener('resize', onWinResize);
     document.addEventListener('visibilitychange', onVis);
+    document.addEventListener('win:throttle', () => { syncRun(); });
     return offState;
   }
   function onWinResize() { needResize = true; syncPlacement(false); resize(); syncRun(); }
