@@ -2563,7 +2563,10 @@
       if (!data || !data.tag_name) throw new Error('没有找到发布信息');
       const tag = String(data.tag_name).replace(/^v/i, '');
       const assets = Array.isArray(data.assets) ? data.assets : [];
-      const apk = assets.find((a) => /\.apk$/i.test(a.name || '')) || assets.find((a) => /android/i.test(a.name || '') && /download/i.test(a.browser_download_url || ''));
+      const apkVersionOf = (a) => { const m = /Android[-_ ]?v?(\d+(?:\.\d+){1,3})/i.exec((a && a.name) || ''); return m ? m[1] : ''; };
+      const apkAssets = assets.filter((a) => /\.apk$/i.test(a.name || '') && a.browser_download_url);
+      apkAssets.sort((a, b) => cmpVer(apkVersionOf(b), apkVersionOf(a)));
+      const apk = apkAssets[0] || assets.find((a) => /android/i.test(a.name || '') && /download/i.test(a.browser_download_url || ''));
       const picked = apk && apk.browser_download_url ? { name: apk.name, size: Number(apk.size) || 0, url: apk.browser_download_url } : null;
       // 桌面端 Release 使用 v5.x 版本号，安卓包版本写在 APK 文件名里（如 FairyMusic-Android-v2.1.0.apk），
       // 因此优先从 APK 文件名提取安卓版本做比较，避免拿 5.77.0 和 2.1.0 直接比较而永远提示有新版本。
