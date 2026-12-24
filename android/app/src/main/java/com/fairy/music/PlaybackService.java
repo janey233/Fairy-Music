@@ -31,8 +31,12 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.os.PowerManager;
 import android.util.Log;
+
+import com.fairy.music.audio.AudioEngine;
+import com.fairy.music.audio.AudioModels.*;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -156,6 +160,10 @@ public class PlaybackService extends Service {
 
     private final List<Track> queue = new ArrayList<>();
     private MediaPlayer player;
+    // v7：本地文件走新的原生解码/输出引擎（MediaCodec 优先 + 独立库兜底，AudioTrack 输出），在线流仍用 MediaPlayer
+    private AudioEngine audioEngine;
+    private ParcelFileDescriptor localPfd;
+    private java.io.File localLinkFile;
     private MediaSession session;
     private AudioManager audioManager;
     private AudioFocusRequest focusRequest;
@@ -203,6 +211,15 @@ public class PlaybackService extends Service {
         @Override
         public void run() {
             MediaPlayer mp = player;
+            AudioEngine eng = audioEngine;
+            if (eng != null && "playing".equals(status)) {
+                positionMs = Math.max(0, (long) (eng.positionSeconds() * 1000.0));
+                tickCount++;
+                if (tickCount % 4 == 0) updateMediaSession();
+                if (tickCount % 40 == 0) syncWidget();
+                main.postDelayed(this, 250);
+                return;
+            }
             if (mp != null && "playing".equals(status)) {
                 try {
                     positionMs = Math.max(0, mp.getCurrentPosition());
@@ -576,6 +593,11 @@ public class PlaybackService extends Service {
             }, "fairy-url-resolve").start();
             return;
         }
+        // v7：本地文件（file:// / content://）统一走新原生解码/输出引擎；网络流继续 MediaPlayer
+        if (t.url.startsWith("file://") || t.url.startsWith("content://")) {
+            startLocalWithEngine(t, rtok);
+            return;
+        }
         try {
             MediaPlayer mp = new MediaPlayer();
             AudioAttributes.Builder attrsBuilder = new AudioAttributes.Builder()
@@ -647,6 +669,119 @@ public class PlaybackService extends Service {
             Log.w(TAG, "load audio failed source=" + t.source + " id=" + t.id + " err=" + e);
             markError("无法加载音频");
         }
+    }
+
+    private void startLocalWithEngine(final Track t, final int rtok) {
+        new Thread(() -> {
+            ParcelFileDescriptor pfd = null;
+            AudioEngine eng = null;
+            java.io.File linkFile = null;
+            try {
+                String path;
+                if (t.url.startsWith("file://")) {
+                    path = Uri.parse(t.url).getPath();
+                    if (path == null || path.isEmpty()) throw new java.io.IOException("无效的本地路径");
+                } else {
+                    Uri contentUri = Uri.parse(t.url);
+                    pfd = getContentResolver().openFileDescriptor(contentUri, "r");
+                    if (pfd == null) throw new java.io.IOException("无法打开本地媒体");
+                    String ext = "";
+                    android.database.Cursor cur = null;
+                    try {
+                        cur = getContentResolver().query(contentUri, new String[]{android.provider.MediaStore.MediaColumns.DISPLAY_NAME}, null, null, null);
+                        if (cur != null && cur.moveToFirst()) {
+                            String name = cur.getString(0);
+                            int dot = name == null ? -1 : name.lastIndexOf('.');
+                            if (dot > 0 && dot < name.length() - 1) ext = name.substring(dot + 1).replaceAll("[^A-Za-z0-9]", "");
+                        }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        if (cur != null) try { cur.close(); } catch (Throwable ignored) {}
+                    }
+                    // 通过应用缓存目录下的符号链接把 content:// 映射成带扩展名的真实可读路径：
+                    // MediaExtractor 与独立解码库均可直接按路径打开，同时保留容器类型判断。
+                    try {
+                        java.io.File link = new java.io.File(getCacheDir(), "fairy_local_" + pfd.getFd() + (ext.isEmpty() ? "" : "." + ext));
+                        try { java.nio.file.Files.deleteIfExists(link.toPath()); } catch (Throwable ignored) {}
+                        java.nio.file.Files.createSymbolicLink(link.toPath(), java.nio.file.Paths.get("/proc/self/fd/" + pfd.getFd()));
+                        linkFile = link;
+                        path = link.getAbsolutePath();
+                    } catch (Throwable e) {
+                        path = "/proc/self/fd/" + pfd.getFd();
+                    }
+                }
+                eng = new AudioEngine(getApplicationContext());
+                OutputPreferences prefs = new OutputPreferences();
+                // Android 公开 AudioTrack 不支持真正独占：不虚报独占；允许整数抽取 PCM（176.4/88.2/44.1k），禁止应用层重采样
+                prefs.preferExclusive = false;
+                prefs.allowNativeDsd = false;
+                prefs.allowDop = false;
+                prefs.allowPcmFallback = true;
+                prefs.allowResample = false;
+                prefs.preferUsbDevice = true;
+                prefs.lowLatency = true;
+                prefs.volume = 1f;
+                final AudioEngine feng = eng;
+                feng.setListener(new AudioEngine.Listener() {
+                    @Override public void onCompleted() {
+                        main.post(() -> {
+                            if (audioEngine != feng) return;
+                            stopTicker();
+                            status = "ended";
+                            positionMs = durationMs;
+                            publishState();
+                            onTrackCompleted();
+                        });
+                    }
+                    @Override public void onError(com.fairy.music.audio.AudioModels.AudioErrorCode code, String message) {
+                        main.post(() -> {
+                            if (audioEngine != feng) return;
+                            markError("解码失败（" + code + "）");
+                        });
+                    }
+                });
+                AudioSourceInfo src = eng.open(path, "", prefs);
+                final long dur = src != null && src.format != null ? (long) (src.format.durationSeconds * 1000.0) : 0L;
+                final ParcelFileDescriptor openedPfd = pfd;
+                final java.io.File openedLink = linkFile;
+                pfd = null;
+                main.post(() -> {
+                    if (rtok != resolveToken) {
+                        try { feng.stop(); } catch (Throwable ignored) {}
+                        try { feng.close(); } catch (Throwable ignored) {}
+                        if (openedPfd != null) try { openedPfd.close(); } catch (Throwable ignored) {}
+                        if (openedLink != null) try { java.nio.file.Files.deleteIfExists(openedLink.toPath()); } catch (Throwable ignored) {}
+                        return;
+                    }
+                    audioEngine = feng;
+                    localPfd = openedPfd;
+                    localLinkFile = openedLink;
+                    if (dur > 0) durationMs = dur;
+                    consecutiveErrors = 0;
+                    if (wantPlaying) {
+                        try {
+                            requestAudioFocus();
+                            feng.start();
+                            status = "playing";
+                            startTicker();
+                        } catch (Exception e) {
+                            markError("无法开始播放");
+                            return;
+                        }
+                    } else {
+                        status = "paused";
+                    }
+                    publishState();
+                });
+            } catch (Exception e) {
+                Log.w(TAG, "local engine open failed url=" + t.url + " err=" + e);
+                if (pfd != null) try { pfd.close(); } catch (Throwable ignored) {}
+                if (linkFile != null) try { java.nio.file.Files.deleteIfExists(linkFile.toPath()); } catch (Throwable ignored) {}
+                if (eng != null) try { eng.close(); } catch (Throwable ignored) {}
+                final boolean stale = rtok != resolveToken;
+                if (!stale) main.post(() -> { if (rtok == resolveToken) markError("无法加载音频"); });
+            }
+        }, "fairy-local-open").start();
     }
 
     private String resolveUrlFor(Track t) {
@@ -980,6 +1115,25 @@ public class PlaybackService extends Service {
             return;
         }
         wantPlaying = true;
+        AudioEngine eng = audioEngine;
+        if (eng != null) {
+            if ("paused".equals(status)) {
+                status = "preparing";
+                publishState();
+                try {
+                    requestAudioFocus();
+                    eng.setVolume(1f);
+                    eng.resume();
+                    status = "playing";
+                    startTicker();
+                } catch (Exception e) {
+                    markError("无法恢复播放");
+                    return;
+                }
+                publishState();
+            }
+            return;
+        }
         MediaPlayer mp = player;
         if (mp == null) {
             playIndex(Math.max(index, 0));
@@ -1010,6 +1164,20 @@ public class PlaybackService extends Service {
 
     private void pausePlayback() {
         wantPlaying = false;
+        AudioEngine eng = audioEngine;
+        if (eng != null) {
+            if ("playing".equals(status)) {
+                positionMs = Math.max(0, (long) (eng.positionSeconds() * 1000.0));
+                try { eng.pause(); } catch (Exception ignored) {
+                }
+            }
+            if ("playing".equals(status) || "preparing".equals(status)) {
+                status = "paused";
+                stopTicker();
+                publishState();
+            }
+            return;
+        }
         MediaPlayer mp = player;
         if (mp != null && "playing".equals(status)) {
             try {
@@ -1031,6 +1199,16 @@ public class PlaybackService extends Service {
         if (ms < 0) ms = 0;
         if (d > 0 && ms > d) ms = (int) d;
         positionMs = ms;
+        AudioEngine eng = audioEngine;
+        if (eng != null && ("playing".equals(status) || "paused".equals(status) || "preparing".equals(status))) {
+            try {
+                eng.seekTo((long) ms * 1000L);
+                if ("ended".equals(status) && ms < durationMs) status = "paused";
+            } catch (Exception ignored) {
+            }
+            publishState();
+            return;
+        }
         MediaPlayer mp = player;
         if (mp != null && ("playing".equals(status) || "paused".equals(status))) {
             try {
@@ -1088,6 +1266,26 @@ public class PlaybackService extends Service {
 
     private void releasePlayer() {
         releaseFxEffects();
+        AudioEngine eng = audioEngine;
+        audioEngine = null;
+        if (eng != null) {
+            try { eng.stop(); } catch (Exception ignored) {
+            }
+            try { eng.close(); } catch (Exception ignored) {
+            }
+        }
+        ParcelFileDescriptor pfd = localPfd;
+        localPfd = null;
+        if (pfd != null) {
+            try { pfd.close(); } catch (Exception ignored) {
+            }
+        }
+        java.io.File link = localLinkFile;
+        localLinkFile = null;
+        if (link != null) {
+            try { java.nio.file.Files.deleteIfExists(link.toPath()); } catch (Exception ignored) {
+            }
+        }
         MediaPlayer mp = player;
         player = null;
         if (mp != null) {
@@ -1134,6 +1332,11 @@ public class PlaybackService extends Service {
                                     pausePlayback();
                                 }
                             } else if (focus == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                                AudioEngine eng = audioEngine;
+                                if (eng != null) {
+                                    try { eng.setVolume(0.25f); } catch (Exception ignored) {
+                                    }
+                                }
                                 MediaPlayer mp = player;
                                 if (mp != null) {
                                     try {
@@ -1142,6 +1345,11 @@ public class PlaybackService extends Service {
                                     }
                                 }
                             } else if (focus == AudioManager.AUDIOFOCUS_GAIN) {
+                                AudioEngine eng = audioEngine;
+                                if (eng != null) {
+                                    try { eng.setVolume(1f); } catch (Exception ignored) {
+                                    }
+                                }
                                 MediaPlayer mp = player;
                                 if (mp != null) {
                                     try {

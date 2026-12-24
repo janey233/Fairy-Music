@@ -15,8 +15,8 @@ param(
   [string]$BuildToolsDir = "",
   [string]$AndroidJar = "",
   [string]$JdkBin = "",
-  [string]$VersionName = "2.13.0",
-  [int]$VersionCode = 24,
+  [string]$VersionName = "2.14.0",
+  [int]$VersionCode = 25,
   [string]$OutputDir = "",
   [string]$KeyStore = "",
   [string]$KeyStorePass = "fairy-music-android",
@@ -160,6 +160,19 @@ try {
     $entryName = "assets/$rel"
     [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $_.FullName, $entryName, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
   }
+  # v7：打入独立解码库 libfairy_codecs.so（arm64-v8a / x86_64），不压缩以便 zipalign -p 页对齐
+  $libsRoot = Join-Path $mainDir "jniLibs"
+  if (-not (Test-Path -LiteralPath $libsRoot)) { throw "缺少 jniLibs（请先运行 android/native/build-codecs.ps1 构建 libfairy_codecs.so）" }
+  @($zip.Entries | Where-Object { $_.FullName -match '^lib[\\/]' }) | ForEach-Object { $_.Delete() }
+  $libsAbs = (Resolve-Path -LiteralPath $libsRoot).Path.TrimEnd('\', '/')
+  $soCount = 0
+  Get-ChildItem -LiteralPath $libsAbs -Recurse -Filter *.so -File | ForEach-Object {
+    $rel = $_.FullName.Substring($libsAbs.Length).TrimStart('\', '/') -replace '\\', '/'
+    $entryName = "lib/$rel"
+    [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $_.FullName, $entryName, [System.IO.Compression.CompressionLevel]::NoCompression) | Out-Null
+    $soCount++
+  }
+  if ($soCount -eq 0) { throw "jniLibs 中没有 .so 文件" }
   $badEntries = @($zip.Entries | Where-Object { $_.FullName -match '\\' -or $_.FullName -match '^assets/' -and $_.FullName -notmatch '^assets/www/[^\\]+$' })
   if ($badEntries.Count -gt 0) { throw "APK 内存在异常资源路径：" + (($badEntries | ForEach-Object { $_.FullName }) -join ', ') }
 } finally {

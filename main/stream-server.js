@@ -293,6 +293,13 @@ class StreamServer {
     return `${this.base}/f/${token}`;
   }
 
+  /** v7：把本机 /f/:token 播放地址还原为本地文件路径，供原生音频引擎直接解码 */
+  resolveFileUrl(url) {
+    const m = /\/f\/([a-f0-9]+)/.exec(String(url || ''));
+    if (!m) return '';
+    return this.files.get(m[1]) || '';
+  }
+
   async handle(req, res) {
     const u = new URL(req.url, this.base);
     if (req.method === 'OPTIONS') {

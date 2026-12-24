@@ -172,7 +172,14 @@ class AudioHost extends EventEmitter {
       if (!this.available) return reject(Object.assign(new Error('独占输出组件缺失'), { code: 'NO_HELPER' }));
       const args = ['play'];
       if (opts.deviceId) args.push('--device', String(opts.deviceId));
-      args.push('--url', String(opts.url || ''));
+      const filePath = opts.filePath ? String(opts.filePath) : '';
+      const mode = opts.mode === 'shared' ? 'shared' : 'exclusive';
+      if (filePath) {
+        args.push('--file', filePath);
+        args.push('--mode', mode);
+      } else {
+        args.push('--url', String(opts.url || ''));
+      }
       args.push('--volume', String(Math.max(0, Math.min(1, Number(opts.volume) || 0))));
       args.push('--start', String(Math.max(0, Number(opts.start) || 0)));
       // v5.31：独占播放时由助手进程发布系统媒体会话（壁纸引擎媒体集成），并把 PCM 镜像到虚拟输出设备（壁纸引擎音频可视化）
@@ -197,6 +204,8 @@ class AudioHost extends EventEmitter {
       this.params = {
         deviceId: opts.deviceId || '',
         url: String(opts.url || ''),
+        filePath,
+        mode,
         volume: Math.max(0, Math.min(1, Number(opts.volume) || 0)),
         start: Math.max(0, Number(opts.start) || 0),
         meta,

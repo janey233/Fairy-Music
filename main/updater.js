@@ -379,7 +379,7 @@ class Updater {
     if (!remote.installerUrl) {
       return this.setState({ status: 'error', message: '更新失败', error: '最新发布里没有找到完整安装包', hasUpdate: true }, true);
     }
-    // v6.2.1：FFmpeg 等原生组件变化会改变运行库指纹，快速更新自动失效并改走完整安装包
+    // 原生组件（SonaAudio 音频宿主、独立解码库等）变化会改变运行库指纹，快速更新自动失效并改走完整安装包
     const base = this.readUpdateBase();
     const runtimeChanged = !!(base && remote.runtimeHash && String(base.runtimeHash || '').toLowerCase() !== remote.runtimeHash);
     try {

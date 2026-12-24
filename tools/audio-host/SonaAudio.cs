@@ -25,6 +25,7 @@ using System.Threading;
 using NAudio.CoreAudioApi;
 using NAudio.MediaFoundation;
 using NAudio.Wave;
+using FairyMusic.Audio;
 using Windows.Media;
 using Windows.Storage.Streams;
 
@@ -913,9 +914,257 @@ namespace SonaAudioHost
             return 0x3;                  // FL FR
         }
 
+        /// <summary>v7：本地文件播放走全新原生音频引擎（MF/独立轻量库解码 + WASAPI 共享/独占/DoP/DSD 直通），不再使用 FFmpeg</summary>
+        static int PlayLocal(string filePath, string mode, string deviceId, float volume, double startSec, string metaB64, string mirrorId)
+        {
+            if (!File.Exists(filePath))
+            {
+                Emit("{\"event\":\"error\",\"code\":\"MISSING\",\"message\":\"" + Esc("本地文件不存在：" + filePath) + "\"}");
+                return 2;
+            }
+            bool wantExclusive = string.Equals(mode, "exclusive", StringComparison.OrdinalIgnoreCase);
+            AudioEngine engine = new AudioEngine();
+            SmtcPublisher smtc = null;
+            var smtcQueue = new ConcurrentQueue<Action>();
+            var timer = new System.Threading.Timer(delegate(object st) { }, null, Timeout.Infinite, Timeout.Infinite);
+            var done = new ManualResetEvent(false);
+            bool finished = false;
+            bool paused = false;
+            bool stopRequested = false;
+            try
+            {
+                OutputPreferences prefs = new OutputPreferences();
+                prefs.DeviceId = deviceId;
+                prefs.PreferExclusive = wantExclusive;
+                prefs.AllowNativeDsd = true;
+                prefs.AllowDop = true;
+                prefs.AllowPcmFallback = true;
+                prefs.AllowResample = false;
+                prefs.BufferDurationMs = 200;
+                prefs.PrebufferMs = 150;
+                prefs.Volume = volume;
+
+                try
+                {
+                    engine.OpenAsync(filePath, deviceId, prefs, CancellationToken.None).GetAwaiter().GetResult();
+                }
+                catch (Exception ex)
+                {
+                    string extra = "";
+                    try { if (engine.FallbackLog != null && engine.FallbackLog.Count > 0) extra = " [" + string.Join("; ", new List<string>(engine.FallbackLog).ToArray()) + "]"; } catch { }
+                    Emit("{\"event\":\"error\",\"code\":\"EXCLUSIVE_FAILED\",\"message\":\"" + Esc(ex.Message + extra) + "\"}");
+                    try { engine.Dispose(); } catch { }
+                    return 3;
+                }
+
+                AudioFormatInfo src = engine.SourceFormat;
+                double duration = src != null && src.DurationSeconds > 0 ? src.DurationSeconds : 0;
+                try
+                {
+                    if (startSec > 0 && (duration <= 0 || startSec < duration - 0.05))
+                        engine.SeekAsync(startSec, CancellationToken.None).GetAwaiter().GetResult();
+                }
+                catch (Exception ex)
+                {
+                    Emit("{\"event\":\"warn\",\"code\":\"SEEK\",\"message\":\"" + Esc("start seek: " + ex.Message) + "\"}");
+                    startSec = 0;
+                }
+
+                string devName = "", devId = "";
+                try
+                {
+                    var enumerator = new MMDeviceEnumerator();
+                    MMDevice d = null;
+                    if (deviceId.Length > 0) { try { d = enumerator.GetDevice(deviceId); } catch { d = null; } }
+                    if (d == null) d = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+                    devName = d.FriendlyName; devId = d.ID;
+                }
+                catch { }
+
+                if (metaB64.Length > 0)
+                {
+                    try
+                    {
+                        var metaJson = Encoding.UTF8.GetString(Convert.FromBase64String(metaB64));
+                        var meta = ParseFlatJson(metaJson);
+                        smtc = SmtcPublisher.TryCreate();
+                        if (smtc != null)
+                            smtc.Publish(MetaGet(meta, "title"), MetaGet(meta, "artist"), MetaGet(meta, "album"), MetaGet(meta, "cover"), duration, startSec, true);
+                    }
+                    catch (Exception ex)
+                    {
+                        Emit("{\"event\":\"warn\",\"code\":\"SMTC\",\"message\":\"" + Esc("smtc meta: " + ex.Message) + "\"}");
+                    }
+                }
+                Action<Action> postSmtc = delegate(Action act)
+                {
+                    if (smtc == null || act == null) return;
+                    smtcQueue.Enqueue(act);
+                    smtc.Wake();
+                };
+
+                engine.PlaybackStopped += delegate(object s, OutputStoppedEventArgs e)
+                {
+                    if (finished) return;
+                    finished = true;
+                    if (e != null && e.Reason != AudioErrorCode.None)
+                    {
+                        Emit("{\"event\":\"error\",\"code\":\"PLAYBACK\",\"message\":\"" + Esc(e.Message) + "\"}");
+                    }
+                    else if (stopRequested)
+                    {
+                        Emit("{\"event\":\"stopped\"}");
+                    }
+                    else
+                    {
+                        Emit("{\"event\":\"ended\"}");
+                    }
+                    done.Set();
+                    if (smtc != null) { try { smtc.Wake(); } catch { } }
+                };
+
+                try { engine.StartAsync(CancellationToken.None).GetAwaiter().GetResult(); }
+                catch (Exception ex)
+                {
+                    Emit("{\"event\":\"error\",\"code\":\"EXCLUSIVE_FAILED\",\"message\":\"" + Esc(ex.Message) + "\"}");
+                    try { engine.Dispose(); } catch { }
+                    return 3;
+                }
+
+                AudioOutputFormat active = engine.ActiveOutputFormat;
+                int outRate = active != null ? active.SampleRate : (src != null ? src.SampleRate : 0);
+                int outBits = active != null ? active.BitsPerSample : (src != null && src.BitsPerSample > 0 ? src.BitsPerSample : 16);
+                int outCh = active != null ? active.Channels : (src != null ? src.Channels : 2);
+                string readyMode = engine.IsExclusive ? "exclusive" : "shared";
+                if (mirrorId.Length > 0)
+                    Emit("{\"event\":\"warn\",\"code\":\"MIRROR\",\"message\":\"v7 local engine mirror is not available; use shared mode for audio capture\"}");
+
+                Emit("{\"event\":\"ready\",\"mode\":\"" + readyMode + "\",\"native\":true,\"path\":\"" + Esc(engine.CurrentPath) + "\",\"decoder\":\"" + Esc(engine.DecoderName) + "\",\"device\":\"" + Esc(devName) + "\",\"deviceId\":\"" + Esc(devId) + "\",\"sampleRate\":" + outRate + ",\"bits\":" + outBits + ",\"channels\":" + outCh + ",\"upmix\":false,\"canSeek\":true,\"duration\":" + F(duration) + ",\"mirror\":false,\"mirrorDevice\":\"\",\"smtc\":" + (smtc != null ? "true" : "false") + "}");
+
+                timer = new System.Threading.Timer(delegate(object st)
+                {
+                    if (finished || paused) return;
+                    try
+                    {
+                        double pos = engine.PositionSeconds;
+                        Emit("{\"event\":\"pos\",\"position\":" + F(pos) + "}");
+                        if (smtc != null) postSmtc(delegate { if (smtc != null) smtc.SetPosition(pos, false); });
+                    }
+                    catch { }
+                }, null, 250, 250);
+
+                var inputThread = new Thread(delegate()
+                {
+                    try
+                    {
+                        string line;
+                        while ((line = Console.In.ReadLine()) != null)
+                        {
+                            line = line.Trim();
+                            if (line.Length == 0) continue;
+                            string c = line, a = "";
+                            int sp = line.IndexOf(' ');
+                            if (sp > 0) { c = line.Substring(0, sp); a = line.Substring(sp + 1).Trim(); }
+                            c = c.ToLowerInvariant();
+                            try
+                            {
+                                if (c == "pause")
+                                {
+                                    if (!finished && !paused)
+                                    {
+                                        paused = true;
+                                        engine.Pause();
+                                        Emit("{\"event\":\"state\",\"state\":\"paused\"}");
+                                        postSmtc(delegate { if (smtc != null) smtc.SetState(false); });
+                                    }
+                                }
+                                else if (c == "play" || c == "resume")
+                                {
+                                    if (!finished && paused)
+                                    {
+                                        paused = false;
+                                        engine.Resume();
+                                        Emit("{\"event\":\"state\",\"state\":\"playing\"}");
+                                        postSmtc(delegate { if (smtc != null) smtc.SetState(true); });
+                                    }
+                                }
+                                else if (c == "seek")
+                                {
+                                    double sec;
+                                    if (double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out sec) && sec >= 0)
+                                    {
+                                        try
+                                        {
+                                            engine.SeekAsync(sec, CancellationToken.None).GetAwaiter().GetResult();
+                                            if (paused) engine.Pause();
+                                            Emit("{\"event\":\"pos\",\"position\":" + F(sec) + "}");
+                                            double seekTo = sec;
+                                            postSmtc(delegate { if (smtc != null) smtc.SetPosition(seekTo, true); });
+                                        }
+                                        catch (Exception ex)
+                                        {
+                                            Emit("{\"event\":\"warn\",\"code\":\"SEEK\",\"message\":\"" + Esc("seek: " + ex.Message) + "\"}");
+                                        }
+                                    }
+                                }
+                                else if (c == "volume")
+                                {
+                                    float v;
+                                    if (float.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out v))
+                                    {
+                                        engine.SetVolume(v);
+                                    }
+                                }
+                                else if (c == "stop" || c == "quit")
+                                {
+                                    stopRequested = true;
+                                    try { engine.StopAsync().GetAwaiter().GetResult(); } catch { }
+                                    break;
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                Emit("{\"event\":\"warn\",\"message\":\"" + Esc(c + ": " + ex.Message) + "\"}");
+                            }
+                        }
+                    }
+                    catch { }
+                    if (!finished)
+                    {
+                        finished = true;
+                        try { engine.StopAsync().GetAwaiter().GetResult(); } catch { }
+                        Emit("{\"event\":\"stopped\"}");
+                    }
+                    done.Set();
+                    if (smtc != null) { try { smtc.Wake(); } catch { } }
+                });
+                inputThread.IsBackground = true;
+                inputThread.Start();
+
+                if (smtc == null) done.WaitOne();
+                else
+                {
+                    while (!done.WaitOne(0))
+                    {
+                        try { smtc.Pump(); } catch { }
+                        Action act;
+                        while (smtcQueue.TryDequeue(out act)) { try { act(); } catch { } }
+                        Thread.Sleep(15);
+                    }
+                }
+            }
+            finally
+            {
+                try { timer.Dispose(); } catch { }
+                try { if (smtc != null) smtc.Dispose(); } catch { }
+                try { engine.Dispose(); } catch { }
+            }
+            return 0;
+        }
+
         static int Play(string[] args)
         {
-            string deviceId = "", url = "", metaB64 = "", mirrorId = "";
+            string deviceId = "", url = "", metaB64 = "", mirrorId = "", filePath = "", mode = "exclusive";
             float volume = 1f;
             double startSec = 0;
             int reqChannels = 0;
@@ -925,12 +1174,16 @@ namespace SonaAudioHost
                 string v = i + 1 < args.Length ? args[i + 1] : "";
                 if (k == "--device") { deviceId = v; i++; }
                 else if (k == "--url") { url = v; i++; }
+                else if (k == "--file") { filePath = v; i++; }
+                else if (k == "--mode") { mode = v; i++; }
                 else if (k == "--volume") { float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out volume); i++; }
                 else if (k == "--start") { double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out startSec); i++; }
                 else if (k == "--meta") { metaB64 = v; i++; }
                 else if (k == "--mirror") { mirrorId = v; i++; }
                 else if (k == "--channels") { int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out reqChannels); i++; }
             }
+            if (filePath.Length > 0)
+                return PlayLocal(filePath, mode, deviceId, volume, startSec, metaB64, mirrorId);
             if (url.Length == 0) { Emit("{\"event\":\"error\",\"code\":\"ARGS\",\"message\":\"missing --url\"}"); return 2; }
             if (volume < 0f) volume = 0f; if (volume > 1f) volume = 1f;
             if (reqChannels != 2 && reqChannels != 4 && reqChannels != 6 && reqChannels != 8) reqChannels = 0;

@@ -1,13 +1,20 @@
 # Fairy Music
 
-Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音乐播放器：Windows 桌面端基于 Electron，Android 手机端基于原生 Java + WebView。把网易云音乐、QQ 音乐、酷狗音乐、哔哩哔哩、汽水音乐等平台的音乐、歌单与搜索结果聚合到一个播放器中，同时支持本地音乐与母带转码、沉浸歌词、频谱、一起听、听歌统计、设备监听与耳机调音、跨端音乐库同步和插件扩展。
+Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音乐播放器：Windows 桌面端基于 Electron，Android 手机端基于原生 Java + WebView。把网易云音乐、QQ 音乐、酷狗音乐、哔哩哔哩、汽水音乐等平台的音乐、歌单与搜索结果聚合到一个播放器中，同时支持本地音乐与母带原生解码、沉浸歌词、频谱、一起听、听歌统计、设备监听与耳机调音、跨端音乐库同步和插件扩展。
 
-当前版本：**桌面端 v6.2.3 · 安卓端 v2.13.0**。电脑端与安卓安装包合并发布在同一个 [GitHub Release](https://github.com/janey233/Fairy-Music/releases)。
+当前版本：**桌面端 v6.3.0 · 安卓端 v2.14.0**。电脑端与安卓安装包合并发布在同一个 [GitHub Release](https://github.com/janey233/Fairy-Music/releases)。
 
 > 仅供个人学习、技术研究与体验；音乐版权归各平台与版权方所有，账号凭证只保存在本机。
 
 ![首页](docs/screenshots/v62-home.jpg)
 ![沉浸歌词与频谱](docs/screenshots/v62-lyrics.jpg)
+
+## v6.3.0 更新
+
+- **原生音频引擎**：双端彻底移除 FFmpeg，本地母带改由平台原生解码与独立轻量解码库直接播放。
+- **母带全格式**：DSF、DFF、FLAC、WAV、ALAC、APE、WavPack 与 MP3、AAC、OGG 在 Windows 与 Android 均实测通过。
+- **独占与直通**：Windows 支持 Media Foundation 优先、独立库兜底、WASAPI 独占与 DoP / 原生 DSD 判定，Android 本地播放接入 AudioTrack 低延迟与 USB 路由。
+- **稳定拖动**：Android 的 seek 改为在解码线程串行执行，修复拖动进度偶发解码失败。
 
 ## v6.2.3 更新
 
@@ -63,7 +70,7 @@ Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音�
 - **多平台聚合**：网易云音乐、QQ 音乐、酷狗音乐、哔哩哔哩、汽水音乐等；支持歌曲、歌手、专辑、歌单搜索与联想，歌手热门与最新排序，平台评论与登录态同步。
 - **快速搜索**：全局搜索按平台并行请求、流式渲染，先到先显示；主进程带结果缓存、失败短缓存与同关键词去重。
 - **平台与「我的歌」**：平台账号歌单以封面感知去重并横向堆叠展示；「我的歌」内置软件收藏歌单并支持新建、重命名、删除自建歌单，多列卡片布局，支持列表 / 网格视图、筛选是否显示平台音乐歌单、多选加入 / 移出与一键播放。
-- **本地音乐与母带转码**：扫描 FLAC / APE / WV / AIFF / DSD 等格式，自动匹配封面与歌词并回填元数据；浏览器内核不能直接解码的母带格式由随包的最新安全构建 FFmpeg（LGPL，版本与哈希固定校验）转为无损 FLAC 缓存后播放。
+- **本地音乐与母带原生解码**：扫描 FLAC / ALAC / APE / WV / AIFF / DSF / DFF 等格式，自动匹配封面与歌词并回填元数据；本地播放由原生音频引擎直接解码（平台原生解码优先，DSD / APE / WavPack / ALAC 由独立轻量解码库兜底），母带格式无需转码即可播放，并支持 WASAPI 独占、DoP / 原生 DSD 直通与整数抽取 PCM 回落。
 - **下载管理**：按平台音质与格式下载，区分「已完成 / 正在下载」并用滑块切换。
 - **跨端音乐库与备份**：收藏、自建歌单、最近播放与历史支持通过网盘同步文件夹跨电脑合并，也可导出 / 导入 JSON 备份。
 - **听歌统计**：按实际播放推进时间累计，展示累计时长、播放次数、完播率、听歌天数与连续天数、趋势、平台偏好、24 小时时段、常听歌曲与歌手。
@@ -144,7 +151,7 @@ docs/            文档与截图
 - 实时音频：Web Audio API + PeerJS（WebRTC） + MQTT 备用信令
 - 读音注释：`pinyin-pro`、`kuromoji`
 - 本地音乐：`music-metadata`
-- 母带转码：FFmpeg（LGPL 安全构建，DSD / APE / WV / AIFF / ALAC 等转无损 FLAC 缓存；由 `tools/ffmpeg.lock.json` 固定版本与哈希）
-- 独占音频宿主：`tools/audio-host`（NAudio / WASAPI）
+- 独立解码库：Monkey's Audio SDK（BSD-3-Clause）、libwavpack（BSD-3-Clause）、Apple ALACDecoder（Apache-2.0）、NVorbis（MIT），DSF / DFF 使用自研 DSD 解复用与 4 阶 CIC 整数抽取
+- 独占音频宿主：`tools/audio-host`（NAudio / WASAPI 独占与共享、Media Foundation、DoP / 原生 DSD 输出规划）
 - 安装器：C# WinForms 独立界面 + Inno Setup 6 静默负载
 - 发布：GitHub Actions 与 GitHub Releases

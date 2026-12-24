@@ -1,8 +1,8 @@
 # Fairy Music · Android
 
-以桌面端 Fairy Music v5.95 为模板的手机 / 平板端：Android WebView 承载界面，原生 Java 宿主负责网络请求、本地音乐扫描、MediaPlayer 播放、歌曲下载、一起听音频采集、平台账号凭证存储与官方登录 WebView、MediaSession 与后台通知，不依赖 Gradle、AndroidX、Kotlin 或 ExoPlayer。
+以桌面端 Fairy Music 为模板的手机 / 平板端：Android WebView 承载界面，原生 Java 宿主负责网络请求、本地音乐扫描、原生音频引擎播放（MediaCodec + 独立轻量解码库 + AudioTrack）、歌曲下载、一起听音频采集、平台账号凭证存储与官方登录 WebView、MediaSession 与后台通知，不依赖 Gradle、AndroidX、Kotlin 或 ExoPlayer。
 
-安装包：`dist/android/FairyMusic-Android-v2.13.0.apk`（约 0.78 MB，minSdk 26 / Android 8.0+，targetSdk 35，versionCode 24）。
+安装包：`dist/android/FairyMusic-Android-v2.14.0.apk`（约 3.0 MB，minSdk 26 / Android 8.0+，targetSdk 35，versionCode 25）。
 
 ## 功能
 
@@ -83,6 +83,12 @@
   - 首页栏目自定义：首页右上角「栏目」打开弹层，可独立开关平台账号、每日推荐、心动电波、精选榜单、最近播放五个栏目并恢复默认，设置保存在本机。
   - 播放倍速：播放页「更多」新增 0.75x / 1.0x / 1.25x / 1.5x / 2.0x 五档倍速，原生 `PlaybackService` 通过 `PlaybackParams` 变速保持音高；播放页音质 / 倍速标签同步显示，一起听跟随他人 DJ 时锁定倍速并给出提示。
   - 兼容性清理：移除样式中的 `color-mix()`，旧版 Android WebView（低于 Chrome 111）下心动电波渐变、排名角标、平台图标与账号卡片配色不再失效。
+- **v2.14 原生音频引擎（移除 FFmpeg）**：
+  - 本地音乐播放从 MediaPlayer 切换为统一 `AudioEngine`：优先 `MediaExtractor + MediaCodec` 原生解码，原生不支持的母带格式走 `libfairy_codecs.so` 独立解码库；音频输出走 `AudioTrack`（16bit / API 31+ 24bit packed / 32bit，低延迟模式与 USB 设备偏好路由）。
+  - 独立解码库已内置 DSF、DFF（自研解复用 + 4 阶 CIC 整数抽取到 176.4k/88.2k/44.1k PCM）、APE（Monkey's Audio 13.73）、WavPack（5.9.0）、ALAC（Apple ALACDecoder + 极简 MP4/M4A demux），`arm64-v8a` 与 `x86_64` 双 ABI 随 APK 打包。
+  - 修复播放中拖动进度偶发触发 `MediaCodec` 解码失败的问题：seek 请求改由解码线程串行执行，并对输入/输出 buffer 增加空值保护。
+  - 本地播放不再依赖外部转码进程，FFmpeg 相关文件与脚本已全部移除。
+- **v2.13 设备监听**：播放页设备胶囊与设置页「正在使用设备」卡片，2500ms 轮询切换蓝牙 / USB 声卡 / 手机扬声器。
 - **首页**：基于网易云公开曲库的每日推荐（热歌榜 3778678，30 首）、心动电波随机播放、精选榜单（新歌榜、飙升榜）、最近播放；榜单带本地缓存与离线兜底。
 - **多平台搜索（v1.5，v2.0 扩展）**：搜索页可切换「网易云 / QQ 音乐 / 酷狗音乐」三个公开曲库，结果带平台标签，并可按歌曲 / 歌手 / 专辑 / 歌单分类查看。
   - 网易云：歌曲、歌手、专辑、歌单四类搜索（综合 / 最新 / 曲目多排序）、专辑详情、歌手详情、歌单详情与歌曲评论。
@@ -104,7 +110,7 @@
 - **下载管理**：支持多平台免费歌曲下载（标准 / 较高 / 极高 320k），下载到手机应用专属目录并可离线播放；下载管理内分为「已完成」和「正在下载」两个分类，用滑块切换；支持进度与速度显示、取消、失败重试、删除单曲，启动时自动清理未完成的临时文件。
 - **一起听（房主 / 听众，v2.4）**：在「我的」、设置或播放页更多里打开。听众端输入电脑端或安卓端 6 位房间码加入，通过 PeerJS WebRTC 同步房主的歌曲、进度、歌词与实时音频，主信令不可用时自动切换 MQTT 备用信令（仅交换 SDP / ICE，媒体与播控仍走 WebRTC），支持暂停、切歌、拖动进度（指令发回房主），断线自动重连；房主端（Android 10+）可自己创建房间，采集本机播放声音共享给房间听众并同步状态与队列，房间内提供成员控制、歌单共享与成员进出自动暂停三个开关。
 - **我的歌**：我喜欢的音乐、最近播放、自建歌单（新建、重命名、删除、移除歌曲、播放全部）、本地音乐扫描。
-- **后台播放**：`PlaybackService` 前台服务 + MediaStyle 通知 + MediaSession（锁屏 / 通知栏 / 耳机按键上一首、暂停、下一首）；通知栏显示封面与实时进度；处理音频焦点与耳机拔出。
+- **后台播放**：`PlaybackService` 前台服务 + MediaStyle 通知 + MediaSession（锁屏 / 通知栏 / 耳机按键上一首、暂停、下一首）；本地文件走 `AudioEngine` 原生解码与 `AudioTrack` 输出，在线流媒体保留流式播放；通知栏显示封面与实时进度，处理音频焦点与耳机拔出。
 - **系统集成**：状态栏 / 导航栏留白适配、返回键逐级处理（弹窗 → 弹层 → 播放页 → 搜索清空 → 回首页 → 退到后台）、深浅色同步状态栏图标、震动反馈。
 
 ## 尚未移植与已知限制
@@ -112,6 +118,7 @@
 - 汽水音乐需要外部签名服务和账号 token，暂未匿名接入；YouTube Music / Spotify 等账号平台也未接入。
 - 各平台个人歌单同步与 VIP / 付费歌曲播放：网易云已支持官方网页登录与 App 扫码登录，QQ 音乐 / 酷狗支持官方网页或 Cookie 绑定；未登录时会员曲目会提示需要会员或登录，试听曲目会标明试听时长。真实扫码确认登录依赖手机网易云 App，若线上触发风控（8821）请改用官方网页登录。
 - 桌面专属能力不在手机端照搬：WASAPI / ASIO / 多声道输出、桌面歌词、Windows 桌面悬浮窗、系统托盘、全局快捷键、文件关联、超级性能模式（安卓端另提供桌面小组件）。
+- 音频输出限制：公开 `AudioTrack` 不提供可保证的独占混音旁路，`AudioCapabilitiesProbe.supportsExclusive=false`，当前以低延迟共享直出 + USB 偏好路由为准；原生 DSD 公共 API 不可用，DSF/DFF 统一走整数抽取 PCM；`armeabi-v7a` 未构建，仅支持 64 位 ARM 与 x86_64。
 - 一起听房主需要 Android 10 及以上系统（系统 `AudioPlaybackCapture` 限制），且部分定制系统可能限制应用采集自身播放输出；不支持的设备仍可作为听众加入房间。B 站内嵌播放器在部分 WebView 机型上可能受内核限制，可点「在浏览器打开」。
 
 ## 目录结构
@@ -124,22 +131,26 @@ android/
 │  │  ├─ FairyApp.java          # Application 入口
 │  │  ├─ FairyWidgetProvider.java # 桌面小组件（4×2 封面 / 进度 / 控制）
 │  │  ├─ MainActivity.java      # 全屏 WebView、资源拦截、原生桥（含 togetherCapture 授权桥）
-│  │  ├─ PlaybackService.java   # MediaPlayer + MediaSession + 前台通知 + 多平台地址解析 + 小组件状态同步
+│  │  ├─ PlaybackService.java   # AudioEngine + MediaSession + 前台通知 + 多平台地址解析 + 小组件状态同步
+│  │  ├─ audio/                 # v7 音频引擎：解码器/输出抽象、MediaCodec、JNI、AudioTrack、路径判定
 │  │  └─ TogetherCaptureService.java # 一起听音频采集：房主共享本机 / 听众播放自己的歌 + 127.0.0.1 PCM 流
+│  ├─ cpp/                      # fairy_codecs.cpp（DSF/DFF/WavPack/APE/ALAC）与 third_party 源码
+│  ├─ jniLibs/                  # arm64-v8a / x86_64 libfairy_codecs.so
 │  ├─ res/                      # 主题、颜色、字符串、通知、启动图标、小组件布局与 drawable
 │  └─ assets/www/               # index.html / styles.css / app.js / peerjs.min.js / tg-signal.js / vendor/qrcode.js / app-icon.png
+├─ native/build-codecs.ps1      # NDK 构建独立解码库（默认 arm64-v8a,x86_64）
 ├─ keystore/fairy-music.keystore
-└─ build-apk.ps1                # 手动构建链（aapt2 / javac / d8 / zipalign / apksigner），默认 2.13.0 / 24
+└─ build-apk.ps1                # 手动构建链（aapt2 / javac / d8 / zipalign / apksigner），默认 2.14.0 / 25
 ```
 
 ## 架构
 
 - WebView 通过 `shouldInterceptRequest` 将 `https://fairy.local/...` 映射到 `assets/www/...`，为页面提供稳定安全上下文与 localStorage。
 - 前端通过 `window.FairyNative` 调用原生桥：
-  - 同步：`sync('playerState' | 'volume' | 'hasAudioPermission' | 'device' | 'downloads' | 'networkInfo' | 'systemPalette' | 'audioRoute')`（`playerState` 含 `lastError`、`preview`、`previewEnd` 与 v2.12 `speed`；`networkInfo` 返回 `connected/wifi/cellular/ethernet/vpn/metered/type`；`device` 返回 `version: 2.13.0`、`widthDp`、`heightDp`、`tablet` 等字段；`audioRoute`（v2.13）返回当前音频输出设备 `kind / kindLabel / product / name / type`；`systemPalette`（v2.11）返回 `supported/dark/light/dark2/light2`，Android 12+ 读取系统壁纸主色）
+  - 同步：`sync('playerState' | 'volume' | 'hasAudioPermission' | 'device' | 'downloads' | 'networkInfo' | 'systemPalette' | 'audioRoute')`（`playerState` 含 `lastError`、`preview`、`previewEnd` 与 v2.12 `speed`；`networkInfo` 返回 `connected/wifi/cellular/ethernet/vpn/metered/type`；`device` 返回 `version: 2.14.0`、`widthDp`、`heightDp`、`tablet` 等字段；`audioRoute`（v2.13）返回当前音频输出设备 `kind / kindLabel / product / name / type`；`systemPalette`（v2.11）返回 `supported/dark/light/dark2/light2`，Android 12+ 读取系统壁纸主色）
   - 异步：`call(method, args)`，支持 `http`、`turnCreds`、`scanLocal`、`localCover`、`requestAudioPermission`、`requestNotifications`、`player`（含 `sleep` 定时指令与 `setQueue` 队列同步）、`audioFx`、`volumeSet`、`download`（start / cancel / remove / clearDone）、`setUi`、`toast`、`vibrate`、`openUrl`、`requestPinWidget`（请求系统添加桌面小组件）、`platformLogin`（官方登录 WebView 读取 Cookie）、`neteaseLogin`（v2.7：`start / poll / openApp / saveQr`，扫码登录与保存二维码到相册）、`shareText`（v2.9：`{ title, text }` 调起系统分享面板）、`togetherCapture`（`prepare / stop / status`，请求录音权限与 MediaProjection 授权并启动 / 停止采集服务，返回本地 PCM 流端口）
 - 一起听房主采集链路：`MainActivity.togetherCapture(prepare)` 在 UI 线程检查 Android 10+、申请 `RECORD_AUDIO`，再调 `MediaProjectionManager.createScreenCaptureIntent()`；`TogetherCaptureService` 以 `mediaProjection` 前台服务类型启动，注册 `MediaProjection.Callback`，用 `AudioPlaybackCaptureConfiguration` 匹配 `USAGE_MEDIA / USAGE_GAME / USAGE_UNKNOWN` 构建 48kHz 16bit `AudioRecord`，采集线程（`THREAD_PRIORITY_URGENT_AUDIO`）每 20ms 广播分片到 `127.0.0.1` 随机端口上的 `/capture.pcm` 分块 HTTP 流（带 CORS 与 `Access-Control-Allow-Private-Network: true`，客户端队列 80 片满时丢弃最旧分片）；前端 `AudioContext` + `ScriptProcessor` 读取该流生成 `MediaStream` 供 PeerJS / MQTT 会话发送，采集流 EOF 时自动退出房间。
-- `PlaybackService` 的 `MediaPlayer` 使用 `AudioAttributes.USAGE_MEDIA / CONTENT_TYPE_MUSIC`，Android 10+ 显式设置 `ALLOW_CAPTURE_BY_ALL`，确保本应用输出可被一起听采集。
+- `PlaybackService` 本地文件（`file://` 或 `content://`）走 `AudioEngine`：优先 `MediaCodecAudioDecoder`，失败或格式不受支持时由 `NativeCodecDecoder` 经 JNI 调用 `libfairy_codecs.so`（DSF/DFF/APE/WavPack/ALAC）；输出走 `AudioTrackOutput`，使用 `USAGE_MEDIA / CONTENT_TYPE_MUSIC`，Android 10+ 设置 `ALLOW_CAPTURE_BY_ALL` 使本应用输出可被一起听采集。在线流媒体仍由 `MediaPlayer` 播放并应用相同的音频属性。
 - 桌面小组件：`PlaybackService` 在发布播放状态、切歌、停止与每约 10 秒进度刷新时调用 `FairyWidgetProvider.sync()`，把状态写入 `fairy_widget` SharedPreferences，并将封面圆角裁切缓存为 `filesDir/widget_cover.png`；小组件按钮通过服务 Intent 控制上一首 / 播放暂停 / 下一首，服务未存活时点击打开应用。
 - 音效使用系统 `Equalizer` / `BassBoost` / `Virtualizer` / `LoudnessEnhancer`，参数保存在 `fairy_fx` SharedPreferences；初始化在后台线程完成，音频焦点恢复后重新绑定。
 - 网络请求统一走原生 `HttpURLConnection`（4 线程池），避免 WebView CORS / Referer 差异；封面等图片由 WebView 直接加载。
@@ -160,10 +171,16 @@ android/
 ```powershell
 $env:JAVA_HOME = "C:\Users\y\.tools\jdk17\extract\jdk-17.0.21.1+2"
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-pwsh -File .\android\build-apk.ps1 -VersionName 2.13.0 -VersionCode 24 -JdkBin "$env:JAVA_HOME\bin"
+pwsh -File .\android\build-apk.ps1 -VersionName 2.14.0 -VersionCode 25 -JdkBin "$env:JAVA_HOME\bin"
 ```
 
-不传版本参数时脚本默认构建 `2.13.0 / VersionCode 24`。`d8` 依赖 `JAVA_HOME` 来定位 JDK 工具，构建前请同时设置环境变量。
+不传版本参数时脚本默认构建 `2.14.0 / VersionCode 25`。`d8` 依赖 `JAVA_HOME` 来定位 JDK 工具，构建前请同时设置环境变量。
+
+仓库已包含预编译的 `arm64-v8a` 与 `x86_64` `libfairy_codecs.so`，普通构建直接打包即可。修改 `cpp/` 或 `third_party/` 后需先安装 NDK（r27+）并重新生成：
+
+```powershell
+pwsh -File .\android\native\build-codecs.ps1 -Ndk "$env:TEMP\android_ndk_r27c\android-ndk-r27c"
+```
 
 可选参数：`-SdkDir`、`-BuildToolsDir`、`-AndroidJar`、`-JdkBin`、`-KeyStore`、`-KeyAlias`、`-KeyStorePass`。
 
@@ -175,7 +192,7 @@ pwsh -File .\android\build-apk.ps1 -VersionName 2.13.0 -VersionCode 24 -JdkBin "
 
 ## 安装与权限
 
-- 将 `dist/android/FairyMusic-Android-v2.13.0.apk` 传到手机或平板覆盖安装（与 v1.4.0–v2.12.0 使用同一签名，可直接升级），或在模拟器中执行 `adb install -r <apk>`。首次安装需要允许「安装未知来源应用」。
+- 将 `dist/android/FairyMusic-Android-v2.14.0.apk` 传到手机或平板覆盖安装（与 v1.4.0–v2.13.0 使用同一签名，可直接升级），或在模拟器中执行 `adb install -r <apk>`。首次安装需要允许「安装未知来源应用」。
 - 一起听房主：首次创建房间时依次允许「录音」权限与系统「录制或投射」授权弹窗（用于采集本机播放声音，不会保存或上传画面）；Android 10 以下仅支持作为听众。
 - 桌面小组件：Android 8.0+ 可在「设置 → 添加桌面小组件」按提示固定，或长按桌面空白处从「小组件 → Fairy Music」添加 4×2 组件。
 - 本地音乐：首次点击「本地音乐」时申请 `READ_MEDIA_AUDIO`（Android 13+）或 `READ_EXTERNAL_STORAGE`（Android 8–12）。
@@ -212,3 +229,4 @@ pwsh -File .\android\build-apk.ps1 -VersionName 2.13.0 -VersionCode 24 -JdkBin "
 - **v2.11 专项**：`v211_test.js` 20/20 通过（Electron 390×844 + mock 原生桥，`node --check app.js` 通过），覆盖系统取色色块 / 深浅模式取色 / 不支持提示、听众歌单点播、暂停指令带 id 与乐观更新、旧快照不覆盖待确认状态、1800ms 重发同 id、确认后清除、超时回滚并 sync-req、房主指令去重与 cmd-ack、关闭控制 denied、广播守卫、新听众 welcome 与 sync-req 补发、听众 DJ 歌单同步（2 首）与 playAt 转发、DJ 代次阻止旧状态重入、超时听众清理与歌单恢复、空房间定时器停止、听众 DJ 本机歌单与 dj-stop 代次、零渲染层报错。Java 17 + build-tools 构建 `FairyMusic-Android-v2.11.0.apk`（0.78 MB，versionCode 22）通过 apksigner v2/v3 校验；MuMu 模拟器（Android 12）覆盖安装真实 APK 实测：首页正常加载、设置页「跟随系统壁纸取色」M 色块可见、点击后主题由绿色切为系统壁纸蓝青色并提示「已跟随系统壁纸取色」、深浅色强调色同步、版本显示 2.11.0。
 - **v2.12 专项与真机验证**：`v212_test.js` 18/18 通过、`v211_test.js` 20/20 回归通过（`node --check app.js` 通过），覆盖首页栏目录制与隐藏、恢复默认、热搜排名榜、我的页快捷入口与三列账号、音质 / 倍速标签、0.75x–2.0x 五档倍速与一起听倍速锁定、主题切换零报错。Java 17 + build-tools 构建 `FairyMusic-Android-v2.12.0.apk`（817,934 字节，约 0.78 MB，versionCode 23，SHA-256 `D45F38684AC3E8A1E9C11921AE6368ABBB4BB87DBB34CEB2EB57BC80C03BB3A5`）通过 apksigner v2/v3 校验。MuMu 模拟器（Android 12，WebView 110 / Chrome 110，不支持 `color-mix()`）安装真实 APK 实测：首页深青强调色心动电波渐变卡与前三名角标正常、我的音乐四宫格与三列彩色平台账号卡正常、点击《两难》真实出声并显示「网易云 / 320k」标签、更多面板五档倍速切换 1.5x 后播放页倍速标签同步生效、歌词随进度滚动；期间发现并修复旧 WebView 下 `color-mix()` 失效导致的白底白字问题。
 - **v2.13 设备监听专项**：`v213_device_test.js` 6/6 通过、`v212_test.js` 18/18 与 `v211_test.js` 20/20 回归通过（`node --check app.js` 通过），覆盖播放页设备胶囊、设置页「正在使用设备」卡片、2500ms 轮询切换蓝牙 / USB 声卡 / 手机扬声器、无渲染层报错。Java 17 + build-tools 构建 `FairyMusic-Android-v2.13.0.apk`（822,030 字节，约 0.78 MB，versionCode 24，SHA-256 `48d62cb1915f9364a99bac7d8e3ba74440d2c43fb79e725de40d5f0810fc4be1`）通过 apksigner v2/v3 校验；原生桥新增 `audioRoute`（Android 13+ 用 `getAudioDevicesForAttributes`，旧版按 USB / 蓝牙 / 有线耳机 / 扬声器优先级遍历输出设备）。
+- **v2.14 原生音频引擎专项**：`dist/android/FairyMusic-Android-v2.14.0.apk`（3,120,039 字节，2.98 MB，versionCode 25 / versionName 2.14.0，SHA-256 `80D9A45F83D081B53CE22AFE12E5BA463A498B5413858B045BFA01154232F8BB`）通过 apksigner v2/v3 校验，内含 `lib/arm64-v8a/libfairy_codecs.so` 与 `lib/x86_64/libfairy_codecs.so`，`assets/www/app.js` / `index.html` / `styles.css` 与源码哈希一致，不含任何临时探针。MuMu 模拟器（Android 12）覆盖安装启动正常；独立解码器探针 3 轮 11 种格式全部通过（APE / DSF / DFF / WavPack / ALAC 走 DEDICATED，FLAC / MP3 / OGG / WAV / AAC 走 MediaCodec PLATFORM_NATIVE，seek / pause / resume 正常）；真实 App 内 `fairy_long.wav` 从 MediaStore 扫描、播放、暂停、续播、自然结束与循环播放均正常，MediaSession 位置持续推进。

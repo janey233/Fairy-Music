@@ -4791,21 +4791,26 @@
     const active = !!state.exclusiveActive;
     const armed = !!state.settings.exclusive || active;
     const info = state.exInfo;
+    const nativeShared = !!(active && info && info.native && info.mode === 'shared');
     const titleOf = () => {
+      if (nativeShared && info && info.sampleRate) {
+        const khz = (info.sampleRate / 1000).toFixed(1).replace(/\.0$/, '');
+        return `原生解码直出 · ${khz}kHz / ${info.bits}bit / ${channelLayoutName(info.channels)} · ${info.device || ''} · ${info.decoder || ''}`;
+      }
       if (active && info && info.sampleRate) {
         const khz = (info.sampleRate / 1000).toFixed(1).replace(/\.0$/, '');
         return `WASAPI 独占直通 · ${khz}kHz / ${info.bits}bit / ${channelLayoutName(info.channels)}${info.upmix ? '（上混）' : ''} · ${info.device || ''}`;
       }
-      if (active) return 'WASAPI 独占直通';
+      if (active) return nativeShared ? '原生解码直出' : 'WASAPI 独占直通';
       if (armed) return 'WASAPI 独占直通已开启 · 播放时直接驱动声卡';
       return 'WASAPI 独占直通未开启 · 可在 设置 → 音频输出 中开启';
     };
-    // 主界面播放条：仅在真正进入独占输出时显示
+    // 主界面播放条：仅在真正进入独占输出或原生解码时显示
     const pb = $('#pbExclusive');
     if (pb) {
       pb.hidden = !active;
       if (active) {
-        pb.textContent = '独占';
+        pb.textContent = nativeShared ? '原生' : '独占';
         pb.title = titleOf();
       }
     }
@@ -4813,13 +4818,13 @@
     const np = $('#npExclusive');
     if (np) {
       np.hidden = false;
-      np.textContent = '独占直通';
-      np.classList.toggle('is-on', armed);
+      np.textContent = nativeShared ? '原生解码' : '独占直通';
+      np.classList.toggle('is-on', armed || nativeShared);
       np.classList.toggle('is-live', active);
       np.title = titleOf();
-      np.setAttribute('aria-label', armed
-        ? (active ? '独占直通已开启（正在独占输出）' : '独占直通已开启，等待播放')
-        : '独占直通未开启');
+      np.setAttribute('aria-label', nativeShared
+        ? '原生解码直出（本地母带格式）'
+        : (armed ? (active ? '独占直通已开启（正在独占输出）' : '独占直通已开启，等待播放') : '独占直通未开启'));
     }
     try { renderDeviceMonitor(); } catch { /* ignore */ }
   }
@@ -5161,7 +5166,7 @@
     if (typeof renderSettingsOutput === 'function') renderSettingsOutput();
   }
 
-  async function startExclusive(seq, stream, autoplay) {
+  async function startExclusive(seq, stream, autoplay, mode = 'exclusive', startAt = null) {
     // v5.76：若上一首的独占停止请求仍在途中，先等它释放设备再启动新的独占会话
     if (exclusiveStopPending) { try { await exclusiveStopPending; } catch { /* ignore */ } }
     state.exclusiveActive = false;
@@ -5172,11 +5177,13 @@
       const r = await api.audio.exclusiveStart({
         deviceId: state.settings.outputDeviceId || '',
         url: stream.url,
+        filePath: stream.localPath || '',
+        mode: stream.localPath ? mode : 'exclusive',
         volume: effectiveVolume(),
-        start: state.resumeAt || 0,
+        start: startAt != null ? startAt : (state.resumeAt || 0),
         paused: !autoplay,
         meta: exclusiveMetaFor(state.current),
-        mirrorDeviceId: mirrorDeviceForExclusive(),
+        mirrorDeviceId: mode === 'exclusive' ? mirrorDeviceForExclusive() : '',
         channels: channelLayoutChannels(state.settings.channelLayout),
       });
       if (seq !== state.loadSeq) {
@@ -5204,6 +5211,16 @@
       state.exclusiveActive = false;
       state.exInfo = null;
       renderExclusiveUi();
+      // v7：本地母带格式必须由原生引擎播放，独占失败时改走原生共享直出，绝不回落到 <audio>
+      if (stream && stream.nativeOnly && mode === 'exclusive') {
+        const retry = await startExclusive(seq, stream, autoplay, 'shared');
+        if (retry === 'ok') toast(`独占输出失败：${exclusiveErrorText(err)}，已改用原生共享直出`, 'warn', null, 4200);
+        return retry;
+      }
+      if (stream && stream.nativeOnly) {
+        toast(`原生音频解码失败：${exclusiveErrorText(err)}`, 'warn', null, 4800);
+        return 'native-failed';
+      }
       toast(`独占输出失败：${exclusiveErrorText(err)}，已回退到共享播放`, 'warn', null, 4600);
       return 'fallback';
     }
@@ -5220,6 +5237,15 @@
     try { await api.audio.exclusiveControl('stop'); } catch { /* ignore */ }
     toast(`独占输出中断${reason ? '：' + reason : ''}，已回退到共享播放`, 'warn', null, 4200);
     if (!state.current || !state.currentStream) return;
+    // v7：原生母带格式中途失败时以原生共享直出续播，不尝试 <audio>
+    if (state.currentStream.nativeOnly && state.currentStream.localPath) {
+      const seq = state.loadSeq;
+      const outcome = await startExclusive(seq, state.currentStream, wasPlaying, 'shared', t);
+      if (outcome !== 'ok' && outcome !== 'stale') {
+        handlePlayError(state.current, new Error('原生音频解码中断'), {}, seq);
+      }
+      return;
+    }
     try {
       ensureEngine();
       audio.src = state.currentStream.url;
@@ -5431,14 +5457,22 @@
         throw e;
       }
       state.currentStream = r.stream;
-      if (state.settings.exclusive && !(state.together.role === 'guest' && state.together.selfDj)) {
-        const outcome = await startExclusive(seq, r.stream, autoplay);
+      const nativeOnly = !!(r.stream && r.stream.nativeOnly && r.stream.localPath);
+      const exclusiveWanted = !!state.settings.exclusive && !(state.together.role === 'guest' && state.together.selfDj);
+      if (exclusiveWanted || nativeOnly) {
+        const hostMode = exclusiveWanted ? 'exclusive' : 'shared';
+        const outcome = await startExclusive(seq, r.stream, autoplay, hostMode);
         if (seq !== state.loadSeq) return;
         if (outcome === 'ok') {
           finishLoaded(song, seq);
           return;
         }
-        // 'fallback'：继续走下面的共享播放
+        if (outcome === 'native-failed') {
+          const ne = new Error('原生音频解码失败，无法播放该本地母带文件');
+          ne.code = 'NATIVE_FAILED';
+          throw ne;
+        }
+        // 'fallback'：Chromium 可解码格式的独占失败，继续走下面的共享播放
       } else {
         await stopExclusive();
         if (seq !== state.loadSeq) return;
@@ -12943,6 +12977,11 @@
       let meta = dev ? dev.name : '';
       if (inRoom) {
         text = '一起听中 · 共享输出（统一）';
+      } else if (state.exclusiveActive && info && info.native && info.mode === 'shared') {
+        text = info.sampleRate
+          ? `原生解码直出 · ${fmtRate(info.sampleRate)} / ${info.bits}bit · ${channelLayoutName(info.channels)}`
+          : '原生解码直出';
+        meta = info.device || meta;
       } else if (state.settings.exclusive) {
         if (state.exclusiveActive && info && info.sampleRate) {
           text = `独占直通中 · ${fmtRate(info.sampleRate)} / ${info.bits}bit · ${channelLayoutName(info.channels)}${info.upmix ? ' · 上混' : ''}`;
@@ -12955,7 +12994,7 @@
       } else {
         text = '共享输出 · 经过 Windows 混音器';
       }
-      status.classList.toggle('live', !inRoom && !!state.settings.exclusive && !!state.exclusiveActive);
+      status.classList.toggle('live', !inRoom && !!state.exclusiveActive);
       status.classList.toggle('armed', !inRoom && !!state.settings.exclusive);
       textEl.textContent = text;
       if (metaEl) metaEl.textContent = meta;

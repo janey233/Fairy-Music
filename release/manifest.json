@@ -1,20 +1,26 @@
 {
-  "version": "6.2.3",
-  "notes": "Fairy Music v6.2.3\r\n\r\n修复 Windows 构建环境换行符差异导致运行库指纹仍会漂移的问题。",
-  "publishedAt": "2026-12-24T09:34:37.823Z",
-  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.2.3/Fairy-Music-Setup-6.2.3-x64.exe",
-  "installerSha256": "dc3d8ce67610d6f98e3d71db76e919d5e82fd0eb39bdbd12d8c899fba03cab79",
-  "installerSize": 177046528,
-  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.2.3/Fairy-Music-app-6.2.3.asar",
-  "asarSha256": "07f8052f0979435713694dbfcaf76397e8b50910dee1da110f0f96c6aa35f49a",
-  "asarSize": 33599545,
-  "runtimeHash": "8bbb9f0e497e8a7f3d10332646f5fbf5448dfdf5199a76d3f93cef36de7c4533",
+  "version": "6.3.0",
+  "notes": "Fairy Music v6.3.0 · 安卓 v2.14.0\n\n双端彻底移除 FFmpeg，本地母带音频改由平台原生解码与轻量独立解码库直接播放。\nWindows 本地播放接入 Media Foundation 与 WASAPI 独占、DoP 和原生 DSD 直通，设备不支持时按策略回落。\nAndroid 本地播放接入 MediaExtractor、MediaCodec 与 AudioTrack，新增 DSF、DFF、APE、WavPack、ALAC 独立解码库。\n新增统一解码器与音频输出抽象层，支持完整读取母带采样率、位深、声道、时长与元数据。\n修复 Android 播放中拖动进度偶发解码失败的问题，seek 改为在解码线程串行执行。",
+  "publishedAt": "2026-12-24T11:36:28.520Z",
+  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.3.0/Fairy-Music-Setup-6.3.0-x64.exe",
+  "installerSha256": "eeed19086ccc363866965ec7ce9507284769a93f94d7b296bec061409cce6404",
+  "installerSize": 138727424,
+  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.3.0/Fairy-Music-app-6.3.0.asar",
+  "asarSha256": "944cada8196f7350d439b9b70a184bce8d3adaa3757edfce5f6df302953cd6e8",
+  "asarSize": 49694683,
+  "runtimeHash": "01fce115c67dbfaf0ab3ab0a2adc6df2ae2778c0d2cbb3de80e30b09d5ebc7ff",
   "components": {
-    "ffmpeg": {
-      "version": "N-130592-g2f9b44c128-20261223",
-      "license": "LGPL-3.0-or-later",
-      "size": 139525120,
-      "sha256": "6ffa05d642094b1717437daf23b65b9cf25e9349eb0c9ee6ca490df95bb64f0c"
+    "audioEngine": {
+      "version": "7.0",
+      "ffmpeg": false,
+      "decoders": [
+        "Windows Media Foundation",
+        "DSF/DFF DSD",
+        "WavPack 5.9.0",
+        "Monkey's Audio 13.73",
+        "AlacNet",
+        "NVorbis"
+      ]
     }
   }
 }

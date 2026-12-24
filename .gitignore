@@ -7,7 +7,5 @@ release/*.zip
 .DS_Store
 Thumbs.db
 
-tools/audio-host/bin/ffmpeg.exe
-tools/audio-host/bin/ffmpeg-build.json
 tools/audio-host/bin/FairyTaskbar.exe
 tools/.cache/

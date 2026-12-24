@@ -94,29 +94,27 @@ npm run publish            # 或 npm run publish -- "自定义提交说明"
 - 热补丁 zip 被解压后的根目录必须能直接看到 `index.html`。
 - `main/*.js` 主进程改动无法通过热补丁生效，必须走安装包更新。
 
-## 6. 原生组件（FFmpeg 转码器）升级约定
+## 6. 原生组件（v7 原生音频引擎）升级约定
 
-v6.2.1 起，随包的 Windows FFmpeg 不再来自 npm 里 2018 年的旧包，而是由 `tools/ffmpeg.lock.json` 固定版本、来源、体积与 SHA-256：
+v6.3.0 起，Windows 随包音频组件从 FFmpeg 转码器整体切换为 `tools/audio-host/bin` 下的原生音频引擎。FFmpeg 相关源码、脚本、工作流与二进制已全部移除，仓库与安装包都不再包含 `ffmpeg.exe`。
 
-- 锁定字段：`version`、`branch`、`license`、`source`、`sourceTag`、`archiveSize`、`archiveSha256`、`exeMember`、`exeSize`、`exeSha256`、`licenseMember`、`licenseSize`、`licenseSha256`。
-- 同步命令：`npm run ffmpeg:sync`（等价于 `node tools/fetch-ffmpeg.mjs`）。压缩包缓存在 `tools/.cache/ffmpeg/`，只下载一次；`--check` 只校验、`--offline` 禁止联网、`--force` 强制重新展开、`--archive <zip>` 使用本地已下载的锁定压缩包。
-- `tools/pack-release.mjs` 每次打包前自动同步并校验 `ffmpeg.exe`；打包完成后再核对 `resources/audio/ffmpeg.exe` 的 SHA-256，不一致直接终止发布。
-- `.github/workflows/release.yml` 会缓存锁定压缩包并在打包前执行 `node tools/fetch-ffmpeg.mjs`。
-- 安装后的 `resources/audio/` 包含 `ffmpeg.exe`、`ffmpeg-build.json`（组件版本与哈希）和 `ffmpeg-LICENSE.txt`。
-- `runtimeHash` 计算包含 `resources/audio/ffmpeg.exe` 与 `ffmpeg-build.json`，因此只要更换 FFmpeg，旧安装的 `app.asar` 快速更新会自动失效，更新器会提示“检测到音频组件更新”并改走完整安装包；`manifest.json` 同时写入 `components.ffmpeg` 便于排查当前版本使用的组件。
-- v6.2.2 起，现场编译的 `FairyTaskbar.exe` 不按二进制字节计入指纹（.NET Framework csc 每次生成随机 MVID 会导致同一份源码的产物哈希不同），改用 `tools/taskbar-host/FairyTaskbar.cs` 的源码哈希；v6.2.3 进一步按 LF 归一化，避免 Windows 构建机 `core.autocrlf` 把源码检出为 CRLF 时再次出现指纹漂移。这样同一份运行库在不同构建机上的 `runtimeHash` 保持稳定，未改动原生组件的后续版本可以真正走 35MB 左右的 `app.asar` 快速更新。修改任务栏辅助程序源码时指纹仍会变化，自动回退完整安装包。
-- 删除 `@ffmpeg-installer/win32-x64` 依赖后，开发机若残留 `node_modules/@ffmpeg-installer` 请不要手动把它打回安装包。
+- 打包前校验：`tools/pack-release.mjs` 逐个校验 `tools/audio-host/bin` 中 11 个原生文件（`SonaAudio.exe`、`NAudio.Core.dll`、`NAudio.Wasapi.dll`、`ALACDecoder.dll`、`NVorbis.dll`、`System.Memory.dll`、`System.Buffers.dll`、`System.Numerics.Vectors.dll`、`System.Runtime.CompilerServices.Unsafe.dll`、`wavpackdll.dll`、`MACDll64.dll`），缺失即终止；同时显式拒绝 `resources/audio/ffmpeg.exe` 残留。
+- 许可随包：打包时把 wavpack、monkeys-audio、alacnet、nvorbis 的许可证复制到安装目录 `runtime/licenses`；DSF/DFF 解复用与 CIC 抽取为工程内实现。
+- `runtimeHash` 仍由运行库文件与组件版本参与计算，并在 `manifest.json` 写入 `components.audioEngine.version = "7.0"`。因此更换原生音频宿主或解码库 DLL 后，旧安装的 `app.asar` 快速更新会自动失效，更新器提示“检测到音频组件更新”并改走完整安装包；纯渲染层改动的后续版本继续走 `app.asar` 快速更新。
+- 任务栏辅助程序 `FairyTaskbar.exe` 仍按 `tools/taskbar-host/FairyTaskbar.cs` 源码（LF 归一化）计入指纹，避免不同构建机换行符差异导致指纹漂移。
+- GitHub Actions 的 `release.yml` 不再下载或校验 FFmpeg，直接使用仓库内的 `tools/audio-host/bin` 打包安装器。
+- 构建机需提交重新编译后的 `tools/audio-host/bin` 才能让 CI 打出正确安装包；Android 端 `libfairy_codecs.so` 已随源码提交到 `android/app/src/main/jniLibs`。
 
-### 升级 FFmpeg 的步骤
+### 升级原生音频引擎的步骤
 
-1. 从上游（推荐 BtbN/FFmpeg-Builds，选择带日期的固定 tag，优先 LGPL 构建）获取新的 Windows x64 压缩包。
-2. 计算压缩包、`ffmpeg.exe`、`LICENSE.txt` 的体积与 SHA-256，更新 `tools/ffmpeg.lock.json` 中全部字段（包括 `exeMember` / `licenseMember` 内的目录名）。
-3. 执行 `node tools/fetch-ffmpeg.mjs --force` 重新展开并校验；确认 `ffmpeg -version` 与所需音频解码器/FLAC 编码器齐全。
-4. 使用 `main/transcoder.js` 的 `Transcoder` 对 AIFF / WMA / DSF 等样本做一次转码与缓存命中测试。
-5. 升 `package.json` 版本并在 `release/notes/<version>.md` 写一句纯文本更新说明，提交后由 GitHub Actions 打包；因为 `runtimeHash` 会变化，本次更新会自动走完整安装包；之后的版本如果没有再改动原生组件，可以继续使用 `app.asar` 快速更新。
+1. 修改 `tools/audio-host/engine` 或后端代码后，在 `tools/audio-host` 执行 `pwsh -File build.ps1` 重新生成 `SonaAudio.exe` 与依赖 DLL，并确认 `bin` 中没有旧的 `ffmpeg.exe`。
+2. 用 Electron IPC 对 11 种本地格式做回归：DSF、DFF、FLAC、WAV、ALAC、APE、WavPack、MP3、AAC、OGG，覆盖共享与独占打开、seek、暂停/继续、自然结束与失败回落。
+3. Android 端改动 `cpp/fairy_codecs.cpp` 或第三方库时，在 `android` 目录执行 `pwsh -File native/build-codecs.ps1` 重新生成 `arm64-v8a` 与 `x86_64` 的 `libfairy_codecs.so`，再用 `build-apk.ps1` 构建并覆盖安装验证。
+4. 同步更新 `docs/AUDIO_ENGINE_V7.md` 的依赖表与验证记录，升 `package.json` / `android/build-apk.ps1` 版本，新增纯文本更新说明 `release/notes/<version>.md` 后发布；若本次更换了原生音频文件，该版本会走完整安装包更新。
 
-### 转码安全边界
+### 原生音频安全边界
 
-- 转码器只接受本地母带文件路径，调用参数固定为 `-nostdin -y -hide_banner -loglevel error -max_alloc 536870912 -protocol_whitelist file -i <src> -map 0:a:0 -vn -sn -dn -map_chapters -1`，仅输出 FLAC 到 `userData/transcode-cache`。
-- 不解析网络协议、不启用视频/字幕/章节输出、不写交互输入；单次分配上限 512MB，任务 15 分钟超时，缓存总量超过 3GB 自动清理最旧文件。
-- 普通 MP3 / FLAC / WAV / M4A / AAC / OGG / Opus 由 Chromium 内置解码，不经过随包 `ffmpeg.exe`。
+- 解码与输出全部在本机完成，只读取播放器选中的本地文件；不再保留任何需要调用外部转码进程或执行 shell 命令的链路。
+- DSD 不经过有损或任意重采样：优先原生 DSD 流或 DoP 直通，设备不支持时只做 16x/32x/64x 整数抽取到 176.4k/88.2k/44.1k PCM；其余 PCM 格式优先 bit-exact 输出，不静默重采样。
+- 普通 MP3 / FLAC / WAV / M4A / AAC / OGG / ALAC 在共享模式下继续由 Chromium 内置音频管线播放，以保持 WebAudio 音效、频谱与一起听采集兼容；独占模式与浏览器内核不支持的母带格式走 `SonaAudio.exe` 原生引擎。
+- Android 本地文件走 `PlaybackService → AudioEngine`；在线流媒体与一起听实时推流仍使用原有流式链路。

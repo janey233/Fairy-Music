@@ -15,7 +15,6 @@ const { AudioHost } = require('./audio-host');
 const peaceEq = require('./peace-eq');
 const opraEq = require('./opra-eq');
 const librarySync = require('./library-sync');
-const { Transcoder } = require('./transcoder');
 const { Accounts } = require('./accounts');
 const { PLATFORMS } = require('./quality');
 const { PLATFORM_TRAY, PLATFORM_BY_ID } = require('./tray-menu');
@@ -207,7 +206,6 @@ function takePrefetchedStream(song) {
 let downloader = null;
 let audioHost = null;
 let deviceWatchStarted = false;
-let transcoder = null;
 let accounts = null;
 let plugins = null;
 let updater = null;
@@ -1876,13 +1874,6 @@ async function bootstrap() {
   audioHost.on('event', (ev) => {
     if (win && !win.isDestroyed()) win.webContents.send('audio:host-event', ev);
   });
-  // v5.39：母带格式转码器（DSD / APE / WV / AIFF 等由 ffmpeg 转无损 FLAC 缓存）
-  transcoder = new Transcoder({
-    userData: app.getPath('userData'),
-    onEvent: (ev) => {
-      if (win && !win.isDestroyed()) win.webContents.send('local:transcode', ev);
-    },
-  });
 
   accounts = new Accounts(store, (statuses) => {
     sendToWin('accounts:update', statuses);
@@ -3209,22 +3200,15 @@ function registerIpc() {
         throw Object.assign(new Error('本地文件不存在，可能已被移动或删除'), { code: 'MISSING' });
       }
       const srcExt = path.extname(song.filePath).slice(1).toLowerCase();
-      let url;
-      let ext = srcExt;
-      let quality = '本地文件';
-      let qualityDetail = '已下载到本地';
-      if (transcoder && !transcoder.isNative(song.filePath)) {
-        // v5.39：DSD / APE / WV / AIFF 等浏览器内核无法直接解码的母带格式 → 转码为无损 FLAC 缓存
-        const t = await transcoder.prepare(song.filePath);
-        url = streamServer.registerFile(t.filePath);
-        ext = t.ext || 'flac';
-        const label = Transcoder.extLabel(srcExt);
-        quality = t.cached ? `${label} · 已解码缓存` : `${label} · 无损解码`;
-        qualityDetail = `${label} 母带 → 无损 FLAC`;
-      } else {
-        url = streamServer.registerFile(song.filePath);
-      }
-      return ok({ stream: { url, ext, quality, qualityTier: 'local', requestedTier: 'local', fallback: false, qualityDetail } });
+      const url = streamServer.registerFile(song.filePath);
+      // v7：DSD / APE / WavPack / ALAC / AIFF 等 Chromium 内核不能直接解码的母带格式交由原生音频引擎直解，
+      // 不再调用 FFmpeg 转码；其余格式仍由 <audio> 播放以保留音效、一起听采集等 WebAudio 能力
+      const NATIVE_ONLY = { dsf: 'DSF DSD', dff: 'DFF DSD', ape: "Monkey's Audio", wv: 'WavPack', wvc: 'WavPack', alac: 'ALAC', aiff: 'AIFF', aif: 'AIFF', mka: 'MKA', tta: 'TTA', tak: 'TAK' };
+      const nativeLabel = NATIVE_ONLY[srcExt] || ((srcExt === 'm4a' || srcExt === 'm4b') && /alac/i.test(String(song.codec || '')) ? 'ALAC' : '') || (srcExt === 'wma' ? 'WMA' : '');
+      const nativeOnly = !!nativeLabel;
+      const quality = nativeOnly ? `${nativeLabel} · 原生直解` : '本地文件';
+      const qualityDetail = nativeOnly ? `${nativeLabel} 原生解码（不经转码）` : '已下载到本地';
+      return ok({ stream: { url, ext: srcExt, quality, qualityTier: 'local', requestedTier: 'local', fallback: false, qualityDetail, nativeOnly, localPath: song.filePath } });
     }
     const p = providers[song.platform];
     if (!p) throw new Error('不支持的平台');
@@ -4190,9 +4174,17 @@ function registerIpc() {
   });
 
   h('audio:exclusiveStart', async (_e, opts = {}) => {
+    const rawUrl = String(opts.url || '');
+    let filePath = String(opts.filePath || '');
+    if (!filePath && rawUrl) {
+      try { filePath = streamServer.resolveFileUrl(rawUrl) || ''; } catch { filePath = ''; }
+    }
+    if (filePath && !fs.existsSync(filePath)) filePath = '';
     const info = await audioHost.start({
       deviceId: String(opts.deviceId || ''),
-      url: String(opts.url || ''),
+      url: rawUrl,
+      filePath,
+      mode: opts.mode === 'shared' ? 'shared' : 'exclusive',
       volume: Number(opts.volume),
       start: Number(opts.start) || 0,
       paused: !!opts.paused,

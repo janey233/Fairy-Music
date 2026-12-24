@@ -1173,7 +1173,17 @@
                     <div class="set-grow">
                       <div class="about-changelog-head">
                         <div class="set-title">更新内容</div>
-                        <span class="about-ver-chip">v6.2.3</span>
+                        <span class="about-ver-chip">v6.3.0</span>
+                      </div>
+                      <ul class="about-changelog">
+                        <li><b>原生音频引擎</b>：双端彻底移除 FFmpeg，本地母带由平台原生解码与独立轻量解码库直接播放。</li>
+                        <li><b>母带全格式</b>：DSF、DFF、FLAC、WAV、ALAC、APE、WavPack 与 MP3、AAC、OGG 双端实测通过。</li>
+                        <li><b>独占与直通</b>：Windows 支持 WASAPI 独占、DoP 与原生 DSD 判定，Android 本地播放接入 AudioTrack 低延迟与 USB 路由。</li>
+                        <li><b>稳定拖动</b>：Android 的 seek 改由解码线程串行执行，修复拖动进度偶发解码失败。</li>
+                      </ul>
+                      <div class="about-changelog-head about-changelog-sub">
+                        <div class="set-title">v6.2.3</div>
+                        <span class="about-ver-chip about-ver-chip-old">v6.2.3</span>
                       </div>
                       <ul class="about-changelog">
                         <li><b>稳定跨机指纹</b>：任务栏辅助程序源码按 LF 归一化后再计入运行库指纹，不同构建环境的换行符差异不再导致指纹漂移。</li>
