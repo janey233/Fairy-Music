@@ -65,7 +65,6 @@ echo "[ffmpeg-audio] configure (audio-only, shared LGPL, no network/video/filter
   --disable-doc \
   --disable-debug \
   --disable-avdevice \
-  --disable-avfilter \
   --disable-swscale \
   --disable-ffplay \
   --disable-ffprobe \
