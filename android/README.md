@@ -1,8 +1,8 @@
 # Fairy Music · Android
 
-以桌面端 Fairy Music v5.80 为模板的手机 / 平板端：Android WebView 承载界面，原生 Java 宿主负责网络请求、本地音乐扫描、MediaPlayer 播放、歌曲下载、一起听音频采集、平台账号凭证存储与官方登录 WebView、MediaSession 与后台通知，不依赖 Gradle、AndroidX、Kotlin 或 ExoPlayer。
+以桌面端 Fairy Music v5.94 为模板的手机 / 平板端：Android WebView 承载界面，原生 Java 宿主负责网络请求、本地音乐扫描、MediaPlayer 播放、歌曲下载、一起听音频采集、平台账号凭证存储与官方登录 WebView、MediaSession 与后台通知，不依赖 Gradle、AndroidX、Kotlin 或 ExoPlayer。
 
-安装包：`dist/android/FairyMusic-Android-v2.10.0.apk`（约 0.76 MB，minSdk 26 / Android 8.0+，targetSdk 35，versionCode 21）。
+安装包：`dist/android/FairyMusic-Android-v2.11.0.apk`（约 0.78 MB，minSdk 26 / Android 8.0+，targetSdk 35，versionCode 22）。
 
 ## 功能
 
@@ -69,6 +69,14 @@
 - **v2.9 分享歌曲**：
   - 播放页「更多」面板与队列歌曲操作面板新增「分享歌曲」，自动生成包含歌名、歌手与歌曲链接的分享文案；优先调用安卓原生 `shareText` 桥接弹出系统分享面板，原生不可用时回退到 `navigator.share` 或复制文案并提示。
   - 已在 MuMu 模拟器（Android 12）实测竖屏与横屏两种布局：两个入口均成功发出 `android.intent.action.SEND`（`text/plain`）并交给系统 Chooser。
+- **v2.10 一起听增强（听众 DJ 与允许听众播放自己的歌）**：
+  - 房间新增「允许听众播放自己的歌」开关：听众可暂停房主歌曲并播放本机队列自己的音乐，房主和其他听众同步看到 DJ 歌名与歌单并可点播切歌；听众结束自己的播放或暂停后自动回到房主歌曲。
+  - 听众 DJ 状态同步、切歌 / 暂停 / 播放转发与恢复房主播放；备用线路短时保留信令通道，使用低延迟 SDP 与 10ms 帧长。
+- **v2.11 一起听弱网稳定性、听众 DJ 歌单共享与 Material You 系统取色**：
+  - 弱网操作确认：听众播放 / 暂停 / 拖动 / 点歌改为带唯一 id 的可靠指令，界面先乐观更新，1800ms 未确认自动重发同一指令（最多 5 次 / 8.5 秒）；超时回滚到房主权威状态并提示「操作没有送达房主，正在重新同步」，随后发 sync-req 重新同步；房主按指令 id 去重并回 cmd-ack，关闭成员控制时回带 id 的 denied。
+  - 静默看门狗：听众超过 4.5 秒没有收到房主快照时主动发 sync-req；房主对 16 秒无心跳的幽灵听众自动移出并提示连接超时，听众停止 / 结束时用 DJ 代次忽略陈旧 dj-state，并修复广播自激环路与空房间定时器常驻。
+  - 听众 DJ 歌单共享：DJ 首帧与歌单变化时把本机队列（最多 200 首，受房间歌单共享开关控制）随 dj-state 发给房主与全房间，房主与听众在「一起听」房间歌单里直接看到「某歌手的歌单」并点播切歌（房主转发 playAt 并校验索引）。
+  - Material You 动态取色：Android 12+ 在设置 → 外观 → 主题色首位新增「跟随系统壁纸取色」（M 渐变图标），原生读取系统 accent1 / accent2 的深浅主色并随深浅色模式自动切换，所有强调色同步跟随；Android 12 以下或系统不支持时置灰并提示，点击选择前自动刷新壁纸取色。
 - **首页**：基于网易云公开曲库的每日推荐（热歌榜 3778678，30 首）、心动电波随机播放、精选榜单（新歌榜、飙升榜）、最近播放；榜单带本地缓存与离线兜底。
 - **多平台搜索（v1.5，v2.0 扩展）**：搜索页可切换「网易云 / QQ 音乐 / 酷狗音乐」三个公开曲库，结果带平台标签，并可按歌曲 / 歌手 / 专辑 / 歌单分类查看。
   - 网易云：歌曲、歌手、专辑、歌单四类搜索（综合 / 最新 / 曲目多排序）、专辑详情、歌手详情、歌单详情与歌曲评论。
@@ -115,14 +123,14 @@ android/
 │  ├─ res/                      # 主题、颜色、字符串、通知、启动图标、小组件布局与 drawable
 │  └─ assets/www/               # index.html / styles.css / app.js / peerjs.min.js / tg-signal.js / vendor/qrcode.js / app-icon.png
 ├─ keystore/fairy-music.keystore
-└─ build-apk.ps1                # 手动构建链（aapt2 / javac / d8 / zipalign / apksigner），默认 2.10.0 / 21
+└─ build-apk.ps1                # 手动构建链（aapt2 / javac / d8 / zipalign / apksigner），默认 2.11.0 / 22
 ```
 
 ## 架构
 
 - WebView 通过 `shouldInterceptRequest` 将 `https://fairy.local/...` 映射到 `assets/www/...`，为页面提供稳定安全上下文与 localStorage。
 - 前端通过 `window.FairyNative` 调用原生桥：
-  - 同步：`sync('playerState' | 'volume' | 'hasAudioPermission' | 'device' | 'downloads' | 'networkInfo')`（`playerState` 含 `lastError`、`preview`、`previewEnd`；`networkInfo` 返回 `connected/wifi/cellular/ethernet/vpn/metered/type`；`device` 返回 `version: 2.10.0`、`widthDp`、`heightDp`、`tablet` 等字段）
+  - 同步：`sync('playerState' | 'volume' | 'hasAudioPermission' | 'device' | 'downloads' | 'networkInfo' | 'systemPalette')`（`playerState` 含 `lastError`、`preview`、`previewEnd`；`networkInfo` 返回 `connected/wifi/cellular/ethernet/vpn/metered/type`；`device` 返回 `version: 2.11.0`、`widthDp`、`heightDp`、`tablet` 等字段；`systemPalette`（v2.11）返回 `supported/dark/light/dark2/light2`，Android 12+ 读取系统壁纸主色）
   - 异步：`call(method, args)`，支持 `http`、`turnCreds`、`scanLocal`、`localCover`、`requestAudioPermission`、`requestNotifications`、`player`（含 `sleep` 定时指令与 `setQueue` 队列同步）、`audioFx`、`volumeSet`、`download`（start / cancel / remove / clearDone）、`setUi`、`toast`、`vibrate`、`openUrl`、`requestPinWidget`（请求系统添加桌面小组件）、`platformLogin`（官方登录 WebView 读取 Cookie）、`neteaseLogin`（v2.7：`start / poll / openApp / saveQr`，扫码登录与保存二维码到相册）、`shareText`（v2.9：`{ title, text }` 调起系统分享面板）、`togetherCapture`（`prepare / stop / status`，请求录音权限与 MediaProjection 授权并启动 / 停止采集服务，返回本地 PCM 流端口）
 - 一起听房主采集链路：`MainActivity.togetherCapture(prepare)` 在 UI 线程检查 Android 10+、申请 `RECORD_AUDIO`，再调 `MediaProjectionManager.createScreenCaptureIntent()`；`TogetherCaptureService` 以 `mediaProjection` 前台服务类型启动，注册 `MediaProjection.Callback`，用 `AudioPlaybackCaptureConfiguration` 匹配 `USAGE_MEDIA / USAGE_GAME / USAGE_UNKNOWN` 构建 48kHz 16bit `AudioRecord`，采集线程（`THREAD_PRIORITY_URGENT_AUDIO`）每 20ms 广播分片到 `127.0.0.1` 随机端口上的 `/capture.pcm` 分块 HTTP 流（带 CORS 与 `Access-Control-Allow-Private-Network: true`，客户端队列 80 片满时丢弃最旧分片）；前端 `AudioContext` + `ScriptProcessor` 读取该流生成 `MediaStream` 供 PeerJS / MQTT 会话发送，采集流 EOF 时自动退出房间。
 - `PlaybackService` 的 `MediaPlayer` 使用 `AudioAttributes.USAGE_MEDIA / CONTENT_TYPE_MUSIC`，Android 10+ 显式设置 `ALLOW_CAPTURE_BY_ALL`，确保本应用输出可被一起听采集。
@@ -146,10 +154,10 @@ android/
 ```powershell
 $env:JAVA_HOME = "C:\Users\y\.tools\jdk17\extract\jdk-17.0.21.1+2"
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-pwsh -File .\android\build-apk.ps1 -VersionName 2.10.0 -VersionCode 21 -JdkBin "$env:JAVA_HOME\bin"
+pwsh -File .\android\build-apk.ps1 -VersionName 2.11.0 -VersionCode 22 -JdkBin "$env:JAVA_HOME\bin"
 ```
 
-不传版本参数时脚本默认构建 `2.10.0 / VersionCode 21`。`d8` 依赖 `JAVA_HOME` 来定位 JDK 工具，构建前请同时设置环境变量。
+不传版本参数时脚本默认构建 `2.11.0 / VersionCode 22`。`d8` 依赖 `JAVA_HOME` 来定位 JDK 工具，构建前请同时设置环境变量。
 
 可选参数：`-SdkDir`、`-BuildToolsDir`、`-AndroidJar`、`-JdkBin`、`-KeyStore`、`-KeyAlias`、`-KeyStorePass`。
 
@@ -195,3 +203,4 @@ pwsh -File .\android\build-apk.ps1 -VersionName 2.10.0 -VersionCode 21 -JdkBin "
 - **v2.7.0 打包与真机验证**：`dist/android/FairyMusic-Android-v2.7.0.apk`（约 0.88 MB，versionCode 18 / versionName 2.7.0，minSdk 26，targetSdk 35）使用 JDK 17 构建并通过 `apksigner verify`（v2 / v3 签名）。MuMu 模拟器（Android 12，1600×1000 @240dpi 横向平板）安装真实 APK 验证：未登录打开账号面板点击「App 扫码登录」由原生生成真实 unikey 与 263×263 二维码并轮询到「等待扫码」；会员曲目《不奉陪》停在当前并提示「该歌曲需要会员或登录」，弹出「需要登录网易云音乐」引导，点「去绑定账号」自动打开账号面板与真实二维码；试听曲目《愿与愁》正常出声并提示「当前为 45 秒试听」，免费曲目《海屿你》正常完整播放且无试听标记。真实 803 扫码确认登录需用手机网易云 App 完成（本轮仅在 mock 中验证 803 / 8821 分支）。
 - **v2.8 横屏模式专项**：`v28_test.js` 27/27 通过（Electron offscreen + 原生桥 mock + CDP 触摸事件）。覆盖手机竖屏 390×844 保持竖屏模式、800×360 手机横屏自动进入横屏模式（侧栏 / 底部播放条显示、顶栏 / 底栏隐藏、触控输入判定、设置文案同步「横屏模式」）、低高度侧栏完整可见、底部播放条贴底不遮挡、首页触摸上滑滚动、触控点击侧栏切页与返回入口、设置弹层居中在侧栏右侧且不重叠、分类导航与「屏幕布局」行、双栏播放页封面 / 进度 / 控制 / 操作栏在 360px 高度完整可见、横屏歌词 19px 与翻译 18px、640×360 窄屏 4 列与播放页不溢出、568×320 极矮屏侧栏设置入口完整与弹层 / 播放页不溢出、旋转回竖屏恢复手机底栏、平板横屏 1000×700 与平板竖屏 800×1100 判定、原生 `SCREEN_ORIENTATION_SENSOR` / `onConfigurationChanged` / 版本 2.8.0(19) 静态接线、零渲染层报错。
 - **v2.8.0 打包与真机验证**：`dist/android/FairyMusic-Android-v2.8.0.apk`（801,550 字节，约 0.76 MB，versionCode 19 / versionName 2.8.0，minSdk 26，targetSdk 35）使用 JDK 17 构建并通过 `apksigner verify`（v2 / v3 签名），APK 内 `assets/www/app.js` / `index.html` / `styles.css` 哈希与源码一致。MuMu 模拟器（Android 12）安装真实 APK 验证：1600×1000 平板横屏首页 / 侧栏 / 底部播放条正常；切换 800×1280 @320dpi 手机竖屏为竖屏手机布局；旋转到 1280×800 横屏自动进入横屏模式，侧栏与底部播放条显示、页面可滑动；点击侧栏「设置」打开居中弹层（避开侧栏）、选择分类与滚动正常，系统区「屏幕布局」显示「横屏模式」；点击底部播放条打开双栏播放页，大黑胶封面、歌词、进度与操作栏完整显示；播放页打开状态下旋转回竖屏自动恢复竖屏单栏封面 / 歌词切换布局。
+- **v2.11 专项**：`v211_test.js` 20/20 通过（Electron 390×844 + mock 原生桥，`node --check app.js` 通过），覆盖系统取色色块 / 深浅模式取色 / 不支持提示、听众歌单点播、暂停指令带 id 与乐观更新、旧快照不覆盖待确认状态、1800ms 重发同 id、确认后清除、超时回滚并 sync-req、房主指令去重与 cmd-ack、关闭控制 denied、广播守卫、新听众 welcome 与 sync-req 补发、听众 DJ 歌单同步（2 首）与 playAt 转发、DJ 代次阻止旧状态重入、超时听众清理与歌单恢复、空房间定时器停止、听众 DJ 本机歌单与 dj-stop 代次、零渲染层报错。Java 17 + build-tools 构建 `FairyMusic-Android-v2.11.0.apk`（0.78 MB，versionCode 22）通过 apksigner v2/v3 校验；MuMu 模拟器（Android 12）覆盖安装真实 APK 实测：首页正常加载、设置页「跟随系统壁纸取色」M 色块可见、点击后主题由绿色切为系统壁纸蓝青色并提示「已跟随系统壁纸取色」、深浅色强调色同步、版本显示 2.11.0。

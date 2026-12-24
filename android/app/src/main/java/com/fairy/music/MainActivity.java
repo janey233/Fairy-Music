@@ -1773,9 +1773,30 @@ public class MainActivity extends Activity {
                 if ("networkInfo".equals(method)) {
                     return networkInfoJson();
                 }
+                if ("systemPalette".equals(method)) {
+                    JSONObject o = new JSONObject();
+                    o.put("supported", false);
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        try {
+                            android.content.res.Resources sys = android.content.res.Resources.getSystem();
+                            int dark = sys.getColor(android.R.color.system_accent1_300);
+                            int light = sys.getColor(android.R.color.system_accent1_600);
+                            int dark2 = sys.getColor(android.R.color.system_accent2_300);
+                            int light2 = sys.getColor(android.R.color.system_accent2_600);
+                            o.put("supported", true);
+                            o.put("dark", String.format("#%06x", dark & 0xFFFFFF));
+                            o.put("light", String.format("#%06x", light & 0xFFFFFF));
+                            o.put("dark2", String.format("#%06x", dark2 & 0xFFFFFF));
+                            o.put("light2", String.format("#%06x", light2 & 0xFFFFFF));
+                        } catch (Throwable t) {
+                            o.put("supported", false);
+                        }
+                    }
+                    return o.toString();
+                }
                 if ("device".equals(method)) {
                     JSONObject o = new JSONObject();
-                    o.put("version", "2.10.0");
+                    o.put("version", "2.11.0");
                     o.put("sdk", Build.VERSION.SDK_INT);
                     o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
                     int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
