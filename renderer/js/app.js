@@ -5508,6 +5508,10 @@
     renderCurrent();
     renderQueuePanel();
     pushDesktopLyric(true);
+    // v5.94：房主主动停播/清空当前歌曲后同步给房间，避免听众一直停留在旧歌曲的“播放中”状态
+    if (state.together.role === 'host' && !state.together.guestDj && state.together.room) {
+      try { tgBroadcastSoon(); } catch { /* ignore */ }
+    }
   }
 
   function togglePlay() {
@@ -5516,8 +5520,7 @@
       return;
     }
     if (state.together.role === 'guest' && !state.together.selfDj) {
-      if (!togetherGuestCanControl()) return;
-      togetherSend({ t: 'cmd', cmd: 'toggle' });
+      tgGuestSendControl(state.isPlaying ? 'pause' : 'play');
       return;
     }
     if (!state.current) {
@@ -5566,12 +5569,11 @@
       return;
     }
     if (state.together.role === 'guest' && !state.together.selfDj) {
-      if (!togetherGuestCanControl()) return;
       if (!state.together.state) return;
       const d = state.duration || 0;
       const t = Math.max(0, Math.min(Number(seconds) || 0, d || Number(seconds) || 0));
-      togetherSend({ t: 'cmd', cmd: 'seek', pos: t });
-      // 立即反馈进度条（房主随后广播权威位置）
+      if (!tgGuestSendControl('seek', { pos: t })) return;
+      // 立即反馈进度条；房主确认前的旧快照不会把进度拉回去
       state.together.state = { ...state.together.state, position: t, ts: tgClockNow() };
       state.together.recvAt = Date.now();
       state.currentTime = t;
@@ -5619,9 +5621,17 @@
       return;
     }
     if (state.together.role === 'guest' && !state.together.selfDj) {
-      if (!togetherGuestCanControl()) return;
-      togetherSend({ t: 'cmd', cmd: 'seek', pos: 0 });
-      if (!state.isPlaying) togetherSend({ t: 'cmd', cmd: 'play' });
+      const wasPlaying = state.isPlaying;
+      if (!tgGuestSendControl('seek', { pos: 0 })) return;
+      state.together.state = { ...state.together.state, position: 0, ts: tgClockNow(), playing: wasPlaying };
+      state.together.recvAt = Date.now();
+      state.currentTime = 0;
+      updateProgressUI();
+      updateLyric(true);
+      if (!wasPlaying) {
+        tgGuestClearPendingCmd(false);
+        tgGuestSendControl('play');
+      }
       return;
     }
     state.wantPlay = true;
@@ -5650,8 +5660,7 @@
       return;
     }
     if (state.together.role === 'guest' && !state.together.selfDj) {
-      if (!togetherGuestCanControl()) return;
-      togetherSend({ t: 'cmd', cmd: 'next' });
+      tgGuestSendControl('next');
       return;
     }
     if (!state.queue.length) return;
@@ -5667,6 +5676,7 @@
           state.isPlaying = false;
           updatePlayUI();
           if (state.together.role === 'guest' && state.together.selfDj) tgGuestDjSendState('ended');
+          else if (state.together.role === 'host' && !state.together.guestDj) tgBroadcastSoon();
         }
         return;
       }
@@ -5681,9 +5691,8 @@
       return;
     }
     if (state.together.role === 'guest' && !state.together.selfDj) {
-      if (!togetherGuestCanControl()) return;
-      if (currentPos() > 3) togetherSend({ t: 'cmd', cmd: 'seek', pos: 0 });
-      else togetherSend({ t: 'cmd', cmd: 'prev' });
+      if (currentPos() > 3) tgGuestSendControl('seek', { pos: 0 });
+      else tgGuestSendControl('prev');
       return;
     }
     if (!state.queue.length) return;
@@ -12233,7 +12242,7 @@
     } else {
       await applySharedSink(true);
       // v5.76：听众端远端音频走独立 <audio>，需同步切换它的输出设备
-      if (state.together.role === 'guest') await applyTogetherGuestSink(true);
+      if (state.together.role === 'guest' || (state.together.role === 'host' && state.together.guestDj)) await applyTogetherGuestSink(true);
       toast(`输出设备已切换为${label}`, 'ok', null, 2200);
     }
   }
@@ -14971,6 +14980,11 @@
   const TG_WATCHDOG_PAUSE_MS = 9000;
   const TG_WATCHDOG_DROP_MS = 18000;
   const TG_RECONNECT_MAX = 10;
+  // v5.94：借鉴 NeriPlayer 的听众自检 / 请求确认 / 成员保活机制
+  const TG_GUEST_SEEN_TIMEOUT_MS = 14000;
+  const TG_AUDIO_STALL_MS = 7000;
+  const TG_CMD_RETRY_MS = 1800;
+  const TG_CMD_TTL_MS = 8500;
   function tgRandomCode(n = 6) {
     let out = '';
     try {
@@ -15476,6 +15490,7 @@
       mqttBus: null, mqttPc: null, mqttGuestSig: '',
       mqttHostBus: null, mqttHostPcs: new Map(), mqttHostReady: false,
       guestDj: null, selfDj: false, hostSaved: null, selfDjRev: 0, hostHandover: false, djSyncTimer: 0, peerRetryTimer: 0,
+      pendingCmd: null, cmdSeq: 0, lastSyncReqAt: 0, audioIssueSince: 0, djQueueSig: '', guestSweepAt: 0,
     };
   }
   function tgSanitizeSong(song) {
@@ -15543,10 +15558,29 @@
       dj: d ? { id: d.id || '', name: d.name || '听众' } : null,
     };
   }
+  function tgNormalizeSharedQueue(q) {
+    if (!q || typeof q !== 'object') return null;
+    const songs = Array.isArray(q.songs) ? q.songs.slice(0, 80).map((s) => {
+      const clean = tgSanitizeSong(s);
+      return { ...clean, index: Number(s && s.index) || 0 };
+    }) : [];
+    return {
+      share: q.share !== false,
+      index: Number.isFinite(Number(q.index)) ? Number(q.index) : -1,
+      base: Number(q.base) || 0,
+      total: Number(q.total) || songs.length,
+      songs,
+    };
+  }
   function tgQueueSharePayload() {
     const T = state.together;
     const share = !T.settings || T.settings.shareQueue !== false;
     if (!share) return { share: false, index: -1, base: 0, total: 0, songs: [] };
+    // v5.94：正在播放听众自己的歌时，把 DJ 的歌单作为房间歌单同步给所有人
+    const dq = T.role === 'host' && T.guestDj && T.guestDj.queue ? T.guestDj.queue : null;
+    if (dq && Array.isArray(dq.songs) && dq.songs.length) {
+      return { share: true, index: Number(dq.index), base: Number(dq.base) || 0, total: Number(dq.total) || dq.songs.length, songs: dq.songs };
+    }
     const total = state.queue.length;
     if (!total) return { share: true, index: -1, base: 0, total: 0, songs: [] };
     const cur = Math.max(0, Math.min(total - 1, Number(state.queueIndex) || 0));
@@ -15558,7 +15592,11 @@
     const T = state.together;
     const share = !T.settings || T.settings.shareQueue !== false;
     if (!share) return 'off';
-    return `${state.queueIndex}|${state.queue.length}|${share ? 1 : 0}|${state.queue.map((s) => (s && s.uid) || '').join('|')}`;
+    const dq = T.role === 'host' && T.guestDj && T.guestDj.queue ? T.guestDj.queue : null;
+    if (dq && Array.isArray(dq.songs)) {
+      return `dj|${T.guestDj.peerId}|${dq.index}|${dq.total}|${dq.songs.map((s) => (s && s.uid) || '').join('|')}`;
+    }
+    return `${state.queueIndex}|${state.queue.length}|1|${state.queue.map((s) => (s && s.uid) || '').join('|')}`;
   }
   function togetherSend(msg) {
     const T = state.together;
@@ -15593,6 +15631,98 @@
   // v5.71：兼容既有控制入口（播放 / 切歌 / 拖动 / 重播）沿用的旧函数名
   function togetherGuestCanControl(showToast = true) {
     return tgGuestCanControl(showToast);
+  }
+  /* ---------- v5.94：听众控制确认 / 重试（借鉴 NeriPlayer 的 pendingMemberRequest + 去重） ---------- */
+  function tgGuestClearPendingCmd(showTip) {
+    const T = state.together;
+    const p = T.pendingCmd;
+    if (!p) return;
+    clearTimeout(p.timer);
+    T.pendingCmd = null;
+    if (showTip) {
+      toast('操作同步超时，已恢复房间当前状态', 'info', null, 2400);
+      try { if (T.conn && T.conn.open) T.conn.send({ t: 'sync-req' }); } catch { /* ignore */ }
+    }
+  }
+  function tgGuestCmdMessage(p) {
+    const msg = { t: 'cmd', cmd: p.cmd, id: p.id };
+    if (p.cmd === 'seek') msg.pos = p.pos;
+    if (p.cmd === 'playAt') msg.index = p.index;
+    return msg;
+  }
+  function tgGuestPendingSatisfied(p, ts) {
+    if (!p || !ts) return false;
+    if (p.cmd === 'play') return !!ts.playing;
+    if (p.cmd === 'pause') return !ts.playing;
+    if (p.cmd === 'seek') {
+      const T = state.together;
+      let pos = Math.max(0, Number(ts.position) || 0);
+      if (ts.playing) {
+        let elapsed = 0;
+        if (T.clockSynced && Number.isFinite(Number(ts.ts))) elapsed = (Date.now() + (Number(T.clockOffset) || 0) - Number(ts.ts)) / 1000;
+        else elapsed = (Date.now() - (T.recvAt || Date.now())) / 1000;
+        pos += Math.max(0, Math.min(elapsed, 30));
+      }
+      const dur = Number(ts.duration) || Number(state.duration) || 0;
+      if (dur > 0) pos = Math.max(0, Math.min(dur, pos));
+      return Math.abs(pos - p.pos) <= 1.8;
+    }
+    return true;
+  }
+  function tgGuestSendControl(cmd, extra) {
+    const T = state.together;
+    if (T.role !== 'guest' || T.selfDj) return false;
+    if (!tgGuestCanControl(true)) return false;
+    if (!T.conn || !T.conn.open) {
+      toast('正在等待与房主重新同步，请稍候', 'info', null, 2000);
+      return false;
+    }
+    const retryable = cmd === 'play' || cmd === 'pause' || cmd === 'seek';
+    const id = `c${++T.cmdSeq}-${Date.now().toString(36).slice(-4)}`;
+    const p = {
+      id, cmd,
+      pos: cmd === 'seek' ? Math.max(0, Number(extra && extra.pos) || 0) : 0,
+      index: extra && extra.index,
+      uid: state.current ? state.current.uid : '',
+      at: Date.now(), attempts: 1, timer: 0,
+    };
+    if (retryable) {
+      tgGuestClearPendingCmd(false);
+      T.pendingCmd = p;
+    }
+    if (cmd === 'play' || cmd === 'pause') {
+      const want = cmd === 'play';
+      const cur = tgGuestPositionSec();
+      if (T.state) T.state = { ...T.state, playing: want, position: cur, ts: tgClockNow() };
+      T.recvAt = Date.now();
+      state.isPlaying = want;
+      state.wantPlay = want;
+      state.currentTime = cur;
+      tgSetGuestPlaying(want);
+      updatePlayUI();
+      updateProgressUI();
+      updateLyric(true);
+    }
+    const sendNow = () => {
+      try { if (T.conn && T.conn.open) T.conn.send(tgGuestCmdMessage(p)); } catch { /* ignore */ }
+    };
+    sendNow();
+    if (retryable) {
+      const arm = () => {
+        p.timer = setTimeout(() => {
+          if (state.together !== T || T.pendingCmd !== p) return;
+          if (p.attempts >= 4 || Date.now() - p.at > TG_CMD_TTL_MS) {
+            tgGuestClearPendingCmd(true);
+            return;
+          }
+          p.attempts += 1;
+          sendNow();
+          arm();
+        }, TG_CMD_RETRY_MS);
+      };
+      arm();
+    }
+    return true;
   }
   /* ---------- v5.91：一起听 · 听众播放自己的歌（听众临时当 DJ，音频经房主转发给房间里其他人） ---------- */
   function tgEnsureRoomAudio() {
@@ -15719,6 +15849,7 @@
     if (cur !== tr) {
       try { a.srcObject = new MediaStream([tr]); } catch { /* ignore */ }
       a.volume = effectiveVolume();
+      try { applyTogetherGuestSink(false); } catch { /* ignore */ }
     }
     // 把听众 DJ 的音频轨换到其他听众的发送端（听众自己的连接不换，避免回授给自己）
     tgHostReplaceOutTracks(tr, d.peerId);
@@ -15797,8 +15928,17 @@
       duration: Number(msg.duration) || Number(song.duration) || 0,
       ts: Number(msg.ts) || now,
       at: now,
+      rev: Number(msg.rev) || 0,
     };
+    // v5.94：同步听众 DJ 的歌单，房主与其余听众都能看到 DJ 接下来要放的歌
+    const qIn = msg.queue ? tgNormalizeSharedQueue(msg.queue) : null;
+    if (qIn) next.queue = qIn;
+    else if (prev && prev.peerId === g.peerId && prev.queue) next.queue = prev.queue;
     T.guestDj = next;
+    if (!prev || prev.peerId !== g.peerId || qIn) {
+      T.lastQSig = '';
+      T.lastQSigAt = 0;
+    }
     tgHostApplyDjSong(next, !prevUid || String(prevUid) !== String(song.uid));
     tgHostAttachDjAudio();
     tgHostDjUpdatePlayback(next);
@@ -15815,6 +15955,7 @@
     if (T.role !== 'host' || !T.guestDj) return;
     const d = T.guestDj;
     const g = T.guests.get(d.peerId);
+    if (g) g.djEndedRev = Math.max(Number(g.djEndedRev) || 0, Number(d.rev) || 0, Number(opts.rev) || 0);
     try { if (g && g.conn && g.conn.open) g.conn.send({ t: 'dj-stop', reason: reason || 'ended' }); } catch { /* ignore */ }
     T.guestDj = null;
     try { if (T.audio) { T.audio.pause(); T.audio.srcObject = null; } } catch { /* ignore */ }
@@ -15870,6 +16011,8 @@
     // 房主自己的声音重新接回每条听众连接
     tgHostReplaceOutTracks(tgHostEngineTrack(), null);
     if (opts.toast && d.name) toast(`「${d.name}」已结束播放自己的歌，切回房主`, 'info', null, 2400);
+    T.lastQSig = '';
+    T.lastQSigAt = 0;
     tgBroadcastSoon();
     updateTogetherChrome();
     renderSettingsOutput();
@@ -15881,8 +16024,11 @@
     const T = state.together;
     if (T.role !== 'host' || !g || !msg) return;
     if (msg.t !== 'dj-state') return;
+    const rev = Number(msg.rev) || 0;
+    if (rev && rev <= (Number(g.djEndedRev) || 0)) return;
     if (msg.stop) {
-      if (T.guestDj && T.guestDj.peerId === g.peerId) tgHostEndGuestDj('guest-stop', { restoreHost: true });
+      if (rev) g.djEndedRev = Math.max(Number(g.djEndedRev) || 0, rev);
+      if (T.guestDj && T.guestDj.peerId === g.peerId) tgHostEndGuestDj('guest-stop', { restoreHost: true, rev });
       return;
     }
     if (!msg.song || typeof msg.song !== 'object') return;
@@ -15928,6 +16074,7 @@
     if (!song) return;
     const msg = {
       t: 'dj-state',
+      rev: Number(T.selfDjRev) || 0,
       kind: kind || 'sync',
       song,
       playing: !!(state.isPlaying && song),
@@ -15936,6 +16083,13 @@
       // v5.93：用已与房主对齐的时钟发送时间戳，避免两端系统时间不一致导致听众进度被房主算偏
       ts: Date.now() + (T.clockSynced ? (Number(T.clockOffset) || 0) : 0),
     };
+    // 歌单只在变化（切歌/队列变化）时附带，避免每 2 秒同步都携带整份歌单
+    const qsig = tgQueueSig();
+    if (kind === 'start' || kind === 'cmd' || !T.djQueueSig || T.djQueueSig !== qsig) {
+      T.djQueueSig = qsig;
+      const q = tgQueueSharePayload();
+      if (q && q.share !== false) msg.queue = { share: true, index: q.index, base: q.base, total: q.total, songs: q.songs };
+    }
     try { if (T.conn && T.conn.open) T.conn.send(msg); } catch { /* ignore */ }
   }
   function tgGuestStartDjSync() {
@@ -15951,8 +16105,10 @@
     if (!T.selfDj) return;
     T.selfDj = false;
     T.selfDjRev = (Number(T.selfDjRev) || 0) + 1;
+    T.djQueueSig = '';
     clearInterval(T.djSyncTimer);
     T.djSyncTimer = 0;
+    tgGuestClearPendingCmd(false);
     try {
       const silent = tgEnsureGuestOutStream().getAudioTracks()[0];
       tgGuestReplaceOutTrack(silent);
@@ -15978,6 +16134,8 @@
     }
     T.selfDj = true;
     T.selfDjRev = (Number(T.selfDjRev) || 0) + 1;
+    T.djQueueSig = '';
+    tgGuestClearPendingCmd(false);
     try { if (T.audio) T.audio.pause(); } catch { /* ignore */ }
     state.queue = list.slice();
     state.queueIndex = index;
@@ -16005,7 +16163,9 @@
     const T = state.together;
     if (T.role !== 'guest' || !T.selfDj) return;
     tgGuestAbortSelfDj(true);
-    try { if (T.conn && T.conn.open) T.conn.send({ t: 'dj-stop' }); } catch { /* ignore */ }
+    const rev = Number(T.selfDjRev) || 0;
+    try { if (T.conn && T.conn.open) T.conn.send({ t: 'dj-stop', rev }); } catch { /* ignore */ }
+    try { if (T.conn && T.conn.open) T.conn.send({ t: 'dj-state', stop: true, rev }); } catch { /* ignore */ }
   }
   // v5.76：一起听信令/音频用的静音轨也固定 48kHz，避免高采样率声卡上 AudioContext 默认 384kHz 导致轨道无法发送
   function tgNew48kAudioContext() {
@@ -16062,6 +16222,7 @@
   }
   function tgBroadcastSoon() {
     if (state.together.role !== 'host') return;
+    if (state.together.broadcasting) return;
     const layer = $('#togetherLayer');
     if (layer && layer.classList.contains('open')) renderTogetherModal();
     clearTimeout(tgBcastTimer);
@@ -16096,16 +16257,35 @@
   function tgBroadcastNow() {
     const T = state.together;
     if (T.role !== 'host') return;
-    if (T.guestDj) tgHostDjUpdatePlayback(T.guestDj);
+    const now = Date.now();
+    // v5.94：清理半开连接/幽灵听众（长时间收不到心跳与任何数据），避免占位、残留推流和成员在线误报
+    if (now - (Number(T.guestSweepAt) || 0) > 4000) {
+      T.guestSweepAt = now;
+      for (const [pid, g] of [...T.guests]) {
+        if (T.guests.get(pid) !== g) continue;
+        const last = Number(g.lastSeenAt) || Number(g.joinedAt) || now;
+        if (g.hello && now - last > TG_GUEST_SEEN_TIMEOUT_MS) tgRemoveGuest(pid, { silent: false, timeout: true });
+        else if (!g.hello && now - (Number(g.joinedAt) || now) > 16000) tgRemoveGuest(pid, { silent: true });
+      }
+    }
+    if (T.guestDj) {
+      // v5.94：tgHostDjUpdatePlayback → updatePlayUI 会触发 tgBroadcastSoon；广播过程中必须屏蔽，
+      // 否则房客当 DJ 时形成 16ms 自激环路，产生每秒数十条状态快照并在结束后造成数秒积压延迟
+      T.broadcasting = true;
+      try { tgHostDjUpdatePlayback(T.guestDj); } finally { T.broadcasting = false; }
+    }
     const targets = tgOpenGuestConns();
-    if (!targets.length) return;
+    if (!targets.length) {
+      // 没有待连接听众时停掉 400ms 广播定时器，避免空房间后台空转；新听众 open 时会重新启动
+      if (!T.guests || !T.guests.size) tgStopBroadcast();
+      return;
+    }
     const snap = tgSnapshot();
     for (const g of targets) {
       // 网络抖动时可靠数据通道会积压旧快照：缓冲超过 192KB 先跳过本次状态，等恢复后直接发最新状态，避免延迟越滚越大
       if (tgConnBuffered(g.conn) > 192 * 1024) continue;
       try { g.conn.send({ t: 'state', state: snap }); } catch { /* ignore */ }
     }
-    const now = Date.now();
     if (!T.lastQSigAt || now - T.lastQSigAt > 1200) {
       T.lastQSigAt = now;
       if (tgQueueSig() !== T.lastQSig) tgSendQueueNow(targets);
@@ -16144,6 +16324,13 @@
     const T = state.together;
     const ts = T.state;
     if (!ts) return 0;
+    const p = T.pendingCmd;
+    if (p && p.cmd === 'seek') {
+      let pos = Math.max(0, Number(p.pos) || 0);
+      if (ts.playing) pos += Math.max(0, (Date.now() - p.at) / 1000);
+      const durP = Number(state.duration || ts.duration) || 0;
+      return durP > 0 ? Math.max(0, Math.min(durP, pos)) : Math.max(0, pos);
+    }
     const base = Math.max(0, Number(ts.position) || 0);
     if (!ts.playing) return base;
     const dur = Number(state.duration || ts.duration) || 0;
@@ -16192,7 +16379,36 @@
     T.watchdog = setInterval(() => {
       if (T.role !== 'guest' || T.gen !== seq || !T.state) return;
       if (!T.connected) return;
-      const silent = Date.now() - (T.lastStateAt || Date.now());
+      const now = Date.now();
+      const silent = now - (T.lastStateAt || now);
+      // v5.94：疑似漏包时主动请求权威快照，而不是干等到看门狗暂停/断开
+      if (silent > 4500 && silent <= TG_WATCHDOG_PAUSE_MS && now - (Number(T.lastSyncReqAt) || 0) > 2400) {
+        T.lastSyncReqAt = now;
+        try { if (T.conn && T.conn.open) T.conn.send({ t: 'sync-req' }); } catch { /* ignore */ }
+      }
+      // 借鉴 NeriPlayer 的 StallDetector：界面在播放但远端音轨已失效/中断时自动重连，避免“看着在播却没声音”
+      if (T.state && T.state.playing && !T.selfDj && !T.hostOffline) {
+        const a = T.audio;
+        const st = a && a.srcObject;
+        const tr = st && st.getAudioTracks ? st.getAudioTracks()[0] : null;
+        let bad = false;
+        if (!a || !tr || tr.readyState !== 'live' || tr.muted) bad = true;
+        else if (a.paused) {
+          try { const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); } catch { /* ignore */ }
+        }
+        if (bad) {
+          if (!T.audioIssueSince) T.audioIssueSince = now;
+          else if (now - T.audioIssueSince > TG_AUDIO_STALL_MS) {
+            T.audioIssueSince = 0;
+            tgGuestDrop('音频流中断，正在重新连接…');
+            return;
+          }
+        } else {
+          T.audioIssueSince = 0;
+        }
+      } else {
+        T.audioIssueSince = 0;
+      }
       if (silent > TG_WATCHDOG_PAUSE_MS && !T.hostOffline) {
         T.hostOffline = true;
         T.status = '长时间未收到房主同步，已暂停等待恢复…';
@@ -16378,7 +16594,10 @@
         <div class="tg-queue-empty">当前播放队列为空</div>
       </div>`;
     }
-    const canPlay = T.connected && !T.hostOffline && (!T.settings || T.settings.allowMemberControl !== false);
+    const djNow = T.role === 'guest' ? (T.selfDj ? { mine: true, name: '我' } : (T.state && T.state.dj ? T.state.dj : null)) : null;
+    const qTitle = djNow ? (djNow.mine ? '我的歌单（听众 DJ）' : `${djNow.name || '听众'}的歌单`) : '房间歌单';
+    // 自己当 DJ 时不受“成员控制播放”限制，可以随时切换自己歌单里的歌
+    const canPlay = T.connected && !T.hostOffline && (T.selfDj || !T.settings || T.settings.allowMemberControl !== false);
     const rows = q.songs.map((s) => {
       const idx = Number(s.index);
       const isCur = idx === q.index;
@@ -16390,7 +16609,7 @@
     }).join('');
     const range = Number(q.total) > q.songs.length ? ` · 第 ${Number(q.base) + 1}–${Number(q.base) + q.songs.length} 首` : '';
     return `<div class="tg-block">
-      <div class="tg-block-title">${icon('list')}<span>房间歌单</span><small class="tg-count">${Number(q.total) || q.songs.length} 首${range}</small></div>
+      <div class="tg-block-title">${icon('list')}<span>${U.esc(qTitle)}</span><small class="tg-count">${Number(q.total) || q.songs.length} 首${range}</small></div>
       <div class="tg-qlist">${rows}</div>
     </div>`;
   }
@@ -16595,6 +16814,7 @@
   }
   function tgResetState(keepModalStatus) {
     const T = state.together;
+    tgGuestClearPendingCmd(false);
     // 房主在听众 DJ 期间关闭房间：先恢复房主原本的播放现场，避免离开房间后停在空流上
     if (T.role === 'host' && T.hostHandover) {
       try { tgHostEndGuestDj('room-closed', { restoreHost: true }); } catch { /* ignore */ }
@@ -16709,29 +16929,51 @@
   function tgHostCommand(msg, guest) {
     const T = state.together;
     if (T.role !== 'host' || !guest) return;
-    // v5.93：先做频率限制与成员控制权限校验，再决定是否转发给正在播放自己歌曲的听众，避免关掉成员控制后仍被遥控
     const now = Date.now();
-    if (now - (guest.lastCmdAt || 0) < 70) return;
-    guest.lastCmdAt = now;
+    const cmdId = typeof msg.id === 'string' ? msg.id.slice(0, 48) : '';
+    const ack = () => { if (cmdId) { try { guest.conn.send({ t: 'cmd-ack', id: cmdId }); } catch { /* ignore */ } } };
+    const deny = (reason) => { try { guest.conn.send({ t: 'denied', reason, id: cmdId || undefined }); } catch { /* ignore */ } };
+    const dup = !!(cmdId && guest.seenCmdIds && guest.seenCmdIds.has(cmdId));
+    // 听众 DJ 时命令要经过房主转发给 DJ，不能立刻 ack（否则房主旧快照会短暂把听众端状态拉回去）；
+    // 听众端会重试 play/pause/seek 这类幂等指令，重复到达时允许再次转发，等 DJ 的权威状态回来自然确认。
+    const djIdempotent = !!(T.guestDj && (msg.cmd === 'play' || msg.cmd === 'pause' || msg.cmd === 'seek'));
+    if (dup) {
+      if (!djIdempotent) { ack(); return; }
+      if (now - (guest.lastCmdAt || 0) < 70) return;
+      guest.lastCmdAt = now;
+    } else {
+      if (now - (guest.lastCmdAt || 0) < 70) return;
+      guest.lastCmdAt = now;
+      if (cmdId && guest.seenCmdIds) {
+        guest.seenCmdIds.add(cmdId);
+        if (guest.seenCmdIds.size > 64) guest.seenCmdIds.delete(guest.seenCmdIds.values().next().value);
+      }
+    }
     const s = tgSanitizeSettings(T.settings);
     if (!s.allowMemberControl) {
-      try { guest.conn.send({ t: 'denied', reason: '房主已关闭成员控制' }); } catch { /* ignore */ }
+      deny('房主已关闭成员控制');
       try { guest.conn.send({ t: 'state', state: tgSnapshot() }); } catch { /* ignore */ }
       return;
     }
     if (T.guestDj) {
+      // v5.94：听众 DJ 的歌单会同步到房间，其他人也能直接点 DJ 歌单里的歌
       if (msg.cmd === 'playAt') {
-        try { guest.conn.send({ t: 'denied', reason: '正在播放听众自己的歌，请先结束或等房主切歌' }); } catch { /* ignore */ }
+        const idx = Number(msg.index);
+        const q = T.guestDj.queue;
+        const valid = q && Array.isArray(q.songs) && Number.isInteger(idx) && q.songs.some((x) => Number(x.index) === idx);
+        if (!valid) { deny('当前是听众歌单，请刷新歌单后再点歌'); return; }
+        if (!tgHostForwardToDj('playAt', { index: idx })) deny('听众 DJ 暂时无法响应，请稍候');
         return;
       }
       const map = { toggle: 'toggle', play: 'play', pause: 'pause', seek: 'seek', next: 'next', prev: 'prev', restart: 'restart' };
       const c = map[msg.cmd];
-      if (c) tgHostForwardToDj(c, c === 'seek' ? { pos: Number(msg.pos) || 0 } : null);
+      if (!c) { deny('当前操作暂不可用'); return; }
+      if (!tgHostForwardToDj(c, c === 'seek' ? { pos: Number(msg.pos) || 0 } : null)) deny('听众 DJ 暂时无法响应，请稍候');
       return;
     }
     if (msg.cmd === 'playAt') {
       const idx = Number(msg.index);
-      if (!Number.isInteger(idx) || idx < 0 || idx >= state.queue.length) return;
+      if (!Number.isInteger(idx) || idx < 0 || idx >= state.queue.length) { deny('歌单里的这首歌已不存在'); return; }
       if (idx === state.queueIndex) {
         if (!state.isPlaying) togglePlay();
       } else {
@@ -16739,11 +16981,12 @@
         state.autoSkip = 0;
         loadCurrent(true);
       }
+      ack();
       tgBroadcastSoon();
       return;
     }
-    if (!state.current && msg.cmd !== 'playAt') {
-      try { guest.conn.send({ t: 'host-empty' }); } catch { /* ignore */ }
+    if (!state.current) {
+      try { guest.conn.send({ t: 'host-empty', id: cmdId || undefined }); } catch { /* ignore */ }
       return;
     }
     switch (msg.cmd) {
@@ -16755,7 +16998,20 @@
       case 'prev': prevTrack(); break;
       default: return;
     }
+    ack();
     tgBroadcastSoon();
+  }
+  /** v5.94：听众主动请求同步时，仅补发权威状态与歌单（不重复欢迎/好友时间戳） */
+  function tgSendSync(g) {
+    const T = state.together;
+    if (T.role !== 'host' || !g || !g.conn) return;
+    const snap = tgSnapshot();
+    const q = { rev: (Number(T.qRev) || 0) + 1, ...tgQueueSharePayload() };
+    T.qRev = q.rev;
+    T.lastQSig = tgQueueSig();
+    T.lastQSigAt = Date.now();
+    try { g.conn.send({ t: 'state', state: snap }); } catch { /* ignore */ }
+    try { g.conn.send({ t: 'queue', q }); } catch { /* ignore */ }
   }
   function tgRemoveGuest(peerId, opts = {}) {
     const T = state.together;
@@ -16777,7 +17033,9 @@
     tgUpdateHostConnected();
     if (T.role === 'host' && !opts.silent && g.hello) {
       const name = g.name || '听众';
-      if (T.settings && T.settings.autoPauseOnMemberChange && state.isPlaying) {
+      if (opts.timeout) {
+        toast(`「${name}」连接超时，已移出房间`, 'info', null, 2600);
+      } else if (T.settings && T.settings.autoPauseOnMemberChange && state.isPlaying) {
         try { togglePlay(); } catch { /* ignore */ }
         toast(`「${name}」离开了房间，已自动暂停`, 'info', null, 2600);
       } else {
@@ -16813,7 +17071,7 @@
       });
       return;
     }
-    const g = { peerId, conn, call: T.calls.get(peerId) || null, remoteStream: null, id: '', name: '', joinedAt: Date.now(), hello: false, lastCmdAt: 0 };
+    const g = { peerId, conn, call: T.calls.get(peerId) || null, remoteStream: null, id: '', name: '', joinedAt: Date.now(), lastSeenAt: Date.now(), hello: false, lastCmdAt: 0, seenCmdIds: new Set() };
     if (g.call) {
       if (g.call._tgStream) g.remoteStream = g.call._tgStream;
       if (!g.remoteStream && g.call.peerConnection) {
@@ -16828,6 +17086,7 @@
     T.guests.set(peerId, g);
     conn.on('open', () => {
       if (T.guests.get(peerId) !== g || state.together.role !== 'host') return;
+      g.lastSeenAt = Date.now();
       tgSendWelcome(g);
       tgStartBroadcast();
       updateTogetherChrome();
@@ -16835,6 +17094,7 @@
     });
     conn.on('data', (msg) => {
       if (!msg || typeof msg !== 'object' || T.guests.get(peerId) !== g || state.together.role !== 'host') return;
+      g.lastSeenAt = Date.now();
       if (msg.t === 'hello') {
         const f = cleanFriend(msg.from);
         const fallbackName = sanitizeProfileName(msg.from && msg.from.name) || '听众';
@@ -16864,6 +17124,8 @@
         renderTogetherModal();
       } else if (msg.t === 'ping') {
         try { g.conn.send({ t: 'pong', cid: msg.cid, now: Date.now() }); } catch { /* ignore */ }
+      } else if (msg.t === 'sync-req') {
+        tgSendSync(g);
       } else if (msg.t === 'bye') {
         // v5.76：听众主动退出，立即移除并停止继续向其发送音频
         tgRemoveGuest(peerId, { silent: false });
@@ -16872,7 +17134,9 @@
       } else if (msg.t === 'dj-state') {
         tgHostOnGuestDjState(g, msg);
       } else if (msg.t === 'dj-stop') {
-        if (T.guestDj && T.guestDj.peerId === peerId) tgHostEndGuestDj('guest-stop', { restoreHost: true });
+        const rev = Number(msg.rev) || 0;
+        if (rev) g.djEndedRev = Math.max(Number(g.djEndedRev) || 0, rev);
+        if (T.guestDj && T.guestDj.peerId === peerId) tgHostEndGuestDj('guest-stop', { restoreHost: true, rev });
       }
     });
     conn.on('close', () => {
@@ -17011,6 +17275,20 @@
     T.hostOffline = false;
     T.lastStateAt = Date.now();
     T.busy = false;
+    // v5.94：听众控制等待房主确认期间，旧快照不能把进度/播放状态拉回去（借鉴 NeriPlayer 的 pendingMemberRequest）
+    const pending = T.pendingCmd;
+    if (pending) {
+      if (pending.uid && ts.song && String(ts.song.uid) !== String(pending.uid)) {
+        // 房主已经切到别的歌，针对上一首歌的待确认操作自动作废
+        tgGuestClearPendingCmd(false);
+      } else if (tgGuestPendingSatisfied(pending, ts)) {
+        tgGuestClearPendingCmd(false);
+      } else if (pending.cmd === 'play' || pending.cmd === 'pause') {
+        ts = { ...ts, playing: pending.cmd === 'play' };
+      } else if (pending.cmd === 'seek') {
+        ts = { ...ts, position: pending.pos, ts: tgClockNow() };
+      }
+    }
     T.settings = tgSanitizeSettings(ts.settings || T.settings);
     if (Array.isArray(ts.members)) T.members = ts.members.slice(0, TG_MAX_GUESTS + 1);
     if (T.selfDj) {
@@ -17131,7 +17409,17 @@
       tgApplyClockSample(msg.cid, msg.now);
       return;
     }
+    if (msg.t === 'cmd-ack') {
+      const p = T.pendingCmd;
+      if (p && msg.id && String(msg.id) === p.id) tgGuestClearPendingCmd(false);
+      return;
+    }
     if (msg.t === 'denied') {
+      const p = T.pendingCmd;
+      if (p && (!msg.id || String(msg.id) === p.id)) {
+        tgGuestClearPendingCmd(false);
+        try { if (T.conn && T.conn.open) T.conn.send({ t: 'sync-req' }); } catch { /* ignore */ }
+      }
       toast(msg.reason || '房主未允许该操作', 'info', null, 2200);
       return;
     }
@@ -17157,7 +17445,18 @@
       else if (cmd === 'next') nextTrack();
       else if (cmd === 'prev') prevTrack();
       else if (cmd === 'restart') restartCurrent();
-      else return;
+      else if (cmd === 'playAt') {
+        const idx = Number(msg.index);
+        if (Number.isInteger(idx) && idx >= 0 && idx < state.queue.length) {
+          if (idx === state.queueIndex) {
+            if (!state.isPlaying) togglePlay();
+          } else {
+            state.queueIndex = idx;
+            state.autoSkip = 0;
+            loadCurrent(true, { fromGuestDj: true });
+          }
+        }
+      } else return;
       setTimeout(() => { if (state.together.role === 'guest' && state.together.selfDj) tgGuestDjSendState('cmd'); }, 90);
       return;
     }
@@ -17191,6 +17490,7 @@
   function tgRetryLater(reason) {
     const T = state.together;
     if (T.role !== 'guest') return;
+    tgGuestClearPendingCmd(false);
     clearTimeout(T.joinTimer);
     T.joinTimer = 0;
     clearTimeout(T.reconnectTimer);
@@ -17210,7 +17510,9 @@
       togetherGuestEnd('与房主的连接已断开，房主可能已离线');
       return;
     }
-    const delay = attempt === 0 ? 600 : Math.min(6000, 700 * Math.pow(2, Math.min(attempt - 1, 3)));
+    // v5.94：借鉴 NeriPlayer 的重连抖动，避免同房间多名听众在同一毫秒撞回公共信令
+    const baseDelay = attempt === 0 ? 600 : Math.min(6000, 700 * Math.pow(2, Math.min(attempt - 1, 3)));
+    const delay = Math.max(250, Math.round(baseDelay * (0.8 + Math.random() * 0.4)));
     T.reconnectAttempt = attempt + 1;
     T.status = reason || `正在重新连接房主（第 ${T.reconnectAttempt} 次）…`;
     T.statusType = '';
@@ -19216,9 +19518,22 @@
         const qrow = e.target.closest('[data-tg-queue]');
         if (qrow) {
           if (qrow.disabled) return;
-          if (!togetherGuestCanControl()) return;
           const idx = Number(qrow.dataset.tgQueue);
-          if (Number.isInteger(idx)) togetherSend({ t: 'cmd', cmd: 'playAt', index: idx });
+          if (!Number.isInteger(idx)) return;
+          const T = state.together;
+          // 自己当听众 DJ 时，点歌单直接在本地切到那首歌，不再把 playAt 发给房主被拒绝
+          if (T.role === 'guest' && T.selfDj) {
+            const qs = T.queue && Array.isArray(T.queue.songs) ? T.queue.songs.find((s) => Number(s.index) === idx) : null;
+            let li = qs && qs.uid ? state.queue.findIndex((s) => s && String(s.uid) === String(qs.uid)) : -1;
+            if (li < 0) li = idx;
+            if (li < 0 || li >= state.queue.length) return;
+            if (li === state.queueIndex && state.isPlaying) return;
+            togetherGuestPlayOwn(state.queue, li);
+            return;
+          }
+          if (!togetherGuestCanControl()) return;
+          if (T.role === 'guest') tgGuestSendControl('playAt', { index: idx });
+          else if (T.role === 'host' && T.guestDj) tgHostForwardToDj('playAt', { index: idx });
           return;
         }
         const t = e.target.closest('#tgCreate, #tgJoin, #tgLeave, #tgCopy, #tgRename, #tgRefreshPresence, #tgInviteJoin, #tgInviteDismiss, #tgTakeBack, #tgStopOwn');
