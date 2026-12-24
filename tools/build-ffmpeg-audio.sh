@@ -58,6 +58,8 @@ echo "[ffmpeg-audio] configure (audio-only, shared LGPL, no network/video/filter
   --target-os=mingw32 \
   --enable-shared \
   --disable-static \
+  --disable-pthreads \
+  --enable-w32threads \
   --disable-everything \
   --enable-ffmpeg \
   --disable-autodetect \
