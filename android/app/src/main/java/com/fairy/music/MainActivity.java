@@ -653,67 +653,7 @@ public class MainActivity extends Activity {
     }
 
     private String httpCall(JSONObject args) throws Exception {
-        String url = args.optString("url", "");
-        String method = args.optString("method", "GET").toUpperCase();
-        int timeout = args.optInt("timeout", 15000);
-        if (timeout < 1000) timeout = 1000;
-        if (timeout > 60000) timeout = 60000;
-        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
-        conn.setRequestMethod(method);
-        conn.setConnectTimeout(timeout);
-        conn.setReadTimeout(timeout);
-        conn.setInstanceFollowRedirects(true);
-        conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
-        JSONObject headers = args.optJSONObject("headers");
-        if (headers != null) {
-            Iterator<String> it = headers.keys();
-            while (it.hasNext()) {
-                String k = it.next();
-                String v = headers.optString(k, "");
-                if (!k.equalsIgnoreCase("Host") && !k.equalsIgnoreCase("Content-Length")) {
-                    conn.setRequestProperty(k, v);
-                }
-            }
-        }
-        if (conn.getRequestProperty("Cookie") == null) {
-            String autoCookie = defaultCookieForUrl(url);
-            if (!autoCookie.isEmpty()) conn.setRequestProperty("Cookie", autoCookie);
-        }
-        String body = args.has("body") && !args.isNull("body") ? args.optString("body", null) : null;
-        if (body != null && !method.equals("GET") && !method.equals("HEAD")) {
-            conn.setDoOutput(true);
-            byte[] data = body.getBytes(StandardCharsets.UTF_8);
-            if (conn.getRequestProperty("Content-Type") == null) {
-                conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
-            }
-            conn.setFixedLengthStreamingMode(data.length);
-            OutputStream os = conn.getOutputStream();
-            os.write(data);
-            os.flush();
-            os.close();
-        }
-        int status = conn.getResponseCode();
-        InputStream is = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
-        String text = "";
-        if (is != null) {
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            byte[] buf = new byte[16384];
-            int n;
-            int total = 0;
-            while ((n = is.read(buf)) > 0) {
-                total += n;
-                if (total > 6 * 1024 * 1024) break;
-                bos.write(buf, 0, n);
-            }
-            is.close();
-            text = new String(bos.toByteArray(), StandardCharsets.UTF_8);
-        }
-        JSONObject res = new JSONObject();
-        res.put("status", status);
-        res.put("body", text);
-        res.put("url", conn.getURL().toString());
-        conn.disconnect();
-        return res.toString();
+        return NativeHttp.call(args, this::defaultCookieForUrl);
     }
 
     private String scanLocalSongs() {
@@ -1482,119 +1422,25 @@ public class MainActivity extends Activity {
     }
 
     private void openPlatformLogin(final JSONObject a, final String cb) {
-        ui.post(() -> {
-            final String platform = a.optString("platform", "netease");
-            String url = a.optString("url", "");
-            if (url.isEmpty()) {
-                if ("qq".equals(platform)) url = "https://y.qq.com/n/ryqq/login";
-                else if ("kugou".equals(platform)) url = "https://m.kugou.com/";
-                else url = "https://music.163.com/m/login";
+        PlatformLoginDialog.open(this, ui, UA, a, cb, new PlatformLoginDialog.Host() {
+            @Override
+            public String collectCookie(String platform) {
+                return collectLoginCookie(platform);
             }
-            final String title = a.optString("title", "平台账号登录");
-            final Dialog dlg = new Dialog(this);
-            final boolean[] answered = {false};
-            final java.util.function.Consumer<JSONObject> finish = (res) -> {
-                if (answered[0]) return;
-                answered[0] = true;
-                try {
-                    dlg.dismiss();
-                } catch (Exception ignored) {
-                }
-                respond(cb, true, res.toString());
-            };
 
-            LinearLayout box = new LinearLayout(this);
-            box.setOrientation(LinearLayout.VERTICAL);
-            box.setBackgroundColor(Color.WHITE);
+            @Override
+            public boolean cookieLooksValid(String platform, String cookie) {
+                return MainActivity.cookieLooksValid(platform, cookie);
+            }
 
-            TextView tvTitle = new TextView(this);
-            tvTitle.setText(title);
-            tvTitle.setTextColor(Color.parseColor("#1D1D1F"));
-            tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-            tvTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-            tvTitle.setPadding(dp(18), dp(14), dp(18), dp(10));
-            box.addView(tvTitle, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            @Override
+            public void respond(String cbId, boolean ok, String payload) {
+                MainActivity.this.respond(cbId, ok, payload);
+            }
 
-            final WebView lw = new WebView(this);
-            lw.setBackgroundColor(Color.WHITE);
-            WebSettings ls = lw.getSettings();
-            ls.setJavaScriptEnabled(true);
-            ls.setDomStorageEnabled(true);
-            ls.setDatabaseEnabled(true);
-            ls.setAllowFileAccess(false);
-            ls.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-            ls.setUserAgentString(UA);
-            CookieManager cm = CookieManager.getInstance();
-            cm.setAcceptCookie(true);
-            cm.setAcceptThirdPartyCookies(lw, true);
-            lw.setWebViewClient(new WebViewClient() {
-                @Override
-                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                    Uri u = request.getUrl();
-                    if (u == null) return false;
-                    String sch = u.getScheme();
-                    return !("http".equals(sch) || "https".equals(sch));
-                }
-            });
-            lw.setWebChromeClient(new WebChromeClient());
-            lw.loadUrl(url);
-            box.addView(lw, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(14), dp(8), dp(14), dp(10));
-            Button cancel = new Button(this);
-            cancel.setText("取消");
-            cancel.setAllCaps(false);
-            cancel.setOnClickListener(v -> {
-                JSONObject res = new JSONObject();
-                try {
-                    res.put("ok", false);
-                    res.put("cancelled", true);
-                } catch (Exception ignored) {
-                }
-                finish.accept(res);
-            });
-            Button done = new Button(this);
-            done.setText("我已完成登录");
-            done.setAllCaps(false);
-            done.setOnClickListener(v -> {
-                String cookie = collectLoginCookie(platform);
-                if (!cookieLooksValid(platform, cookie)) {
-                    Toast.makeText(getApplicationContext(), "尚未检测到登录状态，请先完成登录", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                JSONObject res = new JSONObject();
-                try {
-                    res.put("ok", true);
-                    res.put("cookie", cookie);
-                } catch (Exception ignored) {
-                }
-                finish.accept(res);
-            });
-            row.addView(cancel);
-            row.addView(done);
-            box.addView(row, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-            dlg.setOnCancelListener(d -> {
-                JSONObject res = new JSONObject();
-                try {
-                    res.put("ok", false);
-                    res.put("cancelled", true);
-                } catch (Exception ignored) {
-                }
-                finish.accept(res);
-            });
-            dlg.setContentView(box);
-            dlg.show();
-            try {
-                Window w = dlg.getWindow();
-                if (w != null) {
-                    android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-                    w.setLayout(Math.round(dm.widthPixels * 0.94f), Math.round(dm.heightPixels * 0.86f));
-                }
-            } catch (Exception ignored) {
+            @Override
+            public int dp(float value) {
+                return MainActivity.this.dp(value);
             }
         });
     }
