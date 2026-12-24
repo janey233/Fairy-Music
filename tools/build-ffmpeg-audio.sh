@@ -59,6 +59,7 @@ echo "[ffmpeg-audio] configure (audio-only, shared LGPL, no network/video/filter
   --enable-shared \
   --disable-static \
   --disable-everything \
+  --enable-ffmpeg \
   --disable-autodetect \
   --disable-network \
   --disable-doc \
