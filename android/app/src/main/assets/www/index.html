@@ -270,7 +270,7 @@
         </button>
         <button class="menu-row" id="mineAbout">
           <span class="menu-ico" data-icon="info" data-size="19"></span>
-          <span class="menu-main"><b>关于与更新</b><small>Android 2.12.0</small></span>
+          <span class="menu-main"><b>关于与更新</b><small>Android 2.13.0</small></span>
           <span data-icon="chevronRight" data-size="18"></span>
         </button>
       </div>
@@ -447,6 +447,7 @@
             <span class="chip accent" id="npSource">网易云</span>
             <span class="chip" id="npQuality" hidden>320k</span>
             <span class="chip speed" id="npSpeedChip" hidden>1.0×</span>
+            <span class="chip device-chip" id="npDevice" hidden title="当前听歌设备"><span class="np-device-ic" id="npDeviceIc"></span><span id="npDeviceText">手机扬声器</span></span>
           </div>
         </div>
         <button class="np-lyric-preview" id="npLyricPreview">在歌词页查看完整歌词</button>
@@ -655,7 +656,18 @@
       </div>
       <!-- 系统 -->
       <div class="set-sec" data-sec="system" id="setSecSystem">
-        <div class="set-sec-title"><span>系统</span><small>导航、账号与工具</small></div>
+        <div class="set-sec-title"><span>系统</span><small>设备、导航、账号与工具</small></div>
+        <div class="set-group audio-device-group">
+          <div class="set-label">正在使用设备 <span class="set-value" id="setAudioDeviceKind">检测中</span></div>
+          <div class="audio-device-card">
+            <span class="audio-device-ic" id="setAudioDeviceIc"></span>
+            <div class="audio-device-tx">
+              <b id="setAudioDevice">正在检测音频输出设备…</b>
+              <small id="setAudioDeviceHint">连接蓝牙耳机、有线耳机或 USB 声卡后会自动切换</small>
+            </div>
+            <span class="audio-device-live"><i></i>监听中</span>
+          </div>
+        </div>
         <div class="set-group touch-nav-group">
           <div class="set-label">操作与导航 <span class="set-value" id="layoutModeHint">竖屏模式</span></div>
           <div class="set-row">
@@ -708,7 +720,7 @@
             <span class="set-link-arrow" data-icon="chevronRight" data-size="17"></span>
           </button>
         </div>
-        <div class="about-line">Fairy Music · Android 2.12.0</div>
+        <div class="about-line">Fairy Music · Android 2.13.0</div>
       </div>
     </div>
   </section>

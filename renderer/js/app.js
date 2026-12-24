@@ -303,6 +303,8 @@
     exclusiveActive: false,
     exInfo: null,
     eqBuilt: false,
+    // v6.0：Peace 设备调音方案（扫描结果 / 当前生效方案 / 加载状态）
+    peace: { presets: [], dirs: [], loading: false, loaded: false, error: '', resolvedId: '' },
     queue: [],
     queueIndex: -1,
     repeat: 'off',
@@ -507,6 +509,103 @@
     };
     return state.settings.eq;
   }
+  function defaultPeaceSettings() {
+    return { enabled: false, mode: 'auto', presetId: '', map: {}, dir: '', imported: [] };
+  }
+  function ensurePeace() {
+    const raw = state.settings.peace && typeof state.settings.peace === 'object' ? state.settings.peace : {};
+    const out = defaultPeaceSettings();
+    out.enabled = raw.enabled === true;
+    out.mode = raw.mode === 'manual' ? 'manual' : 'auto';
+    out.presetId = String(raw.presetId || '');
+    out.dir = String(raw.dir || '');
+    out.map = raw.map && typeof raw.map === 'object' ? { ...raw.map } : {};
+    out.imported = Array.isArray(raw.imported) ? raw.imported.filter((p) => p && p.id && Array.isArray(p.filters)) : [];
+    state.settings.peace = out;
+    return out;
+  }
+  function allPeacePresets() {
+    const p = ensurePeace();
+    const map = new Map();
+    for (const x of [...(state.peace.presets || []), ...(p.imported || [])]) {
+      if (x && x.id && !map.has(x.id)) map.set(x.id, x);
+    }
+    return Array.from(map.values());
+  }
+  function peacePresetById(id) {
+    if (!id) return null;
+    return allPeacePresets().find((p) => p.id === id) || null;
+  }
+  function deviceGuidOf(dev) {
+    const m = /\{([0-9a-f-]{36})\}/i.exec(String((dev && dev.id) || ''));
+    return m ? `{${m[1].toLowerCase()}}` : '';
+  }
+  function peaceScoreForDevice(p, dev) {
+    if (!p || !dev || !Array.isArray(p.filters) || !p.filters.length || p.test || p.lastConfig) return 0;
+    const guid = deviceGuidOf(dev);
+    if (p.deviceGuid && guid && p.deviceGuid.toLowerCase() === guid) return 100;
+    // 系统设备端点 GUID 可能在重装驱动/换 USB 口后变化，此时按设备型号名兜底匹配；
+    // 但不允许只凭“耳机/扬声器”这类泛词匹配，避免把别的设备的调音方案套上来
+    const dn = String(dev.name || '').toLowerCase();
+    const generic = new Set(['耳机', 'headphones', 'headphone', '扬声器', 'speakers', 'speaker', 'headset', 'high definition audio device', 'realtek', 'audio']);
+    const tokens = String(p.device || '').split(',').map((s) => s.trim().toLowerCase()).filter((s) => s.length >= 2);
+    let specific = 0;
+    let genericHit = 0;
+    for (const t of tokens) {
+      if (!dn.includes(t)) continue;
+      if (generic.has(t)) genericHit += 1;
+      else specific += 1;
+    }
+    if (!specific) return 0;
+    return 50 + specific * 20 + genericHit * 5;
+  }
+  function resolvePeacePreset(force = false) {
+    const p = ensurePeace();
+    if (!p.enabled && !force) return null;
+    if (p.mode === 'manual') {
+      const sel = peacePresetById(p.presetId);
+      return sel && sel.filters.length ? sel : null;
+    }
+    const dev = displayOutputDevice();
+    if (!dev) return null;
+    const guid = deviceGuidOf(dev);
+    const mappedId = p.map[guid] || p.map[dev.id];
+    if (mappedId) {
+      const mp = peacePresetById(mappedId);
+      if (mp && mp.filters.length) return mp;
+    }
+    let best = null;
+    let bestScore = 0;
+    for (const cand of allPeacePresets()) {
+      if (cand.source === 'live' && cand.matched) continue;
+      const s = peaceScoreForDevice(cand, dev);
+      if (s > bestScore || (s === bestScore && s > 0 && best && ((cand.live && !best.live) || (cand.live === best.live && best.lastConfig && !cand.lastConfig)))) {
+        best = cand;
+        bestScore = s;
+      }
+    }
+    return best;
+  }
+  /** 送给音频引擎的完整音效配置：在普通 EQ 上附加按设备解析出的 Peace 参数均衡 */
+  function effectiveEqConfig() {
+    const eq = ensureEq();
+    const peq = resolvePeacePreset();
+    const out = { ...eq, bands: eq.bands.slice() };
+    if (peq && peq.filters && peq.filters.length) {
+      // Peace 自带独立开关：即使普通音效总开关关闭，也能单独用 Peace 参数均衡
+      out.enabled = true;
+      out.peq = {
+        enabled: true,
+        name: peq.name || '',
+        preamp: Number(peq.preamp) || 0,
+        filters: peq.filters.slice(0, Engine.PEQ_MAX || 20).map((f) => ({ ...f })),
+      };
+      state.peace.resolvedId = peq.id;
+    } else {
+      state.peace.resolvedId = '';
+    }
+    return out;
+  }
   function effectiveVolume() {
     return state.muted ? 0 : clamp01(state.settings.volume);
   }
@@ -552,7 +651,7 @@
     }).catch(() => {});
   }
   function pushEngineState() {
-    const eq = ensureEq();
+    const eq = effectiveEqConfig();
     Engine.setEq(eq);
     Engine.setVolume(clamp01(state.settings.volume));
     Engine.setMuted(state.muted || state.settings.volume <= 0);
@@ -4703,6 +4802,7 @@
         ? (active ? '独占直通已开启（正在独占输出）' : '独占直通已开启，等待播放')
         : '独占直通未开启');
     }
+    try { renderDeviceMonitor(); } catch { /* ignore */ }
   }
 
   function updateNpDownloadButton() {
@@ -11391,6 +11491,7 @@
     deck.innerHTML = fxDeckMarkup();
     hydrateFxDeck(deck);
     bindFxEvents(deck);
+    bindPeaceEvents(deck);
     state.eqBuilt = true;
   }
 
@@ -11428,7 +11529,10 @@
     const st = $('#setEqState');
     if (st) st.textContent = enabled ? '已开启' : '已关闭';
     // v5.54：设置页音效面板 = 与歌词弹窗同款的拟物调音台（共用状态与渲染）
-    if (state.eqBuilt) renderFxScope($('#setFxDeck'));
+    if (state.eqBuilt) {
+      renderFxScope($('#setFxDeck'));
+      renderPeaceCard();
+    }
   }
 
   /* ----- v5.54：歌词弹窗内的拟物化音效调整页（Poweramp 风格旋钮 + 推子） ----- */
@@ -11547,7 +11651,8 @@
         <div class="fx-faders" data-fx-faders></div>
         ${fxPreampMarkup()}
       </section>
-      <div class="fx-foot fx-deck-foot">${fxLimiterMarkup()}</div>`;
+      <div class="fx-foot fx-deck-foot">${fxLimiterMarkup()}</div>
+      <div id="setPeaceCard" class="peace-card"></div>`;
   }
 
   function buildNpFxPanel() {
@@ -11578,7 +11683,8 @@
         <div class="fx-faders" data-fx-faders></div>
         ${fxPreampMarkup()}
       </section>
-      <div class="fx-foot">${fxLimiterMarkup()}</div>`;
+      <div class="fx-foot">${fxLimiterMarkup()}</div>
+      <div class="peace-mini" id="npPeaceMini"></div>`;
     hydrateFxDeck(body);
     bindFxEvents(body);
     state.fxBuilt = true;
@@ -11636,6 +11742,213 @@
       lim.classList.toggle('on', on);
       lim.setAttribute('aria-checked', String(on));
     });
+    renderPeaceMini(root);
+  }
+
+  /* ----- v6.0：Peace 设备调音卡片（设置 → 音效） ----- */
+  function fmtPeaceFilter(f) {
+    const t = { peaking: 'PK', lowshelf: 'LSC', highshelf: 'HSC', lowpass: 'LP', highpass: 'HP', bandpass: 'BP', notch: 'NO', allpass: 'AP' }[f.type] || 'PK';
+    const g = Number(f.gain) || 0;
+    return `${t} ${Math.round(Number(f.freq) || 0)}Hz ${g > 0 ? '+' : ''}${g.toFixed(1)}dB Q${(Number(f.q) || 0.7).toFixed(2)}`;
+  }
+  function peacePresetMeta(p) {
+    if (!p) return '';
+    const parts = [`${(p.filters || []).length} 段`, `前级 ${fmtDb(p.preamp)} dB`];
+    if (p.live) parts.push('当前生效');
+    if (p.test) parts.push('测试用');
+    return parts.join(' · ');
+  }
+  function peaceCardMarkup() {
+    const p = ensurePeace();
+    const presets = allPeacePresets().filter((x) => x && Array.isArray(x.filters));
+    const resolved = resolvePeacePreset(true);
+    const dev = displayOutputDevice();
+    const devName = dev ? dev.name : (state.devicesLoaded ? '未发现输出设备' : '正在读取输出设备…');
+    const usable = presets.filter((x) => x.filters.length > 0);
+    const statusBits = [];
+    if (state.peace.loading) statusBits.push('正在读取 Peace 配置…');
+    else if (state.peace.error) statusBits.push(state.peace.error);
+    else if (!state.peace.loaded) statusBits.push('尚未读取本机 Peace 配置');
+    else if (!usable.length) statusBits.push('未找到可用的 Peace 方案，可导入 .peace 或 AutoEQ ParametricEQ.txt');
+    else statusBits.push(`已读取 ${usable.length} 个方案${state.peace.dirs && state.peace.dirs[0] ? ` · ${state.peace.dirs[0]}` : ''}`);
+    const opts = [];
+    if (p.mode === 'manual') {
+      opts.push(`<option value="">选择一个调音方案…</option>`);
+      for (const x of presets) {
+        const label = `${x.test ? '［测试］' : ''}${x.name}${x.device ? ` · ${String(x.device).split(',')[0]}` : ''}（${(x.filters || []).length} 段）`;
+        opts.push(`<option value="${U.esc(x.id)}"${p.presetId === x.id ? ' selected' : ''}>${U.esc(label)}</option>`);
+      }
+    }
+    const activeName = resolved ? resolved.name : '无匹配方案';
+    const filters = resolved && resolved.filters ? resolved.filters : [];
+    const filterLine = filters.length
+      ? filters.slice(0, 5).map(fmtPeaceFilter).join(' · ') + (filters.length > 5 ? ` · … 共 ${filters.length} 段` : '')
+      : '';
+    const mapKey = dev ? (deviceGuidOf(dev) || dev.id) : '';
+    const boundId = mapKey ? (p.map[mapKey] || '') : '';
+    const bound = boundId ? peacePresetById(boundId) : null;
+    return `
+      <div class="peace-head">
+        <div class="peace-title">
+          <b>Peace 设备调音</b>
+          <small>读取本机 Peace / Equalizer APO 方案，按输出设备自动匹配参数均衡</small>
+        </div>
+        <button class="fx-switch${p.enabled ? ' on' : ''}" data-peace-toggle type="button" role="switch" aria-checked="${p.enabled}" aria-label="开启或关闭 Peace 设备调音"><span></span></button>
+      </div>
+      <div class="peace-grid">
+        <div class="peace-row"><span class="peace-k">当前输出</span><b class="peace-v" title="${U.esc(devName)}">${U.esc(devName)}</b></div>
+        <div class="peace-row"><span class="peace-k">匹配模式</span>
+          <div class="peace-seg" role="tablist" aria-label="Peace 匹配模式">
+            <button type="button" class="${p.mode === 'auto' ? 'active' : ''}" data-peace-mode="auto" role="tab" aria-selected="${p.mode === 'auto'}">自动匹配设备</button>
+            <button type="button" class="${p.mode === 'manual' ? 'active' : ''}" data-peace-mode="manual" role="tab" aria-selected="${p.mode === 'manual'}">手动选择方案</button>
+          </div>
+        </div>
+        ${p.mode === 'manual' ? `<div class="peace-row"><span class="peace-k">调音方案</span><select class="peace-select" data-peace-select aria-label="选择 Peace 调音方案">${opts.join('')}</select></div>` : `
+        <div class="peace-row"><span class="peace-k">生效方案</span><b class="peace-v peace-active${resolved ? '' : ' off'}">${U.esc(activeName)}</b></div>
+        ${resolved ? `<div class="peace-row"><span class="peace-k">方案参数</span><span class="peace-meta">${U.esc(peacePresetMeta(resolved))}</span></div>` : ''}
+        ${bound ? `<div class="peace-row"><span class="peace-k">设备绑定</span><span class="peace-meta">${U.esc(bound.name)}</span></div>` : ''}`}
+      </div>
+      ${filterLine ? `<div class="peace-filters" title="${U.esc(filters.map(fmtPeaceFilter).join(' · '))}">${U.esc(filterLine)}</div>` : ''}
+      <div class="peace-foot">
+        <div class="peace-actions">
+          ${p.mode === 'auto' && resolved ? `<button type="button" class="peace-btn" data-peace-bind title="把这套方案固定绑定给当前输出设备">绑定到当前设备</button>` : ''}
+          ${p.mode === 'auto' && bound ? `<button type="button" class="peace-btn ghost" data-peace-unbind>解除绑定</button>` : ''}
+          <button type="button" class="peace-btn ghost" data-peace-rescan>${state.peace.loading ? '读取中…' : '重新扫描'}</button>
+          <button type="button" class="peace-btn ghost" data-peace-import>导入方案</button>
+        </div>
+        <div class="peace-status">${U.esc(statusBits.join(' · '))}${p.enabled && resolved ? ' · 参数均衡已接管音色 EQ（十段均衡与音调增强暂时让位）' : ''}${!p.enabled && resolved ? ' · 开关打开后生效' : ''}</div>
+      </div>`;
+  }
+  function renderPeaceCard() {
+    const el = $('#setPeaceCard');
+    if (!el) return;
+    el.innerHTML = peaceCardMarkup();
+    el.classList.toggle('on', ensurePeace().enabled);
+  }
+  function renderPeaceMini(root) {
+    const container = (root && $('#npPeaceMini', root)) || $('#npPeaceMini');
+    if (!container) return;
+    const p = ensurePeace();
+    const peq = resolvePeacePreset();
+    container.classList.toggle('on', !!(p.enabled && peq));
+    container.innerHTML = p.enabled && peq
+      ? `${icon('sliders')}<span>Peace 调音 · ${U.esc(peq.name)}（${(peq.filters || []).length} 段）</span>`
+      : (p.enabled ? `${icon('sliders')}<span>Peace 调音已开启，当前设备暂无匹配方案</span>` : '');
+    container.hidden = !p.enabled;
+  }
+  function bindPeaceEvents(root) {
+    if (!root || root.dataset.peaceBound) return;
+    root.dataset.peaceBound = '1';
+    root.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      if (btn.hasAttribute('data-peace-toggle')) {
+        const p = ensurePeace();
+        p.enabled = !p.enabled;
+        commitPeace(true);
+        return;
+      }
+      const mode = btn.dataset.peaceMode;
+      if (mode) {
+        const p = ensurePeace();
+        p.mode = mode === 'manual' ? 'manual' : 'auto';
+        if (p.mode === 'manual' && !p.presetId) {
+          const cur = state.peace.resolvedId || '';
+          const first = allPeacePresets().find((x) => x.filters && x.filters.length && !x.test);
+          p.presetId = cur || (first ? first.id : '');
+        }
+        commitPeace(true);
+        return;
+      }
+      if (btn.hasAttribute('data-peace-bind')) {
+        const dev = displayOutputDevice();
+        const pr = resolvePeacePreset(true);
+        if (!dev || !pr) { toast('当前没有可绑定的输出设备或方案', 'warn', null, 2600); return; }
+        // 注意：resolvePeacePreset 内部会重新规范化 state.settings.peace，必须在它之后再取引用
+        const p = ensurePeace();
+        const key = deviceGuidOf(dev) || dev.id;
+        p.map[key] = pr.id;
+        commitPeace(true);
+        toast(`已将「${pr.name}」绑定到 ${dev.name}`, 'ok', null, 2800);
+        return;
+      }
+      if (btn.hasAttribute('data-peace-unbind')) {
+        const p = ensurePeace();
+        const dev = displayOutputDevice();
+        if (dev) {
+          delete p.map[deviceGuidOf(dev)];
+          delete p.map[dev.id];
+        }
+        commitPeace(true);
+        toast('已解除当前设备的调音绑定', 'ok', null, 2200);
+        return;
+      }
+      if (btn.hasAttribute('data-peace-rescan')) { scanPeace(true); return; }
+      if (btn.hasAttribute('data-peace-import')) { importPeacePresets(); return; }
+    });
+    root.addEventListener('change', (e) => {
+      const sel = e.target.closest('[data-peace-select]');
+      if (!sel) return;
+      const p = ensurePeace();
+      p.mode = 'manual';
+      p.presetId = sel.value || '';
+      commitPeace(true);
+    });
+  }
+  function commitPeace(persist = true) {
+    ensurePeace();
+    Engine.setEq(effectiveEqConfig());
+    renderEqPanel();
+    renderNpFxPanel();
+    renderPeaceCard();
+    renderDeviceMonitor();
+    if (persist) persistSettings({ peace: JSON.parse(JSON.stringify(ensurePeace())) });
+  }
+  async function scanPeace(showToast = false) {
+    const p = ensurePeace();
+    if (!api.audio || !api.audio.peaceScan) return;
+    state.peace.loading = true;
+    renderPeaceCard();
+    let r = null;
+    try { r = await api.audio.peaceScan({ dir: p.dir || '' }); } catch { r = null; }
+    state.peace.loading = false;
+    state.peace.loaded = true;
+    if (r && r.ok) {
+      state.peace.presets = Array.isArray(r.presets) ? r.presets : [];
+      state.peace.dirs = Array.isArray(r.dirs) ? r.dirs : [];
+      state.peace.error = Array.isArray(r.errors) && r.errors.length ? r.errors.slice(0, 2).join('；') : '';
+    } else {
+      state.peace.error = '读取本机 Peace 配置失败';
+    }
+    Engine.setEq(effectiveEqConfig());
+    renderEqPanel();
+    renderNpFxPanel();
+    renderPeaceCard();
+    renderDeviceMonitor();
+    if (showToast) {
+      const n = state.peace.presets.filter((x) => x.filters && x.filters.length).length + p.imported.length;
+      toast(n ? `Peace 方案已刷新：共 ${n} 个可用方案` : '未找到 Peace 方案，可点击「导入方案」选择 .peace 或 AutoEQ 文本', n ? 'ok' : 'info', null, 3000);
+    }
+  }
+  async function importPeacePresets() {
+    if (!api.audio || !api.audio.peaceImport) return;
+    let r = null;
+    try { r = await api.audio.peaceImport(); } catch { r = null; }
+    if (!r || r.canceled || !r.ok) return;
+    const p = ensurePeace();
+    const incoming = Array.isArray(r.presets) ? r.presets : [];
+    if (!incoming.length) {
+      toast((r.errors && r.errors[0]) || '没有可导入的调音方案', 'warn', null, 3400);
+      return;
+    }
+    const byId = new Map(p.imported.map((x) => [x.id, x]));
+    for (const x of incoming) if (x && x.id) byId.set(x.id, x);
+    p.imported = Array.from(byId.values()).slice(-40);
+    p.enabled = true;
+    if (p.mode === 'manual' && !p.presetId && incoming[0]) p.presetId = incoming[0].id;
+    commitPeace(true);
+    const errText = r.errors && r.errors.length ? `；${r.errors[0]}` : '';
+    toast(`已导入 ${incoming.length} 个调音方案${errText}`, r.errors && r.errors.length ? 'warn' : 'ok', null, 3200);
   }
 
   function renderNpFxPanel() {
@@ -11754,7 +12067,7 @@
   function commitEq(persist = true) {
     eqRev++;
     const eq = ensureEq();
-    Engine.setEq(eq);
+    Engine.setEq(effectiveEqConfig());
     renderEqPanel();
     renderNpFxPanel();
     if (persist) {
@@ -11835,6 +12148,45 @@
   }
   function displayOutputDevice() {
     return selectedDevice() || defaultDevice();
+  }
+  function deviceIconFor(dev) {
+    if (!dev) return 'speaker';
+    if (dev.kind === 'usb') return 'usb';
+    if (dev.kind === 'bluetooth') return 'headset';
+    if (dev.kind === 'builtin' && /耳机|headphone|earphone/i.test(String(dev.name || ''))) return 'headset';
+    return 'speaker';
+  }
+  /** v6.0 设备监听：把当前正在发声的输出设备显示在播放栏与播放页 */
+  function renderDeviceMonitor() {
+    const sel = selectedDevice();
+    const dev = sel || defaultDevice();
+    const mode = state.together.role ? '一起听共享' : (state.settings.exclusive ? '独占直通' : '共享输出');
+    const ic = deviceIconFor(dev);
+    const pb = $('#pbDevice');
+    if (pb) {
+      pb.hidden = !dev;
+      if (dev) {
+        const nm = $('#pbDeviceName');
+        if (nm) nm.textContent = dev.name;
+        const pic = $('#pbDeviceIc');
+        if (pic && pic.dataset.ic !== ic) { pic.dataset.ic = ic; pic.innerHTML = icon(ic); }
+        const src = sel ? '手动指定' : '系统默认';
+        pb.title = `当前输出设备：${dev.name}\n${src} · ${mode}${dev.kind ? ` · ${deviceKindLabel(dev)}` : ''}\n点击切换输出设备`;
+        pb.classList.toggle('excl', !!state.settings.exclusive && !state.together.role);
+      }
+    }
+    const np = $('#npDevice');
+    if (np) {
+      np.hidden = !dev;
+      if (dev) {
+        const nm = $('#npDeviceName');
+        if (nm) nm.textContent = `正在使用 ${dev.name}`;
+        const src = $('#npDeviceSrc');
+        if (src) src.textContent = `${sel ? '手动指定' : '系统默认'} · ${mode}`;
+        const nic = $('#npDeviceIc');
+        if (nic && nic.dataset.ic !== ic) { nic.dataset.ic = ic; nic.innerHTML = icon(ic); }
+      }
+    }
   }
 
   /* ----- v5.50：多声道输出布局（共享跟随 Windows 扬声器配置；独占由 SonaAudio 直通 4.0 / 5.1 / 7.1） ----- */
@@ -12017,6 +12369,15 @@
       persistSettings({ mirrorDeviceId: '' });
     }
     renderSettingsOutput();
+    renderDeviceMonitor();
+    // v6.0：输出设备变化后重新解析 Peace 自动匹配，并立即切换参数均衡
+    const before = state.peace.resolvedId || '';
+    const now = resolvePeacePreset();
+    if ((now ? now.id : '') !== before) {
+      Engine.setEq(effectiveEqConfig());
+      renderPeaceCard();
+      renderNpFxPanel();
+    }
     return state.devices;
   }
 
@@ -12220,8 +12581,8 @@
     }
   }
 
-  function openDeviceMenu() {
-    const btn = $('#setDeviceBtn');
+  function openDeviceMenu(anchor) {
+    const btn = anchor || $('#setDeviceBtn');
     if (!btn) return;
     const rect = btn.getBoundingClientRect();
     const selId = state.settings.outputDeviceId || '';
@@ -12239,7 +12600,8 @@
       items.push({ sep: true });
       items.push({ icon: 'info', label: state.devicesError || '未发现可用的输出设备', fn: () => {} });
     }
-    openMenu(rect.right - 330, rect.bottom + 6, items);
+    if (anchor && anchor.id === 'pbDevice') openMenu(rect.right - 330, rect.top - 10, items);
+    else openMenu(rect.right - 330, rect.bottom + 6, items);
   }
 
   async function changeOutputDevice(id) {
@@ -12247,6 +12609,7 @@
     if (id === (state.settings.outputDeviceId || '')) return;
     state.settings.outputDeviceId = id;
     renderSettingsOutput();
+    renderDeviceMonitor();
     await persistSettings({ outputDeviceId: id });
     const dev = displayOutputDevice();
     const label = dev ? `「${dev.name}」` : '系统默认设备';
@@ -20289,7 +20652,10 @@
     $('#setEqToggle').addEventListener('click', () => setEqEnabled(!ensureEq().enabled));
 
     // 音频输出
-    $('#setDeviceBtn').addEventListener('click', openDeviceMenu);
+    $('#setDeviceBtn').addEventListener('click', () => openDeviceMenu());
+    // v6.0：点击播放栏输出设备胶囊可直接切换设备
+    const pbDevBtn = $('#pbDevice');
+    if (pbDevBtn) pbDevBtn.addEventListener('click', (e) => { e.stopPropagation(); openDeviceMenu(pbDevBtn); });
     const setChLayoutEl = $('#setChannelLayout');
     if (setChLayoutEl) {
       setChLayoutEl.addEventListener('click', (e) => {
@@ -21212,6 +21578,14 @@
     }, 620);
     // 3) 系统音频设备列表：读取 SonaAudio.exe 设备信息（约 1s）并校验已选设备是否仍存在
     setTimeout(() => { try { refreshDevices(); } catch { /* ignore */ } }, 760);
+    // 4) v6.0：首屏稳定后读取本机 Peace 调音方案，并按当前输出设备自动匹配
+    setTimeout(() => { try { scanPeace(false); } catch { /* ignore */ } }, 1250);
+    // 5) v6.0：设备监听（SonaAudio watch 推送输出设备变化）
+    try {
+      if (api.audio && api.audio.onDevicesChanged) {
+        api.audio.onDevicesChanged(() => { refreshDevices().catch(() => {}); });
+      }
+    } catch { /* ignore */ }
 
     try {
       if (state.route === 'search' && !state.keyword.trim()) $('#searchInput').focus({ preventScroll: true });

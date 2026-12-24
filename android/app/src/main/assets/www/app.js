@@ -1,6 +1,6 @@
 'use strict';
 /* ==========================================================================
-   Fairy Music Android 2.12.0
+   Fairy Music Android 2.13.0
    以桌面端 v5.77.0 为模板的移动端单页应用（竖屏手机 + 横屏模式自适应）
    原生桥：window.FairyNative（HTTP / 本地音乐 / 播放服务 / 系统栏）
    ========================================================================== */
@@ -73,6 +73,11 @@
     link: '<path d="M10.2 13.8a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2"/><path d="M13.8 10.2a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/>',
     share: '<circle cx="6" cy="12" r="2.4"/><circle cx="17.6" cy="5.6" r="2.4"/><circle cx="17.6" cy="18.4" r="2.4"/><path d="m8.2 10.8 7.2-4.1M8.2 13.2l7.2 4.1"/>',
     arrowLeft: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+    headphones: '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="13" width="4.6" height="7" rx="2.1"/><rect x="16.4" y="13" width="4.6" height="7" rx="2.1"/>',
+    usb: '<path d="M12 3v15.5"/><path d="m9 6 3-3 3 3"/><circle cx="12" cy="20" r="1.6"/><path d="M12 11 7.5 8.8V6.2M12 14.2l4.5-2.3V9.8"/><rect x="6" y="4.6" width="3" height="3" rx=".7"/><rect x="15" y="8.2" width="3" height="3" rx="2.2"/>',
+    speaker: '<rect x="6" y="3" width="12" height="18" rx="3"/><circle cx="12" cy="14.5" r="3.2"/><circle cx="12" cy="7.4" r="1"/>',
+    bluetooth: '<path d="m7 7 10 10-5 4V3l5 4L7 17"/>',
+    monitor: '<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8 20h8M12 16.5V20"/>',
     musicNote: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>'
   };
   function icon(name, size = 22, cls = '') {
@@ -113,7 +118,7 @@
   let deviceState = { tablet: false, landscape: false, layout: 'portrait', sdk: 0, model: '', navMode: 'three', navModeCode: 0, gestureNav: false, insetTop: 0, insetBottom: 0, insetLeft: 0, insetRight: 0, imeBottom: 0 };
   let inputMode = 'mouse';
 
-  const APP_VERSION = '2.12.0';
+  const APP_VERSION = '2.13.0';
   const DESKTOP_VERSION = '5.80.0';
   const GITHUB_REPO = 'janey233/Fairy-Music';
   const RELEASE_API = 'https://api.github.com/repos/' + GITHUB_REPO + '/releases/latest';
@@ -2580,7 +2585,7 @@
       '<div class="about-grid">' +
         '<div><span>应用版本</span><b>v' + APP_VERSION + '</b></div>' +
         '<div><span>桌面模板</span><b>v' + DESKTOP_VERSION + '</b></div>' +
-        '<div><span>当前版本号</span><b>2.12.0 (23)</b></div>' +
+        '<div><span>当前版本号</span><b>2.13.0 (24)</b></div>' +
         '<div><span>开源仓库</span><b>janey233/Fairy-Music</b></div>' +
       '</div>' +
       '<p class="profile-note">' + icon('info', 14) + '<span>本版本新增：首页栏目自定义与播放倍速，并参考主流手机音乐软件重新打磨排版与视觉。</span></p>';
@@ -3286,6 +3291,7 @@
   }
   function openSettings() {
     syncSettingsUI();
+    refreshAudioRoute(true);
     showSheet('sheetSettings');
     const body = $('#settingsBody');
     if (body) {
@@ -8093,6 +8099,67 @@ function togetherRandomSig() {
     startMvCoverLookup(t);
   }
 
+  /* v6.0 跨端：设备监听 —— 显示当前正在使用的音频输出设备 */
+  const audioRouteState = { data: null, sig: '', ts: 0, available: true };
+  function audioRouteIconName(kind) {
+    if (kind === 'usb') return 'usb';
+    if (kind === 'bluetooth') return 'bluetooth';
+    if (kind === 'wired') return 'headphones';
+    if (kind === 'hdmi') return 'monitor';
+    if (kind === 'speaker') return 'speaker';
+    return 'headphones';
+  }
+  function renderAudioRoute() {
+    const d = audioRouteState.data;
+    const chip = $('#npDevice');
+    const text = $('#npDeviceText');
+    if (chip) {
+      if (d && d.name) {
+        chip.hidden = false;
+        if (text) text.textContent = d.name;
+        const ic = $('#npDeviceIc');
+        if (ic) setIcon(ic, audioRouteIconName(d.kind), 13);
+        chip.title = '当前听歌设备：' + d.name;
+      } else {
+        chip.hidden = true;
+      }
+    }
+    const row = $('#setAudioDevice');
+    const kind = $('#setAudioDeviceKind');
+    const rIc = $('#setAudioDeviceIc');
+    if (row) row.textContent = d && d.name ? d.name : (audioRouteState.available ? '正在检测音频输出设备…' : '浏览器预览模式');
+    if (kind) kind.textContent = d && d.kind ? (d.kindLabel || '当前输出') : (audioRouteState.available ? '' : '未连接原生');
+    if (rIc) setIcon(rIc, audioRouteIconName(d && d.kind), 19);
+    const hint = $('#setAudioDeviceHint');
+    if (hint) hint.textContent = d && d.name
+      ? '连接蓝牙耳机、有线耳机或 USB 声卡后会自动切换，播放页也会同步显示'
+      : '连接蓝牙耳机、有线耳机或 USB 声卡后会自动切换';
+  }
+  function refreshAudioRoute(force = false) {
+    const now = Date.now();
+    if (!force && now - audioRouteState.ts < 1800) return audioRouteState.data;
+    audioRouteState.ts = now;
+    let r = null;
+    try { r = NF.sync('audioRoute'); } catch (e) { r = null; }
+    if (!r || typeof r !== 'object' || r.ok === false) {
+      audioRouteState.available = false;
+      if (force || audioRouteState.sig !== 'none') {
+        audioRouteState.sig = 'none';
+        audioRouteState.data = null;
+        renderAudioRoute();
+      }
+      return null;
+    }
+    audioRouteState.available = true;
+    const sig = String(r.kind || '') + '|' + String(r.name || '') + '|' + String(r.product || '');
+    if (force || sig !== audioRouteState.sig) {
+      audioRouteState.sig = sig;
+      audioRouteState.data = r;
+      renderAudioRoute();
+    }
+    return r;
+  }
+
   function updateNowPlayingTrack(t) {
     const title = $('#npTitle');
     if (!title) return;
@@ -8816,6 +8883,7 @@ function togetherRandomSig() {
   }
   function openNowPlaying() {
     toggleVolumePop(false);
+    refreshAudioRoute(true);
     const np = $('#nowPlaying');
     if (!np) return;
     syncPlayerState();
@@ -10190,6 +10258,11 @@ function togetherRandomSig() {
       if (openSheetId === 'sheetStats') renderStatsSheet();
       if (statsTurn % 3 === 0) saveState();
     }, 5000);
+    // 设备监听：插拔耳机 / 连接蓝牙 / USB 声卡后自动刷新显示
+    setInterval(() => {
+      if (document.hidden) return;
+      refreshAudioRoute();
+    }, 2500);
   }
 
   function init() {
@@ -10226,6 +10299,7 @@ function togetherRandomSig() {
     renderSearchIdle();
     renderRecent();
     syncSettingsUI();
+    refreshAudioRoute(true);
     {
       const ps0 = NF.sync('playerState');
       if (ps0 && ('sleepAt' in ps0 || 'sleepEnd' in ps0)) applySleepState(ps0);
@@ -10258,6 +10332,7 @@ function togetherRandomSig() {
     scanLocal, openListSheet, openSettings, renderMine, applyTheme,
     toggleLike, loadHome, toggleFavCurrent, toggleVolumePop, openPickSheet, openDialog, hideSheet, stopAndClear,
     setSearchType, setAlbumSort, openAlbum, fetchAlbumDetail, openFxSheet, openSleepSheet, openMoreSheet,
+    refreshAudioRoute, renderAudioRoute,
     openStatsSheet, renderStatsSheet, openVideoSheet, runVideoSearch, resolveTrackUrl, addListeningTime,
     qualityFor, qualityIdFor, matchLocalTrack, rematchLocalTrack, scoreLocalMatch, localMatchCache, loadLyrics,
     setSleepOption, refreshFxState, renderFxSheetBody, showTrackInfo,

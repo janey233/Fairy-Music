@@ -717,6 +717,7 @@ namespace SonaAudioHost
             try
             {
                 if (cmd == "list") return ListDevices();
+                if (cmd == "watch") return WatchDevices();
                 if (cmd == "play") return Play(args);
                 if (cmd == "selftest") return SelfTest();
                 Emit("{\"event\":\"error\",\"message\":\"unknown command\"}");
@@ -729,12 +730,13 @@ namespace SonaAudioHost
             }
         }
 
-        static int ListDevices()
+        static string BuildDeviceList(out string signature)
         {
             var enumerator = new MMDeviceEnumerator();
             string defaultId = "";
             try { defaultId = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia).ID; } catch { }
             var sb = new StringBuilder();
+            var sig = new StringBuilder();
             sb.Append("[");
             bool first = true;
             foreach (var d in enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
@@ -750,16 +752,57 @@ namespace SonaAudioHost
                 catch { }
                 string upper = (name + " " + SafeDeviceName(d)).ToUpperInvariant();
                 bool isUsb = upper.Contains("USB") || upper.Contains("DAC") || upper.Contains("EXTERNAL") || upper.Contains("外置");
+                bool isDef = d.ID == defaultId;
                 if (!first) sb.Append(",");
                 first = false;
+                if (!first) { } // no-op：保持 first 语义清晰
                 sb.Append("{\"id\":\"").Append(Esc(d.ID)).Append("\",\"name\":\"").Append(Esc(name))
-                  .Append("\",\"default\":").Append(d.ID == defaultId ? "true" : "false")
+                  .Append("\",\"default\":").Append(isDef ? "true" : "false")
                   .Append(",\"usb\":").Append(isUsb ? "true" : "false")
                   .Append(",\"channels\":").Append(ch).Append(",\"sampleRate\":").Append(sr).Append(",\"bits\":").Append(bits).Append("}");
+                sig.Append(d.ID).Append("|").Append(name).Append("|").Append(isDef ? "D" : "-").Append("|").Append(ch).Append("|").Append(sr).Append("|").Append(bits).Append(";");
             }
             sb.Append("]");
-            Emit("{\"event\":\"devices\",\"list\":" + sb.ToString() + "}");
+            if (sig.Length == 0) sig.Append("default:").Append(defaultId);
+            signature = sig.ToString();
+            return sb.ToString();
+        }
+
+        static int ListDevices()
+        {
+            string sig;
+            string json = BuildDeviceList(out sig);
+            Emit("{\"event\":\"devices\",\"list\":" + json + "}");
             return 0;
+        }
+
+        /// <summary>v6.0：设备监听长驻进程，每秒轮询活动输出端点，变化时输出最新设备列表</summary>
+        static int WatchDevices()
+        {
+            // 父进程（Electron 主进程）退出后 stdin 关闭，助手进程随之退出，避免残留
+            var watcher = new Thread(() =>
+            {
+                try { while (Console.In.ReadLine() != null) { } } catch { }
+                Environment.Exit(0);
+            });
+            watcher.IsBackground = true;
+            watcher.Start();
+            string lastSig = null;
+            while (true)
+            {
+                try
+                {
+                    string sig;
+                    string json = BuildDeviceList(out sig);
+                    if (lastSig == null || sig != lastSig)
+                    {
+                        lastSig = sig;
+                        Emit("{\"event\":\"devices\",\"list\":" + json + "}");
+                    }
+                }
+                catch { }
+                Thread.Sleep(800);
+            }
         }
 
         /// <summary>v5.50：selftest 用的固定立体声 PCM16 测试信号（L=0.5 / R=0.25）</summary>

@@ -49,6 +49,10 @@ class AudioHost extends EventEmitter {
     this.pendingStart = null;
     this.pendingSeek = null;
     this.paused = false;
+    this.watchChild = null;
+    this.watchTimer = null;
+    this.watchCb = null;
+    this.watchStopped = true;
   }
 
   get available() {
@@ -89,6 +93,66 @@ class AudioHost extends EventEmitter {
     // USB 声卡优先展示，其次默认设备，其余保持系统顺序
     const weight = (d) => (d.kind === 'usb' ? 0 : d.default ? 1 : 2);
     return out.map((d, i) => ({ d, i })).sort((a, b) => weight(a.d) - weight(b.d) || a.i - b.i).map((x) => x.d);
+  }
+
+  /** v6.0：设备监听。启动长驻 SonaAudio watch，输出设备变化时回调（内部每 800ms 轮询一次 COM，不反复起进程） */
+  startWatch(cb) {
+    if (typeof cb !== 'function') return;
+    if (this.watchChild || (this.watchCb && !this.watchStopped)) {
+      this.watchCb = cb;
+      return;
+    }
+    if (!this.available) return;
+    this.watchCb = cb;
+    this.watchStopped = false;
+    const spawnWatch = () => {
+      if (this.watchStopped || !this.watchCb || !this.available) return;
+      let child;
+      try {
+        child = spawn(this.helperPath, ['watch'], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+      } catch {
+        this.watchTimer = setTimeout(spawnWatch, 4000);
+        return;
+      }
+      this.watchChild = child;
+      let buf = '';
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => {
+        buf += chunk;
+        if (buf.length > 262144) buf = buf.slice(-65536);
+        let idx;
+        while ((idx = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 1);
+          if (!line.startsWith('{')) continue;
+          try {
+            const ev = JSON.parse(line);
+            if (ev && ev.event === 'devices' && Array.isArray(ev.list) && this.watchCb) {
+              try { this.watchCb(ev.list); } catch { /* ignore */ }
+            }
+          } catch { /* ignore */ }
+        }
+      });
+      child.stdin.on('error', () => {});
+      child.on('error', () => {});
+      child.on('exit', () => {
+        if (this.watchChild === child) this.watchChild = null;
+        if (!this.watchStopped && this.watchCb) this.watchTimer = setTimeout(spawnWatch, 3000);
+      });
+    };
+    spawnWatch();
+  }
+
+  stopWatch() {
+    this.watchStopped = true;
+    this.watchCb = null;
+    if (this.watchTimer) { clearTimeout(this.watchTimer); this.watchTimer = null; }
+    const c = this.watchChild;
+    this.watchChild = null;
+    if (c) {
+      try { c.stdin.end(); } catch { /* ignore */ }
+      try { c.kill(); } catch { /* ignore */ }
+    }
   }
 
   _write(line) {

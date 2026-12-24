@@ -208,6 +208,8 @@ const DEFAULTS = {
     quality: defaultQualityMap('auto'),
     downloadQuality: defaultQualityMap('same'),
     eq: defaultEq(),
+    // v6.0：Peace / Equalizer APO 设备调音（默认关闭；启用后按输出设备自动匹配方案）
+    peace: defaultPeaceSettings(),
     outputDeviceId: '',
     exclusive: false,
     // v5.31：独占播放时保持壁纸引擎联动（系统媒体会话 + 音频镜像到虚拟输出设备）
@@ -310,6 +312,46 @@ const DEFAULTS = {
 };
 
 /** 把分平台音质设置归一成 { netease, qq, kugou, bilibili }；非法值回落到 fallback（auto / same） */
+function defaultPeaceSettings() {
+  return { enabled: false, mode: 'auto', presetId: '', map: {}, dir: '', imported: [] };
+}
+
+function normalizePeaceSettings(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const out = defaultPeaceSettings();
+  out.enabled = src.enabled === true;
+  out.mode = src.mode === 'manual' ? 'manual' : 'auto';
+  out.presetId = String(src.presetId || '').slice(0, 120);
+  out.dir = String(src.dir || '').replace(/[\r\n<>]/g, '').trim().slice(0, 260);
+  if (src.map && typeof src.map === 'object') {
+    for (const k of Object.keys(src.map).slice(0, 32)) {
+      if (k && typeof src.map[k] === 'string') out.map[k] = src.map[k].slice(0, 120);
+    }
+  }
+  const cleanFilters = (arr) => (Array.isArray(arr) ? arr : []).slice(0, 31).map((f) => ({
+    type: ['peaking', 'lowshelf', 'highshelf', 'lowpass', 'highpass', 'bandpass', 'notch', 'allpass'].includes(f && f.type) ? f.type : 'peaking',
+    freq: Math.max(10, Math.min(24000, Number(f && f.freq) || 1000)),
+    gain: Math.max(-30, Math.min(30, Number(f && f.gain) || 0)),
+    q: Math.max(0.05, Math.min(30, Number(f && f.q) || 0.7)),
+  }));
+  out.imported = (Array.isArray(src.imported) ? src.imported : []).slice(0, 40)
+    .filter((p) => p && typeof p === 'object' && p.id)
+    .map((p) => ({
+      id: String(p.id).slice(0, 80),
+      source: 'import',
+      file: String(p.file || '').slice(0, 120),
+      name: String(p.name || '导入方案').replace(/[\r\n<>]/g, '').trim().slice(0, 80),
+      description: String(p.description || '').replace(/[\r\n<>]/g, '').trim().slice(0, 160),
+      device: String(p.device || '').replace(/[\r\n<>]/g, '').trim().slice(0, 160),
+      deviceGuid: String(p.deviceGuid || '').slice(0, 60),
+      preamp: Math.max(-30, Math.min(30, Number(p.preamp) || 0)),
+      filters: cleanFilters(p.filters),
+      test: false,
+      lastConfig: false,
+    }));
+  return out;
+}
+
 function normalizeQualityMap(raw, fallback) {
   const out = {};
   for (const p of PLATFORM_IDS) {
@@ -346,6 +388,7 @@ function normalizeSettings(raw, base) {
   eq.balance = clampInt(eq.balance, -100, 100, 0);
   eq.limiter = eq.limiter !== false;
   out.eq = eq;
+  out.peace = normalizePeaceSettings(raw && raw.peace);
   out.quality = normalizeQualityMap(raw && raw.quality, 'auto');
   out.downloadQuality = normalizeQualityMap(raw && raw.downloadQuality, 'same');
   if (typeof out.outputDeviceId !== 'string') out.outputDeviceId = '';

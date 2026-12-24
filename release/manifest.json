@@ -1,12 +1,12 @@
 {
-  "version": "5.94.1",
-  "notes": "Fairy Music v5.94.1\n\n电脑端托盘和任务栏弹窗的爱心支持短按收藏（黄心）、双击平台喜欢（红心或绿心）和长按两者都有（绿心）。\n托盘和任务栏弹窗的爱心切换后立即反馈，平台请求完成前不会闪回旧状态。",
-  "publishedAt": "2026-12-24T05:44:27.026Z",
-  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.94.1/Fairy-Music-Setup-5.94.1-x64.exe",
-  "installerSha256": "c2a56591e6bba631c72b0a452123666e7ca869645e58f64750e955882fb1ad1d",
-  "installerSize": 150657024,
-  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.94.1/Fairy-Music-app-5.94.1.asar",
-  "asarSha256": "e914f08859f9bd2f5cb86582a815e84b7e08e946068279b13b96023c1e028080",
-  "asarSize": 36125014,
-  "runtimeHash": "b810ae36bc25e2da8ae31881f1dfd7d542beda89a88320dbfd55a87ece96f55c"
+  "version": "5.95.0",
+  "notes": "Fairy Music v5.95.0 · 安卓 v2.13.0\n\n电脑端新增设备监听，在播放栏与播放页实时显示当前正在使用的音频输出设备，插拔耳机或切换声卡时自动更新。\n电脑端新增 Peace 设备调音，可读取本机 Peace / Equalizer APO 调音方案并按输出设备自动匹配应用，也支持手动选择、设备绑定与导入 .peace 或 AutoEQ 文本。\n电脑端音频引擎接入参数均衡链，Peace 方案启用时自动接管十段均衡与音调增强，避免叠加失真。\n安卓端新增设备监听，播放页与设置页实时显示当前蓝牙、有线、USB 或手机扬声器输出设备。",
+  "publishedAt": "2026-12-24T06:36:47.488Z",
+  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.95.0/Fairy-Music-Setup-5.95.0-x64.exe",
+  "installerSha256": "f25079b822bb07b608584475d88b552d6a808aea30e020e34650936c550c2eb7",
+  "installerSize": 150672384,
+  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v5.95.0/Fairy-Music-app-5.95.0.asar",
+  "asarSha256": "6af3f81d5a6c530c7604cca58b940ce56e92223f7e51e3fe153d00acdcad068a",
+  "asarSize": 36198070,
+  "runtimeHash": "43230c6445f72940ccd7876295f894f49f51bc656dc76a34a9537a1130f55b24"
 }

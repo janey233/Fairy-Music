@@ -1,0 +1,278 @@
+/* ==========================================================================
+   Fairy Music v6.0 — 设备监听与 Peace 设备调音
+   - 播放栏 / 播放页输出设备胶囊（随主题自适应，点击可切换设备）
+   - 设置 → 音效 → Peace 设备调音卡片（自动匹配 / 手动方案 / 导入 / 绑定）
+   ========================================================================== */
+
+/* ---------- 输出设备胶囊：播放栏 ---------- */
+#playerbar .pb-device {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  max-width: 168px;
+  padding: 0 10px 0 8px;
+  border-radius: 14px;
+  border: 1px solid var(--fx-chip-border, rgba(128, 128, 128, 0.22));
+  background: var(--fx-chip-bg, rgba(128, 128, 128, 0.1));
+  color: var(--fx-chip-ink, var(--muted, #888));
+  font-size: 11.5px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 160ms ease, color 160ms ease, background 160ms ease, transform 160ms ease;
+}
+#playerbar .pb-device[hidden] { display: none; }
+#playerbar .pb-device:hover {
+  color: var(--fx-chip-hover-ink, var(--fg, #fff));
+  border-color: var(--fx-chip-border-hover, rgba(128, 128, 128, 0.38));
+}
+#playerbar .pb-device:active { transform: scale(0.97); }
+#playerbar .pb-device.excl {
+  color: var(--accent, #fa2d48);
+  border-color: var(--fx-chip-border-hover, rgba(128, 128, 128, 0.38));
+}
+.pb-device-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.pb-device-ic svg { width: 14px; height: 14px; }
+.pb-device-name {
+  min-width: 0;
+  max-width: 128px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 1180px) {
+  #playerbar .pb-device { max-width: 34px; padding: 0 8px; }
+  #playerbar .pb-device-name { display: none; }
+}
+
+/* ---------- 输出设备胶囊：歌词播放页 ---------- */
+.np-device {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin-top: 8px;
+  padding: 4px 10px 4px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.075);
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 12px;
+  line-height: 1.2;
+  width: fit-content;
+}
+.np-device[hidden] { display: none; }
+.np-device-ic {
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  opacity: 0.85;
+}
+.np-device-ic svg { width: 14px; height: 14px; }
+.np-device-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.np-device-src {
+  flex: none;
+  color: rgba(255, 255, 255, 0.52);
+  font-size: 11px;
+}
+.np-device-src::before { content: "·"; margin-right: 5px; }
+
+/* ---------- 设置 → 音效 → Peace 设备调音卡片 ---------- */
+#setFxDeck .peace-card {
+  margin-top: 12px;
+  padding: 14px 16px 13px;
+  border-radius: 18px;
+  border: 1px solid var(--fx-border, rgba(128, 128, 128, 0.2));
+  background: var(--fx-section-bg, rgba(128, 128, 128, 0.08));
+  box-shadow: var(--fx-shadow-soft, 0 6px 16px rgba(0, 0, 0, 0.16));
+  color: var(--fx-ink-1, rgba(255, 255, 255, 0.92));
+}
+#setFxDeck .peace-card.on {
+  border-color: var(--fx-chip-border-hover, rgba(128, 128, 128, 0.34));
+}
+.peace-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.peace-title {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.peace-title b {
+  font-size: 13.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  color: var(--fx-ink-1, rgba(255, 255, 255, 0.94));
+}
+.peace-title small {
+  font-size: 11px;
+  color: var(--fx-ink-3, rgba(255, 255, 255, 0.58));
+  line-height: 1.35;
+}
+.peace-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.peace-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 26px;
+}
+.peace-k {
+  flex: none;
+  width: 62px;
+  font-size: 11.5px;
+  color: var(--fx-ink-3, rgba(255, 255, 255, 0.56));
+}
+.peace-v {
+  min-width: 0;
+  flex: 1;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--fx-ink-2, rgba(255, 255, 255, 0.82));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.peace-v.peace-active { color: var(--fx-pos-ink, var(--accent, #fa2d48)); }
+.peace-v.peace-active.off { color: var(--fx-ink-3, rgba(255, 255, 255, 0.56)); }
+.peace-meta {
+  min-width: 0;
+  flex: 1;
+  font-size: 11.5px;
+  color: var(--fx-ink-3, rgba(255, 255, 255, 0.58));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.peace-seg {
+  display: inline-flex;
+  flex: 1;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 10px;
+  background: var(--fx-tabs-bg, rgba(0, 0, 0, 0.32));
+  border: 1px solid var(--fx-tabs-border, rgba(128, 128, 128, 0.2));
+}
+.peace-seg button {
+  flex: 1;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fx-tab-ink, rgba(255, 255, 255, 0.56));
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease;
+}
+.peace-seg button:hover { color: var(--fx-tab-hover-ink, rgba(255, 255, 255, 0.86)); }
+.peace-seg button.active {
+  color: var(--fx-tab-active-ink, #fff);
+  background: var(--fx-chip-bg, rgba(255, 255, 255, 0.1));
+  box-shadow: var(--fx-tab-active-shadow, 0 1px 2px rgba(0, 0, 0, 0.25));
+}
+.peace-select {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 9px;
+  border: 1px solid var(--fx-chip-border, rgba(128, 128, 128, 0.24));
+  background: var(--fx-chip-bg, rgba(128, 128, 128, 0.1));
+  color: var(--fx-ink-1, inherit);
+  font-size: 12px;
+  outline: none;
+}
+.peace-select option { color: #1b1c20; background: #f5f5f7; }
+.peace-filters {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--fx-manual-line, rgba(128, 128, 128, 0.1));
+  color: var(--fx-ink-3, rgba(255, 255, 255, 0.6));
+  font-size: 11px;
+  line-height: 1.55;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.peace-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 10px;
+}
+.peace-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.peace-btn {
+  height: 27px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid var(--fx-chip-border-hover, rgba(128, 128, 128, 0.34));
+  background: var(--fx-chip-bg, rgba(128, 128, 128, 0.12));
+  color: var(--fx-chip-hover-ink, inherit);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, transform 150ms ease;
+}
+.peace-btn:hover { border-color: var(--fx-focus-ring-soft, rgba(128, 128, 128, 0.5)); }
+.peace-btn:active { transform: scale(0.97); }
+.peace-btn.ghost {
+  background: transparent;
+  color: var(--fx-ink-3, rgba(128, 128, 128, 0.7));
+}
+.peace-status {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--fx-ink-4, rgba(128, 128, 128, 0.65));
+  word-break: break-all;
+}
+
+/* ---------- 歌词弹窗内 Peace 迷你状态条 ---------- */
+.peace-mini {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 13px;
+  border: 1px solid var(--fx-border, rgba(128, 128, 128, 0.2));
+  background: var(--fx-section-bg, rgba(128, 128, 128, 0.08));
+  color: var(--fx-ink-2, rgba(255, 255, 255, 0.8));
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+.peace-mini[hidden] { display: none; }
+.peace-mini svg { width: 15px; height: 15px; flex: none; opacity: 0.8; }
+.peace-mini span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 浅色主题下 Peace 卡片内部分隔与文字由 --fx-* 变量自动切换，这里补充 select 的浅色边框 */
+html[data-theme="light"] .peace-select,
+body[data-theme="light"] .peace-select {
+  background: rgba(0, 0, 0, 0.04);
+  border-color: rgba(0, 0, 0, 0.14);
+}

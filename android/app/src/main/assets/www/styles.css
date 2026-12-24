@@ -3420,3 +3420,30 @@ html[data-theme="flat"][data-mode="dark"] .settings-nav button.active { color: v
   .mine-quick { margin-bottom: 4px; }
 }
 
+/* v6.0 跨端：设备监听 —— 播放页设备胶囊 + 设置系统页设备卡片 */
+.np-tags { flex-wrap: wrap; row-gap: 5px; }
+.np-tags .chip.device-chip {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 220px;
+  color: #fff; background: rgba(var(--accent-rgb), .22); border-color: rgba(var(--accent-rgb), .34);
+}
+.np-tags .chip.device-chip[hidden] { display: none; }
+.np-device-ic { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 13px; height: 13px; }
+.np-device-ic .ic { width: 13px; height: 13px; }
+.audio-device-card {
+  display: flex; align-items: center; gap: 11px; padding: 12px 13px; border-radius: 16px;
+  background: linear-gradient(118deg, rgba(var(--accent-rgb), .14), var(--surface) 64%);
+  border: 1px solid var(--border);
+}
+.audio-device-ic {
+  width: 38px; height: 38px; border-radius: 12px; flex: none; display: grid; place-items: center;
+  color: var(--accent); background: rgba(var(--accent-rgb), .18); border: 1px solid rgba(var(--accent-rgb), .2);
+}
+.audio-device-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.audio-device-tx b { font-size: 13px; font-weight: 680; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.audio-device-tx small { font-size: 10px; line-height: 1.45; color: var(--text3); }
+.audio-device-live {
+  flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 999px;
+  font-size: 9.5px; font-weight: 650; color: var(--text2); background: var(--surface2); border: 1px solid var(--border);
+}
+.audio-device-live i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .14); }
+

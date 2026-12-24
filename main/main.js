@@ -12,6 +12,7 @@ const { Store, normalizeSettings, normalizeStats, DEFAULTS, normalizeLocalPlayli
 const { DownloadManager } = require('./downloader');
 const { providers } = require('./providers');
 const { AudioHost } = require('./audio-host');
+const peaceEq = require('./peace-eq');
 const { Transcoder } = require('./transcoder');
 const { Accounts } = require('./accounts');
 const { PLATFORMS } = require('./quality');
@@ -197,6 +198,7 @@ function takePrefetchedStream(song) {
 }
 let downloader = null;
 let audioHost = null;
+let deviceWatchStarted = false;
 let transcoder = null;
 let accounts = null;
 let plugins = null;
@@ -3997,10 +3999,56 @@ function registerIpc() {
   });
 
   // ---------- 音频输出（WASAPI 独占助手） ----------
+  app.on('before-quit', () => { try { if (audioHost) audioHost.stopWatch(); } catch { /* ignore */ } });
   h('audio:devices', async () => {
     if (!audioHost.available) return ok({ devices: [], available: false });
+    // v6.0：首次读取时同时启动设备监听（输出设备插拔 / 默认设备切换时通知渲染层）
+    if (!deviceWatchStarted) {
+      deviceWatchStarted = true;
+      audioHost.startWatch(() => {
+        try {
+          for (const w of BrowserWindow.getAllWindows()) {
+            if (!w.isDestroyed()) w.webContents.send('audio:devices-changed');
+          }
+        } catch { /* ignore */ }
+      });
+    }
     const devices = await audioHost.listDevices();
     return ok({ devices, available: true });
+  });
+
+  // v6.0：Peace / Equalizer APO 设备调音方案扫描与导入（只读本机配置，不改动 Peace 文件）
+  h('audio:peaceScan', async (_e, opts = {}) => {
+    try {
+      const r = peaceEq.scanPeaceDir(String(opts.dir || ''), Array.isArray(opts.extraDirs) ? opts.extraDirs : []);
+      return ok({ dirs: r.dirs, presets: r.presets, errors: r.errors });
+    } catch (err) {
+      return ok({ dirs: [], presets: [], errors: [(err && err.message) || '读取 Peace 配置失败'] });
+    }
+  });
+
+  h('audio:peaceImport', async () => {
+    const res = await dialog.showOpenDialog(win, {
+      title: '导入 Peace / Equalizer APO 调音方案',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: 'Peace / APO 调音方案 (.peace / .txt)', extensions: ['peace', 'txt'] },
+        { name: '所有文件', extensions: ['*'] },
+      ],
+    });
+    if (res.canceled || !res.filePaths || !res.filePaths.length) return ok({ canceled: true, presets: [], errors: [] });
+    const presets = [];
+    const errors = [];
+    for (const fp of res.filePaths) {
+      try {
+        const list = peaceEq.parseImportedFile(fp);
+        if (!list.length) errors.push(`${require('node:path').basename(fp)}: 没有可用的均衡滤波段`);
+        presets.push(...list);
+      } catch (err) {
+        errors.push(`${require('node:path').basename(fp)}: ${(err && err.message) || '解析失败'}`);
+      }
+    }
+    return ok({ canceled: false, presets, errors });
   });
 
   h('audio:exclusiveStart', async (_e, opts = {}) => {

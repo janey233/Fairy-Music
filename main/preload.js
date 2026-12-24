@@ -178,6 +178,10 @@ contextBridge.exposeInMainWorld('sona', {
     exclusiveStart: (opts) => invoke('audio:exclusiveStart', opts),
     exclusiveControl: (action, value) => invoke('audio:exclusiveControl', { action, value }),
     onHostEvent: (cb) => on('audio:host-event', cb),
+    // v6.0：输出设备变化通知 + Peace / Equalizer APO 调音方案读取
+    onDevicesChanged: (cb) => on('audio:devices-changed', cb),
+    peaceScan: (opts) => invoke('audio:peaceScan', opts || {}),
+    peaceImport: () => invoke('audio:peaceImport'),
   },
 
   win: {

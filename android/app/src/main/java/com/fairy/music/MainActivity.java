@@ -19,6 +19,8 @@ import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.media.MediaMetadataRetriever;
 import android.media.projection.MediaProjectionManager;
@@ -1258,6 +1260,129 @@ public class MainActivity extends Activity {
         return o.toString();
     }
 
+    /* v6.0 跨端：当前音频输出设备监听（手机端显示“正在用什么设备听歌”） */
+    private static int audioRouteScore(AudioDeviceInfo d) {
+        if (d == null) return -1;
+        switch (d.getType()) {
+            case AudioDeviceInfo.TYPE_USB_HEADSET:
+            case AudioDeviceInfo.TYPE_USB_DEVICE:
+            case AudioDeviceInfo.TYPE_USB_ACCESSORY:
+                return 90;
+            case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
+            case AudioDeviceInfo.TYPE_BLUETOOTH_SCO:
+                return 80;
+            case AudioDeviceInfo.TYPE_WIRED_HEADSET:
+            case AudioDeviceInfo.TYPE_WIRED_HEADPHONES:
+                return 70;
+            case AudioDeviceInfo.TYPE_LINE_ANALOG:
+                return 55;
+            case AudioDeviceInfo.TYPE_HDMI:
+            case AudioDeviceInfo.TYPE_HDMI_ARC:
+                return 45;
+            case AudioDeviceInfo.TYPE_BUILTIN_SPEAKER:
+                return 10;
+            case AudioDeviceInfo.TYPE_TELEPHONY:
+            case AudioDeviceInfo.TYPE_BUILTIN_EARPIECE:
+                return -1;
+            default:
+                return (Build.VERSION.SDK_INT >= 31 && d.getType() == AudioDeviceInfo.TYPE_BLE_HEADSET)
+                    || (Build.VERSION.SDK_INT >= 31 && d.getType() == AudioDeviceInfo.TYPE_BLE_SPEAKER) ? 75 : 20;
+        }
+    }
+
+    private static String audioRouteKind(AudioDeviceInfo d) {
+        if (d == null) return "speaker";
+        switch (d.getType()) {
+            case AudioDeviceInfo.TYPE_USB_HEADSET:
+            case AudioDeviceInfo.TYPE_USB_DEVICE:
+            case AudioDeviceInfo.TYPE_USB_ACCESSORY:
+                return "usb";
+            case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
+            case AudioDeviceInfo.TYPE_BLUETOOTH_SCO:
+                return "bluetooth";
+            case AudioDeviceInfo.TYPE_WIRED_HEADSET:
+            case AudioDeviceInfo.TYPE_WIRED_HEADPHONES:
+                return "wired";
+            case AudioDeviceInfo.TYPE_BUILTIN_SPEAKER:
+                return "speaker";
+            case AudioDeviceInfo.TYPE_HDMI:
+            case AudioDeviceInfo.TYPE_HDMI_ARC:
+                return "hdmi";
+            default:
+                return (Build.VERSION.SDK_INT >= 31 && (d.getType() == AudioDeviceInfo.TYPE_BLE_HEADSET || d.getType() == AudioDeviceInfo.TYPE_BLE_SPEAKER)) ? "bluetooth" : "other";
+        }
+    }
+
+    private static String audioRouteKindLabel(String kind) {
+        if ("usb".equals(kind)) return "USB 声卡";
+        if ("bluetooth".equals(kind)) return "蓝牙音频";
+        if ("wired".equals(kind)) return "有线耳机";
+        if ("speaker".equals(kind)) return "手机扬声器";
+        if ("hdmi".equals(kind)) return "HDMI 音频";
+        return "其他设备";
+    }
+
+    private String audioRouteJson() {
+        JSONObject o = new JSONObject();
+        try {
+            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+            AudioDeviceInfo dev = null;
+            if (am != null && Build.VERSION.SDK_INT >= 33) {
+                try {
+                    AudioAttributes attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build();
+                    java.util.List<AudioDeviceInfo> active = am.getAudioDevicesForAttributes(attrs);
+                    if (active != null) {
+                        for (AudioDeviceInfo d : active) {
+                            if (d.isSink() && audioRouteScore(d) > 0) { dev = d; break; }
+                        }
+                    }
+                } catch (Throwable ignored) { }
+            }
+            if (dev == null && am != null) {
+                try {
+                    int best = -1;
+                    for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+                        if (!d.isSink()) continue;
+                        int s = audioRouteScore(d);
+                        if (s > best) { best = s; dev = d; }
+                    }
+                } catch (Throwable ignored) { }
+            }
+            String kind = audioRouteKind(dev);
+            String product = "";
+            int type = 0;
+            if (dev != null) {
+                type = dev.getType();
+                try {
+                    CharSequence pn = dev.getProductName();
+                    if (pn != null) product = pn.toString().trim();
+                } catch (Throwable ignored) { }
+                if (product.startsWith("Android ")) product = ""; // 过滤“Android 设备”这类无信息量的占位名
+            }
+            String label = audioRouteKindLabel(kind);
+            String name = product.isEmpty() ? label : (product + " · " + label);
+            o.put("ok", dev != null);
+            o.put("known", dev != null);
+            o.put("kind", kind);
+            o.put("kindLabel", label);
+            o.put("type", type);
+            o.put("product", product);
+            o.put("name", name);
+            o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
+        } catch (Exception e) {
+            try {
+                o.put("ok", false);
+                o.put("known", false);
+                o.put("kind", "speaker");
+                o.put("name", "手机扬声器");
+            } catch (Exception ignored) { }
+        }
+        return o.toString();
+    }
+
     /* v2.5：平台账号绑定（应用内官方网页登录，凭证仅保存在本机 SharedPreferences） */
     private void handlePlatformAuth(final JSONObject a, final String cb) {
         try {
@@ -1794,9 +1919,12 @@ public class MainActivity extends Activity {
                     }
                     return o.toString();
                 }
+                if ("audioRoute".equals(method)) {
+                    return audioRouteJson();
+                }
                 if ("device".equals(method)) {
                     JSONObject o = new JSONObject();
-                    o.put("version", "2.12.0");
+                    o.put("version", "2.13.0");
                     o.put("sdk", Build.VERSION.SDK_INT);
                     o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
                     int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;

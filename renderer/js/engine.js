@@ -20,6 +20,18 @@
   'use strict';
 
   const BANDS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+  // v6.0：Peace / Equalizer APO 参数均衡链最大段数（覆盖常见 AutoEQ 与 19 段测试配置）
+  const PEQ_MAX = 20;
+  const PEQ_TYPES = {
+    peaking: 'peaking',
+    lowshelf: 'lowshelf',
+    highshelf: 'highshelf',
+    lowpass: 'lowpass',
+    highpass: 'highpass',
+    bandpass: 'bandpass',
+    notch: 'notch',
+    allpass: 'allpass',
+  };
 
   const PRESETS = {
     flat: { name: '平直', bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
@@ -72,6 +84,8 @@
     clarityPeak: null,
     trebleShelf: null,
     airShelf: null,
+    paramFilters: [],
+    PEQ_MAX,
     stereoIn: null,
     stereoMid: null,
     stereoSide: null,
@@ -150,6 +164,15 @@
         airShelf.type = 'highshelf';
         airShelf.frequency.value = 12000;
         airShelf.gain.value = 0;
+        // 参数均衡链（Peace / Equalizer APO 设备调音）：未启用时全部保持 0dB 直通
+        const paramFilters = Array.from({ length: PEQ_MAX }, () => {
+          const b = ctx.createBiquadFilter();
+          b.type = 'peaking';
+          b.frequency.value = 1000;
+          b.Q.value = 0.7;
+          b.gain.value = 0;
+          return b;
+        });
 
         // 立体声扩展：Mid/Side 矩阵
         const split = ctx.createChannelSplitter(2);
@@ -199,7 +222,9 @@
         bassShelf.connect(clarityPeak);
         clarityPeak.connect(trebleShelf);
         trebleShelf.connect(airShelf);
-        airShelf.connect(split);
+        node = airShelf;
+        for (const f of paramFilters) { node.connect(f); node = f; }
+        node.connect(split);
         merge.connect(balance);
         balance.connect(dryGain);
         dryGain.connect(limiter);
@@ -231,6 +256,7 @@
         Engine.clarityPeak = clarityPeak;
         Engine.trebleShelf = trebleShelf;
         Engine.airShelf = airShelf;
+        Engine.paramFilters = paramFilters;
         Engine.stereoIn = split;
         Engine.stereoMid = mid;
         Engine.stereoSide = side;
@@ -339,35 +365,56 @@
       if (!Engine.ctx) return;
       const cfg = Engine.eq || { enabled: false, bands: [] };
       const on = !!cfg.enabled;
+      // Peace 参数均衡：启用且存在有效滤波段时，接管前级与音色 EQ（十段 + 音调增强让位，避免叠加失真）
+      const peq = on && cfg.peq && cfg.peq.enabled && Array.isArray(cfg.peq.filters) && cfg.peq.filters.length ? cfg.peq : null;
+      const legacy = on && !peq;
       const t = Engine.ctx.currentTime;
       const set = (param, value, tau = 0.025) => {
         if (!param) return;
         try { param.setTargetAtTime(value, t, tau); } catch { try { param.value = value; } catch { /* ignore */ } }
       };
 
-      // 十段均衡器（-12 ~ +12 dB）
+      // 十段均衡器（-12 ~ +12 dB；Peace 参数均衡启用时归零）
       for (let i = 0; i < Engine.filters.length; i++) {
         const raw = Number(cfg.bands && cfg.bands[i]) || 0;
-        set(Engine.filters[i].gain, on ? clamp(raw, -12, 12) : 0);
+        set(Engine.filters[i].gain, legacy ? clamp(raw, -12, 12) : 0);
       }
-      // 前级增益（-12 ~ +12 dB）
-      set(Engine.preGain.gain, dbToLin(on ? clamp(cfg.preamp, -12, 12) : 0));
+      // 前级增益：Peace 方案使用自身 PreAmp（常见 -12 ~ -2 dB，允许 -24）
+      set(Engine.preGain.gain, dbToLin(on ? (peq ? clamp(peq.preamp, -24, 6) : clamp(cfg.preamp, -12, 12)) : 0));
 
       // 超低音：0–100 → 0 ~ +10 dB（45Hz 低架）
-      const sub = on ? clamp(cfg.sub, 0, 100) : 0;
+      const sub = legacy ? clamp(cfg.sub, 0, 100) : 0;
       set(Engine.subShelf.gain, (sub / 100) * 10);
       // 低音增强：0–100 → 0 ~ +10 dB（90Hz 低架）
-      const bass = on ? clamp(cfg.bass, 0, 100) : 0;
+      const bass = legacy ? clamp(cfg.bass, 0, 100) : 0;
       set(Engine.bassShelf.gain, (bass / 100) * 10);
       // 清晰度：0–100 → 0 ~ +8 dB（3.2kHz 峰值）
-      const clarity = on ? clamp(cfg.clarity, 0, 100) : 0;
+      const clarity = legacy ? clamp(cfg.clarity, 0, 100) : 0;
       set(Engine.clarityPeak.gain, (clarity / 100) * 8);
       // 高音 / 清晰度：0–100 → 0 ~ +8.5 dB（7.5kHz 高架）
-      const treble = on ? clamp(cfg.treble, 0, 100) : 0;
+      const treble = legacy ? clamp(cfg.treble, 0, 100) : 0;
       set(Engine.trebleShelf.gain, (treble / 100) * 8.5);
       // 空气感：0–100 → 0 ~ +6 dB（12kHz 高架）
-      const air = on ? clamp(cfg.air, 0, 100) : 0;
+      const air = legacy ? clamp(cfg.air, 0, 100) : 0;
       set(Engine.airShelf.gain, (air / 100) * 6);
+
+      // 参数均衡链：按 Peace / Equalizer APO 的 Fc / Gain / Q 设置每段 Biquad
+      for (let i = 0; i < Engine.paramFilters.length; i++) {
+        const node = Engine.paramFilters[i];
+        const f = peq && peq.filters[i];
+        if (!f) {
+          try { if (node.type !== 'peaking') node.type = 'peaking'; } catch { /* ignore */ }
+          set(node.gain, 0, 0.01);
+          continue;
+        }
+        const type = PEQ_TYPES[f.type] || 'peaking';
+        try { if (node.type !== type) node.type = type; } catch { /* ignore */ }
+        set(node.frequency, clamp(f.freq, 10, 22000), 0.015);
+        const q = clamp(f.q, 0.05, 30);
+        set(node.Q, q, 0.015);
+        const g = type === 'peaking' || type === 'lowshelf' || type === 'highshelf' ? clamp(f.gain, -24, 24) : 0;
+        set(node.gain, g, 0.02);
+      }
 
       // 立体声扩展：0 → 原声（k=1），100 → 声场宽度 2.2 倍
       const stereo = on ? clamp(cfg.stereo, 0, 100) : 0;
