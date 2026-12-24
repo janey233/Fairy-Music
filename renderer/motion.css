@@ -1,5 +1,5 @@
 /* Fairy Music 样式层 1/10：全局动画关键帧与动效基础规则（最优先加载，与辅助窗口共用） */
-:root { --motion-fast: 140ms; --motion-base: 200ms; --motion-slow: 300ms; --motion-page: 360ms; --ease-standard: cubic-bezier(0.2, 0, 0, 1); }
+:root { --motion-fast: 140ms; --motion-base: 220ms; --motion-slow: 300ms; --motion-page: 300ms; --motion-micro: 140ms; --motion-pop: 220ms; --motion-page: 300ms; --dur-hover: 140ms; --dur-pop: 220ms; --dur-page: 300ms; --ease-standard: cubic-bezier(0.22, 1, 0.36, 1); --ease-out: cubic-bezier(0.22, 1, 0.36, 1); }
 
 /* 主界面全部 @keyframes 集中收口（同名保留原最后定义，按原全局顺序输出） */
 @keyframes spin { to {
@@ -274,3 +274,33 @@
   50% { opacity: 1; transform: scale(1.04); } }
 @keyframes fm-v610-trans-in { from { opacity: 0; translate: 0 5px; }
   to { opacity: 1; translate: 0 0; } }
+
+/* 减弱动态效果：用户主动开启、超级性能模式或系统 prefers-reduced-motion 时关闭非必要过渡与动画 */
+html[data-motion="reduced"] *,
+html[data-motion="reduced"] *::before,
+html[data-motion="reduced"] *::after {
+  transition-duration: 1ms !important;
+  transition-delay: 0ms !important;
+  animation-duration: 1ms !important;
+  animation-delay: 0ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+}
+html[data-motion="reduced"] .spin {
+  animation-duration: 0.9s !important;
+  animation-iteration-count: infinite !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+  .spin {
+    animation-duration: 0.9s !important;
+    animation-iteration-count: infinite !important;
+  }
+}

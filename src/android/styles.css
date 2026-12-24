@@ -3447,3 +3447,75 @@ html[data-theme="flat"][data-mode="dark"] .settings-nav button.active { color: v
 }
 .audio-device-live i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .14); }
 
+/* ==========================================================================
+   第三阶段：与桌面端同源 Design Token 与公共控件规范（移动端紧凑/平板适配保持原布局）
+   ========================================================================== */
+:root {
+  --glass-l1-blur: blur(24px) saturate(140%);
+  --glass-l2-blur: blur(32px) saturate(140%);
+  --glass-l2-bg: rgba(28, 29, 36, 0.86);
+  --glass-hi: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --modal-mask: rgba(0, 0, 0, 0.28);
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-dialog: 18px;
+  --r-pill: 999px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-20: 20px;
+  --fs-28: 28px;
+  --fw-400: 400;
+  --fw-500: 500;
+  --fw-600: 600;
+  --accent-selected-bg: color-mix(in srgb, var(--accent) 12%, transparent);
+  --motion-fast: 140ms;
+  --motion-base: 220ms;
+  --motion-slow: 300ms;
+  --dur-hover: 140ms;
+  --dur-pop: 220ms;
+  --dur-page: 300ms;
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+}
+html[data-theme="light"] {
+  --glass-l2-bg: rgba(247, 248, 252, 0.88);
+}
+.toast {
+  background: var(--glass-l2-bg);
+  border-radius: var(--r-md);
+  font-size: var(--fs-13);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22), var(--glass-hi);
+}
+.sheet {
+  border-radius: var(--r-xl, 20px) var(--r-xl, 20px) 0 0;
+  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.24), var(--glass-hi);
+}
+.switch.on, .switch[aria-checked="true"] {
+  background: var(--accent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+.btn-primary {
+  background: var(--accent);
+  color: #ffffff;
+  box-shadow: none;
+}
+.mask, .sheet-mask, .dialog-mask, .modal-mask, .sheet-backdrop, .dlg-backdrop {
+  background: var(--modal-mask);
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

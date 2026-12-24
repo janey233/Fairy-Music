@@ -157,7 +157,7 @@ test('Poweramp 扁平皮肤与性能/关玻璃守卫、隐藏窗口动画暂停�
   assert.ok(hasRule('html[data-perf="super"]', /backdrop-filter:\s*none\s*!important/), 'data-perf="super" 守卫必须存在');
   assert.ok(hasRule('html.win-anim-paused', /animation-play-state:\s*paused\s*!important/), '.win-anim-paused 必须暂停 CSS 动画');
 
-  for (const [sel, size] of [['.song-row', '68px'], ['.qp-item', '50px'], ['.dl-item', '116px']]) {
+  for (const [sel, size] of [['.song-row', '56px'], ['.qp-item', '50px'], ['.dl-item', '116px']]) {
     const exact = rules.filter((r) => r.selector.trim() === sel);
     assert.ok(exact.some((r) => new RegExp(`content-visibility:\\s*auto`).test(r.body)
       && new RegExp(`contain-intrinsic-size:\\s*auto ${size}`).test(r.body)), `${sel} 需要行级 content-visibility: auto 与实测占位高 ${size}`);

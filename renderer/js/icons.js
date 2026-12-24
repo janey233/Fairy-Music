@@ -264,13 +264,14 @@
       Object.keys(Icons).forEach((name) => {
         const raw = Icons[name];
         const isGlass = raw.indexOf('%%GID%%') !== -1;
-        const body = isGlass ? raw.replace(/%%GID%%/g, 'kg' + (++gidSeq).toString(36)) : raw;
+        const cleanRaw = raw.replace(/\s+stroke-width="[^"]*"/g, '');
+        const body = isGlass ? cleanRaw.replace(/%%GID%%/g, 'kg' + (++gidSeq).toString(36)) : cleanRaw;
         const sym = document.createElementNS(SVG_NS, 'symbol');
         sym.setAttribute('id', 'ic-' + name);
         sym.setAttribute('viewBox', '0 0 24 24');
         sym.setAttribute('fill', 'none');
         sym.setAttribute('stroke', 'currentColor');
-        sym.setAttribute('stroke-width', '1.85');
+        sym.setAttribute('stroke-width', '1.75');
         sym.setAttribute('stroke-linecap', 'round');
         sym.setAttribute('stroke-linejoin', 'round');
         sym.innerHTML = body;

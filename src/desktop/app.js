@@ -271,6 +271,7 @@ import * as SharedVirtualList from '../../shared/ui/virtual-list.js';
       lyricsSpecHeight: 1,
       lyricsSpecFocus: true,
       superPerf: false,
+    reduceMotion: false,
     },
     // v5.38：本地音乐（主进程 LocalLibrary 的镜像）
     local: { loaded: false, folders: [], songs: [], scanning: false, matching: false, progress: null, filter: '', folder: 'all', byUid: new Map() },
@@ -6194,8 +6195,11 @@ import * as SharedVirtualList from '../../shared/ui/virtual-list.js';
       return { fast: 140, base: 200, slow: 300, page: 360 };
     }
   })();
-  function reduceMotion() {
+  function systemPrefersReducedMotion() {
     try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
+  }
+  function reduceMotion() {
+    return !!(state.settings && (state.settings.reduceMotion === true || state.settings.motion === 'reduced')) || systemPrefersReducedMotion();
   }
 
   /* v5.20：歌词页悬浮按钮（桌面歌词 / 收起界面 / 工具面板 / 顶部返回）与右侧音量 Dock
@@ -9420,6 +9424,7 @@ import * as SharedVirtualList from '../../shared/ui/virtual-list.js';
     renderQuality();
     renderLyricSettings();
     renderMotionSetting();
+    renderReduceMotionSetting();
     renderAppearanceSettings();
     renderPluginsPanel();
     renderAccountsSummary();
@@ -10284,8 +10289,32 @@ import * as SharedVirtualList from '../../shared/ui/virtual-list.js';
 
   /* ----- 动态效果 ----- */
   function applyMotion() {
-    document.documentElement.dataset.motion = state.settings.motion === 'reduced' ? 'reduced' : 'full';
+    const reduced = state.settings.motion === 'reduced' || state.settings.reduceMotion === true || systemPrefersReducedMotion();
+    document.documentElement.dataset.motion = reduced ? 'reduced' : 'full';
+    renderReduceMotionSetting();
   }
+
+  function renderReduceMotionSetting() {
+    const on = state.settings.reduceMotion === true;
+    const btn = $('#setReduceMotion');
+    if (btn) {
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-checked', String(on));
+    }
+    const st = $('#setReduceMotionState');
+    if (st) st.textContent = on ? '已开启' : '已关闭';
+  }
+
+  async function toggleReduceMotion(on) {
+    state.settings.reduceMotion = on === true;
+    applyMotion();
+    await persistSettings({ reduceMotion: state.settings.reduceMotion });
+    toast(state.settings.reduceMotion ? '已开启减弱动态效果：已关闭非必要过渡动画' : (systemPrefersReducedMotion() ? '已关闭手动减弱动态效果（系统仍开启 prefers-reduced-motion）' : '已恢复默认动态效果'), 'ok', null, 2200);
+  }
+  try {
+    const rmMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (rmMq && typeof rmMq.addEventListener === 'function') rmMq.addEventListener('change', () => applyMotion());
+  } catch { /* ignore */ }
 
   function renderMotionSetting() {
     const on = state.settings.motion !== 'reduced';
@@ -10302,6 +10331,7 @@ import * as SharedVirtualList from '../../shared/ui/virtual-list.js';
     state.settings.motion = on ? 'full' : 'reduced';
     applyMotion();
     renderMotionSetting();
+    renderReduceMotionSetting();
     await persistSettings({ motion: state.settings.motion });
     toast(on ? '动态效果已设为「完整」' : '动态效果已设为「精简」，只保留颜色渐变', 'ok', null, 2000);
   }
@@ -20464,6 +20494,7 @@ import * as SharedVirtualList from '../../shared/ui/virtual-list.js';
     });
     // 设置：动态效果 / 歌词 / 后台与托盘
     $('#setMotion').addEventListener('click', () => toggleMotion(state.settings.motion === 'reduced'));
+  { const rmBtn = $('#setReduceMotion'); if (rmBtn) rmBtn.addEventListener('click', () => toggleReduceMotion(!(state.settings.reduceMotion === true))); }
     // v5.32：下载音质与格式弹窗
     {
       const dlpLayer = $('#dlPickLayer');

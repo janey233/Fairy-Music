@@ -598,6 +598,6 @@ html[data-resource="critical"] #ambient .amb-grain { display: none !important; }
 .about-changelog li b { font-weight: 680; color: var(--text); }
 .about-changelog-sub { margin-top: 17px; padding-top: 15px; border-top: 1px solid var(--line, color-mix(in srgb, var(--text) 8%, transparent)); }
 .about-ver-chip-old { border-color: color-mix(in srgb, var(--text) 18%, transparent); background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text-2); }
-.song-row { content-visibility: auto; contain-intrinsic-size: auto 68px; }
+.song-row { content-visibility: auto; contain-intrinsic-size: auto 56px; }
 .qp-item { content-visibility: auto; contain-intrinsic-size: auto 50px; }
 .dl-item { content-visibility: auto; contain-intrinsic-size: auto 116px; }

@@ -396,3 +396,349 @@ html.bg-lowmem, html.bg-lowmem *, html.bg-lowmem *::before, html.bg-lowmem *::af
 html.perf-mode[data-theme="dark"] :is(#sidebar, #topbar, #playerbar, #menuLayer.open .popmenu, .queue-panel.open, #nowplaying .np-queue.open, #nowplaying .np-tools-panel.open, .np-lt.open .np-lt-panel, #nowplaying .np-more-menu.open, .search-suggest:not([hidden]), .font-pick-pop:not([hidden]), #accountLayer.open .acct-dialog, #dlPickLayer.open .dlp-dialog, #songInfoLayer.open .si-dialog, #cmtLayer.open .cmt-dialog, #togetherLayer.open .tg-dialog, #lpLayer.open .tg-dialog, #shareLayer.open .sh-dialog, #profileLayer .pf-dialog) { background-color: rgba(18, 19, 24, 0.96) !important; }
 html.perf-mode[data-theme="light"] :is(#sidebar, #topbar, #playerbar, #menuLayer.open .popmenu, .queue-panel.open, #nowplaying .np-queue.open, #nowplaying .np-tools-panel.open, .np-lt.open .np-lt-panel, #nowplaying .np-more-menu.open, .search-suggest:not([hidden]), .font-pick-pop:not([hidden]), #accountLayer.open .acct-dialog, #dlPickLayer.open .dlp-dialog, #songInfoLayer.open .si-dialog, #cmtLayer.open .cmt-dialog, #togetherLayer.open .tg-dialog, #lpLayer.open .tg-dialog, #shareLayer.open .sh-dialog, #profileLayer .pf-dialog) { background-color: rgba(247, 248, 251, 0.97) !important; }
 html.win-anim-paused *, html.win-anim-paused *::before, html.win-anim-paused *::after { animation-play-state: paused !important; }
+
+/* ==========================================================================
+   第三阶段：Design Token 体系与公共控件统一（无色 iOS 液态玻璃，无泛光）
+   说明：本层不新增任何 backdrop-filter 声明（模糊值仅在 glass.css 的 3 条白名单规则内经 --glass-l1/l2-blur 引用），
+   因此超级性能 / 关玻璃 / 低内存 / Poweramp 的 backdrop-filter: none !important 守卫 100% 继续生效。
+   ========================================================================== */
+:root {
+  /* 三层材质 Token */
+  --glass-bg: rgba(248, 249, 253, 0.64);
+  --glass-l1-blur: blur(24px) saturate(140%);
+  --glass-l2-blur: blur(32px) saturate(140%);
+  --glass-l2-bg: rgba(28, 29, 36, 0.84);
+  --glass-l2-solid: #21222a;
+  --glass-stroke: rgba(255, 255, 255, 0.12);
+  --glass-edge: rgba(0, 0, 0, 0.06);
+  --glass-hi: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --glass-l0-bg: radial-gradient(120% 90% at 18% 0%, rgba(255, 255, 255, 0.06), transparent 60%), linear-gradient(160deg, #15161d 0%, #101117 100%);
+  --glass-shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.24), 0 2px 8px rgba(0, 0, 0, 0.12);
+  --modal-mask: rgba(0, 0, 0, 0.28);
+
+  /* 4px 间距网格 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+
+  /* 圆角档位 */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-dialog: 18px;
+  --r-xl: 20px;
+  --r-pill: 999px;
+
+  /* 字号与字重阶梯 */
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-20: 20px;
+  --fs-28: 28px;
+  --fw-400: 400;
+  --fw-500: 500;
+  --fw-600: 600;
+
+  /* 主题色强调位（选中项淡色底）与滚动条 */
+  --accent-selected-bg: color-mix(in srgb, var(--accent) 12%, transparent);
+  --scrollbar-thumb: rgba(128, 128, 144, 0.30);
+  --scrollbar-thumb-hover: rgba(128, 128, 144, 0.56);
+
+  /* 行高与动效 Token */
+  --song-row-h: 56px;
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* 滑块填充接入主题色 */
+  --range-fill: var(--accent);
+}
+html[data-theme="light"] {
+  --glass-bg: rgba(250, 251, 254, 0.66);
+  --glass-l2-bg: rgba(247, 248, 252, 0.86);
+  --glass-l2-solid: #f4f5f9;
+  --glass-stroke: rgba(0, 0, 0, 0.08);
+  --glass-edge: rgba(255, 255, 255, 0.5);
+  --glass-l0-bg: radial-gradient(120% 90% at 18% 0%, rgba(255, 255, 255, 0.65), transparent 60%), linear-gradient(160deg, #eef0f6 0%, #e7eaf2 100%);
+  --glass-shadow-pop: 0 16px 40px rgba(30, 34, 56, 0.14), 0 2px 8px rgba(30, 34, 56, 0.06);
+}
+
+/* L1 结构玻璃：底色 + 内高光描边，禁止外发光 */
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) #sidebar, html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) #topbar, html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) #playerbar {
+  background: var(--glass-bg);
+  border-color: var(--glass-stroke);
+  box-shadow: var(--glass-hi), inset 0 0 0 1px var(--glass-edge);
+}
+
+/* L2 浮层玻璃：高不透明底色（深浅自适应，文字对比度 ≥ 4.5:1），杜绝透明叠透明 */
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.popmenu, .ctx-menu, .menu, .dropdown-menu, .select-pop, .popover, .menu-panel, .ui-menu, .ui-popover),
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.toast, .ui-toast, #toastLayer .toast) {
+  background: var(--glass-l2-bg);
+  color: var(--text);
+  border: 1px solid var(--glass-stroke);
+  box-shadow: var(--glass-shadow-pop), var(--glass-hi);
+  text-shadow: none;
+  border-radius: var(--r-md);
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.toast, .ui-toast, #toastLayer .toast) {
+  font-size: var(--fs-13);
+  font-weight: var(--fw-400);
+  line-height: 1.45;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--r-md);
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) #menuLayer.open .popmenu,
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(#accountLayer.open .acct-dialog, #dlPickLayer.open .dlp-dialog, #songInfoLayer.open .si-dialog, #cmtLayer.open .cmt-dialog, #togetherLayer.open .tg-dialog, #lpLayer.open .tg-dialog, #shareLayer.open .sh-dialog, #profileLayer .pf-dialog) {
+  background: var(--glass-l2-bg);
+  color: var(--text);
+  text-shadow: none;
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.acct-dialog, .dlp-dialog, .si-dialog, .cmt-dialog, .tg-dialog, .pf-dialog, .sh-dialog, .modal-card, .dlg-card, .modal-box, .confirm-card, .pick-card, .ob-card, .ui-dialog) {
+  border-radius: var(--r-dialog);
+  border-color: var(--glass-stroke);
+  box-shadow: var(--glass-shadow-pop), var(--glass-hi);
+  max-width: 100%;
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.popmenu button, .ctx-menu button, .menu-item, .dropdown-item) {
+  border-radius: var(--r-sm);
+  font-size: var(--fs-13);
+  font-weight: var(--fw-400);
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.popmenu .is-selected, .menu-item.is-selected, .dropdown-item.is-selected) {
+  background: var(--accent-selected-bg);
+}
+
+/* 弹窗统一遮罩 rgba(0,0,0,0.28) */
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.acct-backdrop, .tg-backdrop, .pf-backdrop, .sh-backdrop, .cv-backdrop, .dlp-backdrop, .si-backdrop, .cmt-backdrop, .lp-backdrop, .modal-mask, .mask-backdrop) {
+  background: var(--modal-mask);
+}
+
+/* 公共按钮组件（共享 class + 映射既有 .btn 体系） */
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.ui-btn, .btn, .btn-secondary) {
+  border-radius: var(--r-sm);
+  font-size: var(--fs-13);
+  font-weight: var(--fw-500);
+  box-shadow: none;
+  transition: transform var(--motion-micro) var(--ease-standard), background-color var(--motion-micro) var(--ease-standard), color var(--motion-micro) var(--ease-standard), border-color var(--motion-micro) var(--ease-standard);
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.ui-btn-primary, .btn-primary) {
+  background: var(--accent);
+  color: #ffffff;
+  border-radius: var(--r-pill);
+  box-shadow: none;
+  font-weight: var(--fw-600);
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.ui-btn-primary, .btn-primary):hover {
+  background: color-mix(in srgb, var(--accent) 88%, #000000);
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.ui-btn-ghost, .btn-ghost) {
+  background: transparent;
+  color: var(--text-2);
+  box-shadow: none;
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.ui-btn-ghost, .btn-ghost):hover {
+  background: var(--hover);
+  color: var(--text);
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.ui-btn-icon, .icon-btn) {
+  border-radius: var(--r-sm);
+  box-shadow: none;
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.ui-btn, .btn, .btn-primary, .btn-secondary, .btn-ghost):active {
+  transform: scale(0.98);
+}
+
+/* 开关：去掉彩色泛光，只保留主题色与内高光 */
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .switch {
+  border-radius: var(--r-pill);
+  box-shadow: none;
+  transition: background-color var(--motion-micro) var(--ease-standard), border-color var(--motion-micro) var(--ease-standard);
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .switch.on, html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .switch[aria-checked="true"] {
+  background: var(--accent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .switch-knob {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+/* 滑块（进度条与音量条）：轨道圆角胶囊，填充主题色，滑块无发光 */
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(input[type="range"], .range) {
+  accent-color: var(--accent);
+  --fill: var(--accent);
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--r-pill);
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .range::-webkit-slider-thumb {
+  background: var(--accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) #pbSeek::-webkit-slider-thumb, html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) #npSeek::-webkit-slider-thumb {
+  background: #ffffff;
+}
+
+/* 输入框与下拉 */
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.ui-input, input[type="text"]:not(#searchInput), input[type="search"], input[type="number"], .input-box, .text-input, .select-btn, select.ui-select) {
+  border-radius: var(--r-sm);
+  font-size: var(--fs-13);
+  font-weight: var(--fw-400);
+  box-shadow: none;
+  border-color: var(--glass-stroke);
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.ui-input, .input-box, .text-input):focus {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  outline: none;
+}
+
+/* 自定义细滚动条：默认半透明，hover 加深 */
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) ::-webkit-scrollbar-track {
+  background: transparent;
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) ::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: var(--r-pill);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) ::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+/* 列表行高 56px、操作按钮 visibility 预留固定宽度、取消 hover 位移防文字跳动 */
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .song-row {
+  height: var(--song-row-h);
+  min-height: var(--song-row-h);
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+  border-radius: var(--r-md);
+  transform: none;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+  transition: background-color var(--motion-micro) var(--ease-standard);
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .song-row:hover, html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .song-row:active {
+  transform: none;
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .row-cover {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-sm);
+  box-shadow: none;
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .row-title {
+  font-size: var(--fs-14);
+  font-weight: var(--fw-600);
+  text-shadow: none;
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .row-sub {
+  font-size: var(--fs-12);
+  font-weight: var(--fw-400);
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.badge-vip, .dl-tag, .dur) {
+  font-size: var(--fs-12);
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .row-actions {
+  visibility: hidden;
+  opacity: 0;
+  min-width: 96px;
+  pointer-events: none;
+  transition: opacity var(--motion-micro) var(--ease-standard);
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .song-row:hover .row-actions,
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .song-row:focus-within .row-actions,
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .row-actions:has(.act-on),
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .row-actions:has(.act-done),
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .row-actions:has(.act-task),
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .row-actions:has(.row-fav.is-on),
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .row-actions:has(.row-fav.is-platform) {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* 播放栏：上行粗体歌名、下行细体歌手，中性色适配深浅主题（不改布局） */
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) #pbTitle {
+  font-size: var(--fs-14);
+  font-weight: var(--fw-600);
+  color: var(--text);
+  text-shadow: none;
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) #pbArtist {
+  font-size: var(--fs-12);
+  font-weight: var(--fw-400);
+  color: var(--text-2);
+  text-shadow: none;
+}
+
+/* 正文文字禁止彩色文字阴影 */
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) body, html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) #sidebar, html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) #topbar, html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) #playerbar, html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .set-title, html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .set-desc {
+  text-shadow: none;
+}
+
+/* 空状态、骨架屏、错误提示统一视觉（不裸文本堆砌） */
+@keyframes uiSkelPulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.ui-empty, .empty-state, .empty-box, .empty-tip) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-5);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  border: 1px solid var(--glass-stroke);
+  color: var(--text-2);
+  text-align: center;
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.ui-empty-title, .empty-title) {
+  font-size: var(--fs-14);
+  font-weight: var(--fw-500);
+  color: var(--text);
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.ui-empty-desc, .empty-desc) {
+  font-size: var(--fs-12);
+  font-weight: var(--fw-400);
+  color: var(--text-2);
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) .res-error {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  border: 1px solid var(--glass-stroke);
+  color: var(--text-2);
+  font-size: var(--fs-13);
+  box-shadow: none;
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.ui-skeleton, .skeleton, .sk-line, .sk-card, .sk-row) {
+  border-radius: var(--r-sm);
+  background: var(--hover);
+  animation: uiSkelPulse 1.6s ease-in-out infinite;
+}
+
+/* 弹窗与菜单进入动画：仅 opacity + scale(0.96 -> 1)，动画结束不残留 transform 矩阵（保证文字锐利） */
+@keyframes fmGlassPopIn {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(#accountLayer.open .acct-dialog, #dlPickLayer.open .dlp-dialog, #songInfoLayer.open .si-dialog, #cmtLayer.open .cmt-dialog, #togetherLayer.open .tg-dialog, #lpLayer.open .tg-dialog, #shareLayer.open .sh-dialog, #profileLayer .pf-dialog) {
+  animation: fmGlassPopIn var(--motion-pop) var(--ease-standard);
+}
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) #menuLayer.open .popmenu {
+  animation: fmGlassPopIn var(--motion-micro) var(--ease-standard);
+}
