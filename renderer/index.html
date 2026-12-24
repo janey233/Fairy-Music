@@ -44,6 +44,7 @@
 <link rel="stylesheet" href="v600.css">
   <link rel="stylesheet" href="v610.css">
   <link rel="stylesheet" href="v611.css">
+  <link rel="stylesheet" href="v612.css">
 </head>
 <body>
   <!-- 手绘笔触滤镜：给图标加一点铅笔抖动的边缘 -->
@@ -1168,10 +1169,30 @@
                   </div>
                 </div>
                 <div class="set-group">
-                  <div class="set-row">
+                  <div class="set-row about-changelog-row">
                     <div class="set-grow">
-                      <div class="set-title">更新内容</div>
-                      <div class="set-desc">v5.74.0：全新系统引导、独立安装界面与设置精简。</div>
+                      <div class="about-changelog-head">
+                        <div class="set-title">更新内容</div>
+                        <span class="about-ver-chip">v6.2.0</span>
+                      </div>
+                      <ul class="about-changelog">
+                        <li><b>共享播放队列</b>：一起听不再单列房间歌单，房间歌曲直接进入主播放队列。</li>
+                        <li><b>双端加歌与排序</b>：房主和房客都能添加任意歌曲，并互相拖动调整播放顺序。</li>
+                        <li><b>房间聊天</b>：支持实时文字消息，加入房间时会自动同步最近的聊天记录。</li>
+                        <li><b>局部刷新更省心</b>：延迟与线路状态只更新数字和文字，不再重绘整个窗口。</li>
+                      </ul>
+                      <div class="about-changelog-head about-changelog-sub">
+                        <div class="set-title">v6.0 大版本</div>
+                        <span class="about-ver-chip about-ver-chip-old">v6.0</span>
+                      </div>
+                      <ul class="about-changelog">
+                        <li><b>统一播放内核</b>：播放、队列、收藏与歌词由同一份状态驱动，记录起播耗时与故障自愈状态，随机播放的上一首按真实历史回溯。</li>
+                        <li><b>启动与资源优化</b>：加入启动耗时采样和慢启动降级，启动偏慢时下次自动跳过整页预热；页面空闲预热与下一首流预缓冲继续缩短切页和切歌等待。</li>
+                        <li><b>个人音乐库与跨端同步</b>：在「设置 → 音乐库与同步」中选择网盘同步文件夹，跨电脑合并收藏、自建歌单、最近播放与历史，也支持备份导出与导入。</li>
+                        <li><b>一起听 2.0</b>：新增听众点歌投票与房间点歌榜，实时显示线路质量、延迟和 P2P / MQTT 连接方式。</li>
+                        <li><b>动效与视觉 2.0</b>：歌词逐行入场、当前行柔光呼吸与页面分组错峰入场，并完整遵循系统的减少动态效果设置。</li>
+                        <li><b>设备监听与调音</b>：识别当前使用的输出设备，支持 Peace 参数均衡与 OPRA 开源耳机方案库，可按型号或中文品牌搜索并一键应用，应用后自动接管参数均衡。</li>
+                      </ul>
                     </div>
                   </div>
                   <div class="set-row about-repo-row">
