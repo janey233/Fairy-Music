@@ -104,7 +104,7 @@ v6.2.1 起，随包的 Windows FFmpeg 不再来自 npm 里 2018 年的旧包，�
 - `.github/workflows/release.yml` 会缓存锁定压缩包并在打包前执行 `node tools/fetch-ffmpeg.mjs`。
 - 安装后的 `resources/audio/` 包含 `ffmpeg.exe`、`ffmpeg-build.json`（组件版本与哈希）和 `ffmpeg-LICENSE.txt`。
 - `runtimeHash` 计算包含 `resources/audio/ffmpeg.exe` 与 `ffmpeg-build.json`，因此只要更换 FFmpeg，旧安装的 `app.asar` 快速更新会自动失效，更新器会提示“检测到音频组件更新”并改走完整安装包；`manifest.json` 同时写入 `components.ffmpeg` 便于排查当前版本使用的组件。
-- v6.2.2 起，现场编译的 `FairyTaskbar.exe` 不按二进制字节计入指纹（.NET Framework csc 每次生成随机 MVID 会导致同一份源码的产物哈希不同），改用 `tools/taskbar-host/FairyTaskbar.cs` 的源码哈希；这样同一份运行库在不同构建机上的 `runtimeHash` 保持稳定，未改动原生组件的后续版本可以真正走 35MB 左右的 `app.asar` 快速更新。修改任务栏辅助程序源码时指纹仍会变化，自动回退完整安装包。
+- v6.2.2 起，现场编译的 `FairyTaskbar.exe` 不按二进制字节计入指纹（.NET Framework csc 每次生成随机 MVID 会导致同一份源码的产物哈希不同），改用 `tools/taskbar-host/FairyTaskbar.cs` 的源码哈希；v6.2.3 进一步按 LF 归一化，避免 Windows 构建机 `core.autocrlf` 把源码检出为 CRLF 时再次出现指纹漂移。这样同一份运行库在不同构建机上的 `runtimeHash` 保持稳定，未改动原生组件的后续版本可以真正走 35MB 左右的 `app.asar` 快速更新。修改任务栏辅助程序源码时指纹仍会变化，自动回退完整安装包。
 - 删除 `@ffmpeg-installer/win32-x64` 依赖后，开发机若残留 `node_modules/@ffmpeg-installer` 请不要手动把它打回安装包。
 
 ### 升级 FFmpeg 的步骤

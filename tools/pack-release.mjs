@@ -72,7 +72,8 @@ function fileSha256(file) {
 
 /** v5.78：计算运行库指纹（不含 app.asar / update-base.json），用于判断能否走 app.asar 快速更新
  *  v6.2.2：FairyTaskbar.exe 由 .NET Framework csc 在每次打包时现场编译，MVID 随机导致字节每次不同；
- *  改为排除其二进制、改用源码 FairyTaskbar.cs 的哈希计入指纹，让同一份运行库在不同构建机得到稳定指纹 */
+ *  改为排除其二进制、改用源码 FairyTaskbar.cs 的哈希计入指纹，让同一份运行库在不同构建机得到稳定指纹；
+ *  v6.2.3：源码哈希前统一换行符为 LF，避免 Windows 构建机 core.autocrlf 检出 CRLF 时再次漂移 */
 async function computeRuntimeHash(root) {
   const files = [];
   const taskbarExeRel = 'resources/audio/FairyTaskbar.exe';
@@ -93,15 +94,22 @@ async function computeRuntimeHash(root) {
   };
   walk(root);
   if (fs.existsSync(taskbarSrc)) {
-    files.push({ p: taskbarSrc, rel: 'virtual/taskbar-host/FairyTaskbar.cs', size: fs.statSync(taskbarSrc).size });
+    // 按 LF 归一化后再计入，避免 Windows 构建机 core.autocrlf 把源码检出成 CRLF 时指纹漂移
+    const raw = fs.readFileSync(taskbarSrc);
+    const norm = Buffer.from(raw.toString('utf8').replace(/\r\n/g, '\n'), 'utf8');
+    files.push({ p: taskbarSrc, rel: 'virtual/taskbar-host/FairyTaskbar.cs', size: norm.length, buf: norm });
   }
   files.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
   const h = crypto.createHash('sha256');
   for (const f of files) {
     h.update(`${f.rel}\0${f.size}\0`);
-    await new Promise((resolve, reject) => {
-      fs.createReadStream(f.p).on('data', (d) => h.update(d)).on('end', resolve).on('error', reject);
-    });
+    if (f.buf) {
+      h.update(f.buf);
+    } else {
+      await new Promise((resolve, reject) => {
+        fs.createReadStream(f.p).on('data', (d) => h.update(d)).on('end', resolve).on('error', reject);
+      });
+    }
   }
   return h.digest('hex');
 }
