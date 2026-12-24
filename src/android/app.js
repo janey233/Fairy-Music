@@ -1,29 +1,36 @@
+/* ==========================================================================
+   Fairy Music — Android WebView 前端入口外壳（保留移动端专属交互：金刚键/手势/横屏与平板布局）
+   纯逻辑与原生桥统一来自 shared/ 与 shared/platform.js。
+   ========================================================================== */
+import { platform as fairyPlatform } from '../../shared/platform.js';
+import { setSharedSlice } from '../../shared/app-store.js';
+import * as SharedLyrics from '../../shared/lyrics.js';
+import * as SharedQueue from '../../shared/queue.js';
+import * as SharedSearch from '../../shared/search.js';
+import * as SharedLibrary from '../../shared/library.js';
+import * as SharedDataModel from '../../shared/data-model.js';
+import * as SharedUtils from '../../shared/utils.js';
+import { createSingleToastController } from '../../shared/ui/toast.js';
+
 'use strict';
 /* ==========================================================================
    Fairy Music Android 2.14.0
    以桌面端 v5.77.0 为模板的移动端单页应用（竖屏手机 + 横屏模式自适应）
-   原生桥：window.FairyNative（HTTP / 本地音乐 / 播放服务 / 系统栏）
+   原生桥：统一经 shared/platform.js 适配层封装（HTTP / 本地音乐 / 播放服务 / 系统栏）
    ========================================================================== */
 (function () {
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const cssEsc = (s) => (window.CSS && CSS.escape) ? CSS.escape(String(s)) : String(s).replace(/["\\]/g, '\\$&');
-  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const esc = (s) => SharedUtils.escapeHtml(s);
+  const cssEsc = (s) => SharedUtils.cssEscapeSafe(s);
+  const clamp = (v, a, b) => SharedUtils.clamp(v, a, b);
   const uidSafe = (v) => String(v == null ? '' : v);
 
   function fmtTime(ms) {
-    ms = Number(ms) || 0;
-    if (ms < 0) ms = 0;
-    const total = Math.floor(ms / 1000);
-    const m = Math.floor(total / 60);
-    const s = total % 60;
-    return m + ':' + String(s).padStart(2, '0');
+    return SharedUtils.formatDurationMs(ms);
   }
   function hashStr(s) {
-    let h = 2166136261;
-    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-    return h >>> 0;
+    return SharedUtils.hashFnv1a(s);
   }
   function genId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
@@ -135,47 +142,7 @@
   }
 
   /* ============================ 原生桥 ============================ */
-  const NF = {
-    seq: 1,
-    pending: new Map(),
-    init() {
-      window.__nfResolve = (cb, ok, payload) => {
-        const p = this.pending.get(cb);
-        if (!p) return;
-        this.pending.delete(cb);
-        if (p.timer) clearTimeout(p.timer);
-        let val = payload;
-        try { val = payload ? JSON.parse(payload) : null; } catch (e) { val = payload; }
-        if (ok) p.resolve(val);
-        else p.reject(new Error(typeof val === 'string' && val ? val : '操作失败'));
-      };
-    },
-    call(method, args, timeoutMs) {
-      if (!window.FairyNative) return Promise.reject(new Error('当前环境不支持原生能力'));
-      return new Promise((resolve, reject) => {
-        const cb = String(this.seq++);
-        const timer = setTimeout(() => {
-          if (this.pending.has(cb)) {
-            this.pending.delete(cb);
-            reject(new Error('请求超时'));
-          }
-        }, Number(timeoutMs) > 0 ? Number(timeoutMs) : 30000);
-        this.pending.set(cb, { resolve, reject, timer });
-        try {
-          window.FairyNative.call(method, JSON.stringify(args || {}), cb);
-        } catch (e) {
-          clearTimeout(timer);
-          this.pending.delete(cb);
-          reject(e);
-        }
-      });
-    },
-    sync(method) {
-      try {
-        return window.FairyNative ? JSON.parse(window.FairyNative.sync(method, '{}')) : null;
-      } catch (e) { return null; }
-    }
-  };
+  const NF = fairyPlatform.nativeBridge;
 
   /* ============================ 常量 ============================ */
   const UA = 'Mozilla/5.0 (Linux; Android 14; Fairy Music) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36';
@@ -191,13 +158,10 @@
     { id: 'rose', name: '玫瑰粉', hex: '#f472b6', rgb: '244,114,182' }
   ];
   function normalizeHex(v) {
-    let h = String(v || '').trim().toLowerCase();
-    if (/^#[0-9a-f]{3}$/.test(h)) h = '#' + h[1] + h[1] + h[2] + h[2] + h[3] + h[3];
-    return /^#[0-9a-f]{6}$/.test(h) ? h : '';
+    return SharedUtils.normalizeHexColor(v);
   }
   function hexToRgbStr(hex) {
-    const h = normalizeHex(hex) || '#ff4d6d';
-    return parseInt(h.slice(1, 3), 16) + ',' + parseInt(h.slice(3, 5), 16) + ',' + parseInt(h.slice(5, 7), 16);
+    return SharedUtils.hexToRgbCsv(hex);
   }
   function resolveAccent(settings) {
     const s = settings || state.settings;
@@ -292,7 +256,7 @@
   let pickTarget = null;
   let trackActionsTrack = null;
   let dialogState = null;
-  let toastTimer = null;
+  var mobileToastCtrl = null;
   let radioDefaultText = '从每日推荐里随机播放一首。';
 
   const player = {
@@ -443,56 +407,10 @@
     return QUALITY[qualityIdFor(source, kind)] || QUALITY.exhigh;
   }
   function normalizeTrack(raw) {
-    if (!raw) return null;
-    const source = ['local', 'remote', 'netease', 'qq', 'kugou'].includes(raw.source) ? raw.source : 'netease';
-    let id = raw.id != null ? String(raw.id) : '';
-    if (source !== 'remote' && id.startsWith(source + ':')) id = id.slice(source.length + 1);
-    if (!id) return null;
-    const uid = source === 'remote' ? String(raw.uid || ('remote:' + id)) : source + ':' + id;
-    const artists = raw.ar || raw.artists;
-    let artist = raw.artist || '';
-    if (!artist && Array.isArray(artists)) artist = artists.map((a) => a && a.name).filter(Boolean).join(' / ');
-    if (!artist) artist = '未知歌手';
-    const albumObj = raw.al || (raw.album && typeof raw.album === 'object' ? raw.album : null);
-    let album = typeof raw.album === 'string' ? raw.album : ((albumObj && albumObj.name) || '未知专辑');
-    let cover = raw.cover || raw.picUrl || (albumObj && albumObj.picUrl) || '';
-    if (!cover && raw.albumMid) cover = 'https://y.qq.com/music/photo_new/T002R300x300M000' + raw.albumMid + '.jpg';
-    if (cover) {
-      cover = cover.replace(/^http:\/\//, 'https://').replace(/\{size\}/g, '400');
-      if (/music\.126\.net/.test(cover) && !/[?&]param=/.test(cover)) cover += '?param=300y300';
-    }
-    const duration = Number(raw.duration != null ? raw.duration : (raw.dt || 0)) || 0;
-    const title = String(raw.title || raw.name || '未知歌曲');
-    const t = {
-      id, source, uid,
-      title, artist: String(artist), album: String(album || '未知专辑'),
-      cover, url: (source === 'local' || raw.downloaded) ? (raw.url || '') : '',
-      duration, fee: raw.fee, downloaded: !!raw.downloaded
-    };
-    if (raw.albumId != null) t.albumId = raw.albumId;
-    else if (albumObj && albumObj.id != null) t.albumId = albumObj.id;
-    ['mid', 'hash', 'hqHash', 'mediaMid', 'strMediaMid', 'albumMid', 'payPlay'].forEach((k) => {
-      if (raw[k] != null && raw[k] !== '') t[k] = raw[k];
-    });
-    return t;
+    return SharedDataModel.normalizeMobileTrack(raw);
   }
   function cleanTrack(t) {
-    if (!t) return null;
-    const local = t.source === 'local';
-    const out = {
-      id: t.id, source: t.source, uid: t.uid,
-      title: t.title, artist: t.artist, album: t.album,
-      cover: local && t.cover && t.cover.startsWith('data:') ? '' : (t.cover || ''),
-      url: (local || t.downloaded) ? (t.url || '') : '',
-      duration: Number(t.duration) || 0,
-      fee: t.fee,
-      downloaded: !!t.downloaded,
-      albumId: t.albumId
-    };
-    ['mid', 'hash', 'hqHash', 'mediaMid', 'strMediaMid', 'albumMid', 'payPlay'].forEach((k) => {
-      if (t[k] != null && t[k] !== '') out[k] = t[k];
-    });
-    return out;
+    return SharedDataModel.cleanMobileTrack(t);
   }
   function reg(list) {
     (list || []).forEach((t) => { if (t && t.uid) registry.set(t.uid, t); });
@@ -692,12 +610,8 @@
 
   /* ============================ 弹窗 / 提示 / 浮层 ============================ */
   function toast(msg, ms = 1900) {
-    const el = $('#toast');
-    if (!el) return;
-    el.textContent = msg;
-    el.classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+    if (!mobileToastCtrl) mobileToastCtrl = createSingleToastController({ getEl: () => $('#toast') });
+    mobileToastCtrl.show(msg, ms);
   }
   function vibrate(ms = 8) {
     if (!state.settings || state.settings.hapticFeedback === false) return;
@@ -1677,15 +1591,10 @@
   }
   const SEARCH_TYPE_NAMES = { song: '单曲', artist: '歌手', album: '专辑', playlist: '歌单' };
   function searchTypeSupported(platform, type) {
-    if (type === 'song' || type === 'artist') return true;
-    if (type === 'album') return platform === 'netease';
-    if (type === 'playlist') return platform === 'netease' || platform === 'kugou';
-    return false;
+    return SharedSearch.isMobileSearchTypeSupported(platform, type);
   }
   function searchTypeTip(platform, type) {
-    if (type === 'album') return '专辑搜索目前仅支持网易云';
-    if (type === 'playlist' && platform === 'qq') return 'QQ 音乐暂不支持公开歌单搜索，可切换网易云或酷狗';
-    return '当前平台暂不支持该分类';
+    return SharedSearch.mobileSearchTypeUnsupportedTip(platform, type);
   }
   function syncSearchPlatformUI() {
     const cur = SEARCH_SOURCES.some((x) => x.id === searchState.platform) ? searchState.platform : 'netease';
@@ -2162,14 +2071,10 @@
     });
   }
   function dedupeTracks(list) {
-    const seen = new Set();
-    return reg((list || []).filter((t) => t && t.uid && !seen.has(t.uid) && seen.add(t.uid)));
+    return reg(SharedSearch.filterUniqueTracksByUid(list));
   }
   function splitKgFilename(filename, fallbackArtist = '') {
-    const full = String(filename || '').trim();
-    const idx = full.indexOf(' - ');
-    if (idx > 0) return { artist: full.slice(0, idx).trim() || fallbackArtist, title: full.slice(idx + 3).trim() || full };
-    return { artist: fallbackArtist || '未知歌手', title: full || '未知歌曲' };
+    return SharedDataModel.splitKugouFilename(filename, fallbackArtist);
   }
   function mapKgAnyTrack(x, ctx = {}) {
     if (!x) return null;
@@ -2597,7 +2502,7 @@
   }
   function openReleaseUrl(url) {
     const u = url || RELEASE_PAGE;
-    if (window.FairyNative && typeof window.FairyNative.call === 'function') {
+    if (fairyPlatform.canCallNative()) {
       NF.call('openUrl', { url: u }).catch(() => { try { window.open(u, '_blank'); } catch (e) {} });
     } else {
       try { window.open(u, '_blank'); } catch (e) {}
@@ -2955,16 +2860,7 @@
 
   /* ============================ 列表弹层 ============================ */
   function filterSortLocalTracks(list, query, sort) {
-    const q = String(query || '').trim().toLowerCase();
-    let out = (list || []).filter((t) => !q || [t.title, t.artist, t.album].some((v) => String(v || '').toLowerCase().includes(q)));
-    if (sort === 'title') {
-      out = out.slice().sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'zh-Hans-CN'));
-    } else if (sort === 'artist') {
-      out = out.slice().sort((a, b) => String(a.artist || '').localeCompare(String(b.artist || ''), 'zh-Hans-CN') || String(a.title || '').localeCompare(String(b.title || ''), 'zh-Hans-CN'));
-    } else if (sort === 'duration') {
-      out = out.slice().sort((a, b) => (Number(b.duration) || 0) - (Number(a.duration) || 0));
-    }
-    return out;
+    return SharedLibrary.filterSortMobileTracks(list, query, sort);
   }
   function getListSheetTracks() {
     if (!listSheetState) return [];
@@ -3409,7 +3305,7 @@
     updateFxSubtitles();
   }
   async function refreshFxState() {
-    if (!window.FairyNative) { fxState.available = false; fxLoaded = true; updateFxSubtitles(); return; }
+    if (!fairyPlatform.hasNativeBridge()) { fxState.available = false; fxLoaded = true; updateFxSubtitles(); return; }
     try {
       const res = await NF.call('audioFx', { action: 'get' });
       syncFxFromNative(res);
@@ -7048,7 +6944,7 @@ function togetherRandomSig() {
         });
       } else copyShareTextFallback(text);
     };
-    if (window.FairyNative && typeof window.FairyNative.call === 'function') {
+    if (fairyPlatform.canCallNative()) {
       NF.call('shareText', { title: subject, text }, 9000).then((res) => {
         if (res && res.ok === false) webShare();
       }).catch(webShare);
@@ -7648,6 +7544,7 @@ function togetherRandomSig() {
   }
   // 不打断当前播放，只同步队列内容与当前索引（原生 setQueue 会保留当前曲目已解析的播放地址）
   function syncNativeQueue() {
+    setSharedSlice('queue', { length: player.queue.length, index: player.index, repeat: String(player.mode || 'off') });
     if (together.role === 'guest' && !together.selfDj) return Promise.resolve();
     if (!player.queue.length || player.index < 0) return Promise.resolve();
     const queue = buildNativeQueue(player.queue, player.index, '');
@@ -8447,15 +8344,11 @@ function togetherRandomSig() {
     }
     const q = player.queue;
     const curUid = currentTrack().uid;
-    const existing = q.findIndex((t) => t.uid === copy.uid);
-    if (existing === player.index) { toast('这首歌正在播放'); return false; }
-    if (where === 'next') {
-      const nextIdx = (player.index + 1) % q.length;
-      if (existing === nextIdx) { toast('这首歌已经在下一首了'); return false; }
-      if (existing >= 0) q.splice(existing, 1);
-      const curIdx = q.findIndex((t) => t.uid === curUid);
-      player.index = curIdx >= 0 ? curIdx : 0;
-      q.splice(player.index + 1, 0, copy);
+    const planAction = SharedQueue.classifyMobileQueueAdd(q, player.index, copy.uid, where);
+    if (planAction === 'isPlaying') { toast('这首歌正在播放'); return false; }
+    if (planAction === 'alreadyNext') { toast('这首歌已经在下一首了'); return false; }
+    if (planAction === 'next') {
+      player.index = SharedQueue.applyMobilePlayNextInPlace(q, player.index, curUid, copy);
       saveState();
       syncNativeQueue();
       updateCurrentMarkers();
@@ -8463,7 +8356,7 @@ function togetherRandomSig() {
       toast('已设为下一首播放');
       return true;
     }
-    if (existing >= 0) { toast('播放队列里已经有这首歌了'); return false; }
+    if (planAction === 'alreadyInQueue') { toast('播放队列里已经有这首歌了'); return false; }
     q.push(copy);
     saveState();
     syncNativeQueue();
@@ -8475,22 +8368,22 @@ function togetherRandomSig() {
   function queueRemoveUid(uid) {
     if (together.role === 'guest' && !together.selfDj) { toast('正在一起听，暂不能修改本机播放队列'); return; }
     const i = player.queue.findIndex((t) => t.uid === uid);
-    if (i < 0) return;
-    if (player.queue.length === 1) {
+    const removeKind = SharedQueue.classifyMobileQueueRemove(player.queue.length, i);
+    if (removeKind === 'notFound') return;
+    if (removeKind === 'clearAll') {
       stopAndClear();
       return;
     }
     if (i === player.index) {
       const cur = currentTrack();
       const nextQueue = player.queue.filter((t) => t.uid !== cur.uid);
-      const nextIdx = clamp(i, 0, nextQueue.length - 1);
+      const nextIdx = SharedQueue.nextIndexAfterMobileCurrentRemove(i, nextQueue.length);
       playQueueAt(nextQueue, nextIdx);
       toast('已从队列移除，继续播放下一首');
     } else {
       const curUid = currentTrack().uid;
       player.queue.splice(i, 1);
-      const curIdx = player.queue.findIndex((t) => t.uid === curUid);
-      player.index = curIdx >= 0 ? curIdx : clamp(player.index, 0, player.queue.length - 1);
+      player.index = SharedQueue.resolveIndexAfterMobileOtherRemove(player.queue, curUid, player.index);
       saveState();
       syncNativeQueue();
       updateCurrentMarkers();
@@ -8616,43 +8509,10 @@ function togetherRandomSig() {
 
   /* ============================ 歌词 ============================ */
   function parseLrcMap(txt) {
-    const map = new Map();
-    if (!txt) return map;
-    txt.split(/\r?\n/).forEach((line) => {
-      const tags = Array.from(line.matchAll(/\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g));
-      if (!tags.length) return;
-      const text = line.replace(/\[[^\]]*\]/g, '').trim();
-      if (!text) return;
-      tags.forEach((m) => {
-        const min = parseInt(m[1], 10);
-        const sec = parseInt(m[2], 10);
-        let frac = m[3] || '0';
-        if (frac.length === 1) frac += '00';
-        else if (frac.length === 2) frac += '0';
-        else frac = frac.slice(0, 3);
-        const ms = min * 60000 + sec * 1000 + (parseInt(frac, 10) || 0);
-        map.set(Math.round(ms / 10) * 10, text);
-      });
-    });
-    return map;
+    return SharedLyrics.parseLrcTimeMap(txt);
   }
   function parseLyrics(data) {
-    const lrc = (data && data.lrc && data.lrc.lyric) || '';
-    const tlrc = (data && data.tlyric && data.tlyric.lyric) || '';
-    const base = parseLrcMap(lrc);
-    if (!base.size) return [];
-    const trans = parseLrcMap(tlrc);
-    const keys = Array.from(base.keys()).sort((a, b) => a - b);
-    return keys.map((t) => {
-      let tr = trans.get(Math.round(t / 10) * 10) || '';
-      if (!tr) {
-        for (const dt of [-30, 30, -60, 60, -100, 100]) {
-          const v = trans.get(Math.round((t + dt) / 10) * 10);
-          if (v) { tr = v; break; }
-        }
-      }
-      return { t, text: base.get(t), tr };
-    });
+    return SharedLyrics.parseMobileLyricPayload(data);
   }
   function resetLyrics() {
     lyricsToken++;
@@ -10266,7 +10126,8 @@ function togetherRandomSig() {
   }
 
   function init() {
-    NF.init();
+    fairyPlatform.syncToAppStore();
+  NF.init();
     hydrateIcons();
     loadState();
     refreshSystemPalette();

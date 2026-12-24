@@ -173,6 +173,7 @@ const IGNORE = [
   '^/(package-lock\\.json|\\.gitignore)$',
   '^/\\.cache($|/)',
   '^/src($|/)',
+  '^/shared($|/)',
   '^/node_modules/kuromoji/test($|/)',
   '^/node_modules/kuromoji/build($|/)',
   '^/node_modules/doublearray/test($|/)',

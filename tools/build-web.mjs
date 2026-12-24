@@ -39,8 +39,8 @@ export const DESKTOP_CSS_ORDER = Object.freeze([
   'skins.css',
 ]);
 
-/** 桌面 JS 入口：初始为原 app.js，后续拆分为 src/desktop/ ESM 模块后改指向 src/desktop/app.js */
-export const DESKTOP_ENTRY_REL = 'renderer/js/app.js';
+/** 桌面 JS 入口：src/desktop/app.js（ESM，import shared/ 纯逻辑与公共 UI 组件，经 esbuild 打包压缩为 IIFE） */
+export const DESKTOP_ENTRY_REL = 'src/desktop/app.js';
 
 /** 去掉输出末尾的 sourceMappingURL 注释（map 文件统一归档到 .cache/sourcemaps/，避免运行时请求不存在的 .map） */
 function stripSourceMappingUrl(code) {

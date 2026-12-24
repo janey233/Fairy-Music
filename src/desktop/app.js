@@ -1,4 +1,19 @@
 /* ==========================================================================
+   Fairy Music — 桌面端 ESM 入口（由 renderer/js/app.js 拆分迁移）
+   纯逻辑与公共 UI 组件来自 shared/，原生桥统一经 shared/platform.js 适配层访问。
+   ========================================================================== */
+import { platform as fairyPlatform } from '../../shared/platform.js';
+import { setSharedSlice } from '../../shared/app-store.js';
+import * as SharedLyrics from '../../shared/lyrics.js';
+import * as SharedQueue from '../../shared/queue.js';
+import * as SharedSearch from '../../shared/search.js';
+import * as SharedLibrary from '../../shared/library.js';
+import * as SharedUtils from '../../shared/utils.js';
+import { createStackToastController } from '../../shared/ui/toast.js';
+import * as SharedMenu from '../../shared/ui/context-menu.js';
+import * as SharedVirtualList from '../../shared/ui/virtual-list.js';
+
+/* ==========================================================================
    Fairy Music — 渲染进程主逻辑
    ========================================================================== */
 (function () {
@@ -6,7 +21,7 @@
 
   const U = window.Util;
   const icon = window.icon;
-  const api = window.sona;
+  const api = fairyPlatform.getDesktopBridge();
   const Engine = window.SonaEngine;
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -492,9 +507,7 @@
     if (el.getAttribute('src') !== target) el.src = target;
   }
   function clamp01(v) {
-    v = Number(v);
-    if (!Number.isFinite(v)) return 0.85;
-    return Math.max(0, Math.min(1, v));
+    return SharedUtils.clamp01(v);
   }
 
   /* ------------------------------------------------------------------ 音效 / 输出辅助 */
@@ -810,8 +823,7 @@
     return HEX6_RE.test(s) ? s.toLowerCase() : fb;
   }
   function hexToRgb(hex) {
-    const n = parseInt(String(hex || '').slice(1), 16);
-    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+    return SharedUtils.hexToRgbObject(hex);
   }
   function mixHex(hex, target, ratio) {
     const c = hexToRgb(hex);
@@ -1295,34 +1307,10 @@
   }
 
   /* ------------------------------------------------------------------ Toast / 菜单 */
+  var desktopToastCtrl = null;
   function toast(text, type = 'info', action = null, duration = 2800) {
-    const layer = $('#toastLayer');
-    while (layer.children.length >= 3) layer.firstElementChild.remove();
-    const el = document.createElement('div');
-    el.className = `toast ${type}`;
-    const icName = type === 'ok' ? 'check' : type === 'err' ? 'info' : 'info';
-    el.innerHTML = `<span class="toast-ic">${icon(icName)}</span><span class="toast-text">${U.esc(text)}</span>`;
-    let timer = null;
-    const dismiss = () => {
-      if (!el.isConnected) return;
-      clearTimeout(timer);
-      el.classList.add('out');
-      setTimeout(() => el.remove(), 240);
-    };
-    if (action && action.text && action.fn) {
-      const btn = document.createElement('button');
-      btn.className = 'toast-action';
-      btn.textContent = action.text;
-      btn.addEventListener('click', () => {
-        dismiss();
-        try { action.fn(); } catch (e) { console.error(e); }
-      });
-      el.appendChild(btn);
-    }
-    layer.appendChild(el);
-    timer = setTimeout(dismiss, duration);
-    el.addEventListener('mouseenter', () => clearTimeout(timer));
-    el.addEventListener('mouseleave', () => { timer = setTimeout(dismiss, 1500); });
+    if (!desktopToastCtrl) desktopToastCtrl = createStackToastController({ getLayer: () => $('#toastLayer'), iconHtml: (name) => icon(name), escapeHtml: (s) => U.esc(s), doc: document });
+    return desktopToastCtrl.show(text, type, action, duration);
   }
 
   function closeMenu() {
@@ -1346,9 +1334,8 @@
         continue;
       }
       const b = document.createElement('button');
-      b.className = 'menu-item' + (it.danger ? ' danger' : '') + (it.checked ? ' checked' : '');
-      const icName = it.checked ? 'check' : it.icon || 'info';
-      b.innerHTML = `${icon(icName)}<span class="menu-label">${U.esc(it.label)}</span>${it.meta ? `<span class="menu-meta">${U.esc(it.meta)}</span>` : ''}`;
+      b.className = SharedMenu.menuItemClassName(it);
+      b.innerHTML = SharedMenu.menuItemInnerHtml(it, icon, (s) => U.esc(s));
       b.addEventListener('click', (ev) => {
         ev.stopPropagation();
         closeMenu();
@@ -1359,19 +1346,10 @@
     layer.appendChild(menu);
     const mw = menu.offsetWidth;
     const mh = menu.offsetHeight;
-    const left = Math.max(8, Math.min(x, window.innerWidth - mw - 8));
-    // v5.21：靠近窗口底部时自动向上展开，不再被视口裁掉
-    let top;
-    let up = false;
-    if (y + mh + 8 > window.innerHeight && y - mh >= 8) {
-      top = y - mh;
-      up = true;
-    } else {
-      top = Math.max(8, Math.min(y, window.innerHeight - mh - 8));
-    }
-    menu.classList.toggle('is-up', up);
-    menu.style.left = `${left}px`;
-    menu.style.top = `${top}px`;
+    const placement = SharedMenu.computeMenuPlacement(x, y, mw, mh, window.innerWidth, window.innerHeight);
+    menu.classList.toggle('is-up', placement.up);
+    menu.style.left = `${placement.left}px`;
+    menu.style.top = `${placement.top}px`;
   }
 
   /* ------------------------------------------------------------------ v5.20 侧边栏：自定义排序 / 移除（可随时恢复） */
@@ -2893,10 +2871,9 @@
         let task;
         try { task = api.search(id, kw, 1, PAGE_SIZE.all); } catch (err) { task = Promise.reject(err); }
         Promise.resolve(task).then((r) => {
-          if (r && r.ok) settle(id, { ok: true, list: r.list || [] });
-          else settle(id, { ok: false, list: [], error: (r && r.error && r.error.message) || '该平台暂时无法连接' });
+          settle(id, SharedSearch.buildAggregateSettleEntry(r));
         }).catch((err) => {
-          settle(id, { ok: false, list: [], error: (err && err.message) || '搜索失败，请稍后重试' });
+          settle(id, { ok: false, list: [], error: SharedSearch.errorMessageOr(err, '搜索失败，请稍后重试') });
         });
       }
       recordRecentSearch(kw);
@@ -3296,10 +3273,7 @@
   }
 
   function fmtCount(n) {
-    n = Number(n) || 0;
-    if (n >= 1e8) return `${(n / 1e8).toFixed(n >= 1e9 ? 0 : 1)}亿`;
-    if (n >= 1e4) return `${(n / 1e4).toFixed(n >= 1e5 ? 0 : 1)}万`;
-    return String(n);
+    return SharedUtils.formatCompactCount(n);
   }
 
   function extMetaKey(type, platform, item) {
@@ -3443,8 +3417,7 @@
     }
     state.searchPage = page;
     state.searchHasMore = list.length >= PAGE_SIZE[scope];
-    const have = new Set((state.results || []).map((s) => s.uid));
-    const fresh = list.filter((s) => !have.has(s.uid));
+    const fresh = SharedSearch.filterFreshSearchItems(list, state.results);
     if (fresh.length) {
       const base = state.results.length;
       rememberSongs(list);
@@ -3570,14 +3543,7 @@
   }
   function msSourceSongs(src) {
     // v5.59：多选全选以「数据源」为准，不再受列表分批渲染到 DOM 的数量限制（之前大歌单只能选到已渲染的前 100 首）
-    const uniq = (arr) => {
-      const out = [];
-      const seen = new Set();
-      for (const s of arr || []) {
-        if (s && s.uid && !seen.has(s.uid)) { seen.add(s.uid); out.push(s); }
-      }
-      return out;
-    };
+    const uniq = (arr) => SharedSearch.dedupeSongsByUid(arr);
     if (src === 'playlist') {
       const pl = state.playlist;
       if (pl && Array.isArray(pl.songs)) return uniq(pl.songs);
@@ -3605,13 +3571,7 @@
     const out = [];
     const seen = new Set();
     for (const el of els) {
-      const arr = el.__songs || [];
-      for (const s of arr) {
-        if (s && s.uid && !seen.has(s.uid)) {
-          seen.add(s.uid);
-          out.push(s);
-        }
-      }
+      SharedSearch.pushUniqueSongsByUid(out, seen, el.__songs || []);
     }
     return out;
   }
@@ -3913,11 +3873,7 @@
     const prevScroll = scroller ? scroller.scrollTop : 0;
     const ROW_H = 68;
     const total = songs.length;
-    let first = Math.min(total, 36);
-    if (prevScroll > 0 && scroller) {
-      const need = Math.ceil((prevScroll + (scroller.clientHeight || 900) + ROW_H * 2) / ROW_H) + 2;
-      if (need > first) first = Math.min(total, need);
-    }
+    const first = SharedVirtualList.computeInitialRenderCount(total, prevScroll, !!scroller, scroller ? scroller.clientHeight : 0, ROW_H, 36);
     const rowsHTML = (from, to) => {
       let h = '';
       for (let i = from; i < to; i++) h += songRowHTML(songs[i], i, opts);
@@ -3953,7 +3909,7 @@
       if (!alive()) return;
       let guard = 0;
       do {
-        const end = Math.min(total, idx + 30);
+        const end = SharedVirtualList.computeBatchEnd(idx, total, 30);
         listEl.insertAdjacentHTML('beforeend', rowsHTML(idx, end));
         const c = listEl.children;
         for (let i = idx; i < end; i++) { refreshRow(c[i]); applyMsSel(listEl, listSrc, c[i]); }
@@ -5847,10 +5803,7 @@
   }
 
   function randomOtherIndex(cur, len) {
-    let i = cur;
-    let guard = 0;
-    while (i === cur && guard++ < 50) i = Math.floor(Math.random() * len);
-    return i;
+    return SharedQueue.randomOtherIndex(cur, len);
   }
 
   function restartCurrent() {
@@ -5912,19 +5865,17 @@
       restartCurrent();
       return;
     }
-    let idx = state.shuffle && state.queue.length > 1 ? randomOtherIndex(state.queueIndex, state.queue.length) : state.queueIndex + 1;
-    if (idx >= state.queue.length) {
-      if (state.repeat === 'all') idx = 0;
-      else {
-        if (opts.auto) {
-          state.isPlaying = false;
-          updatePlayUI();
-          if (state.together.role === 'guest' && state.together.selfDj) tgGuestDjSendState('ended');
-          else if (state.together.role === 'host' && !state.together.guestDj) tgBroadcastSoon();
-        }
-        return;
+    const nextPlan = SharedQueue.resolveNextTrackIndex(state.queue.length, state.queueIndex, state.shuffle, state.repeat, () => randomOtherIndex(state.queueIndex, state.queue.length));
+    if (nextPlan.endOfQueue) {
+      if (opts.auto) {
+        state.isPlaying = false;
+        updatePlayUI();
+        if (state.together.role === 'guest' && state.together.selfDj) tgGuestDjSendState('ended');
+        else if (state.together.role === 'host' && !state.together.guestDj) tgBroadcastSoon();
       }
+      return;
     }
+    const idx = nextPlan.index;
     if (state.current && state.queue[state.queueIndex] && String(state.current.uid) !== String(state.queue[state.queueIndex].uid || '')) pkHistoryPush(state.current.uid);
     state.queueIndex = idx;
     loadCurrent(true, { auto: !!opts.auto });
@@ -5945,20 +5896,7 @@
       seekTo(0);
       return;
     }
-    let idx = state.queueIndex - 1;
-    if (state.shuffle && state.queue.length > 1) {
-      // v6.0：随机播放的「上一首」沿播放历史回溯，不再重新随机导致无法回到刚听过的歌
-      const K = state.playbackKernel;
-      let picked = -1;
-      for (let i = K.history.length - 1; i >= 0; i--) {
-        const uid = K.history[i];
-        if (state.current && uid === String(state.current.uid)) continue;
-        picked = state.queue.findIndex((s) => s && String(s.uid) === uid);
-        if (picked >= 0) break;
-      }
-      idx = picked >= 0 ? picked : randomOtherIndex(state.queueIndex, state.queue.length);
-    }
-    if (idx < 0) idx = state.repeat === 'all' ? state.queue.length - 1 : 0;
+    const idx = SharedQueue.resolvePrevTrackIndex(state.queue, state.queueIndex, state.shuffle, state.repeat, state.playbackKernel.history, state.current, () => randomOtherIndex(state.queueIndex, state.queue.length));
     if (idx === state.queueIndex) {
       seekTo(0);
       return;
@@ -5974,7 +5912,7 @@
   }
 
   function cycleRepeat() {
-    state.repeat = state.repeat === 'off' ? 'all' : state.repeat === 'all' ? 'one' : 'off';
+    state.repeat = SharedQueue.nextRepeatMode(state.repeat);
     updateModeButtons();
   }
 
@@ -6062,32 +6000,18 @@
         window.FairyPlugins.emit('lyric', { index: ans, text: ln ? (ln.text || '') : '', trans: ln ? (ln.trans || '') : '' });
       }
     }
+  
+    setSharedSlice('lyrics', { count: (state.lyricLines || []).length, index: state.lyricIndex, duration: state.duration || 0 });
   }
 
   /* 当前行从开始到下一行的时长（秒），供播放页与桌面歌词的逐字进度共用 */
   function lyricLineDur() {
-    const lines = state.lyricLines;
-    const i = state.lyricIndex;
-    if (!lines.length || i < 0 || !lines[i]) return 0;
-    const start = lines[i].t;
-    let dur = lines[i + 1] ? lines[i + 1].t - start : 0;
-    if (!(dur > 0.05)) {
-      dur = state.duration > start ? Math.min(Math.max(state.duration - start, 1.5), 10) : 4;
-    } else if (state.duration > 0 && dur > 14) {
-      dur = 14; // 间奏很长时，让整行缓慢点亮而不是瞬间完成
-    }
-    return dur;
+    return SharedLyrics.computeLyricLineDur(state.lyricLines, state.lyricIndex, state.duration);
   }
 
   /* 播放页打开时用 rAF 平滑推进当前行的逐字点亮进度（按行时长均分到每个字） */
   function lyricProgressValue() {
-    const lines = state.lyricLines;
-    const i = state.lyricIndex;
-    if (!lines.length || i < 0 || !lines[i]) return 0;
-    const start = lines[i].t;
-    const dur = lyricLineDur();
-    const t = currentPos();
-    return Math.max(0, Math.min(1, (t - start) / dur));
+    return SharedLyrics.computeLyricProgressValue(state.lyricLines, state.lyricIndex, state.duration, currentPos());
   }
 
   /* 播放页打开时用 rAF 平滑推进当前行的逐字点亮进度（按行时长均分到每个字）。
@@ -7785,33 +7709,22 @@
   /* ------------------------------------------------------------------ v5.38：本地音乐 */
   let localFilterTimer = 0;
   function localHasApi() {
-    return !!(window.sona && window.sona.local) || !!(api && api.local);
+    return !!(fairyPlatform.getDesktopBridge() && fairyPlatform.getDesktopBridge().local) || !!(api && api.local);
   }
   function localApi() {
-    return (api && api.local) || (window.sona && window.sona.local) || null;
+    return (api && api.local) || (fairyPlatform.getDesktopBridge() && fairyPlatform.getDesktopBridge().local) || null;
   }
   function localFolderMatch(file, folder) {
-    const f = String(folder || '').toLowerCase().replace(/[\\/]+$/, '');
-    const s = String(file || '').toLowerCase();
-    if (!f) return false;
-    return s === f || s.startsWith(f + '\\') || s.startsWith(f + '/');
+    return SharedLibrary.matchLocalFolder(file, folder);
   }
   function localFolderName(p) {
-    const parts = String(p || '').split(/[\\/]+/).filter(Boolean);
-    return parts.length ? parts[parts.length - 1] : String(p || '');
+    return SharedLibrary.localFolderBasename(p);
   }
   function localFilteredSongs() {
-    const L = state.local;
-    let arr = Array.isArray(L.songs) ? L.songs.slice() : [];
-    if (L.folder && L.folder !== 'all') arr = arr.filter((s) => localFolderMatch(s.filePath, L.folder));
-    const kw = String(L.filter || '').trim().toLowerCase();
-    if (kw) {
-      arr = arr.filter((s) => `${s.title || ''} ${s.artist || ''} ${s.album || ''} ${s.fileName || ''}`.toLowerCase().includes(kw));
-    }
-    return arr;
+    return SharedLibrary.filterLocalSongs(state.local, localFolderMatch);
   }
   function localCountMissing() {
-    return (state.local.songs || []).filter((s) => s && (!s.coverFile || !s.hasLyric)).length;
+    return SharedLibrary.countMissingLocalMeta(state.local.songs);
   }
   function rebuildLocalMap() {
     const m = new Map();
@@ -8773,8 +8686,7 @@
     return all.filter((e) => historySrcKey(e.src) === f);
   }
   function historyFilteredSongs() {
-    const lim = Math.max(60, Number(state.historyLimit) || 120);
-    return historyFilteredEntries().slice(0, lim).map((e) => e.song);
+    return SharedLibrary.mapHistorySongsInLimit(historyFilteredEntries(), state.historyLimit);
   }
   function renderHistory() {
     const box = $('#histList');
@@ -9315,11 +9227,10 @@
   const LYRIC_VIEW_MODES = ['one', 'three', 'multi'];
   const LYRIC_VIEW_LABEL = { one: '一行歌词', three: '三行歌词', multi: '多段歌词' };
   function lyricViewLines() {
-    const v = state.settings.lyricViewLines;
-    return LYRIC_VIEW_MODES.includes(v) ? v : 'one';
+    return SharedLyrics.resolveLyricViewMode(state.settings.lyricViewLines, LYRIC_VIEW_MODES);
   }
   function desktopLyricLines() {
-    return state.settings.desktopLyricLines === 'one' ? 'one' : 'three';
+    return SharedLyrics.resolveDesktopLyricLines(state.settings.desktopLyricLines);
   }
 
   async function changeLyricViewLines(v) {
@@ -9489,9 +9400,7 @@
   const LYRIC_LEGACY = { md: 0.9, lg: 1.08, xl: 1.26 };
 
   function clampLyricScale(v) {
-    const n = Math.round(Number(v) * 100) / 100;
-    if (!Number.isFinite(n)) return LYRIC_SCALE_DEFAULT;
-    return Math.max(LYRIC_SCALE_MIN, Math.min(LYRIC_SCALE_MAX, n));
+    return SharedLyrics.clampLyricScaleValue(v, LYRIC_SCALE_MIN, LYRIC_SCALE_MAX, LYRIC_SCALE_DEFAULT);
   }
 
   function lyricScale() {
@@ -9931,7 +9840,7 @@
       try { video.load(); } catch { /* ignore */ }
     }
     setNpMvBadge('动态');
-    const media = window.sona && window.sona.media;
+    const media = fairyPlatform.getDesktopBridge() && fairyPlatform.getDesktopBridge().media;
     if (!media || typeof media.mvForSong !== 'function') return;
     mv.loading = true;
     const payload = { title: s.title || '', artist: s.artist || '', duration: Number(s.duration) || 0, platform: s.platform || '', id: s.id || s.bvid || '', cover: s.cover || '', album: s.album || '' };
@@ -16009,7 +15918,7 @@
     const age = iceTurnState.at ? Date.now() - iceTurnState.at : Infinity;
     if (iceTurnState.servers.length && age < TTL && (!force || age < SOFT)) return true;
     if (iceTurnState.inflight) return iceTurnState.inflight;
-    const host = api || window.sona;
+    const host = api || fairyPlatform.getDesktopBridge();
     const fetcher = host && typeof host.getTurnCreds === 'function' ? host.getTurnCreds : null;
     if (!fetcher) return false;
     iceTurnState.inflight = (async () => {
@@ -20290,14 +20199,7 @@
       if (T.role === 'host') tgHostQueueChanged();
       return;
     }
-    const existIdx = state.queue.findIndex((s) => s.uid === song.uid);
-    if (existIdx >= 0) {
-      const [item] = state.queue.splice(existIdx, 1);
-      if (existIdx <= state.queueIndex) state.queueIndex--;
-      state.queue.splice(state.queueIndex + 1, 0, item);
-    } else {
-      state.queue.splice(state.queueIndex + 1, 0, song);
-    }
+    state.queueIndex = SharedQueue.insertNextInQueue(state.queue, state.queueIndex, song);
     toast('已添加到下一首播放', 'ok', null, 1800);
     if (T.role === 'host') tgHostQueueChanged();
     else renderQueuePanel();
@@ -22958,6 +22860,8 @@
     state.settings.onboardingDone = true;
     try { persistSettings({ onboardingDone: true }); } catch { /* ignore */ }
   }
+
+  fairyPlatform.syncToAppStore();
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
