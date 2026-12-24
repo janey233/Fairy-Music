@@ -205,6 +205,7 @@
         const el = document.createElement('div');
         el.className = 'lyric-line';
         el.dataset.i = String(i);
+        el.style.setProperty('--li', String(Math.min(i, 16)));
         const tx = document.createElement('span');
         tx.className = 'lrc-text';
         let spans;

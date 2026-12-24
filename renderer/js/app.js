@@ -283,6 +283,10 @@
     bgKey: '',
     bgFront: 0,
     lyricRaf: 0,
+    // v6.0：启动耗时 / 慢启动自适应标记（由主进程 bootStats 提供上次启动指标）
+    bootStats: null,
+    bootSlowLast: false,
+    bootCostMs: 0,
     settingsTab: 'appearance',
     qualityPlatform: 'netease',
     lyricSegs: [],
@@ -324,6 +328,12 @@
     currentTime: 0,
     seeking: false,
     loadSeq: 0,
+    // v6.0 统一播放内核：会话历史、起播耗时、错误自愈计数与预取状态
+    playbackKernel: {
+      startedAt: Date.now(), loadStartAt: 0, lastStartMs: 0, lastStartAt: 0, lastMode: '',
+      errors: 0, lastError: '', recoveries: 0, history: [], prefetchAt: 0, prefetchUid: '',
+      stalls: 0, stallRecovered: 0,
+    },
     lyricLines: [],
     lyricIndex: -1,
     lyricView: null,
@@ -336,7 +346,7 @@
     role: '', room: '', peer: null, conn: null, call: null, calls: new Map(), guests: new Map(),
     audio: null, silentStream: null, silentCtx: null, state: null, recvAt: 0, status: '', statusType: '',
     connected: false, tick: 0, broadcast: 0, busy: false, peerName: '', settings: null, members: [],
-    queue: null, qRev: 0, rev: 0, lastStateAt: 0, clockOffset: 0, clockSynced: false, rtt: 0,
+    queue: null, qRev: 0, rev: 0, votes: {}, lastStateAt: 0, clockOffset: 0, clockSynced: false, rtt: 0,
     pingTimer: 0, watchdog: 0, hostOffline: false, reconnectAttempt: 0, reconnectTimer: 0,
     reconnecting: false, everConnected: false, gen: 0, linkGen: 0, hostId: '', selfId: '', selfName: '',
     lastQSig: '', lastQSigAt: 0,
@@ -1839,6 +1849,8 @@
   /** 启动稳定后按空闲节奏逐个预热主页面（下载 / 已下载 / 本地 / 收藏 / 历史 / 设置） */
   function schedulePrewarmViews(delay) {
     if (viewPrewarmStarted) return;
+    // v6.0：上次启动超过 2.8 秒时，本次跳过整页预热，把 CPU 留给首屏与播放
+    if (state.bootSlowLast) return;
     viewPrewarmStarted = true;
     setTimeout(() => { pumpPrewarmViews(); }, delay || 2400);
     document.addEventListener('visibilitychange', () => {
@@ -4180,6 +4192,7 @@
     refreshRowsByUid(song.uid);
     if (state.route === 'favorites') renderFavorites();
     if (!opts.silent) playHeartFxOnSong(song, heartStateOf(song), nowFav);
+    scheduleLibrarySyncSoon();
     if (!opts.silent) {
       if (nowFav) toast('已收藏到「我的歌」（黄心）', 'ok', null, 1500);
       else toast('已取消「我的歌」', 'ok', null, 1500);
@@ -5075,6 +5088,7 @@
       togetherGuestPlayOwn(list, index, opts);
       return;
     }
+    if (state.current && list[index] && String(state.current.uid) !== String(list[index].uid || '')) pkHistoryPush(state.current.uid);
     state.queue = list.slice();
     state.queueIndex = index;
     state.autoSkip = 0;
@@ -5299,6 +5313,75 @@
     });
   }
 
+  /* ------------------------------------------------------------------ v6.0：统一播放内核（可观察 / 自愈 / 历史回溯） */
+  function pkModeLabel(mode) {
+    const m = mode || state.playbackKernel.lastMode;
+    if (m === 'exclusive') return '独占直通';
+    if (m === 'together') return '一起听实时流';
+    if (m === 'local') return '本地音频';
+    if (m === 'shared') return '共享输出';
+    return '待命';
+  }
+  function pkCurrentMode(song, stream) {
+    if (state.exclusiveActive) return 'exclusive';
+    if (state.together.role === 'guest' && !state.together.selfDj) return 'together';
+    if (stream && stream.together) return 'together';
+    if (song && song.local) return 'local';
+    return 'shared';
+  }
+  function pkHistoryPush(uid) {
+    const K = state.playbackKernel;
+    const id = String(uid || '');
+    if (!id) return;
+    if (K.history[K.history.length - 1] === id) return;
+    K.history.push(id);
+    if (K.history.length > 60) K.history.splice(0, K.history.length - 60);
+  }
+  function pkRecordStart(song, seq, stream) {
+    const K = state.playbackKernel;
+    if (seq !== state.loadSeq) return;
+    if (K.loadStartAt) K.lastStartMs = Math.max(0, Math.round(performance.now() - K.loadStartAt));
+    K.lastStartAt = Date.now();
+    K.lastMode = pkCurrentMode(song, stream);
+    K.errors = 0;
+    K.lastError = '';
+    K.recoveries = 0;
+    K.stalls = 0;
+    K.stallRecovered = 0;
+    K.loadStartAt = 0;
+    if (song && song.uid) pkHistoryPush(song.uid);
+    try { window.dispatchEvent(new CustomEvent('fairy:playback')); } catch { /* ignore */ }
+  }
+  function pkRecordError(song, err) {
+    const K = state.playbackKernel;
+    K.errors = (Number(K.errors) || 0) + 1;
+    K.lastError = String((err && err.message) || err || '无法播放这首歌').slice(0, 120);
+    try { window.dispatchEvent(new CustomEvent('fairy:playback')); } catch { /* ignore */ }
+  }
+  function playbackKernelSnapshot() {
+    const K = state.playbackKernel;
+    return {
+      mode: pkModeLabel(),
+      lastStartMs: K.lastStartMs,
+      lastStartAt: K.lastStartAt,
+      errors: K.errors,
+      lastError: K.lastError,
+      recoveries: K.recoveries,
+      queueLength: state.queue.length,
+      queueIndex: state.queueIndex,
+      currentUid: state.current ? state.current.uid : '',
+      shuffle: !!state.shuffle,
+      repeat: state.repeat,
+      history: K.history.slice(-20),
+      prefetchUid: K.prefetchUid,
+      prefetchAt: K.prefetchAt,
+      loading: !!state.loading,
+      playing: !!state.isPlaying,
+      togetherRole: state.together.role || '',
+    };
+  }
+  try { window.__fairyPlaybackKernel = playbackKernelSnapshot; } catch { /* ignore */ }
+
   async function loadCurrent(autoplay = true, opts = {}) {
     if (state.together.role === 'host' && state.together.guestDj && !opts.fromTogether) {
       tgHostEndGuestDj('host-takeover', { restoreHost: false, silent: true });
@@ -5314,6 +5397,7 @@
     }
     const song = resolvePlayable(raw);
     const seq = ++state.loadSeq;
+    state.playbackKernel.loadStartAt = performance.now();
     state.current = song;
     state.currentStream = null;
     state.loading = true;
@@ -5514,6 +5598,9 @@
     const song = resolvePlayable(raw);
     if (!song || !song.uid || song.uid === (state.current && state.current.uid)) return;
     warmSongArt(song);
+    const K = state.playbackKernel;
+    K.prefetchUid = String(song.uid || '');
+    K.prefetchAt = Date.now();
     if (song.local || !api || typeof api.prefetchStream !== 'function') return;
     try { api.prefetchStream(song).catch(() => {}); } catch { /* ignore */ }
   }
@@ -5535,6 +5622,7 @@
 
   function finishLoaded(song, seq) {
     if (seq !== state.loadSeq) return;
+    pkRecordStart(song, seq, state.currentStream);
     // v5.60：切歌前先把上一首尚未落盘的收听时长写回
     statsFlush();
     renderCurrent();
@@ -5568,6 +5656,7 @@
   }
 
   function handlePlayError(song, err, opts, seq) {
+    pkRecordError(song, err);
     if (opts && opts.auto && state.autoSkip < 3 && state.queue.length > 1) {
       state.autoSkip++;
       setTimeout(() => {
@@ -5784,6 +5873,7 @@
         return;
       }
     }
+    if (state.current && state.queue[state.queueIndex] && String(state.current.uid) !== String(state.queue[state.queueIndex].uid || '')) pkHistoryPush(state.current.uid);
     state.queueIndex = idx;
     loadCurrent(true, { auto: !!opts.auto });
   }
@@ -5803,12 +5893,25 @@
       seekTo(0);
       return;
     }
-    let idx = state.shuffle && state.queue.length > 1 ? randomOtherIndex(state.queueIndex, state.queue.length) : state.queueIndex - 1;
+    let idx = state.queueIndex - 1;
+    if (state.shuffle && state.queue.length > 1) {
+      // v6.0：随机播放的「上一首」沿播放历史回溯，不再重新随机导致无法回到刚听过的歌
+      const K = state.playbackKernel;
+      let picked = -1;
+      for (let i = K.history.length - 1; i >= 0; i--) {
+        const uid = K.history[i];
+        if (state.current && uid === String(state.current.uid)) continue;
+        picked = state.queue.findIndex((s) => s && String(s.uid) === uid);
+        if (picked >= 0) break;
+      }
+      idx = picked >= 0 ? picked : randomOtherIndex(state.queueIndex, state.queue.length);
+    }
     if (idx < 0) idx = state.repeat === 'all' ? state.queue.length - 1 : 0;
     if (idx === state.queueIndex) {
       seekTo(0);
       return;
     }
+    if (state.current && state.queue[state.queueIndex] && String(state.current.uid) !== String(state.queue[state.queueIndex].uid || '')) pkHistoryPush(state.current.uid);
     state.queueIndex = idx;
     loadCurrent(true);
   }
@@ -6035,6 +6138,22 @@
       if (state.exclusiveActive) return;
       handleAudioError();
     });
+    // v6.0：共享输出卡顿自愈 —— 等待数据超过 6 秒时轻量续推一次，并记录指标供「后台与性能」展示
+    let stallTimer = 0;
+    audio.addEventListener('waiting', () => {
+      if (state.exclusiveActive || state.together.role === 'guest') return;
+      clearTimeout(stallTimer);
+      const K = state.playbackKernel;
+      K.stalls = (Number(K.stalls) || 0) + 1;
+      const seq = state.loadSeq;
+      stallTimer = setTimeout(() => {
+        if (seq !== state.loadSeq || state.loading || !state.currentStream || audio.ended) return;
+        if (audio.readyState < 3 && !audio.paused) {
+          try { audio.play().catch(() => {}); K.stallRecovered = (Number(K.stallRecovered) || 0) + 1; } catch { /* ignore */ }
+        }
+      }, 6000);
+    });
+    audio.addEventListener('playing', () => { clearTimeout(stallTimer); });
     // v5.60：隐藏到后台 / 关闭窗口前落盘当前收听时长
     window.addEventListener('pagehide', () => statsFlush());
     window.addEventListener('beforeunload', () => statsFlush());
@@ -6050,6 +6169,7 @@
     }
     state.recoveredFor = song.uid;
     state.recovering = true;
+    state.playbackKernel.recoveries = (Number(state.playbackKernel.recoveries) || 0) + 1;
     const seq = state.loadSeq;
     const resumeAt = state.currentTime || 0;
     const wasPlaying = state.wantPlay || state.isPlaying;
@@ -8040,6 +8160,7 @@
   }
   let localPlSaveChain = Promise.resolve();
   function persistLocalPlaylists() {
+    scheduleLibrarySyncSoon();
     const snapshot = JSON.parse(JSON.stringify(state.localPlaylists || []));
     localPlSaveChain = localPlSaveChain.then(async () => {
       try {
@@ -9104,7 +9225,7 @@
   }
 
   /* ------------------------------------------------------------------ 设置 */
-  const ST_TABS = ['appearance', 'quality', 'sound', 'output', 'lyrics', 'background', 'plugins', 'about'];
+  const ST_TABS = ['appearance', 'quality', 'sound', 'output', 'lyrics', 'sync', 'background', 'plugins', 'about'];
 
   /* v5.32：歌词行数（歌词界面 / 桌面歌词）与毛玻璃档位、启动页 */
   const LYRIC_VIEW_MODES = ['one', 'three', 'multi'];
@@ -9314,7 +9435,134 @@
     renderEqPanel();
     renderSettingsOutput();
     renderBackgroundSettings();
+    renderLibrarySyncSettings();
     renderUpdatePanel();
+  }
+
+  /* ----- v6.0：个人音乐库跨端同步 / 备份导入导出 ----- */
+  let libSyncAutoTimer = 0;
+  let libSyncDebounceTimer = 0;
+  let libSyncBusy = false;
+  function librarySyncPayload() {
+    return {
+      favorites: state.favorites || [],
+      localPlaylists: state.localPlaylists || [],
+      recent: state.recent || [],
+      history: state.history || [],
+    };
+  }
+  function librarySyncLocalCounts() {
+    return {
+      favorites: (state.favorites || []).length,
+      playlists: (state.localPlaylists || []).length,
+      recent: (state.recent || []).length,
+      history: (state.history || []).length,
+    };
+  }
+  function libSyncTimeText(ts) {
+    if (!ts) return '尚未同步';
+    const d = new Date(Number(ts));
+    const p = (n) => String(n).padStart(2, '0');
+    const now = new Date();
+    const hm = `${p(d.getHours())}:${p(d.getMinutes())}`;
+    if (d.toDateString() === now.toDateString()) return `已同步 ${hm}`;
+    return `已同步 ${d.getMonth() + 1}/${d.getDate()} ${hm}`;
+  }
+  function renderLibrarySyncSettings(status) {
+    const cur = state.settings.librarySync || {};
+    const dir = status && status.dir !== undefined ? status.dir : (cur.dir || '');
+    const auto = status && status.auto !== undefined ? status.auto !== false : cur.auto !== false;
+    const lastSyncAt = status && status.lastSyncAt !== undefined ? Number(status.lastSyncAt) || 0 : Number(cur.lastSyncAt) || 0;
+    if (status) state.settings.librarySync = { ...cur, dir, auto, lastSyncAt };
+    const st = $('#setSyncState');
+    if (st) st.textContent = dir ? '已连接' : '未设置';
+    const dirEl = $('#setSyncDir');
+    if (dirEl) {
+      dirEl.textContent = dir || '选择 OneDrive、坚果云或网盘同步目录，多台电脑会自动合并收藏、歌单、最近播放与历史。';
+      dirEl.title = dir || '';
+    }
+    const sw = $('#setSyncAuto');
+    if (sw) { sw.classList.toggle('on', auto); sw.setAttribute('aria-checked', String(auto)); }
+    const as = $('#setSyncAutoState');
+    if (as) as.textContent = auto ? '已开启' : '已关闭';
+    const last = $('#setSyncLast');
+    if (last) last.textContent = dir ? libSyncTimeText(lastSyncAt) : '仅本机';
+    const counts = (status && status.counts) || librarySyncLocalCounts();
+    const cEl = $('#setSyncCounts');
+    if (cEl) cEl.textContent = `收藏 ${counts.favorites || 0} 首 · 歌单 ${counts.playlists || 0} 个 · 最近 ${counts.recent || 0} 首 · 历史 ${counts.history || 0} 条`;
+    const fileEl = $('#setSyncFile');
+    if (fileEl) fileEl.textContent = dir ? `${dir}${/[\\/]$/.test(dir) ? '' : '\\'}fairy-music-library.json` : '选择同步文件夹后自动创建 fairy-music-library.json';
+    const openBtn = $('#setSyncOpen');
+    if (openBtn) openBtn.disabled = !dir;
+  }
+  async function refreshLibrarySyncStatus() {
+    renderLibrarySyncSettings();
+    if (!api.librarySync || typeof api.librarySync.status !== 'function') return;
+    try {
+      const r = await api.librarySync.status();
+      if (r && r.ok !== false) renderLibrarySyncSettings(r);
+    } catch { /* ignore */ }
+  }
+  function applyLibrarySyncMerged(r) {
+    const m = r && r.merged;
+    if (!m) return;
+    if (Array.isArray(m.favorites)) state.favorites = m.favorites;
+    if (Array.isArray(m.localPlaylists)) state.localPlaylists = m.localPlaylists;
+    if (Array.isArray(m.recent)) state.recent = m.recent;
+    if (Array.isArray(m.history)) state.history = m.history;
+    try { updateFavoriteUI(); } catch { /* ignore */ }
+    try { updateNavBadge(); } catch { /* ignore */ }
+    try {
+      if (state.route === 'favorites' && !state.favDetailId) renderFavorites();
+      else if (state.route === 'favorites') renderFavorites();
+      else if (state.route === 'history') renderHistory();
+    } catch { /* ignore */ }
+  }
+  function scheduleLibrarySyncSoon(ms) {
+    if (!state.booted) return;
+    const ls = state.settings.librarySync || {};
+    if (ls.auto === false || !ls.dir) return;
+    clearTimeout(libSyncDebounceTimer);
+    libSyncDebounceTimer = setTimeout(() => { runLibrarySync(false); }, Math.max(800, Number(ms) || 3600));
+  }
+  async function runLibrarySync(manual) {
+    if (!api || !api.librarySync || typeof api.librarySync.now !== 'function') return null;
+    if (libSyncBusy) {
+      if (manual) toast('正在同步中，请稍候', 'info', null, 1600);
+      return null;
+    }
+    const ls = state.settings.librarySync || {};
+    if (!manual && (ls.auto === false || !ls.dir)) return null;
+    libSyncBusy = true;
+    try {
+      const r = await api.librarySync.now(librarySyncPayload());
+      if (!r || r.ok === false) {
+        if (manual) toast((r && r.error) || '同步失败，请检查同步文件夹是否可写', 'err', null, 2800);
+        return r;
+      }
+      if (r.merged) applyLibrarySyncMerged(r);
+      if (r.settings) state.settings = { ...state.settings, ...r.settings };
+      else if (ls.dir) state.settings.librarySync = { ...ls, auto: ls.auto !== false, lastSyncAt: Number(r.syncedAt) || Number(ls.lastSyncAt) || 0 };
+      renderLibrarySyncSettings(r);
+      if (manual) {
+        const c = r.counts || {};
+        toast(r.localOnly ? '已整理本机音乐库；选择同步文件夹后可跨电脑同步' : `已同步：收藏 ${c.favorites || 0} · 歌单 ${c.playlists || 0} · 历史 ${c.history || 0}`, 'ok', null, 2600);
+      }
+      return r;
+    } catch (e) {
+      if (manual) toast('同步失败，请检查同步文件夹是否可写', 'err', null, 2600);
+      return null;
+    } finally {
+      libSyncBusy = false;
+    }
+  }
+  function startLibrarySyncAuto() {
+    clearInterval(libSyncAutoTimer);
+    libSyncAutoTimer = setInterval(() => {
+      const ls = state.settings.librarySync || {};
+      if (state.booted && ls.auto !== false && ls.dir && !document.hidden) runLibrarySync(false);
+    }, 45000);
+    window.addEventListener('focus', () => scheduleLibrarySyncSoon(2600));
   }
 
   function renderAccountsSummary() {
@@ -9885,8 +10133,37 @@
       if (r.resource) applyResourceState(r.resource);
       const want = state.settings.superPerf === true;
       if (btn) btn.hidden = (!!r.superPerfBoot === want);
+      renderPerfKernelMetrics(r.boot || null);
     } catch { /* ignore */ }
   }
+  function renderPerfKernelMetrics(boot) {
+    const K = playbackKernelSnapshot();
+    const mode = $('#perfKernelMode');
+    const kernel = $('#perfKernel');
+    const bootEl = $('#perfBoot');
+    if (mode) mode.textContent = K.mode;
+    if (kernel) {
+      const pref = K.prefetchUid ? '已排程' : '待排程';
+      const err = K.errors ? ` · 错误 ${K.errors}` : '';
+      kernel.textContent = `起播 ${K.lastStartMs || 0} ms · 队列 ${K.queueIndex >= 0 ? K.queueIndex + 1 : 0}/${K.queueLength} · 下一首预取 ${pref}${err}`;
+    }
+    if (bootEl) {
+      const cur = Number(boot && boot.bootMs) || 0;
+      const paint = Number(boot && boot.paintMs) || 0;
+      const last = Number(boot && boot.lastBootMs) || 0;
+      const parts = [];
+      parts.push(cur ? `本次启动 ${(cur / 1000).toFixed(2)} s（首帧 ${(paint / 1000).toFixed(2)} s）` : '本次启动 —');
+      if (last) parts.push(`上次 ${(last / 1000).toFixed(2)} s`);
+      if (state.bootSlowLast) parts.push('已启用慢启动降级：跳过整页预热');
+      else if (state.bootStats && state.bootStats.bootMs) parts.push(`上次记录 ${(Number(state.bootStats.bootMs) / 1000).toFixed(2)} s`);
+      bootEl.textContent = parts.join(' · ');
+    }
+  }
+  window.addEventListener('fairy:playback', () => {
+    if (state.route === 'settings' && state.settingsTab === 'background') {
+      try { renderPerfKernelMetrics(null); } catch { /* ignore */ }
+    }
+  });
   function startPerfMetricsPolling() {
     clearInterval(perfMetricsTimer);
     perfMetricsTimer = 0;
@@ -16074,7 +16351,7 @@
       state: null, recvAt: 0,
       status: prev.status || '', statusType: prev.statusType || '', connected: false, tick: 0,
       broadcast: 0, busy: false, peerName: '', settings: null, members: [], queue: null,
-      qRev: 0, rev: 0, lastStateAt: 0, clockOffset: 0, clockSynced: false, rtt: 0,
+      qRev: 0, rev: 0, votes: {}, lastStateAt: 0, clockOffset: 0, clockSynced: false, rtt: 0,
       pingTimer: 0, watchdog: 0, hostOffline: false, reconnectAttempt: 0, reconnectTimer: 0,
       reconnecting: false, everConnected: false, gen: prev.gen || 0, linkGen: prev.linkGen || 0,
       hostId: '', selfId: '', selfName: '', lastQSig: '', lastQSigAt: 0,
@@ -16113,6 +16390,114 @@
       allowGuestSongs: !!raw.allowGuestSongs,
     };
   }
+  /* v6.0 一起听 2.0：房间歌曲投票（按 uid 记录点歌听众，轮换队列后票数不丢失） */
+  function tgSanitizeVotes(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object') return out;
+    for (const key of Object.keys(raw).slice(0, 80)) {
+      const uid = String(key || '').slice(0, 160);
+      if (!uid) continue;
+      const ids = [];
+      for (const v of Array.isArray(raw[key]) ? raw[key] : []) {
+        const id = String(v || '').slice(0, 80);
+        if (id && !ids.includes(id)) ids.push(id);
+        if (ids.length >= 16) break;
+      }
+      if (ids.length) out[uid] = ids;
+    }
+    return out;
+  }
+  function tgVoteCount(uid) {
+    const arr = state.together.votes && state.together.votes[String(uid || '')];
+    return Array.isArray(arr) ? arr.length : 0;
+  }
+  function tgIHaveVoted(uid) {
+    const T = state.together;
+    const arr = T.votes && T.votes[String(uid || '')];
+    return !!(Array.isArray(arr) && arr.includes(String(T.selfId || '')));
+  }
+  function tgVotesSig() {
+    const v = tgSanitizeVotes(state.together.votes);
+    return Object.keys(v).sort().map((k) => `${k}:${v[k].length}`).join(',');
+  }
+  function tgDropVotesByVoter(voterId) {
+    const T = state.together;
+    const vid = String(voterId || '');
+    if (!vid || !T.votes) return;
+    let changed = false;
+    for (const uid of Object.keys(T.votes)) {
+      const arr = T.votes[uid];
+      if (Array.isArray(arr) && arr.includes(vid)) {
+        const next = arr.filter((x) => x !== vid);
+        if (next.length) T.votes[uid] = next;
+        else delete T.votes[uid];
+        changed = true;
+      }
+    }
+    return changed;
+  }
+  function tgHostOnVote(guest, msg, peerId) {
+    const T = state.together;
+    if (T.role !== 'host' || !guest) return;
+    const s = tgSanitizeSettings(T.settings);
+    if (!s.shareQueue) return;
+    const uid = String((msg && msg.uid) || '').slice(0, 160);
+    if (!uid) return;
+    const q = tgQueueSharePayload();
+    const exists = q.share !== false && Array.isArray(q.songs) && q.songs.some((x) => String(x.uid) === uid);
+    if (!exists) return;
+    const voter = String(guest.id || peerId || '');
+    if (!voter) return;
+    T.votes = tgSanitizeVotes(T.votes);
+    const cur = Array.isArray(T.votes[uid]) ? T.votes[uid].slice() : [];
+    const idx = cur.indexOf(voter);
+    const on = msg.on !== undefined ? !!msg.on : idx < 0;
+    if (on && idx < 0) cur.push(voter);
+    else if (!on && idx >= 0) cur.splice(idx, 1);
+    if (cur.length) T.votes[uid] = cur;
+    else delete T.votes[uid];
+    tgBroadcastSoon();
+    const dlg = $('#tgDialog');
+    if (dlg) dlg.dataset.sig = '';
+    renderTogetherModal();
+  }
+  function tgGuestToggleVote(uid) {
+    const T = state.together;
+    if (T.role !== 'guest' || !T.connected || T.hostOffline) return;
+    const s = tgSanitizeSettings(T.settings);
+    if (!s.shareQueue) { toast('房主未开启共享歌单，暂时不能点歌', 'info', null, 2200); return; }
+    const key = String(uid || '');
+    if (!key) return;
+    const on = !tgIHaveVoted(key);
+    const voter = String(T.selfId || '');
+    T.votes = tgSanitizeVotes(T.votes);
+    const cur = Array.isArray(T.votes[key]) ? T.votes[key].slice() : [];
+    const idx = cur.indexOf(voter);
+    if (on && voter && idx < 0) cur.push(voter);
+    else if (!on && idx >= 0) cur.splice(idx, 1);
+    if (cur.length) T.votes[key] = cur;
+    else delete T.votes[key];
+    if (T.conn && T.conn.open) {
+      try { T.conn.send({ t: 'vote', uid: key, on }); } catch { /* ignore */ }
+    }
+    const dlg = $('#tgDialog');
+    if (dlg) dlg.dataset.sig = '';
+    renderTogetherModal();
+  }
+  function tgLinkInfo(rtt, transport) {
+    const ms = Math.max(0, Math.round(Number(rtt) || 0));
+    let label = '检测中';
+    let bars = 0;
+    let cls = 'unknown';
+    if (ms > 0) {
+      if (ms <= 90) { label = '流畅'; bars = 4; cls = 'great'; }
+      else if (ms <= 190) { label = '良好'; bars = 3; cls = 'good'; }
+      else if (ms <= 360) { label = '一般'; bars = 2; cls = 'fair'; }
+      else { label = '偏慢'; bars = 1; cls = 'weak'; }
+    }
+    const tr = transport === 'mqtt' ? 'MQTT 中继' : (transport === 'peer' || transport === 'peerjs') ? 'P2P 直连' : '自动线路';
+    return { ms, label, bars, cls, transport: tr };
+  }
   function tgHostMembers() {
     const T = state.together;
     const me = publicProfile();
@@ -16149,6 +16534,7 @@
       host: publicProfile(),
       members: tgHostMembers(),
       settings: tgSanitizeSettings(T.settings),
+      votes: tgSanitizeVotes(T.votes),
       dj: d ? { id: d.id || '', name: d.name || '听众' } : null,
     };
   }
@@ -17166,7 +17552,7 @@
     const s = tgSanitizeSettings(state.together.settings);
     const chips = [
       s.allowMemberControl ? '成员可控制播放' : '仅房主可控制',
-      s.shareQueue ? '已共享房间歌单' : '未共享歌单',
+      s.shareQueue ? '可投票点歌' : '未共享歌单',
       s.autoPauseOnMemberChange ? '成员进出自动暂停' : '成员进出不暂停',
       s.allowGuestSongs ? '听众可播自己的歌' : '仅房主可放歌',
     ];
@@ -17195,16 +17581,49 @@
     const rows = q.songs.map((s) => {
       const idx = Number(s.index);
       const isCur = idx === q.index;
-      return `<button class="tg-qrow${isCur ? ' is-cur' : ''}" type="button" data-tg-queue="${idx}" ${canPlay ? '' : 'disabled'}>
-        <span class="tg-qidx">${isCur ? icon('wave') : idx + 1}</span>
-        <span class="tg-qmain"><b>${U.esc(s.title || '—')}</b><small>${U.esc(s.artist || '未知歌手')}</small></span>
-        ${isCur ? '<span class="tg-qnow">正在播</span>' : ''}
-      </button>`;
+      const uid = String(s.uid || '');
+      const voted = uid && tgIHaveVoted(uid);
+      const vc = uid ? tgVoteCount(uid) : 0;
+      const canVote = !!uid && T.connected && !T.hostOffline;
+      return `<div class="tg-qrow-wrap">
+        <button class="tg-qrow${isCur ? ' is-cur' : ''}" type="button" data-tg-queue="${idx}" ${canPlay ? '' : 'disabled'}>
+          <span class="tg-qidx">${isCur ? icon('wave') : idx + 1}</span>
+          <span class="tg-qmain"><b>${U.esc(s.title || '—')}</b><small>${U.esc(s.artist || '未知歌手')}</small></span>
+          ${isCur ? '<span class="tg-qnow">正在播</span>' : ''}
+        </button>
+        ${canVote ? `<button class="tg-vote${voted ? ' is-on' : ''}" type="button" data-tg-vote="${U.esc(uid)}" aria-pressed="${voted ? 'true' : 'false'}" title="${voted ? '取消想听' : '点歌：想听这首'}">${icon('heart')}<span>${vc || ''}</span></button>` : ''}
+      </div>`;
     }).join('');
     const range = Number(q.total) > q.songs.length ? ` · 第 ${Number(q.base) + 1}–${Number(q.base) + q.songs.length} 首` : '';
+    const votedTotal = Object.keys(tgSanitizeVotes(T.votes)).filter((uid) => q.songs.some((s) => String(s.uid) === uid)).reduce((n, uid) => n + tgVoteCount(uid), 0);
     return `<div class="tg-block">
-      <div class="tg-block-title">${icon('list')}<span>${U.esc(qTitle)}</span><small class="tg-count">${Number(q.total) || q.songs.length} 首${range}</small></div>
+      <div class="tg-block-title">${icon('list')}<span>${U.esc(qTitle)}</span><small class="tg-count">${Number(q.total) || q.songs.length} 首${votedTotal ? ` · ${votedTotal} 票` : ''}${range}</small></div>
       <div class="tg-qlist">${rows}</div>
+      <div class="tg-hint tg-vote-hint">点右侧的爱心给想听的歌点歌，房主会在「房间点歌榜」看到票数。</div>
+    </div>`;
+  }
+  function tgHostQueueBlock() {
+    const T = state.together;
+    const s = tgSanitizeSettings(T.settings);
+    if (!s.shareQueue) return '';
+    const q = tgQueueSharePayload();
+    const songs = Array.isArray(q.songs) ? q.songs : [];
+    if (!songs.length) return '';
+    const votes = tgSanitizeVotes(T.votes);
+    const ranked = songs.map((song) => ({ ...song, votes: tgVoteCount(song.uid) })).filter((song) => song.votes > 0).sort((a, b) => b.votes - a.votes).slice(0, 6);
+    const totalVotes = ranked.reduce((n, song) => n + song.votes, 0);
+    const rows = ranked.map((song, i) => {
+      const idx = Number(song.index);
+      const isCur = idx === state.queueIndex;
+      return `<button class="tg-qrow${isCur ? ' is-cur' : ''}" type="button" data-tg-queue="${idx}" title="切到这首歌">
+        <span class="tg-qidx">${i + 1}</span>
+        <span class="tg-qmain"><b>${U.esc(song.title || '—')}</b><small>${U.esc(song.artist || '未知歌手')}</small></span>
+        <span class="tg-vote-count">${icon('heart')}<em>${song.votes}</em></span>
+      </button>`;
+    }).join('');
+    return `<div class="tg-block tg-host-queue">
+      <div class="tg-block-title">${icon('heart')}<span>房间点歌榜</span><small class="tg-count">${totalVotes ? `${totalVotes} 票` : '暂无点歌'}</small></div>
+      ${ranked.length ? `<div class="tg-qlist">${rows}</div>` : `<div class="tg-queue-empty">听众可以在「房间歌单」里点爱心点歌，票数最高的排在最前</div>`}
     </div>`;
   }
   function renderTogetherModal() {
@@ -17262,7 +17681,7 @@
       const guests = [...T.guests.values()].filter((g) => g.hello);
       const djSig = T.guestDj ? `dj:${T.guestDj.peerId}:${T.guestDj.song && T.guestDj.song.uid}:${T.guestDj.playing ? 1 : 0}:${T.guestDj.name || ''}` : '';
       const guestSig = guests.map((g) => `${g.id || g.peerId}:${g.name || ''}${T.guestDj && T.guestDj.peerId === g.peerId ? '*' : ''}`).join(',');
-      sig = `host|${T.room}|${guests.length}|${guestSig}|${curSig}|${T.status || ''}|${T.statusType || ''}|${T.busy ? 1 : 0}|${setSig}|${meSig}|${friendsSig}|${djSig}`;
+      sig = `host|${T.room}|${guests.length}|${guestSig}|${curSig}|${T.status || ''}|${T.statusType || ''}|${T.busy ? 1 : 0}|${setSig}|${meSig}|${friendsSig}|${djSig}|${tgVotesSig()}`;
       if (dlg.dataset.sig === sig) return;
       dlg.dataset.sig = sig;
       const guestText = guests.length
@@ -17282,6 +17701,7 @@
         <div style="margin-top:10px">${tgNowCard(state.current)}</div>
         ${T.guestDj ? `<div class="tg-dj-bar"><span>${U.esc(T.guestDj.name || '听众')} 正在播放自己的歌</span><button class="tg-btn" id="tgTakeBack" type="button">收回播放权</button></div>` : ''}
         <div style="margin-top:10px">${tgMembersBlock('房间成员')}</div>
+        ${tgHostQueueBlock()}
         <div style="margin-top:10px">${tgHostSettingsBlock()}</div>
         ${tgFriendsBlock()}
         <div class="tg-foot">
@@ -17318,15 +17738,21 @@
     // guest：已连接
     const s = tgSanitizeSettings(T.settings);
     const hostName = sanitizeProfileName(T.peerName);
-    const latency = T.rtt > 0 ? ` · 延迟约 ${T.rtt} ms` : '';
+    const lq = tgLinkInfo(T.rtt, T.transport);
+    const latency = T.rtt > 0 ? ` · 延迟约 ${Math.round(T.rtt)} ms` : '';
     const djStateSig = T.selfDj ? '我唱' : (T.state && T.state.dj ? `dj:${T.state.dj.name || ''}` : '');
-    sig = `guest|${T.room}|${T.connected ? 1 : 0}|${T.hostOffline ? 1 : 0}|${hostName}|${curSig}|${T.state ? (T.state.playing ? 1 : 0) : -1}|${T.status || ''}|${T.statusType || ''}|${setSig}|${T.qRev || 0}|${(T.members || []).length}|${T.rtt || 0}|${meSig}|${friendsSig}|${djStateSig}`;
+    sig = `guest|${T.room}|${T.connected ? 1 : 0}|${T.hostOffline ? 1 : 0}|${hostName}|${curSig}|${T.state ? (T.state.playing ? 1 : 0) : -1}|${T.status || ''}|${T.statusType || ''}|${setSig}|${T.qRev || 0}|${(T.members || []).length}|${T.rtt || 0}|${meSig}|${friendsSig}|${djStateSig}|${tgVotesSig()}|${T.transport || ''}`;
     if (dlg.dataset.sig === sig) return;
     dlg.dataset.sig = sig;
     html = `${tgMeStrip()}<p class="tg-lead">你正在通过纸杯电话听${hostName ? `「${U.esc(hostName)}」` : '房主'}播放的歌。${s.allowMemberControl ? '播放、暂停、切歌、拖动进度和点歌都可以由你控制，' : '房主已关闭成员控制，播放由房主掌握，'}音乐会实时从房主那边传过来。${s.allowGuestSongs ? '房主已开启「允许听众播放自己的歌」：你在搜索、歌单或本地音乐里点歌，声音会实时传给房间里所有人，其他听众的播控也会同步到你的播放。' : ''}</p>
       <div class="tg-block">
         <div class="tg-block-title">${icon('cupPhone')}<span>房间 ${U.esc(T.room)}</span></div>
         <div class="tg-status${T.hostOffline ? '' : ' ok'}" id="tgStatus">${U.esc(T.hostOffline ? (T.status || '已暂停等待房主恢复同步…') : (T.status || (T.state && !T.state.playing ? '已连接房主 · 已暂停' : '已连接房主，正在同步播放')))}${T.hostOffline ? '' : latency}</div>
+        <div class="tg-link-row ${lq.cls}" id="tgLinkRow">
+          <span class="tg-link-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span class="tg-link-label">线路 ${lq.label}${lq.ms ? ` · ${lq.ms} ms` : ''} · ${lq.transport}</span>
+          <button class="tg-link-sync" id="tgSyncNow" type="button" title="请房主补发当前歌曲与进度">重新同步</button>
+        </div>
         ${tgGuestSettingsBlock()}
       </div>
       <div style="margin-top:10px">${tgNowCard(state.current)}</div>
@@ -17510,7 +17936,7 @@
     if (T.role !== 'host') return;
     if (key !== 'allowMemberControl' && key !== 'autoPauseOnMemberChange' && key !== 'shareQueue' && key !== 'allowGuestSongs') return;
     T.settings = { ...tgSanitizeSettings(T.settings), [key]: !!val };
-    if (key === 'shareQueue') { T.lastQSig = ''; T.lastQSigAt = 0; }
+    if (key === 'shareQueue') { T.lastQSig = ''; T.lastQSigAt = 0; if (!val) T.votes = {}; }
     if (key === 'allowGuestSongs' && !val && T.guestDj) {
       tgHostEndGuestDj('host-disabled', { restoreHost: true });
       toast('已关闭听众播放自己的歌', 'info', null, 2200);
@@ -17615,6 +18041,9 @@
       tgHostEndGuestDj('guest-left', { restoreHost: true, toast: true });
     }
     T.guests.delete(peerId);
+    if (T.role === 'host' && tgDropVotesByVoter(g.id || peerId)) {
+      try { tgBroadcastSoon(); } catch { /* ignore */ }
+    }
     // v5.76：MQTT 备用线路的听众离开时，同时回收房主侧对应的 PeerConnection，避免会话与音频轨残留
     if (peerId.indexOf('mqtt-') === 0) {
       const sig = peerId.slice(5);
@@ -17725,6 +18154,8 @@
         tgRemoveGuest(peerId, { silent: false });
       } else if (msg.t === 'cmd') {
         tgHostCommand(msg, g);
+      } else if (msg.t === 'vote') {
+        tgHostOnVote(g, msg, peerId);
       } else if (msg.t === 'dj-state') {
         tgHostOnGuestDjState(g, msg);
       } else if (msg.t === 'dj-stop') {
@@ -17884,6 +18315,7 @@
       }
     }
     T.settings = tgSanitizeSettings(ts.settings || T.settings);
+    T.votes = tgSanitizeVotes(ts.votes || T.votes);
     if (Array.isArray(ts.members)) T.members = ts.members.slice(0, TG_MAX_GUESTS + 1);
     if (T.selfDj) {
       if (!(ts.settings && ts.settings.allowGuestSongs)) {
@@ -19785,6 +20217,64 @@
       if (pr) pr.addEventListener('click', async () => {
         try { if (api.perf && api.perf.relaunch) await api.perf.relaunch(); } catch { /* ignore */ }
       });
+      // v6.0：个人音乐库同步 / 备份
+      const syncPick = $('#setSyncPick');
+      if (syncPick) syncPick.addEventListener('click', async () => {
+        if (!api.librarySync) return;
+        try {
+          const r = await api.librarySync.pickDir();
+          if (!r || r.canceled) return;
+          if (r.settings) state.settings = { ...state.settings, ...r.settings };
+          renderLibrarySyncSettings(r);
+          toast('已选择同步文件夹，正在合并音乐库…', 'ok', null, 2000);
+          await runLibrarySync(true);
+        } catch { toast('选择同步文件夹失败', 'err', null, 2200); }
+      });
+      const syncAuto = $('#setSyncAuto');
+      if (syncAuto) syncAuto.addEventListener('click', async () => {
+        if (!api.librarySync) return;
+        const on = !((state.settings.librarySync || {}).auto !== false);
+        try {
+          const r = await api.librarySync.setAuto(on);
+          if (r && r.settings) state.settings = { ...state.settings, ...r.settings };
+          renderLibrarySyncSettings(r);
+          toast(on ? '已开启自动同步' : '已关闭自动同步', 'ok', null, 1800);
+        } catch { toast('切换自动同步失败', 'err', null, 2000); }
+      });
+      const syncNow = $('#setSyncNow');
+      if (syncNow) syncNow.addEventListener('click', () => { runLibrarySync(true); });
+      const syncExport = $('#setSyncExport');
+      if (syncExport) syncExport.addEventListener('click', async () => {
+        if (!api.librarySync) return;
+        try {
+          const r = await api.librarySync.exportBackup(librarySyncPayload());
+          if (!r || r.canceled) return;
+          if (r.ok) toast(`音乐库备份已导出：${String(r.filePath || '').split(/[\\/]/).pop()}`, 'ok', null, 2600);
+          else toast(r.error || '导出备份失败', 'err', null, 2400);
+        } catch { toast('导出备份失败', 'err', null, 2200); }
+      });
+      const syncImport = $('#setSyncImport');
+      if (syncImport) syncImport.addEventListener('click', async () => {
+        if (!api.librarySync) return;
+        try {
+          const r = await api.librarySync.importBackup(librarySyncPayload());
+          if (!r || r.canceled) return;
+          if (r.ok) {
+            applyLibrarySyncMerged(r);
+            renderLibrarySyncSettings(r);
+            const c = r.counts || {};
+            toast(`备份已合并：收藏 ${c.favorites || 0} · 歌单 ${c.playlists || 0} · 历史 ${c.history || 0}`, 'ok', null, 2800);
+          } else toast(r.error || '导入备份失败', 'err', null, 2600);
+        } catch { toast('导入备份失败', 'err', null, 2200); }
+      });
+      const syncOpen = $('#setSyncOpen');
+      if (syncOpen) syncOpen.addEventListener('click', async () => {
+        if (!api.librarySync) return;
+        try {
+          const r = await api.librarySync.openDir();
+          if (r && r.ok === false) toast(r.error || '打开同步文件夹失败', 'info', null, 2200);
+        } catch { /* ignore */ }
+      });
     }
     // v5.59：封面形状
     {
@@ -20109,6 +20599,12 @@
           if (!fr.disabled) togetherInviteFriend(fr.dataset.inviteFid);
           return;
         }
+        const voteBtn = e.target.closest('[data-tg-vote]');
+        if (voteBtn) {
+          e.stopPropagation();
+          tgGuestToggleVote(voteBtn.dataset.tgVote);
+          return;
+        }
         const qrow = e.target.closest('[data-tg-queue]');
         if (qrow) {
           if (qrow.disabled) return;
@@ -20125,13 +20621,31 @@
             togetherGuestPlayOwn(state.queue, li);
             return;
           }
-          if (!togetherGuestCanControl()) return;
-          if (T.role === 'guest') tgGuestSendControl('playAt', { index: idx });
-          else if (T.role === 'host' && T.guestDj) tgHostForwardToDj('playAt', { index: idx });
+          if (T.role === 'guest') {
+            if (!togetherGuestCanControl()) return;
+            tgGuestSendControl('playAt', { index: idx });
+            return;
+          }
+          if (T.role === 'host' && T.guestDj) { tgHostForwardToDj('playAt', { index: idx }); return; }
+          if (T.role === 'host') {
+            if (!Number.isInteger(idx) || idx < 0 || idx >= state.queue.length) return;
+            if (idx === state.queueIndex) { if (!state.isPlaying) togglePlay(); }
+            else { state.queueIndex = idx; state.autoSkip = 0; loadCurrent(true); }
+            tgBroadcastSoon();
+            const d = $('#tgDialog'); if (d) d.dataset.sig = '';
+            renderTogetherModal();
+          }
           return;
         }
-        const t = e.target.closest('#tgCreate, #tgJoin, #tgLeave, #tgCopy, #tgRename, #tgRefreshPresence, #tgInviteJoin, #tgInviteDismiss, #tgTakeBack, #tgStopOwn');
+        const t = e.target.closest('#tgCreate, #tgJoin, #tgLeave, #tgCopy, #tgRename, #tgRefreshPresence, #tgInviteJoin, #tgInviteDismiss, #tgTakeBack, #tgStopOwn, #tgSyncNow');
         if (!t) return;
+        if (t.id === 'tgSyncNow') {
+          const T = state.together;
+          if (T.conn && T.conn.open) {
+            try { T.conn.send({ t: 'sync-req' }); toast('已请房主补发当前歌曲与进度', 'info', null, 1800); } catch { toast('请稍后再试', 'info', null, 1600); }
+          } else toast('当前线路不可用，正在自动重连', 'info', null, 1800);
+          return;
+        }
         if (t.id === 'tgTakeBack') { tgHostEndGuestDj('host-takeover', { restoreHost: true }); return; }
         if (t.id === 'tgStopOwn') { tgGuestStopOwn(); return; }
         if (t.id === 'tgCreate') { togetherHostStart(); return; }
@@ -21569,6 +22083,8 @@
         state.base = boot.base;
         state.port = boot.port;
         state.version = boot.version || '';
+        state.bootStats = boot.bootStats || null;
+        state.bootSlowLast = !!(state.bootStats && Number(state.bootStats.bootMs) > 2800);
         if (boot.update) {
           upState.info = boot.update;
           state.settings.updateFeed = boot.update.feed || state.settings.updateFeed || '';
@@ -21749,6 +22265,7 @@
     pushTrayState(true);
     // v5.32：按「启动后打开」决定初始页面
     state.booted = true;
+    state.bootCostMs = Math.round(performance.now());
     {
       const sr = state.settings.startRoute || 'last';
       // v5.41：全局搜索已并入首页，启动路由不再单独提供 search
@@ -21765,6 +22282,8 @@
     refreshAllRowStates();
     // v5.72：首屏界面已按保存主题渲染完成，通知主进程可以显示窗口（避免先露出空白或错误的主题）
     try { if (api.appReady) api.appReady(); } catch { /* ignore */ }
+    startLibrarySyncAuto();
+    setTimeout(() => { if (!document.hidden) runLibrarySync(false); }, 3200);
 
     // v5.87：以下启动工作全部挪到窗口显示之后分时执行，先把界面交给用户
     // 1) 本地曲库：body 较大（约 900KB），异步拉取完成后刷新本地页 / 当前歌曲引用
@@ -21790,8 +22309,8 @@
     }, 620);
     // 3) 系统音频设备列表：读取 SonaAudio.exe 设备信息（约 1s）并校验已选设备是否仍存在
     setTimeout(() => { try { refreshDevices(); } catch { /* ignore */ } }, 760);
-    // 4) v6.0：首屏稳定后读取本机 Peace 调音方案，并按当前输出设备自动匹配
-    setTimeout(() => { try { scanPeace(false); } catch { /* ignore */ } }, 1250);
+    // 4) v6.0：首屏稳定后读取本机 Peace 调音方案，并按当前输出设备自动匹配（慢启动时进一步后移）
+    setTimeout(() => { try { scanPeace(false); } catch { /* ignore */ } }, state.bootSlowLast ? 2800 : 1250);
     // 5) v6.0：设备监听（SonaAudio watch 推送输出设备变化）
     try {
       if (api.audio && api.audio.onDevicesChanged) {

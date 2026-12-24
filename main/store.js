@@ -463,6 +463,15 @@ function normalizeSettings(raw, base) {
   // v5.59.2：我的歌已移出平台「我的音乐」，清理旧存档里的筛选开关
   delete out.myShowPlatform;
   // v5.25：后台与性能设置（旧存档缺省时：关闭到托盘开、最小化到托盘关、后台低内存开、各平台后台保持开）
+  // v6.0：个人音乐库跨端同步配置
+  {
+    const ls = raw && raw.librarySync && typeof raw.librarySync === 'object' ? raw.librarySync : {};
+    out.librarySync = {
+      dir: typeof ls.dir === 'string' ? ls.dir.replace(/[\r\n<>]/g, '').trim().slice(0, 600) : '',
+      auto: ls.auto !== false,
+      lastSyncAt: Math.max(0, Number(ls.lastSyncAt) || 0),
+    };
+  }
   out.closeToTray = out.closeToTray !== false;
   out.minimizeToTray = out.minimizeToTray === true;
   out.backgroundLowMemory = out.backgroundLowMemory !== false;

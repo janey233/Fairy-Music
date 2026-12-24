@@ -14,6 +14,7 @@ const { providers } = require('./providers');
 const { AudioHost } = require('./audio-host');
 const peaceEq = require('./peace-eq');
 const opraEq = require('./opra-eq');
+const librarySync = require('./library-sync');
 const { Transcoder } = require('./transcoder');
 const { Accounts } = require('./accounts');
 const { PLATFORMS } = require('./quality');
@@ -30,6 +31,12 @@ const mediaVideo = require('./media-video');
 const { ResourceGovernor } = require('./resource-governor');
 
 app.setAppUserModelId('com.sona.music');
+/* v6.0：启动耗时硬指标（进程起点 → 首帧绘制 → 窗口显示） */
+const BOOT_START_MS = Date.now();
+let mainPaintAt = 0;
+let mainShownAt = 0;
+let rendererReadyAt = 0;
+let lastBootStats = null;
 /* v5.59：超级性能模式在最早阶段读取设置；开启后关闭硬件加速并收紧 V8 堆
    v5.61：读取智能资源调度开关，在进程启动前收窄 V8 线程池 / libuv 线程池 / 光栅线程，减少空闲线程常驻占用 */
 let superPerfBoot = false;
@@ -1810,7 +1817,7 @@ async function bootstrap() {
   // v5.72：首帧主题（preload 同步读取）与首屏渲染完成信号
   bootThemeCache = computeBootTheme();
   ipcMain.on('boot:theme', (e) => { e.returnValue = bootThemeCache || computeBootTheme(); });
-  ipcMain.on('app:ready', () => { mainRendererReady = true; revealMainIfReady(); });
+  ipcMain.on('app:ready', () => { mainRendererReady = true; rendererReadyAt = Date.now(); revealMainIfReady(); });
 
   /* v5.61：智能资源调度器（CPU 并发配额 + 内存压力回收） */
   governor = new ResourceGovernor({
@@ -2555,6 +2562,14 @@ function revealMainIfReady(force) {
   mainWindowRevealed = true;
   clearTimeout(mainRevealTimer);
   mainRevealTimer = 0;
+  mainShownAt = Date.now();
+  lastBootStats = {
+    bootMs: mainShownAt - BOOT_START_MS,
+    rendererMs: rendererReadyAt ? rendererReadyAt - BOOT_START_MS : 0,
+    paintMs: mainPaintAt ? mainPaintAt - BOOT_START_MS : 0,
+    at: mainShownAt,
+  };
+  try { store.set('bootStats', lastBootStats); } catch { /* ignore */ }
   try {
     if (!win.isVisible()) win.show();
     win.focus();
@@ -2572,6 +2587,9 @@ function createWindow() {
   mainPaintReady = false;
   mainRendererReady = false;
   mainWindowRevealed = false;
+  mainPaintAt = 0;
+  mainShownAt = 0;
+  rendererReadyAt = 0;
   clearTimeout(mainRevealTimer);
   mainRevealTimer = 0;
   const opts = {
@@ -2607,6 +2625,7 @@ function createWindow() {
   win.once('ready-to-show', () => {
     if (!win || win.isDestroyed()) return;
     mainPaintReady = true;
+    mainPaintAt = Date.now();
     // 首帧已按保存的主题绘制；再等渲染层首屏 UI 完成（或 2.5s 超时兜底）后显示窗口
     if (mainRendererReady) revealMainIfReady();
     else {
@@ -2929,6 +2948,7 @@ function registerIpc() {
     formatAll: formatPatch.ALL_FORMATS,
     // v5.36：热补丁 / 在线更新状态
     update: updater ? updater.info() : null,
+    bootStats: store.get('bootStats') || null,
     // v5.87：本地曲库（约 900KB）不再随首屏 bootstrap 同步传输；渲染层改为界面显示后再异步拉取
   }));
 
@@ -3892,6 +3912,109 @@ function registerIpc() {
     return ok({ stats });
   });
 
+  // v6.0：个人音乐库跨端同步 / 备份导出导入
+  const libSyncStatus = () => {
+    const cur = store.get('settings') || {};
+    const ls = cur.librarySync || {};
+    return {
+      dir: ls.dir || '',
+      auto: ls.auto !== false,
+      lastSyncAt: Number(ls.lastSyncAt) || 0,
+      counts: librarySync.summarize(librarySync.buildPayload(store)),
+    };
+  };
+  const libSyncMergeIncoming = (incoming) => {
+    const payload = incoming && typeof incoming === 'object' ? incoming : {};
+    const picked = {
+      favorites: Array.isArray(payload.favorites) ? payload.favorites : [],
+      localPlaylists: Array.isArray(payload.localPlaylists) ? payload.localPlaylists : [],
+      recent: Array.isArray(payload.recent) ? payload.recent : [],
+      history: Array.isArray(payload.history) ? payload.history : [],
+    };
+    return picked;
+  };
+  h('library-sync:status', () => ok(libSyncStatus()));
+  h('library-sync:pickDir', async () => {
+    const cur = store.get('settings') || {};
+    const res = await dialog.showOpenDialog(win, {
+      title: '选择同步文件夹（可放在 OneDrive / 坚果云 / 网盘同步目录）',
+      defaultPath: (cur.librarySync && cur.librarySync.dir) || app.getPath('documents'),
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (res.canceled || !res.filePaths || !res.filePaths[0]) return ok({ canceled: true, ...libSyncStatus() });
+    const settings = normalizeSettings({
+      ...cur,
+      librarySync: { ...(cur.librarySync || {}), dir: res.filePaths[0], auto: true },
+    }, DEFAULTS.settings);
+    store.set('settings', settings);
+    return ok({ ...libSyncStatus(), settings });
+  });
+  h('library-sync:disconnect', () => {
+    const cur = store.get('settings') || {};
+    const settings = normalizeSettings({ ...cur, librarySync: { ...(cur.librarySync || {}), dir: '' } }, DEFAULTS.settings);
+    store.set('settings', settings);
+    return ok({ ...libSyncStatus(), settings });
+  });
+  h('library-sync:setAuto', (_e, on) => {
+    const cur = store.get('settings') || {};
+    const settings = normalizeSettings({ ...cur, librarySync: { ...(cur.librarySync || {}), auto: !!on } }, DEFAULTS.settings);
+    store.set('settings', settings);
+    return ok({ ...libSyncStatus(), settings });
+  });
+  h('library-sync:now', async (_e, payload) => {
+    const cur = store.get('settings') || {};
+    const ls = cur.librarySync || {};
+    const incoming = libSyncMergeIncoming(payload);
+    if (!ls.dir) {
+      const merged = librarySync.mergeLibrary(librarySync.buildPayload(store), incoming);
+      librarySync.applyMerged(store, merged, normalizeLocalPlaylists);
+      return ok({ ok: true, localOnly: true, merged, counts: librarySync.summarize(merged), ...libSyncStatus() });
+    }
+    const r = await librarySync.syncWithDir(ls.dir, store, incoming);
+    if (!r.ok) return ok({ ok: false, error: r.error || '同步失败', ...libSyncStatus() });
+    librarySync.applyMerged(store, r.merged, normalizeLocalPlaylists);
+    const now = Date.now();
+    const settings = normalizeSettings({ ...cur, librarySync: { ...ls, lastSyncAt: now } }, DEFAULTS.settings);
+    store.set('settings', settings);
+    return ok({ ok: true, dir: ls.dir, filePath: r.filePath, merged: r.merged, counts: r.counts, syncedAt: now, fileExisted: r.fileExisted, ...libSyncStatus() });
+  });
+  h('library-sync:export', async (_e, payload) => {
+    const d = new Date();
+    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    const res = await dialog.showSaveDialog(win, {
+      title: '导出 Fairy Music 音乐库备份',
+      defaultPath: path.join(app.getPath('documents'), `fairy-music-library-${stamp}.json`),
+      filters: [{ name: 'Fairy Music 音乐库备份', extensions: ['json'] }],
+    });
+    if (res.canceled || !res.filePath) return ok({ canceled: true });
+    const merged = librarySync.mergeLibrary(librarySync.buildPayload(store), libSyncMergeIncoming(payload));
+    const out = { schema: librarySync.SYNC_SCHEMA, updatedAt: Date.now(), ...merged };
+    await librarySync.writeJsonAtomic(res.filePath, out);
+    return ok({ ok: true, filePath: res.filePath, counts: librarySync.summarize(out) });
+  });
+  h('library-sync:import', async (_e, payload) => {
+    const res = await dialog.showOpenDialog(win, {
+      title: '导入 Fairy Music 音乐库备份',
+      defaultPath: app.getPath('documents'),
+      properties: ['openFile'],
+      filters: [{ name: 'Fairy Music 音乐库备份', extensions: ['json'] }],
+    });
+    if (res.canceled || !res.filePaths || !res.filePaths[0]) return ok({ canceled: true });
+    const data = await librarySync.readJson(res.filePaths[0]);
+    if (!data) return ok({ ok: false, error: '备份文件格式不正确，无法导入', ...libSyncStatus() });
+    let merged = librarySync.mergeLibrary(librarySync.buildPayload(store), data);
+    merged = librarySync.mergeLibrary(merged, libSyncMergeIncoming(payload));
+    librarySync.applyMerged(store, merged, normalizeLocalPlaylists);
+    return ok({ ok: true, filePath: res.filePaths[0], merged, counts: librarySync.summarize(merged), ...libSyncStatus() });
+  });
+  h('library-sync:openDir', async () => {
+    const cur = store.get('settings') || {};
+    const dir = (cur.librarySync && cur.librarySync.dir) || '';
+    if (!dir) return ok({ ok: false, error: '尚未选择同步文件夹' });
+    const err = await shell.openPath(dir);
+    return ok({ ok: !err, error: err || '' });
+  });
+
   // v5.59.3：本地自建歌单保存（整表校验后落盘，返回归一化结果供渲染层同步）
   h('db:localPlaylistsSave', (_e, list) => {
     const localPlaylists = normalizeLocalPlaylists(list);
@@ -4410,7 +4533,14 @@ function registerIpc() {
     } catch { /* ignore */ }
     let heapMB = 0;
     try { heapMB = (e && e.sender) ? await e.sender.executeJavaScript('(performance && performance.memory) ? Math.round(performance.memory.usedJSHeapSize/1048576) : 0', true).catch(() => 0) : 0; } catch { heapMB = 0; }
-    return ok({ memoryMB, rendererMB, mainMB, heapMB, cpu: Math.round(cpu * 10) / 10, processes: procs, superPerfBoot, totalMB: Math.round((process.memoryUsage().rss || 0) / 1048576), resource: governor ? governor.getStatus() : null });
+    return ok({ memoryMB, rendererMB, mainMB, heapMB, cpu: Math.round(cpu * 10) / 10, processes: procs, superPerfBoot, totalMB: Math.round((process.memoryUsage().rss || 0) / 1048576), resource: governor ? governor.getStatus() : null,
+      boot: {
+        bootMs: lastBootStats ? lastBootStats.bootMs : (mainShownAt ? mainShownAt - BOOT_START_MS : 0),
+        paintMs: mainPaintAt ? mainPaintAt - BOOT_START_MS : 0,
+        rendererMs: rendererReadyAt ? rendererReadyAt - BOOT_START_MS : 0,
+        lastBootMs: (store.get('bootStats') || {}).bootMs || 0,
+        forcedReveal: lastBootStats ? lastBootStats.bootMs >= 2400 : false,
+      } });
   });
   h('resource:get', () => ok({ status: governor ? governor.getStatus() : null }));
   h('perf:relaunch', () => {

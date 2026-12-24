@@ -1,12 +1,12 @@
 {
-  "version": "6.0.0",
-  "notes": "Fairy Music v6.0.0 · 安卓 v2.13.0\n\n电脑端设备音效特调支持自选不同调音方案并一键应用，应用后自动接管参数均衡。\n电脑端接入 OPRA 开源耳机方案库，可按耳机型号或中文品牌搜索并匹配 12000 多个调音方案。\n电脑端主界面播放栏与歌词播放页的输出设备控件缩小为更紧凑的胶囊样式。\n电脑端继续完善设备监听与 Peace 方案兼容，优化方案搜索、应用与持久化体验。",
-  "publishedAt": "2026-12-24T07:07:27.147Z",
-  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.0.0/Fairy-Music-Setup-6.0.0-x64.exe",
-  "installerSha256": "0bade321234f04fb1946ee84202d1e23f03e70c06cbfd1677330bf672665ce21",
-  "installerSize": 150678528,
-  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.0.0/Fairy-Music-app-6.0.0.asar",
-  "asarSha256": "8c15dce190a141a1993183dbd0146da8e05f8496bfc2ebf0c36aaa8bfab02539",
-  "asarSize": 36223357,
-  "runtimeHash": "697602beda82790a781ee4397dd4da7775cbdd50662251d81f4d5c09fd43f902"
+  "version": "6.1.0",
+  "notes": "Fairy Music v6.1.0 · 安卓 v2.13.0\n\n电脑端新增统一播放内核，可记录起播耗时、播放错误与故障自愈状态，并让随机播放的上一首按真实历史回溯。\n电脑端新增启动耗时采样与慢启动降级，启动超过 2.8 秒时下次自动跳过整页预热。\n电脑端设置新增音乐库与同步，可选择网盘同步文件夹跨电脑合并收藏、自建歌单、最近播放与历史，也支持备份导出与导入。\n电脑端一起听新增听众点歌投票与房间点歌榜，并实时显示线路质量、延迟和 P2P 或 MQTT 连接方式。\n电脑端新增歌词逐行入场、当前行柔光呼吸和页面分组错峰入场等动效，并完整遵循减少动态效果设置。",
+  "publishedAt": "2026-12-24T07:47:31.803Z",
+  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.1.0/Fairy-Music-Setup-6.1.0-x64.exe",
+  "installerSha256": "0a72daf331d97a381c70030a51e0242f783e42a163b97e2213eb84b51b3696f7",
+  "installerSize": 150687744,
+  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.1.0/Fairy-Music-app-6.1.0.asar",
+  "asarSha256": "d4af34af2fdc75e9fca048761e2571441d53d59d29ca6b313c37fd9891ea1a02",
+  "asarSize": 36275555,
+  "runtimeHash": "8fd764d6a2295f81a33d6e0255d46ca19198b9861956a64cb94611d71a2ec5fd"
 }

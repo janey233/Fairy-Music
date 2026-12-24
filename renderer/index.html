@@ -42,6 +42,7 @@
 <link rel="stylesheet" href="v575.css">
 <link rel="stylesheet" href="v584.css">
 <link rel="stylesheet" href="v600.css">
+  <link rel="stylesheet" href="v610.css">
 </head>
 <body>
   <!-- 手绘笔触滤镜：给图标加一点铅笔抖动的边缘 -->
@@ -463,6 +464,10 @@
               <button class="st-nav-item" data-st="lyrics" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="lyrics"></span>
                 <span class="st-nav-tx"><b>歌词</b></span>
+              </button>
+              <button class="st-nav-item" data-st="sync" role="tab" aria-selected="false">
+                <span class="st-nav-ic" data-icon="folder"></span>
+                <span class="st-nav-tx"><b>音乐库与同步</b></span>
               </button>
               <button class="st-nav-item" data-st="background" role="tab" aria-selected="false">
                 <span class="st-nav-ic" data-icon="tray"></span>
@@ -960,6 +965,60 @@
                                   </div>
               </div>
 
+              <!-- 音乐库与同步（v6.0） -->
+              <div class="st-panel" data-panel="sync" role="tabpanel">
+                <div class="st-panel-head"><h2>音乐库与同步</h2></div>
+                <div class="set-group">
+                  <div class="set-label">同步文件夹</div>
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">同步文件夹 <span class="set-state" id="setSyncState">未设置</span></div>
+                      <div class="set-desc sync-dir-path" id="setSyncDir">选择 OneDrive、坚果云或网盘同步目录，多台电脑会自动合并收藏、歌单、最近播放与历史。</div>
+                    </div>
+                    <button class="btn btn-sm" id="setSyncPick" type="button">选择文件夹</button>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">自动同步 <span class="set-state" id="setSyncAutoState">已开启</span></div>
+                      <div class="set-desc">启动后、修改收藏或歌单后以及每 45 秒自动双向合并</div>
+                    </div>
+                    <button class="switch on" id="setSyncAuto" role="switch" aria-checked="true" title="开启 / 关闭自动同步"><span class="switch-knob"></span></button>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">当前音乐库 <span class="set-state" id="setSyncLast">尚未同步</span></div>
+                      <div class="set-desc" id="setSyncCounts">收藏 — · 歌单 — · 最近 — · 历史 —</div>
+                    </div>
+                    <button class="btn btn-accent btn-sm" id="setSyncNow" type="button">立即同步</button>
+                  </div>
+                </div>
+                <div class="set-group">
+                  <div class="set-label">备份与恢复</div>
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">导出备份</div>
+                      <div class="set-desc">把收藏、自建歌单、最近播放与历史听歌导出为 JSON 文件</div>
+                    </div>
+                    <button class="btn btn-sm" id="setSyncExport" type="button">导出备份</button>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">导入备份</div>
+                      <div class="set-desc">与当前音乐库合并，不覆盖本机独有的歌曲和歌单</div>
+                    </div>
+                    <button class="btn btn-sm" id="setSyncImport" type="button">导入备份</button>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">打开同步文件夹</div>
+                      <div class="set-desc" id="setSyncFile">fairy-music-library.json</div>
+                    </div>
+                    <button class="btn btn-sm" id="setSyncOpen" type="button">打开</button>
+                  </div>
+                </div>
+                <div class="set-note">合并规则：歌曲按 uid 去重；同名歌单按 id 合并曲目并保留较新的名称；历史听歌保留每首歌较新的一次记录。</div>
+              </div>
+
               <!-- 后台与性能（v5.59.2：由「后台与托盘」更名） -->
               <div class="st-panel" data-panel="background" role="tabpanel">
                 <div class="st-panel-head"><h2>后台与性能</h2></div>
@@ -1063,6 +1122,13 @@
                       <div class="set-desc" id="perfSchedule">调度 从容 · 并发与线程预算读取中…</div>
                     </div>
                     <button class="btn btn-sm" id="perfRelaunch" type="button" data-icon="refresh" hidden>重启并应用</button>
+                  </div>
+                  <div class="set-row perf-metrics-row perf-kernel-row">
+                    <div class="set-grow">
+                      <div class="set-title">播放与启动 <span class="set-state" id="perfKernelMode">待命</span></div>
+                      <div class="set-desc" id="perfKernel">播放内核读取中…</div>
+                      <div class="set-desc" id="perfBoot">启动耗时读取中…</div>
+                    </div>
                   </div>
                 </div>
                 <div class="set-group">

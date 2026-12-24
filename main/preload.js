@@ -89,6 +89,18 @@ contextBridge.exposeInMainWorld('sona', {
     pickSkin: () => invoke('themes:pickSkin'),
   },
 
+  // v6.0：个人音乐库跨端同步
+  librarySync: {
+    status: () => invoke('library-sync:status'),
+    pickDir: () => invoke('library-sync:pickDir'),
+    disconnect: () => invoke('library-sync:disconnect'),
+    setAuto: (on) => invoke('library-sync:setAuto', !!on),
+    now: (payload) => invoke('library-sync:now', payload || {}),
+    exportBackup: (payload) => invoke('library-sync:export', payload || {}),
+    importBackup: (payload) => invoke('library-sync:import', payload || {}),
+    openDir: () => invoke('library-sync:openDir'),
+  },
+
   db: {
     get: () => invoke('db:get'),
     favToggle: (song) => invoke('db:favToggle', song),
