@@ -1,0 +1,169 @@
+'use strict';
+// 第二阶段行为等价重构拆分自 main/main.js：IPC 返回值包装、窗口消息发送、流预取缓存、音质档位与窗口毛玻璃检测等通用辅助。
+// 跨模块共享状态与函数统一通过 ctx 访问；require 均为 Node 模块缓存中的同一实例。
+const { app, BrowserWindow, ipcMain, shell, dialog, Menu, session, screen, globalShortcut, Tray, nativeImage, nativeTheme, desktopCapturer, clipboard } = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const os = require('node:os');
+const { spawn } = require('node:child_process');
+const { StreamServer } = require('./stream-server');
+const { Store, normalizeSettings, normalizeStats, DEFAULTS, normalizeLocalPlaylists } = require('./store');
+const { DownloadManager } = require('./downloader');
+const { providers } = require('./providers');
+const { AudioHost } = require('./audio-host');
+const peaceEq = require('./peace-eq');
+const opraEq = require('./opra-eq');
+const librarySync = require('./library-sync');
+const { Accounts } = require('./accounts');
+const { PLATFORMS } = require('./quality');
+const { PLATFORM_TRAY, PLATFORM_BY_ID } = require('./tray-menu');
+const annotator = require('./annotate');
+const formatPatch = require('./format-patch');
+const { PluginManager } = require('./plugins');
+const { Updater } = require('./updater');
+const { LocalLibrary } = require('./local-library');
+const lyricMatch = require('./lyric-match');
+const powerampSkin = require('./poweramp-skin');
+const { suggest } = require('./suggest');
+const mediaVideo = require('./media-video');
+const { ResourceGovernor } = require('./resource-governor');
+const { createThrottledSender } = require('./ipc-throttle');
+const gpuPolicy = require('./gpu-policy');
+
+function installSharedHelpers(ctx) {
+  ctx.streamPrefetchKey = function streamPrefetchKey(song) {
+  if (!song || song.local) return '';
+  return String(song.uid || `${song.platform || ''}:${song.id || song.songmid || song.hash || song.title || ''}`);
+};
+
+  ctx.takePrefetchedStream = function takePrefetchedStream(song) {
+  const key = ctx.streamPrefetchKey(song);
+  if (!key) return null;
+  const hit = ctx.streamPrefetchCache.get(key);
+  if (!hit) return null;
+  ctx.streamPrefetchCache.delete(key);
+  if (Date.now() - hit.at > ctx.STREAM_PREFETCH_TTL_MS) {
+    try { if (ctx.streamServer && hit.stream && hit.stream.url) ctx.streamServer.dropPrefetch(hit.stream.url); } catch { /* ignore */ }
+    return null;
+  }
+  return hit;
+};
+
+  ctx.ok = function ok(data = {}) {
+  return { ok: true, ...data };
+};
+
+  ctx.fail = function fail(err) {
+  return { ok: false, error: { code: err?.code || 'FAIL', message: err?.message || '操作失败，请稍后重试' } };
+};
+
+  ctx.sendToWin = function sendToWin(channel, payload) {
+  if (ctx.win && !ctx.win.isDestroyed()) {
+    try { ctx.win.webContents.send(channel, payload); } catch { /* ignore */ }
+  }
+};
+
+  ctx.setPlatformBackground = function setPlatformBackground(pid, enabled) {
+  const info = PLATFORM_BY_ID[pid];
+  if (!info || !ctx.store) return;
+  const s = ctx.store.get('settings');
+  const map = { ...(s.platformBackground || {}) };
+  map[pid] = !!enabled;
+  s.platformBackground = map;
+  ctx.store.set('settings', s);
+  ctx.sendToWin('tray:platform-bg', { platform: pid, enabled: !!enabled, platformBackground: map });
+  ctx.refreshTrayMenu();
+};
+
+  ctx.qualityFor = function qualityFor(platform) {
+  const s = ctx.store && ctx.store.get('settings');
+  const map = (s && s.quality) || {};
+  return map[platform] || 'auto';
+};
+
+  ctx.accountTier = function accountTier(platform) {
+  const st = (ctx.accounts && ctx.accounts.status()) || {};
+  const a = st[platform] || {};
+  return { vip: !!a.vip, svip: !!a.svip };
+};
+
+  ctx.downloadQualityFor = function downloadQualityFor(platform) {
+  const s = ctx.store && ctx.store.get('settings');
+  const dq = ((s && s.downloadQuality) || {})[platform];
+  return dq && dq !== 'same' ? dq : ctx.qualityFor(platform);
+};
+
+  ctx.resolveHelperPath = function resolveHelperPath() {
+  const base = process.resourcesPath || '';
+  const packaged = [path.join(base, 'audio', 'SonaAudio.exe'), path.join(base, 'bin', 'SonaAudio.exe')].find((p) => fs.existsSync(p)) || '';
+  const dev = path.join(__dirname, '..', 'tools', 'audio-host', 'bin', 'SonaAudio.exe');
+  if (app.isPackaged && packaged) return packaged;
+  return dev;
+};
+
+  ctx.detectWindowGlass = function detectWindowGlass() {
+  if (process.platform !== 'win32') return false;
+  const build = Number(String(os.release()).split('.')[2] || 0);
+  return build >= 22621;
+};
+
+  ctx.fetchTurnCredsFromCloudflare = function fetchTurnCredsFromCloudflare() {
+  return new Promise((resolve, reject) => {
+    const https = require('node:https');
+    const req = https.request('https://speed.cloudflare.com/turn-creds', {
+      method: 'GET',
+      family: 4,
+      headers: {
+        'Origin': 'https://speed.cloudflare.com',
+        'Referer': 'https://speed.cloudflare.com/',
+        'Accept': 'application/json',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      },
+    }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { body += c; if (body.length > 32768) req.destroy(new Error('响应过大')); });
+      res.on('end', () => {
+        try {
+          if (res.statusCode !== 200) throw new Error(`HTTP ${res.statusCode}`);
+          const data = JSON.parse(body || '{}');
+          const raw = Array.isArray(data.urls) ? data.urls : (data.urls ? [data.urls] : []);
+          const turnOnly = raw.map((u) => String(u || '').trim()).filter((u) => /^(turn|turns):/i.test(u));
+          const urls = Array.from(new Set(turnOnly.concat(ctx.CF_TURN_EXTRA_URLS)));
+          if (!urls.length || !data.username || !data.credential) throw new Error('TURN 凭据格式异常');
+          resolve({
+            at: Date.now(),
+            iceServers: [{ urls, username: String(data.username), credential: String(data.credential) }],
+          });
+        } catch (err) { reject(err); }
+      });
+    });
+    req.on('error', reject);
+    req.setTimeout(6500, () => req.destroy(new Error('TURN 凭据请求超时')));
+    req.end();
+  });
+};
+
+  ctx.getTurnCreds = function getTurnCreds(force = false) {
+  const TTL = 45 * 60 * 1000;
+  const SOFT = 20 * 60 * 1000; // 凭据 20 分钟内视为新鲜，即使强制刷新也直接复用，避免临界时刻卡在网络上
+  const age = ctx.turnCredsCache.data ? Date.now() - ctx.turnCredsCache.at : Infinity;
+  if (ctx.turnCredsCache.data && age < TTL && (!force || age < SOFT)) return Promise.resolve(ctx.turnCredsCache.data);
+  if (ctx.turnCredsCache.inflight) return ctx.turnCredsCache.inflight;
+  ctx.turnCredsCache.inflight = ctx.fetchTurnCredsFromCloudflare()
+    .then((data) => {
+      ctx.turnCredsCache = { at: data.at || Date.now(), data, inflight: null };
+      return data;
+    })
+    .catch((err) => {
+      ctx.turnCredsCache.inflight = null;
+      // 刷新失败时退回旧凭据，避免一次网络抖动让一起听彻底失去中继
+      if (ctx.turnCredsCache.data) return ctx.turnCredsCache.data;
+      throw err;
+    });
+  return ctx.turnCredsCache.inflight;
+};
+}
+
+module.exports = { installSharedHelpers };

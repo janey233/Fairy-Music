@@ -174,15 +174,22 @@ test('热补丁白名单包含构建产物 dist-web、js、assets 且不包含�
 });
 
 test('安全红线：contextIsolation 开启、nodeIntegration 关闭、未关闭 webSecurity、不默认禁用 GPU', () => {
+  // 第二阶段后窗口创建与 IPC 分布在 main/ 下的独立模块中，安全红线对全部主进程模块整体生效
+  const mainDir = path.join(ROOT, 'main');
+  const mainFiles = fs.readdirSync(mainDir).filter((f) => f.endsWith('.js')).map((f) => path.join(mainDir, f));
+  const allMainJs = mainFiles.map((f) => fs.readFileSync(f, 'utf8')).join('\n');
   const mainJs = fs.readFileSync(path.join(ROOT, 'main/main.js'), 'utf8');
-  assert.ok(!/webSecurity\s*:\s*false/.test(mainJs), '不得关闭 webSecurity');
-  assert.ok(!mainJs.includes('nodeIntegration: true'), '不得开启 nodeIntegration');
-  assert.ok(mainJs.includes('contextIsolation: true'), '必须保留 contextIsolation: true');
-  assert.ok(!/appendSwitch\(\s*['"]disable-gpu/.test(mainJs), '不得默认追加 disable-gpu 启动参数');
-  assert.ok(!/appendSwitch\(\s*['"]disable-gpu-compositing/.test(mainJs), '不得追加 disable-gpu-compositing');
-  assert.ok(!/max-old-space-size=96/.test(mainJs), '不得设置 --max-old-space-size=96');
-  // app.disableHardwareAcceleration 只允许出现在 bootGpuFallback 条件块内
-  const disableCalls = [...mainJs.matchAll(/app\.disableHardwareAcceleration\(\)/g)];
+  assert.ok(!/webSecurity\s*:\s*false/.test(allMainJs), '不得关闭 webSecurity');
+  assert.ok(!/nodeIntegration\s*:\s*true/.test(allMainJs), '不得开启 nodeIntegration');
+  const ctxIsoProps = [...allMainJs.matchAll(/contextIsolation:\s*true\s*[,\r\n}]/g)];
+  const bwConstructions = [...allMainJs.matchAll(/new BrowserWindow\(/g)];
+  assert.equal(ctxIsoProps.length, 6, '全部 6 处 BrowserWindow 必须显式 contextIsolation: true');
+  assert.equal(bwConstructions.length, 6, 'BrowserWindow 创建点数量应与拆分前一致（6 处）');
+  assert.ok(!/appendSwitch\(\s*['"]disable-gpu/.test(allMainJs), '不得默认追加 disable-gpu 启动参数');
+  assert.ok(!/appendSwitch\(\s*['"]disable-gpu-compositing/.test(allMainJs), '不得追加 disable-gpu-compositing');
+  assert.ok(!/max-old-space-size=96/.test(allMainJs), '不得设置 --max-old-space-size=96');
+  // app.disableHardwareAcceleration 只允许出现在 main.js 启动引导的 bootGpuFallback 条件块内
+  const disableCalls = [...allMainJs.matchAll(/app\.disableHardwareAcceleration\(\)/g)];
   assert.equal(disableCalls.length, 1, 'app.disableHardwareAcceleration 只保留 1 处 GPU 崩溃回退分支');
-  assert.ok(/if\s*\(\s*bootGpuFallback\s*\)\s*\{\s*try\s*\{\s*app\.disableHardwareAcceleration\(\)/.test(mainJs), 'disableHardwareAcceleration 必须受 bootGpuFallback 条件保护');
+  assert.ok(/if\s*\(\s*(?:ctx\.)?bootGpuFallback\s*\)\s*\{\s*try\s*\{\s*app\.disableHardwareAcceleration\(\)/.test(mainJs), 'disableHardwareAcceleration 必须留在 main.js 且受 bootGpuFallback 条件保护');
 });
