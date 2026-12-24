@@ -2,12 +2,17 @@
 
 Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音乐播放器：Windows 桌面端基于 Electron，Android 手机端基于原生 Java + WebView。把网易云音乐、QQ 音乐、酷狗音乐、哔哩哔哩、汽水音乐等平台的音乐、歌单与搜索结果聚合到一个播放器中，同时支持本地音乐与母带转码、沉浸歌词、频谱、一起听、听歌统计、设备监听与耳机调音、跨端音乐库同步和插件扩展。
 
-当前版本：**桌面端 v6.2.1 · 安卓端 v2.13.0**。电脑端与安卓安装包合并发布在同一个 [GitHub Release](https://github.com/janey233/Fairy-Music/releases)。
+当前版本：**桌面端 v6.2.2 · 安卓端 v2.13.0**。电脑端与安卓安装包合并发布在同一个 [GitHub Release](https://github.com/janey233/Fairy-Music/releases)。
 
 > 仅供个人学习、技术研究与体验；音乐版权归各平台与版权方所有，账号凭证只保存在本机。
 
 ![首页](docs/screenshots/v62-home.jpg)
 ![沉浸歌词与频谱](docs/screenshots/v62-lyrics.jpg)
+
+## v6.2.2 更新
+
+- **修复指纹漂移**：任务栏辅助程序改按源码哈希计入运行库指纹，不再受每次编译随机值影响。
+- **恢复快速更新**：未改动原生组件的后续版本可以继续只下载 app.asar，不必每次重下完整安装包。
 
 ## v6.2.1 更新
 

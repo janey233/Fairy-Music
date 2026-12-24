@@ -1173,7 +1173,15 @@
                     <div class="set-grow">
                       <div class="about-changelog-head">
                         <div class="set-title">更新内容</div>
-                        <span class="about-ver-chip">v6.2.1</span>
+                        <span class="about-ver-chip">v6.2.2</span>
+                      </div>
+                      <ul class="about-changelog">
+                        <li><b>修复指纹漂移</b>：任务栏辅助程序改按源码哈希计入运行库指纹，不再受每次编译随机值影响。</li>
+                        <li><b>恢复快速更新</b>：未改动原生组件的后续版本可以继续只下载 app.asar，不必每次重下完整安装包。</li>
+                      </ul>
+                      <div class="about-changelog-head about-changelog-sub">
+                        <div class="set-title">v6.2.1</div>
+                        <span class="about-ver-chip about-ver-chip-old">v6.2.1</span>
                       </div>
                       <ul class="about-changelog">
                         <li><b>升级转码组件</b>：随包 FFmpeg 升级到最新安全构建并固定版本与哈希，降低解析异常母带文件的风险。</li>

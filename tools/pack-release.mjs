@@ -70,9 +70,13 @@ function fileSha256(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
-/** v5.78：计算运行库指纹（不含 app.asar / update-base.json），用于判断能否走 app.asar 快速更新 */
+/** v5.78：计算运行库指纹（不含 app.asar / update-base.json），用于判断能否走 app.asar 快速更新
+ *  v6.2.2：FairyTaskbar.exe 由 .NET Framework csc 在每次打包时现场编译，MVID 随机导致字节每次不同；
+ *  改为排除其二进制、改用源码 FairyTaskbar.cs 的哈希计入指纹，让同一份运行库在不同构建机得到稳定指纹 */
 async function computeRuntimeHash(root) {
   const files = [];
+  const taskbarExeRel = 'resources/audio/FairyTaskbar.exe';
+  const taskbarSrc = path.join(ROOT, 'tools', 'taskbar-host', 'FairyTaskbar.cs');
   const walk = (d) => {
     for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, ent.name);
@@ -82,11 +86,15 @@ async function computeRuntimeHash(root) {
         // 主程序 exe 会被不同构建机/系统语言下的 rcedit 写出不同字节，但内容与兼容性等价；
         // Electron 运行库版本由 version 文件覆盖，所以排除 exe 以免跨构建机的快速更新指纹漂移
         if (rel === 'resources/app.asar' || rel === 'resources/update-base.json' || /^[^/]+\.exe$/i.test(rel)) continue;
+        if (rel === taskbarExeRel) continue;
         files.push({ p, rel, size: fs.statSync(p).size });
       }
     }
   };
   walk(root);
+  if (fs.existsSync(taskbarSrc)) {
+    files.push({ p: taskbarSrc, rel: 'virtual/taskbar-host/FairyTaskbar.cs', size: fs.statSync(taskbarSrc).size });
+  }
   files.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
   const h = crypto.createHash('sha256');
   for (const f of files) {

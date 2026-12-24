@@ -104,6 +104,7 @@ v6.2.1 起，随包的 Windows FFmpeg 不再来自 npm 里 2018 年的旧包，�
 - `.github/workflows/release.yml` 会缓存锁定压缩包并在打包前执行 `node tools/fetch-ffmpeg.mjs`。
 - 安装后的 `resources/audio/` 包含 `ffmpeg.exe`、`ffmpeg-build.json`（组件版本与哈希）和 `ffmpeg-LICENSE.txt`。
 - `runtimeHash` 计算包含 `resources/audio/ffmpeg.exe` 与 `ffmpeg-build.json`，因此只要更换 FFmpeg，旧安装的 `app.asar` 快速更新会自动失效，更新器会提示“检测到音频组件更新”并改走完整安装包；`manifest.json` 同时写入 `components.ffmpeg` 便于排查当前版本使用的组件。
+- v6.2.2 起，现场编译的 `FairyTaskbar.exe` 不按二进制字节计入指纹（.NET Framework csc 每次生成随机 MVID 会导致同一份源码的产物哈希不同），改用 `tools/taskbar-host/FairyTaskbar.cs` 的源码哈希；这样同一份运行库在不同构建机上的 `runtimeHash` 保持稳定，未改动原生组件的后续版本可以真正走 35MB 左右的 `app.asar` 快速更新。修改任务栏辅助程序源码时指纹仍会变化，自动回退完整安装包。
 - 删除 `@ffmpeg-installer/win32-x64` 依赖后，开发机若残留 `node_modules/@ffmpeg-installer` 请不要手动把它打回安装包。
 
 ### 升级 FFmpeg 的步骤
@@ -112,7 +113,7 @@ v6.2.1 起，随包的 Windows FFmpeg 不再来自 npm 里 2018 年的旧包，�
 2. 计算压缩包、`ffmpeg.exe`、`LICENSE.txt` 的体积与 SHA-256，更新 `tools/ffmpeg.lock.json` 中全部字段（包括 `exeMember` / `licenseMember` 内的目录名）。
 3. 执行 `node tools/fetch-ffmpeg.mjs --force` 重新展开并校验；确认 `ffmpeg -version` 与所需音频解码器/FLAC 编码器齐全。
 4. 使用 `main/transcoder.js` 的 `Transcoder` 对 AIFF / WMA / DSF 等样本做一次转码与缓存命中测试。
-5. 升 `package.json` 版本并在 `release/notes/<version>.md` 写一句纯文本更新说明，提交后由 GitHub Actions 打包；因为 `runtimeHash` 会变化，本次更新会自动走完整安装包，后续小改动才继续使用 `app.asar` 快速更新。
+5. 升 `package.json` 版本并在 `release/notes/<version>.md` 写一句纯文本更新说明，提交后由 GitHub Actions 打包；因为 `runtimeHash` 会变化，本次更新会自动走完整安装包；之后的版本如果没有再改动原生组件，可以继续使用 `app.asar` 快速更新。
 
 ### 转码安全边界
 
