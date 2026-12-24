@@ -490,15 +490,18 @@ html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(
 }
 html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) #menuLayer.open .popmenu,
 html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(#accountLayer.open .acct-dialog, #dlPickLayer.open .dlp-dialog, #songInfoLayer.open .si-dialog, #cmtLayer.open .cmt-dialog, #togetherLayer.open .tg-dialog, #lpLayer.open .tg-dialog, #shareLayer.open .sh-dialog, #profileLayer .pf-dialog) {
-  background: var(--glass-l2-bg);
-  color: var(--text);
+  background: var(--glass-l2-bg) !important;
+  color: var(--text) !important;
   text-shadow: none;
 }
 html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.acct-dialog, .dlp-dialog, .si-dialog, .cmt-dialog, .tg-dialog, .pf-dialog, .sh-dialog, .modal-card, .dlg-card, .modal-box, .confirm-card, .pick-card, .ob-card, .ui-dialog) {
-  border-radius: var(--r-dialog);
-  border-color: var(--glass-stroke);
-  box-shadow: var(--glass-shadow-pop), var(--glass-hi);
+  border-radius: var(--r-dialog) !important;
+  background: var(--glass-l2-bg) !important;
+  border-color: var(--glass-stroke) !important;
+  box-shadow: var(--glass-shadow-pop), var(--glass-hi) !important;
+  color: var(--text) !important;
   max-width: 100%;
+  transition: opacity var(--motion-pop) var(--ease-standard), transform var(--motion-pop) var(--ease-standard) !important;
 }
 html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(.popmenu button, .ctx-menu button, .menu-item, .dropdown-item) {
   border-radius: var(--r-sm);
@@ -736,9 +739,7 @@ html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(
   from { opacity: 0; transform: scale(0.96); }
   to { opacity: 1; transform: scale(1); }
 }
-html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) :is(#accountLayer.open .acct-dialog, #dlPickLayer.open .dlp-dialog, #songInfoLayer.open .si-dialog, #cmtLayer.open .cmt-dialog, #togetherLayer.open .tg-dialog, #lpLayer.open .tg-dialog, #shareLayer.open .sh-dialog, #profileLayer .pf-dialog) {
-  animation: fmGlassPopIn var(--motion-pop) var(--ease-standard);
-}
+/* 弹窗已有 translate(-50%,-50%) 居中 transform 过渡，不叠加覆盖 transform 的关键帧，杜绝动画期间跳位 */
 html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) #menuLayer.open .popmenu {
   animation: fmGlassPopIn var(--motion-micro) var(--ease-standard);
 }
