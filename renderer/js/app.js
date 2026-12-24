@@ -5885,6 +5885,7 @@
       updatePlayUI();
       renderSettingsOutput();
       if (state.together.role === 'guest' && state.together.selfDj) tgGuestDjSendState('play');
+      else if (state.together.role === 'host' && !state.together.guestDj) tgBroadcastSoon();
     });
     audio.addEventListener('pause', () => {
       if (state.recovering || state.exclusiveActive) return;
@@ -5892,6 +5893,7 @@
       statsFlush();
       updatePlayUI();
       if (state.together.role === 'guest' && state.together.selfDj && !state.loading && state.currentStream) tgGuestDjSendState('pause');
+      else if (state.together.role === 'host' && !state.together.guestDj && !state.loading) tgBroadcastSoon();
     });
     audio.addEventListener('timeupdate', () => {
       if (state.exclusiveActive || state.seeking) return;
@@ -5908,6 +5910,7 @@
       if (Number.isFinite(audio.duration) && audio.duration > 0) {
         state.duration = audio.duration;
         updateProgressUI();
+        if (state.together.role === 'host' && !state.together.guestDj) tgBroadcastSoon();
       }
     });
     audio.addEventListener('ended', () => {
@@ -10966,6 +10969,8 @@
       const low = info.lowMemory !== false;
       const hidden = !!info.hidden;
       if (!low) {
+        // v5.93：一起听期间如果已经带上了后台低内存标记，先摘掉，保持界面和房间定时器完整运行
+        root.classList.remove('bg-lowmem', 'bg-hidden');
         bgState = { active: true, lowMemory: false, hidden: false };
         return;
       }
@@ -15177,24 +15182,36 @@
     if (S && typeof S.openMesh === 'function' && typeof S.roomTopic === 'function') return S.openMesh(S.roomTopic(code), handlers);
     return S.openRoom(code, handlers);
   }
-  function tgHostMqttStop(T) {
+  function tgHostMqttStop(T, graceMs) {
     if (!T) return;
     clearTimeout(T.peerRetryTimer);
     T.peerRetryTimer = 0;
     const bus = T.mqttHostBus;
     T.mqttHostBus = null;
     T.mqttHostReady = false;
-    if (bus) { try { bus.close(); } catch { /* ignore */ } }
     const pcs = T.mqttHostPcs;
     T.mqttHostPcs = new Map();
-    if (pcs) {
-      for (const s of pcs.values()) {
-        s.closed = true;
-        clearTimeout(s.deadline);
-        try { if (s.conn) s.conn.close(); } catch { /* ignore */ }
-        try { s.pc.close(); } catch { /* ignore */ }
+    const room = T.room || '';
+    const needBye = !!(bus && graceMs > 0 && pcs && pcs.size && room);
+    if (needBye) {
+      // v5.93：备用线路听众不会因为 WebRTC 连接关闭立刻退出，先通过 MQTT 发 directed bye，再留一点时间等消息发出
+      for (const sig of pcs.keys()) {
+        try { bus.publish({ v: 1, room, from: 'h', to: 'g:' + sig, kind: 'bye' }); } catch { /* ignore */ }
       }
     }
+    const closeAll = () => {
+      if (bus) { try { bus.close(); } catch { /* ignore */ } }
+      if (pcs) {
+        for (const s of pcs.values()) {
+          s.closed = true;
+          clearTimeout(s.deadline);
+          try { if (s.conn) s.conn.close(); } catch { /* ignore */ }
+          try { s.pc.close(); } catch { /* ignore */ }
+        }
+      }
+    };
+    if (needBye) setTimeout(closeAll, graceMs);
+    else closeAll();
   }
   function tgHostMqttDrop(T, sig) {
     const s = T && T.mqttHostPcs ? T.mqttHostPcs.get(sig) : null;
@@ -15244,6 +15261,8 @@
     }
     let pc = null;
     try { pc = new RTCPeerConnection(iceOptions().config); } catch { return; }
+    // v5.93：备用线路也启用低延迟抖动缓冲与音乐码率调优（之前只有 PeerJS 主线路设置了）
+    try { tgTunePeerConnection(pc); } catch { /* ignore */ }
     const sess = { sig, peerId, pc, conn: null, pending: [], remoteSet: false, remoteSdp: msg.sdp || '', offerSdp: msg.sdp || '', answerSdp: '', cands: [], closed: false, deadline: 0, remoteStream: null };
     T.mqttHostPcs.set(sig, sess);
     const endSess = () => {
@@ -15295,7 +15314,8 @@
       sess.remoteSet = true;
       for (const c of sess.pending.splice(0)) { try { await pc.addIceCandidate(c); } catch { /* ignore */ } }
       const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
+      // v5.93：备用线路回答同样套用 10ms 帧长 / 立体声 / 160kbps / FEC 的低延迟 SDP
+      await pc.setLocalDescription({ type: 'answer', sdp: tgLowLatencySdp(answer.sdp) });
       if (sess.closed || !pc.localDescription) return;
       sess.answerSdp = pc.localDescription.sdp;
       resendSession(sess, msg.from);
@@ -15913,7 +15933,8 @@
       playing: !!(state.isPlaying && song),
       position: currentPos(),
       duration: state.duration || 0,
-      ts: Date.now(),
+      // v5.93：用已与房主对齐的时钟发送时间戳，避免两端系统时间不一致导致听众进度被房主算偏
+      ts: Date.now() + (T.clockSynced ? (Number(T.clockOffset) || 0) : 0),
     };
     try { if (T.conn && T.conn.open) T.conn.send(msg); } catch { /* ignore */ }
   }
@@ -15923,7 +15944,7 @@
     T.djSyncTimer = setInterval(() => {
       if (state.together !== T || T.role !== 'guest' || !T.selfDj) return;
       tgGuestDjSendState('sync');
-    }, 3500);
+    }, 2000);
   }
   function tgGuestAbortSelfDj(stopOwn) {
     const T = state.together;
@@ -16032,6 +16053,13 @@
     T.silentCtx = null;
   }
   let tgBcastTimer = 0;
+  let tgMainActiveSent = null;
+  function tgSyncBackgroundHold() {
+    const active = !!state.together.role;
+    if (tgMainActiveSent === active) return;
+    tgMainActiveSent = active;
+    try { if (api && api.together && typeof api.together.setActive === 'function') api.together.setActive(active); } catch { /* ignore */ }
+  }
   function tgBroadcastSoon() {
     if (state.together.role !== 'host') return;
     const layer = $('#togetherLayer');
@@ -16191,6 +16219,7 @@
   }
   function updateTogetherChrome() {
     const T = state.together;
+    try { tgSyncBackgroundHold(); } catch { /* ignore */ }
     tgUpdateHostConnected();
     let guestCount = 0;
     if (T.role === 'host') {
@@ -16438,6 +16467,7 @@
             : `<div class="tg-waiting"><span class="tg-pulse-dot"><i></i><i></i><i></i></span><span>等待好友输入房间码或接收邀请…</span></div>`}
         </div>
         <div style="margin-top:10px">${tgNowCard(state.current)}</div>
+        ${T.guestDj ? `<div class="tg-dj-bar"><span>${U.esc(T.guestDj.name || '听众')} 正在播放自己的歌</span><button class="tg-btn" id="tgTakeBack" type="button">收回播放权</button></div>` : ''}
         <div style="margin-top:10px">${tgMembersBlock('房间成员')}</div>
         <div style="margin-top:10px">${tgHostSettingsBlock()}</div>
         ${tgFriendsBlock()}
@@ -16487,6 +16517,7 @@
         ${tgGuestSettingsBlock()}
       </div>
       <div style="margin-top:10px">${tgNowCard(state.current)}</div>
+      ${T.selfDj ? `<div class="tg-dj-bar"><span>你正在播放自己的歌，房间里的人都在听</span><button class="tg-btn tg-btn-primary" id="tgStopOwn" type="button">结束播放，切回房主</button></div>` : ''}
       <div style="margin-top:10px">${tgMembersBlock('房间成员')}</div>
       <div style="margin-top:10px">${tgGuestQueueBlock()}</div>
       ${tgFriendsBlock()}
@@ -16598,9 +16629,11 @@
     } catch { /* ignore */ }
     try { if (T.mqttBus) T.mqttBus.close(); } catch { /* ignore */ }
     try { if (T.mqttPc) { T.mqttPc.onicecandidate = null; T.mqttPc.ontrack = null; T.mqttPc.onconnectionstatechange = null; T.mqttPc.close(); } } catch { /* ignore */ }
-    tgHostMqttStop(T);
+    tgHostMqttStop(T, 380);
     try {
       for (const g of T.guests.values()) {
+        // MQTT 听众的连接留给 tgHostMqttStop 的优雅关闭窗口，保证 bye 能先送达
+        if (g.peerId && String(g.peerId).indexOf('mqtt-') === 0) continue;
         try { if (g.conn) g.conn.close(); } catch { /* ignore */ }
         try { if (g.call) g.call.close(); } catch { /* ignore */ }
       }
@@ -16676,6 +16709,16 @@
   function tgHostCommand(msg, guest) {
     const T = state.together;
     if (T.role !== 'host' || !guest) return;
+    // v5.93：先做频率限制与成员控制权限校验，再决定是否转发给正在播放自己歌曲的听众，避免关掉成员控制后仍被遥控
+    const now = Date.now();
+    if (now - (guest.lastCmdAt || 0) < 70) return;
+    guest.lastCmdAt = now;
+    const s = tgSanitizeSettings(T.settings);
+    if (!s.allowMemberControl) {
+      try { guest.conn.send({ t: 'denied', reason: '房主已关闭成员控制' }); } catch { /* ignore */ }
+      try { guest.conn.send({ t: 'state', state: tgSnapshot() }); } catch { /* ignore */ }
+      return;
+    }
     if (T.guestDj) {
       if (msg.cmd === 'playAt') {
         try { guest.conn.send({ t: 'denied', reason: '正在播放听众自己的歌，请先结束或等房主切歌' }); } catch { /* ignore */ }
@@ -16684,15 +16727,6 @@
       const map = { toggle: 'toggle', play: 'play', pause: 'pause', seek: 'seek', next: 'next', prev: 'prev', restart: 'restart' };
       const c = map[msg.cmd];
       if (c) tgHostForwardToDj(c, c === 'seek' ? { pos: Number(msg.pos) || 0 } : null);
-      return;
-    }
-    const now = Date.now();
-    if (now - (guest.lastCmdAt || 0) < 70) return;
-    guest.lastCmdAt = now;
-    const s = tgSanitizeSettings(T.settings);
-    if (!s.allowMemberControl) {
-      try { guest.conn.send({ t: 'denied', reason: '房主已关闭成员控制' }); } catch { /* ignore */ }
-      try { guest.conn.send({ t: 'state', state: tgSnapshot() }); } catch { /* ignore */ }
       return;
     }
     if (msg.cmd === 'playAt') {
@@ -17329,6 +17363,9 @@
         T.conn = conn;
         conn.on('open', () => {
           if (!isCur() || settled || done || T.conn !== conn) return;
+          // v5.93：数据通道已打开后不再让 6.5 秒切换计时器误判线路超时
+          clearTimeout(deadline);
+          deadline = 0;
           try { conn.send({ t: 'hello', from: { id: T.selfId || (publicProfile().id || 'guest-local'), name: T.selfName || publicProfile().name || '听众' } }); } catch { /* ignore */ }
           T.status = isReconnect && T.everConnected ? '已连接信令，正在恢复同步…' : '已连接信令，等待房主同步…';
           updateTogetherChrome();
@@ -17469,6 +17506,14 @@
       onMessage: (msg) => {
         if (!isCur() || done) return;
         if (!msg || msg.v !== 1 || msg.from !== 'h' || msg.to !== 'g:' + sig) return;
+        // v5.93：房主关闭房间时通过备用信令直接通知，不再让听众空等重连
+        if (msg.kind === 'bye') {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          togetherGuestEnd('房主已关闭一起听房间');
+          return;
+        }
         if (msg.kind === 'busy') {
           if (settled) return;
           settled = true;
@@ -17504,10 +17549,14 @@
       return cleanup;
     }
     T.mqttPc = pc;
+    // v5.93：备用线路也启用低延迟抖动缓冲与音乐码率调优
+    try { tgTunePeerConnection(pc); } catch { /* ignore */ }
     const dc = pc.createDataChannel('tg', { ordered: true });
     conn._bind(dc);
     conn.on('open', () => {
       if (!isCur() || done || T.conn !== conn) return;
+      clearTimeout(deadline);
+      deadline = 0;
       try { conn.send({ t: 'hello', from: { id: T.selfId || (publicProfile().id || 'guest-local'), name: T.selfName || publicProfile().name || '听众' } }); } catch { /* ignore */ }
       T.status = isReconnect && T.everConnected ? '已连接备用线路，正在恢复同步…' : '已连接备用线路，等待房主同步…';
       updateTogetherChrome();
@@ -17555,7 +17604,8 @@
     (async () => {
       try {
         const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
+        // v5.93：备用线路 offer 同样套用低延迟 SDP，避免回落到备用线路后延迟明显变差
+        await pc.setLocalDescription({ type: 'offer', sdp: tgLowLatencySdp(offer.sdp) });
         if (!isCur() || done || !pc || !bus) return;
         offerSdp = pc.localDescription.sdp;
         sendOffer();
@@ -19171,8 +19221,10 @@
           if (Number.isInteger(idx)) togetherSend({ t: 'cmd', cmd: 'playAt', index: idx });
           return;
         }
-        const t = e.target.closest('#tgCreate, #tgJoin, #tgLeave, #tgCopy, #tgRename, #tgRefreshPresence, #tgInviteJoin, #tgInviteDismiss');
+        const t = e.target.closest('#tgCreate, #tgJoin, #tgLeave, #tgCopy, #tgRename, #tgRefreshPresence, #tgInviteJoin, #tgInviteDismiss, #tgTakeBack, #tgStopOwn');
         if (!t) return;
+        if (t.id === 'tgTakeBack') { tgHostEndGuestDj('host-takeover', { restoreHost: true }); return; }
+        if (t.id === 'tgStopOwn') { tgGuestStopOwn(); return; }
         if (t.id === 'tgCreate') { togetherHostStart(); return; }
         if (t.id === 'tgJoin') {
           const inp = $('#tgJoinCode');

@@ -2,7 +2,7 @@
 
 以桌面端 Fairy Music v5.80 为模板的手机 / 平板端：Android WebView 承载界面，原生 Java 宿主负责网络请求、本地音乐扫描、MediaPlayer 播放、歌曲下载、一起听音频采集、平台账号凭证存储与官方登录 WebView、MediaSession 与后台通知，不依赖 Gradle、AndroidX、Kotlin 或 ExoPlayer。
 
-安装包：`dist/android/FairyMusic-Android-v2.9.0.apk`（约 0.76 MB，minSdk 26 / Android 8.0+，targetSdk 35，versionCode 20）。
+安装包：`dist/android/FairyMusic-Android-v2.10.0.apk`（约 0.76 MB，minSdk 26 / Android 8.0+，targetSdk 35，versionCode 21）。
 
 ## 功能
 
@@ -111,18 +111,18 @@ android/
 │  │  ├─ FairyWidgetProvider.java # 桌面小组件（4×2 封面 / 进度 / 控制）
 │  │  ├─ MainActivity.java      # 全屏 WebView、资源拦截、原生桥（含 togetherCapture 授权桥）
 │  │  ├─ PlaybackService.java   # MediaPlayer + MediaSession + 前台通知 + 多平台地址解析 + 小组件状态同步
-│  │  └─ TogetherCaptureService.java # 一起听房主：AudioPlaybackCapture 采集 + 127.0.0.1 PCM 流
+│  │  └─ TogetherCaptureService.java # 一起听音频采集：房主共享本机 / 听众播放自己的歌 + 127.0.0.1 PCM 流
 │  ├─ res/                      # 主题、颜色、字符串、通知、启动图标、小组件布局与 drawable
 │  └─ assets/www/               # index.html / styles.css / app.js / peerjs.min.js / tg-signal.js / vendor/qrcode.js / app-icon.png
 ├─ keystore/fairy-music.keystore
-└─ build-apk.ps1                # 手动构建链（aapt2 / javac / d8 / zipalign / apksigner），默认 2.9.0 / 20
+└─ build-apk.ps1                # 手动构建链（aapt2 / javac / d8 / zipalign / apksigner），默认 2.10.0 / 21
 ```
 
 ## 架构
 
 - WebView 通过 `shouldInterceptRequest` 将 `https://fairy.local/...` 映射到 `assets/www/...`，为页面提供稳定安全上下文与 localStorage。
 - 前端通过 `window.FairyNative` 调用原生桥：
-  - 同步：`sync('playerState' | 'volume' | 'hasAudioPermission' | 'device' | 'downloads' | 'networkInfo')`（`playerState` 含 `lastError`、`preview`、`previewEnd`；`networkInfo` 返回 `connected/wifi/cellular/ethernet/vpn/metered/type`；`device` 返回 `version: 2.9.0`、`widthDp`、`heightDp`、`tablet` 等字段）
+  - 同步：`sync('playerState' | 'volume' | 'hasAudioPermission' | 'device' | 'downloads' | 'networkInfo')`（`playerState` 含 `lastError`、`preview`、`previewEnd`；`networkInfo` 返回 `connected/wifi/cellular/ethernet/vpn/metered/type`；`device` 返回 `version: 2.10.0`、`widthDp`、`heightDp`、`tablet` 等字段）
   - 异步：`call(method, args)`，支持 `http`、`turnCreds`、`scanLocal`、`localCover`、`requestAudioPermission`、`requestNotifications`、`player`（含 `sleep` 定时指令与 `setQueue` 队列同步）、`audioFx`、`volumeSet`、`download`（start / cancel / remove / clearDone）、`setUi`、`toast`、`vibrate`、`openUrl`、`requestPinWidget`（请求系统添加桌面小组件）、`platformLogin`（官方登录 WebView 读取 Cookie）、`neteaseLogin`（v2.7：`start / poll / openApp / saveQr`，扫码登录与保存二维码到相册）、`shareText`（v2.9：`{ title, text }` 调起系统分享面板）、`togetherCapture`（`prepare / stop / status`，请求录音权限与 MediaProjection 授权并启动 / 停止采集服务，返回本地 PCM 流端口）
 - 一起听房主采集链路：`MainActivity.togetherCapture(prepare)` 在 UI 线程检查 Android 10+、申请 `RECORD_AUDIO`，再调 `MediaProjectionManager.createScreenCaptureIntent()`；`TogetherCaptureService` 以 `mediaProjection` 前台服务类型启动，注册 `MediaProjection.Callback`，用 `AudioPlaybackCaptureConfiguration` 匹配 `USAGE_MEDIA / USAGE_GAME / USAGE_UNKNOWN` 构建 48kHz 16bit `AudioRecord`，采集线程（`THREAD_PRIORITY_URGENT_AUDIO`）每 20ms 广播分片到 `127.0.0.1` 随机端口上的 `/capture.pcm` 分块 HTTP 流（带 CORS 与 `Access-Control-Allow-Private-Network: true`，客户端队列 80 片满时丢弃最旧分片）；前端 `AudioContext` + `ScriptProcessor` 读取该流生成 `MediaStream` 供 PeerJS / MQTT 会话发送，采集流 EOF 时自动退出房间。
 - `PlaybackService` 的 `MediaPlayer` 使用 `AudioAttributes.USAGE_MEDIA / CONTENT_TYPE_MUSIC`，Android 10+ 显式设置 `ALLOW_CAPTURE_BY_ALL`，确保本应用输出可被一起听采集。
@@ -146,10 +146,10 @@ android/
 ```powershell
 $env:JAVA_HOME = "C:\Users\y\.tools\jdk17\extract\jdk-17.0.21.1+2"
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-pwsh -File .\android\build-apk.ps1 -VersionName 2.9.0 -VersionCode 20 -JdkBin "$env:JAVA_HOME\bin"
+pwsh -File .\android\build-apk.ps1 -VersionName 2.10.0 -VersionCode 21 -JdkBin "$env:JAVA_HOME\bin"
 ```
 
-不传版本参数时脚本默认构建 `2.8.0 / VersionCode 19`。`d8` 依赖 `JAVA_HOME` 来定位 JDK 工具，构建前请同时设置环境变量。
+不传版本参数时脚本默认构建 `2.10.0 / VersionCode 21`。`d8` 依赖 `JAVA_HOME` 来定位 JDK 工具，构建前请同时设置环境变量。
 
 可选参数：`-SdkDir`、`-BuildToolsDir`、`-AndroidJar`、`-JdkBin`、`-KeyStore`、`-KeyAlias`、`-KeyStorePass`。
 

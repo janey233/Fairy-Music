@@ -1,6 +1,6 @@
 'use strict';
 /* ==========================================================================
-   Fairy Music Android 2.9.0
+   Fairy Music Android 2.10.0
    以桌面端 v5.77.0 为模板的移动端单页应用（竖屏手机 + 横屏模式自适应）
    原生桥：window.FairyNative（HTTP / 本地音乐 / 播放服务 / 系统栏）
    ========================================================================== */
@@ -113,7 +113,7 @@
   let deviceState = { tablet: false, landscape: false, layout: 'portrait', sdk: 0, model: '', navMode: 'three', navModeCode: 0, gestureNav: false, insetTop: 0, insetBottom: 0, insetLeft: 0, insetRight: 0, imeBottom: 0 };
   let inputMode = 'mouse';
 
-  const APP_VERSION = '2.9.0';
+  const APP_VERSION = '2.10.0';
   const DESKTOP_VERSION = '5.80.0';
   const GITHUB_REPO = 'janey233/Fairy-Music';
   const RELEASE_API = 'https://api.github.com/repos/' + GITHUB_REPO + '/releases/latest';
@@ -2517,7 +2517,7 @@
       '<div class="about-grid">' +
         '<div><span>应用版本</span><b>v' + APP_VERSION + '</b></div>' +
         '<div><span>桌面模板</span><b>v' + DESKTOP_VERSION + '</b></div>' +
-        '<div><span>当前版本号</span><b>2.9.0 (20)</b></div>' +
+        '<div><span>当前版本号</span><b>2.10.0 (21)</b></div>' +
         '<div><span>开源仓库</span><b>janey233/Fairy-Music</b></div>' +
       '</div>' +
       '<p class="profile-note">' + icon('info', 14) + '<span>本版本新增：播放页与歌曲操作面板分享歌曲，可直接调用系统分享发送给好友。</span></p>';
@@ -3532,7 +3532,7 @@
   const TG_RECONNECT_MAX = 10;
   const TG_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const TG_MAX_GUESTS = 12;
-  const TG_DEFAULT_SETTINGS = { allowMemberControl: true, autoPauseOnMemberChange: false, shareQueue: true };
+  const TG_DEFAULT_SETTINGS = { allowMemberControl: true, autoPauseOnMemberChange: false, shareQueue: true, allowGuestSongs: false };
   const tgIce = { servers: [], at: 0, inflight: null };
   async function ensureTogetherIce(force = false) {
     const TTL = 40 * 60 * 1000;
@@ -3582,35 +3582,42 @@
     if (/^a=ptime:\d+/mi.test(out)) out = out.replace(/^a=ptime:\d+/gmi, 'a=ptime:10');
     return out;
   }
-  function togetherTuneCall(call) {
-    const tune = () => {
-      const pc = call && call.peerConnection;
-      if (!pc) return;
-      try {
-        for (const r of (pc.getReceivers ? pc.getReceivers() : [])) {
-          try { if ('jitterBufferTarget' in r) r.jitterBufferTarget = 0; } catch (e) {}
-          try { if ('playoutDelayHint' in r) r.playoutDelayHint = 0; } catch (e) {}
-          try { if (r.track) r.track.contentHint = 'music'; } catch (e) {}
-        }
-      } catch (e) {}
-      try {
-        for (const s of (pc.getSenders ? pc.getSenders() : [])) {
-          try { if (s.track) s.track.contentHint = 'music'; } catch (e) {}
-          try {
-            if (typeof s.getParameters === 'function' && typeof s.setParameters === 'function') {
-              const p = s.getParameters();
-              const enc = p && Array.isArray(p.encodings) ? p.encodings[0] : null;
-              if (enc) {
-                let dirty = false;
-                if (!enc.maxBitrate || enc.maxBitrate < 160000) { enc.maxBitrate = 160000; dirty = true; }
-                if ('networkPriority' in enc && enc.networkPriority !== 'high') { enc.networkPriority = 'high'; dirty = true; }
-                if (dirty) { const pr = s.setParameters(p); if (pr && pr.catch) pr.catch(() => {}); }
-              }
+  function togetherTunePc(pc) {
+    if (!pc) return;
+    try {
+      for (const r of (pc.getReceivers ? pc.getReceivers() : [])) {
+        try { if ('jitterBufferTarget' in r) r.jitterBufferTarget = 0; } catch (e) {}
+        try { if ('playoutDelayHint' in r) r.playoutDelayHint = 0; } catch (e) {}
+        try { if (r.track) r.track.contentHint = 'music'; } catch (e) {}
+      }
+    } catch (e) {}
+    try {
+      for (const s of (pc.getSenders ? pc.getSenders() : [])) {
+        try { if (s.track) s.track.contentHint = 'music'; } catch (e) {}
+        try {
+          if (typeof s.getParameters === 'function' && typeof s.setParameters === 'function') {
+            const p = s.getParameters();
+            const enc = p && Array.isArray(p.encodings) ? p.encodings[0] : null;
+            if (enc) {
+              let dirty = false;
+              if (!enc.maxBitrate || enc.maxBitrate < 160000) { enc.maxBitrate = 160000; dirty = true; }
+              if ('networkPriority' in enc && enc.networkPriority !== 'high') { enc.networkPriority = 'high'; dirty = true; }
+              if (dirty) { const pr = s.setParameters(p); if (pr && pr.catch) pr.catch(() => {}); }
             }
-          } catch (e) {}
-        }
-      } catch (e) {}
-    };
+          }
+        } catch (e) {}
+      }
+    } catch (e) {}
+  }
+  function togetherTunePcTimed(pc) {
+    togetherTunePc(pc);
+    setTimeout(() => togetherTunePc(pc), 150);
+    setTimeout(() => togetherTunePc(pc), 700);
+    setTimeout(() => togetherTunePc(pc), 1800);
+    try { if (pc && pc.addEventListener) pc.addEventListener('connectionstatechange', () => togetherTunePc(pc)); } catch (e) {}
+  }
+  function togetherTuneCall(call) {
+    const tune = () => togetherTunePc(call && call.peerConnection);
     tune();
     setTimeout(tune, 150);
     setTimeout(tune, 700);
@@ -3622,7 +3629,8 @@
     return {
       allowMemberControl: raw.allowMemberControl !== false,
       autoPauseOnMemberChange: !!raw.autoPauseOnMemberChange,
-      shareQueue: raw.shareQueue !== false
+      shareQueue: raw.shareQueue !== false,
+      allowGuestSongs: !!raw.allowGuestSongs
     };
   }
   function togetherSelfId() {
@@ -3843,6 +3851,10 @@
   function togetherQueueHtml() {
     const s = togetherSettings(together.settings);
     const q = together.queue;
+    const dj = together.guestDj;
+    if (together.selfDj) {
+      return '<div class="tg-sec tg-queue-sec"><div class="tg-sec-head"><b>房间歌单</b><span>你正在播放自己的歌</span></div><div class="tg-queue-empty">结束播放后会回到房主的歌单</div></div>';
+    }
     if (!s.shareQueue || !q || q.share === false) {
       return '<div class="tg-sec tg-queue-sec"><div class="tg-sec-head"><b>房间歌单</b><span>未共享</span></div><div class="tg-queue-empty">房主未共享歌单</div></div>';
     }
@@ -3876,7 +3888,8 @@
       cur ? cur.uid : '', cur ? cur.cover : '', together.hostName, together.room,
       together.connected ? 1 : 0, together.hostOffline ? 1 : 0, together.reconnectAttempt,
       together.transport || '', together.qRev || 0, (together.members || []).length,
-      (s.allowMemberControl ? 1 : 0) + '' + (s.shareQueue ? 1 : 0) + '' + (s.autoPauseOnMemberChange ? 1 : 0),
+      (s.allowMemberControl ? 1 : 0) + '' + (s.shareQueue ? 1 : 0) + '' + (s.autoPauseOnMemberChange ? 1 : 0) + '' + (s.allowGuestSongs ? 1 : 0),
+      together.selfDj ? 1 : 0, st.dj ? ((st.dj.id || '') + ':' + (st.dj.name || '')) : '',
       Math.round((together.rtt || 0) / 50),
       !!st.playing, together.hasStream ? 1 : 0, together.audioBlocked ? 1 : 0
     ].join('|');
@@ -3902,6 +3915,7 @@
     }).join('');
     const meta = [
       s.allowMemberControl ? '成员可控制播放' : '仅房主可控制',
+      s.allowGuestSongs ? '允许听众播放自己的歌' : '仅房主提供音乐',
       s.shareQueue ? '已共享歌单' : '未共享歌单',
       s.autoPauseOnMemberChange ? '成员进出自动暂停' : '成员进出不暂停',
       together.transport === 'mqtt' ? '备用线路' : '直连线路'
@@ -3916,12 +3930,21 @@
     const syncLine = together.hostOffline
       ? '<div class="tg-sync-warn">' + icon('clock', 14) + '<span>' + esc(together.status || '房主连接不稳定，已安全暂停') + '</span></div>'
       : '';
+    const dj = st.dj;
+    const djBar = together.selfDj
+      ? '<div class="tg-dj-bar"><span class="tg-dj-tag">' + icon('volume', 14) + '<b>你</b> 正在播放自己的歌 · 全房间同步中</span><button type="button" class="tg-btn tg-dj-btn" id="tgStopOwn">结束播放，切回房主</button></div>'
+      : (dj
+        ? '<div class="tg-dj-bar"><span class="tg-dj-tag">' + icon('volume', 14) + '<b>' + esc(dj.name || '听众') + '</b> 正在播放自己的歌</span></div>'
+        : (s.allowGuestSongs
+          ? '<div class="tg-dj-hint">' + icon('music', 14) + '<span>房主允许听众播放自己的歌：在搜索或歌单里点一首歌，即可播放给全房间听</span></div>'
+          : ''));
     return '<div class="tg-session">' +
       '<div class="tg-session-top">' +
         '<span class="tg-live-dot' + (playing ? ' on' : '') + '"></span>' +
         '<div class="tg-session-main"><b>' + esc(together.hostName || '房主') + ' 的房间</b><span>房间码 ' + esc(together.room) + ' · ' + esc(stateLine) + '</span></div>' +
       '</div>' +
       syncLine +
+      djBar +
       '<div class="tg-now">' +
         '<span class="tg-now-art"><img src="' + esc(cover) + '" alt="" onerror="this.onerror=null;this.dataset.fallback=1;this.classList.add(&quot;is-fallback&quot;);this.src=window.__PH"></span>' +
         '<div class="tg-now-main"><b>' + esc(title) + '</b><span>' + esc(artist) + '</span></div>' +
@@ -4071,6 +4094,7 @@
     clearInterval(together.tickTimer);
     together.tickTimer = setInterval(() => {
       if (together.role !== 'guest' || !together.connected || together.hostOffline) return;
+      if (together.selfDj) return;
       const st = together.state;
       if (!st || !st.song || !player.queue.length) return;
       const playing = !!st.playing;
@@ -4120,6 +4144,10 @@
     stopTogetherTick();
     stopTogetherPing();
     stopTogetherWatchdog();
+    clearInterval(together.djSyncTimer);
+    together.djSyncTimer = 0;
+    together.selfDj = false;
+    together.djBusy = false;
     clearTimeout(together.joinTimer);
     together.joinTimer = 0;
     clearTimeout(together.reconnectTimer);
@@ -4183,6 +4211,15 @@
     together.hostPeerDown = false;
     together.captureStream = null;
     together.captureStopped = false;
+    together.lastDjSendAt = 0;
+    together.selfDj = false;
+    together.selfDjRev = 0;
+    together.djSyncTimer = 0;
+    together.djBusy = false;
+    together.guestDj = null;
+    together.hostSaved = null;
+    together.hostHandover = false;
+    together.hostDjTimer = 0;
   }
   function leaveTogether(silent = false) {
     const wasHost = together.role === 'host';
@@ -4200,8 +4237,9 @@
   }
   function endTogether(reason) {
     together.seq++;
-    resetTogetherFields();
+    // v2.10：先关闭传输再清空字段，否则 guest 离开时 MQTT bye 由于 room/sig 已清空而发不出去
     closeTogetherTransport();
+    resetTogetherFields();
     clearPlaybackClient();
     together.status = reason || '';
     together.statusType = reason ? 'err' : '';
@@ -4222,6 +4260,151 @@
       total: Number(q.total) || songs.length,
       songs
     };
+  }
+  /* ---- v2.10：听众播放自己的歌（self DJ） ---- */
+  function togetherGuestReplaceOutTrack(track) {
+    const pcs = [];
+    const call = together.call;
+    if (call && call.peerConnection) pcs.push(call.peerConnection);
+    if (together.mqttPc) pcs.push(together.mqttPc);
+    for (const pc of pcs) {
+      try {
+        for (const s of pc.getSenders()) {
+          if (!s || !s.track || s.track.kind !== 'audio') continue;
+          if (s.track === track) continue;
+          try { const pr = s.replaceTrack(track); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {}
+        }
+      } catch (e) {}
+    }
+  }
+  function togetherGuestDjSendState() {
+    if (together.role !== 'guest' || !together.selfDj) return;
+    const cur = currentTrack();
+    if (!cur) return;
+    let durMs = Number(player.duration) || Number(cur.duration) || 0;
+    if (durMs > 0 && durMs < 10000) durMs *= 1000;
+    const ts = Date.now() + (together.clockSynced ? (Number(together.clockOffset) || 0) : 0);
+    together.lastDjSendAt = Date.now();
+    const posMs = Math.max(0, Number(player.position) || 0);
+    sendTogetherCmd({
+      t: 'dj-state',
+      song: togetherSanitizeSong(cur, durMs),
+      playing: player.status === 'playing',
+      position: posMs / 1000,
+      duration: durMs > 0 ? durMs / 1000 : 0,
+      ts
+    });
+  }
+  function togetherGuestStartDjSync() {
+    clearInterval(together.djSyncTimer);
+    together.djSyncTimer = setInterval(() => {
+      if (together.role !== 'guest' || !together.selfDj || !together.connected || together.hostOffline) return;
+      togetherGuestDjSendState();
+    }, 2000);
+  }
+  function togetherGuestAbortSelfDj(stopOwn) {
+    const was = together.selfDj;
+    clearInterval(together.djSyncTimer);
+    together.djSyncTimer = 0;
+    together.selfDj = false;
+    if (!was) return;
+    try { sendTogetherCmd({ t: 'dj-stop', reason: 'ended' }); } catch (e) {}
+    let silentTrack = null;
+    try { silentTrack = (together.silentStream || makeSilentStream()).getAudioTracks()[0]; } catch (e) {}
+    if (silentTrack) togetherGuestReplaceOutTrack(silentTrack);
+    try { togetherStopCaptureLocal(); } catch (e) {}
+    if (together.captureActive) {
+      together.captureActive = false;
+      try { NF.call('togetherCapture', { action: 'stop' }).catch(() => {}); } catch (e) {}
+    }
+    if (stopOwn) {
+      try { NF.call('player', { action: 'control', cmd: 'pause' }).catch(() => {}); } catch (e) {}
+      player.status = 'paused';
+      updatePlayerUI();
+    }
+    updateTogetherLive();
+    updateTogetherSubtitles();
+    if (openSheetId === 'sheetTogether') renderTogetherSheet();
+  }
+  function togetherGuestOnDjCmd(msg) {
+    if (together.role !== 'guest' || !together.selfDj || !msg) return;
+    const c = String(msg.cmd || '');
+    const delay = (fn, t) => setTimeout(() => { try { fn(); } catch (e) {} }, t || 160);
+    if (c === 'toggle' || c === 'play' || c === 'pause') {
+      const want = c === 'toggle' ? player.status !== 'playing' : (c === 'play');
+      if (want) {
+        try { NF.call('player', { action: 'control', cmd: 'play' }).catch(() => {}); } catch (e) {}
+        player.status = 'playing';
+      } else {
+        try { NF.call('player', { action: 'control', cmd: 'pause' }).catch(() => {}); } catch (e) {}
+        player.status = 'paused';
+      }
+      updatePlayerUI();
+      delay(() => togetherGuestDjSendState(), 140);
+    } else if (c === 'seek') {
+      const dur = Number(player.duration) || 0;
+      let pos = Math.max(0, Number(msg.pos) || 0) * 1000;
+      if (dur > 0) pos = Math.min(pos, dur);
+      player.position = pos;
+      try { NF.call('player', { action: 'control', cmd: 'seek', value: Math.round(pos) }).catch(() => {}); } catch (e) {}
+      updatePlayerUI();
+      updateActiveLyric(pos);
+      delay(() => togetherGuestDjSendState(), 140);
+    } else if (c === 'next') {
+      nextAction();
+      delay(() => togetherGuestDjSendState(), 600);
+    } else if (c === 'prev') {
+      prevAction();
+      delay(() => togetherGuestDjSendState(), 600);
+    } else if (c === 'restart') {
+      seekTo(0);
+    }
+  }
+  async function togetherGuestPlayOwn(list, startIndex, opts) {
+    if (together.role !== 'guest') return;
+    const st = togetherSettings(together.settings);
+    if (!st.allowGuestSongs) {
+      toast('房主未开启「允许听众播放自己的歌」', 2200);
+      return;
+    }
+    if (together.hostOffline || !together.connected) { toast('与房主的连接已断开，无法播放', 2000); return; }
+    if (together.djBusy) return;
+    together.djBusy = true;
+    try {
+      let stream = together.captureStream;
+      let tr = stream && stream.getAudioTracks ? stream.getAudioTracks()[0] : null;
+      if (!tr || tr.readyState === 'ended') {
+        toast('正在准备共享本机声音，请允许录音权限…', 1800);
+        await togetherPrepareCapture(180000);
+        stream = together.captureStream;
+        tr = stream && stream.getAudioTracks ? stream.getAudioTracks()[0] : null;
+      }
+      if (!tr) throw new Error('无法获取本机音频采集');
+      togetherGuestReplaceOutTrack(tr);
+      together.selfDj = true;
+      together.selfDjRev = (Number(together.selfDjRev) || 0) + 1;
+      try {
+        const a = together.audio || $('#tgAudio');
+        if (a) a.pause();
+      } catch (e) {}
+      await playQueueAt(list, startIndex, opts);
+      if (player.status === 'error') {
+        togetherGuestAbortSelfDj(true);
+        return;
+      }
+      togetherGuestDjSendState();
+      togetherGuestStartDjSync();
+      updateTogetherLive();
+      updateTogetherSubtitles();
+      if (openSheetId === 'sheetTogether') renderTogetherSheet();
+      toast('正在播放你的歌，房间内会同步听到', 2000);
+    } catch (e) {
+      const msg = (e && e.message) || '无法播放自己的歌';
+      togetherGuestAbortSelfDj(true);
+      toast(msg, 2600);
+    } finally {
+      together.djBusy = false;
+    }
   }
   function applyTogetherState(ts) {
     if (together.role !== 'guest' || !ts || typeof ts !== 'object') return;
@@ -4250,6 +4433,30 @@
     if (ts.host && typeof ts.host === 'object') {
       const hn = String(ts.host.name || ts.host.nickname || '').trim();
       if (hn) together.hostName = hn;
+    }
+    // v2.10：我自己正在播放歌曲当 DJ 时，只同步房间信息/成员/设置，不用房主状态覆盖本地播放
+    if (together.selfDj) {
+      const st = togetherSettings(together.settings);
+      if (!st.allowGuestSongs) {
+        togetherGuestAbortSelfDj(true);
+        toast('房主已关闭「允许听众播放自己的歌」', 2200);
+      } else if (Date.now() - (Number(together.lastDjSendAt) || 0) > 1500) {
+        // 限频补发，避免与房主状态广播互相触发形成高频往返
+        togetherGuestDjSendState();
+      }
+      if (!wasConnected) {
+        if (together.transport) together.prefTransport = together.transport;
+        together.status = '';
+        together.statusType = '';
+        updateTogetherSubtitles();
+        if (openSheetId === 'sheetTogether') renderTogetherSheet();
+        toast(wasReconnect ? '已重新连接房主' : '已连接房主，开始一起听', 2000);
+      } else {
+        updateTogetherLive();
+        updateTogetherSubtitles();
+        if (openSheetId === 'sheetTogether' && !$('#tgLive')) renderTogetherSheet();
+      }
+      return;
     }
     const song = ts.song;
     const rawDur = Number(ts.duration) || (song ? Number(song.duration) || 0 : 0);
@@ -4330,6 +4537,15 @@
     if (msg.t === 'bye') { endTogether('房主已关闭一起听房间'); return; }
     if (msg.t === 'busy') { endTogether((msg && msg.msg) || '房间人数已满'); return; }
     if (msg.t === 'host-empty') { toast('房主还没有开始播放歌曲，稍等片刻', 2200); return; }
+    if (msg.t === 'dj-cmd') { togetherGuestOnDjCmd(msg); return; }
+    if (msg.t === 'dj-stop') {
+      if (together.selfDj) {
+        togetherGuestAbortSelfDj(true);
+        toast(msg.reason === 'replaced' ? '房主已安排其他听众播放' : '房主已结束你的播放，切回房主音乐', 2200);
+      }
+      return;
+    }
+    if (msg.t === 'dj-denied') { toast(msg.reason || '房主未开启允许听众播放自己的歌', 2200); return; }
   }
   function scheduleTogetherRetry(reason) {
     if (together.role !== 'guest') return;
@@ -4641,7 +4857,14 @@ function togetherRandomSig() {
         if (String(msg.room || '').toUpperCase() !== together.room) return;
         if (String(msg.from || '') !== 'h') return;
         if (String(msg.to || '') !== 'g:' + sig) return;
+        if (msg.kind === 'bye') {
+          if (settled) return;
+          settled = true; cleanup();
+          endTogether('房主已关闭一起听房间');
+          return;
+        }
         if (msg.kind === 'busy') {
+          if (settled) return;
           settled = true; cleanup();
           endTogether(msg.msg || '房间人数已满');
           return;
@@ -4679,6 +4902,8 @@ function togetherRandomSig() {
       return () => clearTimeout(t);
     }
     together.mqttPc = pc;
+    // v2.10：备用线路也启用低延迟抖动缓冲和音乐码率调优
+    try { togetherTunePcTimed(pc); } catch (e) {}
     conn = togetherConnShim();
     together.conn = conn;
     const dc = pc.createDataChannel('tg', { ordered: true });
@@ -4737,7 +4962,8 @@ function togetherRandomSig() {
     (async () => {
       try {
         const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
+        // v2.10：备用线路 offer 也套用 10ms 帧长 / 立体声 / FEC 的低延迟 SDP
+        await pc.setLocalDescription({ type: 'offer', sdp: togetherLowLatencySdp(offer.sdp) });
         if (done || settled || !isCur() || !pc || !bus) return;
         offerSdp = pc.localDescription.sdp;
         sendOffer();
@@ -4848,44 +5074,305 @@ function togetherRandomSig() {
       cover: /^https?:\/\//i.test(String(song.cover || '')) ? String(song.cover) : ''
     };
   }
+  /* ---- v2.10：听众 DJ（允许听众播放自己的歌，房主端转发与本地播放） ---- */
+  function togetherHostDjPositionSec(d) {
+    if (!d) return 0;
+    const base = Math.max(0, Number(d.position) || 0);
+    if (!d.playing) return base;
+    const elapsed = Math.max(0, (Date.now() - (Number(d.ts) || Date.now())) / 1000);
+    let dur = Number(d.duration) || 0;
+    if (dur > 10000) dur = dur / 1000;
+    if (!dur && d.song) {
+      const sd = Number(d.song.duration) || 0;
+      dur = sd > 10000 ? sd / 1000 : sd;
+    }
+    const pos = base + Math.min(elapsed, 30);
+    return dur > 0 ? Math.max(0, Math.min(dur, pos)) : Math.max(0, pos);
+  }
+  function togetherHostDjRemoteTrack(d) {
+    if (!d) return null;
+    const g = together.guests && together.guests.get(d.peerId);
+    let stream = g && g.remoteStream;
+    if (!stream && String(d.peerId).indexOf('mqtt-') === 0 && together.mqttHostPcs) {
+      const s = together.mqttHostPcs.get(String(d.peerId).slice(5));
+      stream = s && s.remoteStream;
+    }
+    let tr = stream && stream.getAudioTracks ? stream.getAudioTracks()[0] : null;
+    if (!tr && stream && stream.getTracks) {
+      const all = stream.getTracks();
+      for (const x of all) { if (x && x.kind === 'audio') { tr = x; break; } }
+    }
+    return tr && tr.readyState === 'live' ? tr : null;
+  }
+  function togetherHostOutgoingStream() {
+    const d = together.guestDj;
+    if (d) {
+      const tr = togetherHostDjRemoteTrack(d);
+      if (tr) return new MediaStream([tr]);
+    }
+    return together.captureStream || makeSilentStream();
+  }
+  function togetherHostReplaceOutTracks(track, excludePeerId) {
+    if (!track || !together.guests) return;
+    for (const [pid, g] of together.guests) {
+      if (excludePeerId && pid === excludePeerId) continue;
+      const pcs = [];
+      const call = (together.calls && together.calls.get(pid)) || (g && g.call) || null;
+      if (call && call.peerConnection) pcs.push(call.peerConnection);
+      if (String(pid).indexOf('mqtt-') === 0 && together.mqttHostPcs) {
+        const sess = together.mqttHostPcs.get(String(pid).slice(5));
+        if (sess && sess.pc) pcs.push(sess.pc);
+      }
+      for (const pc of pcs) {
+        try {
+          for (const s of pc.getSenders()) {
+            if (!s || !s.track || s.track.kind !== 'audio') continue;
+            if (s.track === track) continue;
+            try { const pr = s.replaceTrack(track); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {}
+          }
+        } catch (e) {}
+      }
+    }
+  }
+  function togetherHostAttachDjAudio() {
+    const d = together.guestDj;
+    if (together.role !== 'host' || !d) return;
+    const tr = togetherHostDjRemoteTrack(d);
+    if (!tr) return;
+    try {
+      const a = ensureTogetherAudio();
+      const cur = a.srcObject && a.srcObject.getAudioTracks ? a.srcObject.getAudioTracks()[0] : null;
+      if (cur !== tr) {
+        try { a.srcObject = new MediaStream([tr]); a.volume = 1; } catch (e) {}
+      }
+      togetherHostReplaceOutTracks(tr, d.peerId);
+      if (d.playing) {
+        if (a.paused) { const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); }
+      } else {
+        try { a.pause(); } catch (e) {}
+      }
+    } catch (e) {}
+  }
+  function togetherHostApplyDjSong(d, forceReload) {
+    if (!d || !d.song) return;
+    const raw = d.song;
+    let durSec = Number(d.duration) || 0;
+    if (durSec > 10000) durSec = durSec / 1000;
+    if (durSec <= 0) {
+      const sd = Number(raw.duration) || 0;
+      durSec = sd > 10000 ? sd / 1000 : sd;
+    }
+    const durMs = Math.round(durSec * 1000);
+    const song = togetherSanitizeSong(raw, durMs);
+    const uid = song.uid || ('tg-dj:' + (d.peerId || '') + ':' + (song.title || ''));
+    song.uid = uid;
+    const t = togetherTrackFromSong(song, durMs);
+    if (!t) return;
+    t.uid = uid;
+    const prev = currentTrack();
+    const changed = !!forceReload || !prev || prev.uid !== uid;
+    player.queue = [t];
+    player.index = 0;
+    player.mode = 1;
+    player.duration = durMs || Number(t.duration) || 0;
+    player.position = Math.round(togetherHostDjPositionSec(d) * 1000);
+    player.status = d.playing ? 'playing' : 'paused';
+    player.errorSeq = 0;
+    player.pendingUid = '';
+    player.pendingUntil = 0;
+    player.pendingSeek = 0;
+    player.nativeTrackId = '';
+    regTrack(t);
+    if (changed) {
+      enterHasTrack(t);
+      loadLyrics(t);
+      updateNowPlayingTrack(t);
+      updateCurrentMarkers();
+      refreshSearchCurrent();
+    }
+    updatePlayerUI();
+    updateActiveLyric(player.position, changed);
+  }
+  function togetherHostDjUpdatePlayback(d) {
+    if (!d || !together.guestDj) return;
+    const cur = currentTrack();
+    if (cur && d.song && String(cur.uid) === String(d.song.uid || cur.uid)) {
+      player.position = Math.round(togetherHostDjPositionSec(d) * 1000);
+      const durMs = Math.round((Number(d.duration) > 10000 ? Number(d.duration) : (Number(d.duration) || 0) * 1000));
+      if (durMs > 0) player.duration = durMs;
+      player.status = d.playing ? 'playing' : 'paused';
+      updatePlayerUI();
+      updateActiveLyric(player.position, false);
+    }
+  }
+  function togetherHostBeginGuestDj(g, msg) {
+    if (together.role !== 'host' || !g || !msg || !msg.song) return;
+    const st = togetherSettings(together.settings);
+    if (!st.allowGuestSongs) {
+      togetherHostSendToGuest(g, { t: 'dj-denied', reason: '房主未开启「允许听众播放自己的歌」' });
+      return;
+    }
+    const prev = together.guestDj;
+    if (prev && prev.peerId !== g.peerId) {
+      const oldG = together.guests.get(prev.peerId);
+      togetherHostSendToGuest(oldG, { t: 'dj-stop', reason: 'replaced' });
+    }
+    if (!together.hostHandover) {
+      const cur = currentTrack();
+      together.hostSaved = cur ? {
+        queue: player.queue.slice(),
+        index: player.index,
+        position: Number(player.position) || 0,
+        duration: Number(player.duration) || 0,
+        status: player.status,
+        mode: player.mode,
+        wasPlaying: player.status === 'playing'
+      } : null;
+      together.hostHandover = true;
+      try { NF.call('player', { action: 'control', cmd: 'pause' }).catch(() => {}); } catch (e) {}
+    }
+    let durSec = Number(msg.duration) || 0;
+    if (durSec > 10000) durSec = durSec / 1000;
+    if (durSec <= 0) {
+      const sd = Number(msg.song.duration) || 0;
+      durSec = sd > 10000 ? sd / 1000 : sd;
+    }
+    const durMs = Math.round(durSec * 1000);
+    const samRaw = togetherSanitizeSong(msg.song, durMs);
+    const next = {
+      peerId: g.peerId,
+      id: g.id || g.peerId,
+      name: g.name || '听众',
+      song: samRaw,
+      playing: !!msg.playing,
+      position: Math.max(0, Number(msg.position) || 0),
+      duration: durSec,
+      ts: Number(msg.ts) || Date.now(),
+      at: Date.now()
+    };
+    const changed = !prev || prev.peerId !== next.peerId || String((prev.song && prev.song.uid) || '') !== String(next.song.uid || '');
+    together.guestDj = next;
+    if (changed) {
+      togetherHostApplyDjSong(next, true);
+      if (!prev || prev.peerId !== next.peerId) toast('「' + (next.name || '听众') + '」正在播放自己的歌', 1800);
+    }
+    togetherHostAttachDjAudio();
+    togetherHostDjUpdatePlayback(next);
+    togetherHostBroadcastSoon();
+    updateTogetherSubtitles();
+    if (openSheetId === 'sheetTogether') { updateTogetherLive(); if (!$('#tgLive')) renderTogetherSheet(); }
+  }
+  function togetherHostEndGuestDj(reason, opts) {
+    opts = opts || {};
+    if (together.role !== 'host' || !together.guestDj) return;
+    const d = together.guestDj;
+    const g = together.guests.get(d.peerId);
+    togetherHostSendToGuest(g, { t: 'dj-stop', reason: reason || 'ended' });
+    together.guestDj = null;
+    const a = together.audio || $('#tgAudio');
+    if (a) { try { a.pause(); a.srcObject = null; } catch (e) {} }
+    const restoreHost = opts.restoreHost !== false;
+    if (together.hostHandover) {
+      const saved = together.hostSaved;
+      together.hostHandover = false;
+      together.hostSaved = null;
+      if (restoreHost && saved && Array.isArray(saved.queue) && saved.queue.length) {
+        const list = saved.queue.slice();
+        const idx = Math.max(0, Math.min(list.length - 1, Number(saved.index) || 0));
+        const pos = Math.max(0, Number(saved.position) || 0);
+        const wasPlaying = !!saved.wasPlaying;
+        if (Number(saved.mode) >= 0) player.mode = Number(saved.mode);
+        try {
+          const pr = playQueueAt(list, idx, { startMs: pos, startPaused: !wasPlaying });
+          if (pr && pr.catch) pr.catch(() => {});
+        } catch (e) {}
+      } else if (restoreHost) {
+        try { clearPlaybackClient(); } catch (e) {}
+      }
+    }
+    let capTrack = null;
+    try {
+      capTrack = (together.captureStream || makeSilentStream()).getAudioTracks()[0];
+    } catch (e) {}
+    if (capTrack) togetherHostReplaceOutTracks(capTrack, null);
+    if (opts.toast && d.name) toast('「' + d.name + '」已结束播放自己的歌，切回房主', 2000);
+    togetherHostBroadcastSoon();
+    updateTogetherSubtitles();
+    if (openSheetId === 'sheetTogether') { updateTogetherLive(); renderTogetherSheet(); }
+  }
+  function togetherHostForwardToDj(cmd, extra) {
+    const d = together.guestDj;
+    if (!d) return false;
+    const g = together.guests.get(d.peerId);
+    if (!g) return false;
+    togetherHostSendToGuest(g, Object.assign({ t: 'dj-cmd', cmd }, extra || {}));
+    return true;
+  }
+  function togetherHostQueueSource() {
+    if (together.guestDj && together.hostSaved && Array.isArray(together.hostSaved.queue)) {
+      return { list: together.hostSaved.queue, index: together.hostSaved.index };
+    }
+    return { list: Array.isArray(player.queue) ? player.queue : [], index: player.index };
+  }
   function togetherHostSnapshot() {
     together.rev = (Number(together.rev) || 0) + 1;
-    const cur = currentTrack();
+    const dj = together.guestDj;
     let song = null;
-    if (cur) {
-      const durRaw = Number(player.duration) || Number(cur.duration) || 0;
-      song = togetherSanitizeSong(cur, durRaw > 10000 ? durRaw : durRaw * 1000);
+    let playing = false;
+    let position = 0;
+    let duration = 0;
+    if (dj) {
+      const raw = dj.song || {};
+      let dsec = Number(dj.duration) || 0;
+      if (dsec > 10000) dsec = dsec / 1000;
+      song = togetherSanitizeSong(raw, Math.round(dsec * 1000) || Number(raw.duration) || 0);
+      playing = !!dj.playing;
+      position = togetherHostDjPositionSec(dj);
+      duration = dsec || (Number(raw.duration) > 10000 ? Number(raw.duration) / 1000 : Number(raw.duration) || 0);
+    } else {
+      const cur = currentTrack();
+      if (cur) {
+        const durRaw = Number(player.duration) || Number(cur.duration) || 0;
+        song = togetherSanitizeSong(cur, durRaw > 10000 ? durRaw : durRaw * 1000);
+        playing = !!((cur) && player.status === 'playing');
+        position = Math.max(0, (Number(player.position) || 0) / 1000);
+        duration = durRaw > 10000 ? durRaw / 1000 : durRaw;
+      }
     }
     return {
       v: 2,
       rev: together.rev,
       song,
-      playing: !!(cur && player.status === 'playing'),
-      position: cur ? Math.max(0, (Number(player.position) || 0) / 1000) : 0,
-      duration: cur ? (Number(player.duration) || Number(cur.duration) || 0) : 0,
+      playing,
+      position,
+      duration,
       ts: Date.now(),
       host: { id: together.selfId, name: together.selfName },
       members: [{ id: together.selfId, name: together.selfName, role: 'host' }].concat(
         togetherHostHelloGuests().map((g) => ({ id: g.id || g.peerId, name: g.name || '听众', role: 'guest' }))
       ),
-      settings: togetherSettings(together.settings)
+      settings: togetherSettings(together.settings),
+      dj: dj ? { id: dj.id || '', name: dj.name || '听众' } : null
     };
   }
   function togetherHostQueueView() {
     const s = togetherSettings(together.settings);
-    const total = Array.isArray(player.queue) ? player.queue.length : 0;
-    const cur = total ? Math.max(0, Math.min(total - 1, Number(player.index) || 0)) : -1;
+    const src = togetherHostQueueSource();
+    const list = Array.isArray(src.list) ? src.list : [];
+    const total = list.length;
+    const cur = total ? Math.max(0, Math.min(total - 1, Number(src.index) || 0)) : -1;
     if (!total) return { share: s.shareQueue, index: -1, base: 0, total: 0, songs: [] };
     if (!s.shareQueue) return { share: false, index: -1, base: 0, total: 0, songs: [] };
     const base = Math.max(0, Math.min(cur - 15, Math.max(0, total - 60)));
-    const songs = player.queue.slice(base, base + 60).map((song, i) => Object.assign({}, togetherSanitizeSong(song), { index: base + i }));
+    const songs = list.slice(base, base + 60).map((song, i) => Object.assign({}, togetherSanitizeSong(song), { index: base + i }));
     return { share: true, index: cur, base, total, songs };
   }
   function togetherHostQueueSig() {
     const s = togetherSettings(together.settings);
     if (!s.shareQueue) return 'off';
-    const q = Array.isArray(player.queue) ? player.queue : [];
-    return (Number(player.index) || 0) + '|' + q.length + '|' + q.map((x) => (x && x.uid) || '').join('|');
+    const src = togetherHostQueueSource();
+    const q = Array.isArray(src.list) ? src.list : [];
+    return (Number(src.index) || 0) + '|' + q.length + '|' + q.map((x) => (x && x.uid) || '').join('|');
   }
   function togetherHostSendQueueNow(targets) {
     const list = targets || togetherHostOpenGuests();
@@ -4925,6 +5412,7 @@ function togetherRandomSig() {
   }
   function togetherHostBroadcastNow() {
     if (together.role !== 'host') return;
+    if (together.guestDj) togetherHostDjUpdatePlayback(together.guestDj);
     const targets = togetherHostOpenGuests();
     if (targets.length) {
       const snap = togetherHostSnapshot();
@@ -4966,6 +5454,9 @@ function togetherRandomSig() {
       if (together.mqttHostPcs && together.mqttHostPcs.has(sig)) togetherHostMqttDrop(sig);
     }
     const call = together.calls.get(peerId) || g.call || null;
+    if (together.guestDj && together.guestDj.peerId === peerId) {
+      try { togetherHostEndGuestDj('guest-left', { restoreHost: true, toast: false }); } catch (e) {}
+    }
     together.calls.delete(peerId);
     try { if (g.conn) g.conn.close(); } catch (e) {}
     try { if (call) call.close(); } catch (e) {}
@@ -4991,6 +5482,16 @@ function togetherRandomSig() {
     if (!s.allowMemberControl) {
       togetherHostSendToGuest(guest, { t: 'denied', reason: '房主已关闭成员控制' });
       togetherHostSendToGuest(guest, { t: 'state', state: togetherHostSnapshot() });
+      return;
+    }
+    if (together.guestDj) {
+      if (msg.cmd === 'playAt') {
+        togetherHostSendToGuest(guest, { t: 'denied', reason: '正在播放听众自己的歌，请先结束或等房主切歌' });
+        return;
+      }
+      const map = { toggle: 'toggle', play: 'play', pause: 'pause', seek: 'seek', next: 'next', prev: 'prev', restart: 'restart' };
+      const c = map[msg.cmd];
+      if (c) togetherHostForwardToDj(c, c === 'seek' ? { pos: Number(msg.pos) || 0 } : null);
       return;
     }
     if (msg.cmd === 'playAt') {
@@ -5032,7 +5533,13 @@ function togetherRandomSig() {
       });
       return;
     }
-    const g = { peerId, conn, call: null, id: '', name: '', joinedAt: Date.now(), hello: false, lastCmdAt: 0 };
+    const callRef = together.calls && together.calls.get(peerId);
+    let initStream = callRef && callRef._tgStream ? callRef._tgStream : null;
+    if (!initStream && String(peerId).indexOf('mqtt-') === 0 && together.mqttHostPcs) {
+      const ms = together.mqttHostPcs.get(String(peerId).slice(5));
+      if (ms && ms.remoteStream) initStream = ms.remoteStream;
+    }
+    const g = { peerId, conn, call: null, id: '', name: '', joinedAt: Date.now(), hello: false, lastCmdAt: 0, remoteStream: initStream || null };
     together.guests.set(peerId, g);
     conn.on('open', () => {
       if (together.guests.get(peerId) !== g || together.role !== 'host') return;
@@ -5072,6 +5579,10 @@ function togetherRandomSig() {
         togetherHostRemoveGuest(peerId, { silent: false });
       } else if (msg.t === 'cmd') {
         togetherHostCommand(msg, g);
+      } else if (msg.t === 'dj-state') {
+        togetherHostBeginGuestDj(g, msg);
+      } else if (msg.t === 'dj-stop') {
+        if (together.guestDj && together.guestDj.peerId === peerId) togetherHostEndGuestDj('guest-stop', { restoreHost: true });
       }
     });
     conn.on('close', () => {
@@ -5130,7 +5641,8 @@ function togetherRandomSig() {
     }
     let pc = null;
     try { pc = new RTCPeerConnection(togetherIceOptions().config); } catch (e) { return; }
-    const sess = { sig, peerId, pc, conn: null, pending: [], remoteSet: false, remoteSdp: '', answerSdp: '', cands: [], closed: false, deadline: 0 };
+    try { togetherTunePcTimed(pc); } catch (e) {}
+    const sess = { sig, peerId, pc, conn: null, pending: [], remoteSet: false, remoteSdp: '', answerSdp: '', cands: [], closed: false, deadline: 0, remoteStream: null };
     together.mqttHostPcs.set(sig, sess);
     const endSess = () => {
       if (sess.closed) return;
@@ -5138,7 +5650,7 @@ function togetherRandomSig() {
       clearTimeout(sess.deadline);
       sess.deadline = 0;
       if (together.mqttHostPcs.get(sig) === sess) together.mqttHostPcs.delete(sig);
-      try { pc.onicecandidate = null; pc.ondatachannel = null; pc.onconnectionstatechange = null; pc.close(); } catch (e) {}
+      try { pc.onicecandidate = null; pc.ondatachannel = null; pc.ontrack = null; pc.onconnectionstatechange = null; pc.close(); } catch (e) {}
       if (sess.conn) { try { sess.conn.close(); } catch (e) {} }
       if (together.guests.get(peerId)) togetherHostRemoveGuest(peerId, { silent: false });
     };
@@ -5158,13 +5670,23 @@ function togetherRandomSig() {
       shim._bind(e.channel);
       togetherHostOnConn(shim);
     };
+    pc.ontrack = (ev) => {
+      if (sess.closed) return;
+      try {
+        const remote = ev.streams && ev.streams[0] ? ev.streams[0] : new MediaStream([ev.track]);
+        sess.remoteStream = remote;
+        const gg = together.guests.get(peerId);
+        if (gg) gg.remoteStream = remote;
+        if (together.guestDj && together.guestDj.peerId === peerId) togetherHostAttachDjAudio();
+      } catch (e) {}
+    };
     pc.onconnectionstatechange = () => {
       const st = pc.connectionState;
       if (st === 'connected') { clearTimeout(sess.deadline); sess.deadline = 0; return; }
       if (st === 'failed' || st === 'closed') endSess();
     };
     try {
-      const stream = together.captureStream || makeSilentStream();
+      const stream = togetherHostOutgoingStream();
       const track = stream && stream.getAudioTracks()[0];
       if (track) pc.addTrack(track, stream);
       await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
@@ -5172,7 +5694,8 @@ function togetherRandomSig() {
       sess.remoteSet = true;
       for (const c of sess.pending.splice(0)) { try { await pc.addIceCandidate(c); } catch (e) {} }
       const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
+      // v2.10：备用线路回答也套用低延迟 SDP
+      await pc.setLocalDescription({ type: 'answer', sdp: togetherLowLatencySdp(answer.sdp) });
       if (sess.closed || !pc.localDescription) return;
       sess.answerSdp = pc.localDescription.sdp;
       resendSession(sess, msg.from);
@@ -5245,17 +5768,25 @@ function togetherRandomSig() {
       if (prev && prev !== call) { try { prev.close(); } catch (e) {} }
       if (pid) together.calls.set(pid, call);
       const g = pid ? together.guests.get(pid) : null;
-      if (g) g.call = call;
+      if (g) { g.call = call; if (call._tgStream) g.remoteStream = call._tgStream; }
       togetherTuneCall(call);
       const clean = () => {
         if (pid && together.calls.get(pid) === call) together.calls.delete(pid);
         const gg = pid ? together.guests.get(pid) : null;
         if (gg && gg.call === call) gg.call = null;
+        if (gg && gg.remoteStream && call._tgStream === gg.remoteStream) gg.remoteStream = null;
       };
       call.on('close', clean);
+      call.on('stream', (remote) => {
+        if (!remote) return;
+        call._tgStream = remote;
+        const gg = pid ? together.guests.get(pid) : null;
+        if (gg) gg.remoteStream = remote;
+        if (together.guestDj && together.guestDj.peerId === pid) togetherHostAttachDjAudio();
+      });
       call.on('error', () => {});
       try {
-        const answer = together.captureStream || makeSilentStream();
+        const answer = togetherHostOutgoingStream();
         call.answer(answer, { sdpTransform: togetherLowLatencySdp });
       } catch (e) {
         try { call.close(); } catch (e2) {}
@@ -5297,30 +5828,66 @@ function togetherRandomSig() {
     together.hostSoonTimer = 0;
     clearTimeout(together.hostRetryTimer);
     together.hostRetryTimer = 0;
+    clearTimeout(together.hostDjTimer);
+    together.hostDjTimer = 0;
     if (together.role === 'host' && sendBye && together.guests) {
       for (const g of together.guests.values()) {
         try { if (g.conn && g.conn.open) g.conn.send({ t: 'bye' }); } catch (e) {}
       }
     }
-    if (together.mqttHostBus) {
-      try { together.mqttHostBus.close(); } catch (e) {}
-      together.mqttHostBus = null;
-    }
-    if (together.mqttHostPcs) {
-      for (const [, s] of Array.from(together.mqttHostPcs.entries())) {
+    const mqttBus = together.mqttHostBus;
+    const mqttPcs = together.mqttHostPcs;
+    together.mqttHostBus = null;
+    together.mqttHostPcs = new Map();
+    const gracePcs = [];
+    let needGrace = false;
+    if (mqttPcs && mqttPcs.size && sendBye && together.role === 'host' && mqttBus && together.room) {
+      // v2.10：给备用线路听众发定向 bye，并短暂保留信令通道以便送达
+      for (const [sig, s] of mqttPcs.entries()) {
+        try {
+          if (s.pc && s.pc.connectionState === 'connected') {
+            mqttBus.publish({ v: 1, room: together.room, from: 'h', to: 'g:' + sig, kind: 'bye' });
+            needGrace = true;
+            gracePcs.push(s);
+            continue;
+          }
+        } catch (e) {}
         try {
           s.closed = true;
           clearTimeout(s.deadline);
           s.deadline = 0;
-          s.pc.onicecandidate = null;
-          s.pc.ondatachannel = null;
-          s.pc.onconnectionstatechange = null;
+          s.pc.onicecandidate = null; s.pc.ondatachannel = null; s.pc.ontrack = null; s.pc.onconnectionstatechange = null;
           s.pc.close();
         } catch (e) {}
         try { if (s.conn) s.conn.close(); } catch (e) {}
       }
-      together.mqttHostPcs.clear();
+    } else if (mqttPcs) {
+      for (const [, s] of Array.from(mqttPcs.entries())) {
+        try {
+          s.closed = true;
+          clearTimeout(s.deadline);
+          s.deadline = 0;
+          s.pc.onicecandidate = null; s.pc.ondatachannel = null; s.pc.ontrack = null; s.pc.onconnectionstatechange = null;
+          s.pc.close();
+        } catch (e) {}
+        try { if (s.conn) s.conn.close(); } catch (e) {}
+      }
     }
+    const finishMqtt = () => {
+      for (const s of gracePcs) {
+        try {
+          s.closed = true;
+          clearTimeout(s.deadline);
+          s.deadline = 0;
+          s.pc.onicecandidate = null; s.pc.ondatachannel = null; s.pc.ontrack = null; s.pc.onconnectionstatechange = null;
+          s.pc.close();
+        } catch (e) {}
+        try { if (s.conn) s.conn.close(); } catch (e) {}
+      }
+      if (mqttBus) { try { mqttBus.close(); } catch (e) {} }
+    };
+    if (needGrace) setTimeout(finishMqtt, 380);
+    else if (mqttBus) { try { mqttBus.close(); } catch (e) {} }
     if (together.calls) {
       for (const call of Array.from(together.calls.values())) { try { call.close(); } catch (e) {} }
       together.calls.clear();
@@ -5335,6 +5902,18 @@ function togetherRandomSig() {
     const peer = together.peer;
     together.peer = null;
     if (peer) { try { peer.destroy(); } catch (e) {} }
+    const savedHost = together.hostHandover ? together.hostSaved : null;
+    together.guestDj = null;
+    together.hostSaved = null;
+    together.hostHandover = false;
+    if (savedHost && Array.isArray(savedHost.queue) && savedHost.queue.length) {
+      try {
+        const list = savedHost.queue.slice();
+        const idx = Math.max(0, Math.min(list.length - 1, Number(savedHost.index) || 0));
+        if (Number(savedHost.mode) >= 0) player.mode = Number(savedHost.mode);
+        playQueueAt(list, idx, { startMs: Math.max(0, Number(savedHost.position) || 0), startPaused: !savedHost.wasPlaying });
+      } catch (e) {}
+    }
     together.mqttHostReady = false;
     together.hostPeerDown = false;
     together.hostLastQSig = '';
@@ -5555,11 +6134,14 @@ function togetherRandomSig() {
   }
   function togetherHostSetSetting(key, val) {
     if (together.role !== 'host') return;
-    if (key !== 'allowMemberControl' && key !== 'autoPauseOnMemberChange' && key !== 'shareQueue') return;
+    if (key !== 'allowMemberControl' && key !== 'autoPauseOnMemberChange' && key !== 'shareQueue' && key !== 'allowGuestSongs') return;
     const cur = togetherSettings(together.settings);
     cur[key] = !!val;
     together.settings = cur;
     if (key === 'shareQueue') { together.hostLastQSig = ''; together.hostLastQSigAt = 0; }
+    if (key === 'allowGuestSongs' && !cur[key] && together.guestDj) {
+      try { togetherHostEndGuestDj('host-disabled', { restoreHost: true, toast: true }); } catch (e) {}
+    }
     togetherHostBroadcastSoon();
     togetherHostBroadcastNow();
     if (openSheetId === 'sheetTogether') updateTogetherLive(true);
@@ -5634,7 +6216,8 @@ function togetherRandomSig() {
     return [
       'host', together.room, cur ? cur.uid : '', cur ? cur.cover : '', player.status,
       guests.length, guests.map((g) => (g.id || g.peerId) + ':' + (g.name || '')).join(','),
-      (s.allowMemberControl ? 1 : 0) + '' + (s.autoPauseOnMemberChange ? 1 : 0) + '' + (s.shareQueue ? 1 : 0),
+      (s.allowMemberControl ? 1 : 0) + '' + (s.autoPauseOnMemberChange ? 1 : 0) + '' + (s.shareQueue ? 1 : 0) + '' + (s.allowGuestSongs ? 1 : 0),
+      together.guestDj ? ('dj:' + together.guestDj.peerId + ':' + ((together.guestDj.song && together.guestDj.song.uid) || '') + ':' + (together.guestDj.playing ? 1 : 0)) : '',
       together.transport || '', together.mqttHostReady ? 1 : 0,
       q.total, q.index, q.songs.map((x) => x.uid).join('|')
     ].join('~');
@@ -5662,6 +6245,7 @@ function togetherRandomSig() {
     }).join('');
     const settingRows = [
       ['allowMemberControl', '成员可控制播放', '允许听众暂停、切歌、点歌与拖动进度'],
+      ['allowGuestSongs', '允许听众播放自己的歌', '听众可播放自己的歌单，全房间同步听到'],
       ['shareQueue', '共享房间歌单', '听众能看到并点播你的播放队列'],
       ['autoPauseOnMemberChange', '成员进出自动暂停', '有人加入或离开时先暂停播放']
     ].map(([key, label, desc]) =>
@@ -5671,9 +6255,13 @@ function togetherRandomSig() {
       '</label>'
     ).join('');
     const lineText = together.transport === 'mqtt' ? '备用线路' : '直连线路';
+    const dj = together.guestDj;
+    const djBar = dj
+      ? '<div class="tg-dj-bar"><span class="tg-dj-tag">' + icon('volume', 14) + '<b>' + esc(dj.name || '听众') + '</b> 正在播放自己的歌</span><button type="button" class="tg-btn tg-dj-btn" id="tgTakeBack">收回播放权</button></div>'
+      : '';
     const meta = [
       playing ? '正在播放' : '已暂停',
-      guests.length ? (guests.length + ' 位听众在房间') : '等待好友加入',
+      dj ? ('DJ：' + (dj.name || '听众')) : (guests.length ? (guests.length + ' 位听众在房间') : '等待好友加入'),
       lineText
     ].map((t) => '<span>' + esc(t) + '</span>').join('');
     return '<div class="tg-session tg-host-session">' +
@@ -5690,6 +6278,7 @@ function togetherRandomSig() {
         '<span class="tg-audio ok">' + icon('check', 15) + '实时共享本机播放声音</span>' +
         '<span class="tg-audio-sub">' + (guests.length ? '好友正在同步收听' : '等待好友加入后自动推送音频') + '</span>' +
       '</div>' +
+      djBar +
       '<div class="tg-now">' +
         '<span class="tg-now-art"><img src="' + esc(cover) + '" alt="" onerror="this.onerror=null;this.dataset.fallback=1;this.classList.add(&quot;is-fallback&quot;);this.src=window.__PH"></span>' +
         '<div class="tg-now-main"><b>' + esc(title) + '</b><span>' + esc(artist) + '</span></div>' +
@@ -6598,7 +7187,7 @@ function togetherRandomSig() {
   }
   // 不打断当前播放，只同步队列内容与当前索引（原生 setQueue 会保留当前曲目已解析的播放地址）
   function syncNativeQueue() {
-    if (together.role === 'guest') return Promise.resolve();
+    if (together.role === 'guest' && !together.selfDj) return Promise.resolve();
     if (!player.queue.length || player.index < 0) return Promise.resolve();
     const queue = buildNativeQueue(player.queue, player.index, '');
     return NF.call('player', { action: 'setQueue', queue, index: player.index, mode: player.mode }).then(() => {
@@ -6642,7 +7231,11 @@ function togetherRandomSig() {
   }
 
   async function playQueueAt(list, startIndex, opts) {
-    if (together.role === 'guest') { toast('正在一起听，先退出再播放本机歌曲'); return; }
+    if (together.role === 'guest' && !together.selfDj) {
+      const st = togetherSettings(together.settings);
+      if (st.allowGuestSongs) { await togetherGuestPlayOwn(list, startIndex, opts); return; }
+      toast('正在一起听，先退出再播放本机歌曲'); return;
+    }
     if (!Array.isArray(list) || !list.length) { toast('没有可播放的歌曲'); return; }
     const startMs = Math.max(0, Number(opts && opts.startMs) || 0);
     const token = ++playToken;
@@ -6679,7 +7272,13 @@ function togetherRandomSig() {
       const nativeQueue = buildNativeQueue(tracks, i, url);
       await NF.call('player', { action: 'playQueue', queue: nativeQueue, index: i, mode: player.mode });
       if (token !== playToken) return;
+      if (opts && opts.startPaused) {
+        try { await NF.call('player', { action: 'control', cmd: 'pause' }); } catch (e) {}
+        if (token !== playToken) return;
+        player.status = 'paused';
+      }
       syncPlayerState();
+      if (together.selfDj) togetherGuestDjSendState();
     } catch (e) {
       if (token !== playToken) return;
       player.status = 'error';
@@ -7138,7 +7737,7 @@ function togetherRandomSig() {
     const s = NF.sync('playerState');
     if (!s) return;
     if ('sleepAt' in s || 'sleepEnd' in s) applySleepState(s);
-    if (together.role === 'guest') return;
+    if (together.role === 'guest' && !together.selfDj) return;
     if (!player.queue.length) return;
     if (player.restored) {
       const savedIdx = player.queue.findIndex((t) => t.uid === s.trackId);
@@ -7187,7 +7786,7 @@ function togetherRandomSig() {
       updatePlayerUI();
       updateActiveLyric(seekMs);
       NF.call('player', { action: 'control', cmd: 'seek', value: Math.round(seekMs) }).catch(() => {});
-      togetherHostAfterLocalChange();
+      if (together.selfDj) togetherGuestDjSendState(); else togetherHostAfterLocalChange();
       setTimeout(syncPlayerState, 240);
       return;
     }
@@ -7209,7 +7808,7 @@ function togetherRandomSig() {
     if (changed || prevStatus !== nextStatus) {
       updateCurrentMarkers();
       refreshSearchCurrent();
-      togetherHostAfterLocalChange();
+      if (together.selfDj) togetherGuestDjSendState(); else togetherHostAfterLocalChange();
     }
   }
   function onNativeTrackChanged(track) {
@@ -7293,6 +7892,7 @@ function togetherRandomSig() {
     if (together.role === 'host') togetherHostBroadcastSoon();
   }
   function stopAndClear() {
+    if (together.role === 'guest' && together.selfDj) { togetherGuestAbortSelfDj(true); return; }
     if (together.role === 'guest') { leaveTogether(false); return; }
     playToken++;
     NF.call('player', { action: 'control', cmd: 'stop' }).catch(() => {});
@@ -7302,7 +7902,7 @@ function togetherRandomSig() {
     toast('已停止播放并清空队列');
   }
   function queueAddTrack(track, where) {
-    if (together.role === 'guest') { toast('正在一起听，暂不能修改本机播放队列'); return false; }
+    if (together.role === 'guest' && !together.selfDj) { toast('正在一起听，暂不能修改本机播放队列'); return false; }
     if (!track) return false;
     const copy = cleanTrack(track);
     if (!copy) return false;
@@ -7342,7 +7942,7 @@ function togetherRandomSig() {
     return true;
   }
   function queueRemoveUid(uid) {
-    if (together.role === 'guest') { toast('正在一起听，暂不能修改本机播放队列'); return; }
+    if (together.role === 'guest' && !together.selfDj) { toast('正在一起听，暂不能修改本机播放队列'); return; }
     const i = player.queue.findIndex((t) => t.uid === uid);
     if (i < 0) return;
     if (player.queue.length === 1) {
@@ -7369,7 +7969,8 @@ function togetherRandomSig() {
   }
 
   function togglePlay() {
-    if (together.role === 'guest') {
+    if (together.role === 'host' && together.guestDj) { togetherHostForwardToDj('toggle'); vibrate(6); return; }
+    if (together.role === 'guest' && !together.selfDj) {
       if (!togetherCanControl()) return;
       if (!together.connected || !together.state || !together.state.song) { toast('房主还没有开始播放歌曲'); return; }
       const playing = !!together.state.playing;
@@ -7393,13 +7994,14 @@ function togetherRandomSig() {
     if (st === 'playing') { player.status = 'paused'; updatePlayerUI(); updateCurrentMarkers(); refreshSearchCurrent(); }
     else if (st === 'paused') { player.status = 'playing'; updatePlayerUI(); updateCurrentMarkers(); refreshSearchCurrent(); }
     NF.call('player', { action: 'control', cmd: 'toggle' }).catch(() => {});
-    togetherHostAfterLocalChange();
+    if (together.selfDj) togetherGuestDjSendState(); else togetherHostAfterLocalChange();
     vibrate(6);
     setTimeout(syncPlayerState, 120);
     setTimeout(syncPlayerState, 520);
   }
   function nextAction() {
-    if (together.role === 'guest') {
+    if (together.role === 'host' && together.guestDj) { togetherHostForwardToDj('next'); vibrate(6); return; }
+    if (together.role === 'guest' && !together.selfDj) {
       if (!togetherCanControl()) return;
       sendTogetherCmd({ t: 'cmd', cmd: 'next' });
       vibrate(6);
@@ -7423,7 +8025,8 @@ function togetherRandomSig() {
     playQueueAt(q, ni);
   }
   function prevAction() {
-    if (together.role === 'guest') {
+    if (together.role === 'host' && together.guestDj) { togetherHostForwardToDj('prev'); vibrate(6); return; }
+    if (together.role === 'guest' && !together.selfDj) {
       if (!togetherCanControl()) return;
       if (player.position > 3500) seekTo(0);
       else sendTogetherCmd({ t: 'cmd', cmd: 'prev' });
@@ -7445,7 +8048,7 @@ function togetherRandomSig() {
     playQueueAt(q, pi);
   }
   function cycleMode() {
-    if (together.role === 'guest') { toast('一起听时播放模式由房主控制'); return; }
+    if (together.role === 'guest' && !together.selfDj) { toast('一起听时播放模式由房主控制'); return; }
     const order = [1, 2, 3, 0];
     const idx = order.indexOf(player.mode);
     player.mode = order[(idx < 0 ? 0 : idx + 1) % order.length];
@@ -7458,7 +8061,13 @@ function togetherRandomSig() {
     vibrate(6);
   }
   function seekTo(ms) {
-    if (together.role === 'guest') {
+    if (together.role === 'host' && together.guestDj) {
+      const dd = player.duration || 0;
+      const pp = dd > 0 ? clamp(ms, 0, dd) : Math.max(0, ms);
+      togetherHostForwardToDj('seek', { pos: pp / 1000 });
+      return;
+    }
+    if (together.role === 'guest' && !together.selfDj) {
       if (!togetherCanControl()) return;
       const dur = player.duration || 0;
       const pos = dur > 0 ? clamp(ms, 0, dur) : Math.max(0, ms);
@@ -7481,6 +8090,7 @@ function togetherRandomSig() {
     updateActiveLyric(pos);
     if (player.restored) { saveState(); return; }
     NF.call('player', { action: 'control', cmd: 'seek', value: Math.round(pos) }).catch(() => {});
+    if (together.selfDj) { togetherGuestDjSendState(); return; }
     togetherHostAfterLocalChange();
     setTimeout(syncPlayerState, 160);
   }
@@ -8733,6 +9343,8 @@ function togetherRandomSig() {
       const recent = e.target.closest('#tgRecentBtn');
       if (recent) { joinTogether(recent.dataset.code); return; }
       if (e.target.closest('#tgLeaveBtn')) { leaveTogether(false); return; }
+      if (e.target.closest('#tgStopOwn')) { togetherGuestAbortSelfDj(true); if (openSheetId === 'sheetTogether') renderTogetherSheet(); vibrate(6); return; }
+      if (e.target.closest('#tgTakeBack')) { togetherHostEndGuestDj('host-takeover', { restoreHost: true, toast: true }); vibrate(6); return; }
       if (e.target.closest('#tgCancelBtn')) { leaveTogether(false); }
     });
     $('#tgBody').addEventListener('change', (e) => {

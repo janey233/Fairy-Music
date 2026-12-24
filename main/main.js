@@ -125,6 +125,8 @@ let widgetDismissed = false;
 let widgetMoveTimer = 0;
 let appQuitting = false;
 let inBackground = false;
+// v5.93：一起听期间禁用后台节流与低内存清理，避免房主收进托盘后房间广播/音频被系统降频
+let togetherActive = false;
 let bgReason = '';
 let bgTrimTimer = 0;
 let bgTrimTimer2 = 0;
@@ -1653,6 +1655,23 @@ function trimWorkingSets(onlyPids) {
   } catch { /* ignore */ }
 }
 
+function applyBackgroundThrottle() {
+  try {
+    if (win && !win.isDestroyed() && win.webContents) win.webContents.setBackgroundThrottling(inBackground && !togetherActive);
+  } catch { /* ignore */ }
+}
+
+function scheduleBackgroundTrim(lowMemory) {
+  clearTimeout(bgTrimTimer);
+  clearTimeout(bgTrimTimer2);
+  bgTrimTimer = 0;
+  bgTrimTimer2 = 0;
+  if (!lowMemory || togetherActive) return;
+  try { if (accounts && typeof accounts.trimPlaylistCache === 'function') accounts.trimPlaylistCache(trayKeepSettings()); } catch { /* ignore */ }
+  bgTrimTimer = setTimeout(() => { if (inBackground && !togetherActive) trimWorkingSets(); }, 1400);
+  bgTrimTimer2 = setTimeout(() => { if (inBackground && !togetherActive) trimWorkingSets(); }, 4200);
+}
+
 /** 进入后台（收进托盘 / 最小化）：开启后台节流并通知渲染层进入低内存模式 */
 function enterBackground(reason) {
   if (inBackground) return;
@@ -1661,12 +1680,11 @@ function enterBackground(reason) {
   bgReason = why;
   widgetDismissed = false;
   const s = (store && store.get('settings')) || {};
-  const lowMemory = s.backgroundLowMemory !== false;
+  // 一起听进行中时保留界面与定时器：房主/听众在托盘里也要稳定广播状态与维持音频连接
+  const lowMemory = s.backgroundLowMemory !== false && !togetherActive;
   // 只有收进托盘（窗口完全隐藏）才整页 display:none；最小化到任务栏时保留窗口缩略图，仅暂停动画 / 玻璃并清理缓存
   const hidden = why === 'tray';
-  try {
-    if (win && !win.isDestroyed() && win.webContents) win.webContents.setBackgroundThrottling(true);
-  } catch { /* ignore */ }
+  applyBackgroundThrottle();
   sendToWin('bg:change', {
     active: true,
     reason: why,
@@ -1675,15 +1693,8 @@ function enterBackground(reason) {
     keepPlatforms: trayKeepSettings(),
     hasDesktopLyric: !!(lyricWin && !lyricWin.isDestroyed() && lyricWin.isVisible()),
   });
-  clearTimeout(bgTrimTimer);
-  clearTimeout(bgTrimTimer2);
-  if (lowMemory) {
-    // v5.26：按平台「后台保持」策略释放主进程歌单缓存，再等渲染层清完缓存触发 GC 后回收工作集
-    try { if (accounts && typeof accounts.trimPlaylistCache === 'function') accounts.trimPlaylistCache(trayKeepSettings()); } catch { /* ignore */ }
-    bgTrimTimer = setTimeout(() => { if (inBackground) trimWorkingSets(); }, 1400);
-    bgTrimTimer2 = setTimeout(() => { if (inBackground) trimWorkingSets(); }, 4200);
-  }
-  try { if (governor) governor.setBackground(true); } catch { /* ignore */ }
+  scheduleBackgroundTrim(lowMemory);
+  try { if (governor) governor.setBackground(!togetherActive); } catch { /* ignore */ }
   // v5.39：开启桌面悬浮小组件插件后，软件退到后台托盘时在桌面上悬浮播放控制条
   if (widgetEnabled() && !widgetDismissed) {
     if (why === 'tray') setTimeout(() => { if (inBackground && !widgetDismissed) showWidget(); }, 160);
@@ -1703,9 +1714,7 @@ function exitBackground(reason) {
   clearTimeout(bgTrimTimer2);
   bgTrimTimer = 0;
   bgTrimTimer2 = 0;
-  try {
-    if (win && !win.isDestroyed() && win.webContents) win.webContents.setBackgroundThrottling(false);
-  } catch { /* ignore */ }
+  applyBackgroundThrottle();
   try { if (governor) governor.setBackground(false); } catch { /* ignore */ }
   sendToWin('bg:change', { active: false, reason: reason || 'show' });
   refreshTrayMenu();
@@ -4060,6 +4069,30 @@ function registerIpc() {
   h('clipboard:write', (_e, text) => {
     clipboard.writeText(String(text || ''));
     return ok();
+  });
+
+  // v5.93：一起听进行中时保持渲染进程全速运行（最小化/托盘不节流、不清理低内存），退出房间后恢复原后台策略
+  ipcMain.on('together:active', (ev, active) => {
+    try {
+      if (win && !win.isDestroyed() && ev.sender !== win.webContents) return;
+      const on = !!active;
+      if (togetherActive === on) return;
+      togetherActive = on;
+      applyBackgroundThrottle();
+      if (!inBackground) return;
+      const s = (store && store.get('settings')) || {};
+      const lowMemory = s.backgroundLowMemory !== false && !togetherActive;
+      sendToWin('bg:change', {
+        active: true,
+        reason: bgReason || 'background',
+        lowMemory,
+        hidden: (bgReason || 'background') === 'tray',
+        keepPlatforms: trayKeepSettings(),
+        hasDesktopLyric: !!(lyricWin && !lyricWin.isDestroyed() && lyricWin.isVisible()),
+      });
+      scheduleBackgroundTrim(lowMemory);
+      try { if (governor) governor.setBackground(!togetherActive); } catch { /* ignore */ }
+    } catch { /* ignore */ }
   });
 
   // ---------- 窗口控制 ----------

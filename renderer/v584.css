@@ -764,3 +764,31 @@ html[data-motion="reduced"] #shareLayer .sh-dialog {
     justify-content: center;
   }
 }
+
+/* v5.93：一起听听众 DJ 状态条（收回播放权 / 结束播放自己的歌） */
+.tg-dj-bar {
+  margin-top: 10px;
+  padding: 9px 10px 9px 13px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(var(--accent-rgb), 0.10);
+  border: 1px solid rgba(var(--accent-rgb), 0.24);
+}
+.tg-dj-bar > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text);
+}
+.tg-dj-bar .tg-btn {
+  flex: 0 0 auto;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}

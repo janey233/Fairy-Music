@@ -217,6 +217,11 @@ contextBridge.exposeInMainWorld('sona', {
     onPlatformBg: (cb) => on('tray:platform-bg', cb),
   },
 
+  // v5.93：一起听激活状态通知主进程，避免后台节流影响房间同步
+  together: {
+    setActive: (on) => ipcRenderer.send('together:active', !!on),
+  },
+
   // v5.25：后台低内存模式
   background: {
     onMode: (cb) => on('bg:change', cb),
