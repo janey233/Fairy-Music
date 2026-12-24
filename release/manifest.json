@@ -1,14 +1,14 @@
 {
-  "version": "6.2.1",
-  "notes": "Fairy Music v6.2.1\r\n\r\n升级随包 FFmpeg 音频转码组件到最新安全构建并固定校验哈希。\r\n本地母带转码只允许读取本地文件，限制单次内存分配并关闭交互输入。\r\n改进在线更新，检测到音频组件变化时会提示并自动改用完整安装包。\r\n打包与发布流程新增转码组件自动校验，避免误用旧版解码器。",
-  "publishedAt": "2026-12-24T09:20:32.580Z",
-  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.2.1/Fairy-Music-Setup-6.2.1-x64.exe",
-  "installerSha256": "233a5353ae1f0c6a492863ea16318b7f82d6013534058770f6da106183e789e0",
+  "version": "6.2.3",
+  "notes": "Fairy Music v6.2.3\r\n\r\n修复 Windows 构建环境换行符差异导致运行库指纹仍会漂移的问题。",
+  "publishedAt": "2026-12-24T09:34:37.823Z",
+  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.2.3/Fairy-Music-Setup-6.2.3-x64.exe",
+  "installerSha256": "dc3d8ce67610d6f98e3d71db76e919d5e82fd0eb39bdbd12d8c899fba03cab79",
   "installerSize": 177046528,
-  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.2.1/Fairy-Music-app-6.2.1.asar",
-  "asarSha256": "097d19d1a0d95a1929b18c7efa0fd793e3524852bf3f2b2cec50a67185ee11e3",
-  "asarSize": 33598339,
-  "runtimeHash": "bc0af08c184d755eb875f1d04ec4401c58e8d05e6bee7969173a3e8a703482f6",
+  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.2.3/Fairy-Music-app-6.2.3.asar",
+  "asarSha256": "07f8052f0979435713694dbfcaf76397e8b50910dee1da110f0f96c6aa35f49a",
+  "asarSize": 33599545,
+  "runtimeHash": "8bbb9f0e497e8a7f3d10332646f5fbf5448dfdf5199a76d3f93cef36de7c4533",
   "components": {
     "ffmpeg": {
       "version": "N-130592-g2f9b44c128-20261223",
