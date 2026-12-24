@@ -1,0 +1,65 @@
+name: Build audio-only FFmpeg
+
+# 手动触发：在 Windows + MSYS2 下从固定 commit 构建纯音频精简 FFmpeg，
+# 产物压缩包发布到固定 tag（ffmpeg-audio-2f9b44c128），供 tools/ffmpeg.lock.json 锁定下载。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fairy-ffmpeg-audio-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            make
+            diffutils
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-nasm
+
+      - name: Build audio-only FFmpeg
+        shell: msys2 {0}
+        run: |
+          sed -i 's/\r$//' tools/build-ffmpeg-audio.sh
+          bash tools/build-ffmpeg-audio.sh
+          echo "=== PE dependencies ==="
+          for f in dist-ffmpeg/audio-only/*.exe dist-ffmpeg/audio-only/*.dll; do
+            echo "--- $f"
+            objdump -p "$f" | grep -E 'DLL Name:' || true
+          done
+
+      - name: Zip audio-only archive
+        shell: pwsh
+        run: |
+          $src = 'dist-ffmpeg/audio-only'
+          $zip = 'dist-ffmpeg/fairy-ffmpeg-audio-2f9b44c128-win64.zip'
+          if (Test-Path $zip) { Remove-Item $zip -Force }
+          Compress-Archive -Path "$src/*" -DestinationPath $zip -CompressionLevel Optimal
+          $h = Get-FileHash -Algorithm SHA256 $zip
+          $s = (Get-Item $zip).Size
+          "ZIP size=$s sha256=$($h.Hash.ToLower())"
+          Get-ChildItem $src | Select-Object Name,Length | Format-Table -AutoSize
+
+      - name: Publish FFmpeg build release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ffmpeg-audio-2f9b44c128
+          name: FFmpeg audio-only N-130592-g2f9b44c128
+          body: |
+            纯音频精简 FFmpeg 构建（Windows x64，LGPL 动态链接），仅供 Fairy Music 本地母带转码使用。
+            仅保留音频解复用器、音频解码器与 FLAC 编码器/封装器，无视频、无网络、无外部依赖。
+          files: dist-ffmpeg/fairy-ffmpeg-audio-2f9b44c128-win64.zip
+          fail_on_unmatched_files: true
