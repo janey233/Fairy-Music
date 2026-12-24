@@ -1,12 +1,12 @@
 {
   "version": "6.3.0",
   "notes": "Fairy Music v6.3.0 · 安卓 v2.14.0\n\n双端彻底移除 FFmpeg，本地母带音频改由平台原生解码与轻量独立解码库直接播放。\nWindows 本地播放接入 Media Foundation 与 WASAPI 独占、DoP 和原生 DSD 直通，设备不支持时按策略回落。\nAndroid 本地播放接入 MediaExtractor、MediaCodec 与 AudioTrack，新增 DSF、DFF、APE、WavPack、ALAC 独立解码库。\n新增统一解码器与音频输出抽象层，支持完整读取母带采样率、位深、声道、时长与元数据。\n修复 Android 播放中拖动进度偶发解码失败的问题，seek 改为在解码线程串行执行。",
-  "publishedAt": "2026-12-24T11:36:28.520Z",
+  "publishedAt": "2026-12-24T11:47:53.341Z",
   "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.3.0/Fairy-Music-Setup-6.3.0-x64.exe",
-  "installerSha256": "eeed19086ccc363866965ec7ce9507284769a93f94d7b296bec061409cce6404",
-  "installerSize": 138727424,
+  "installerSha256": "ee7087278d0d9793a0ab064a8110dc3bcb5d2708cc2eed649bd48d498ea8f91c",
+  "installerSize": 138727936,
   "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.3.0/Fairy-Music-app-6.3.0.asar",
-  "asarSha256": "944cada8196f7350d439b9b70a184bce8d3adaa3757edfce5f6df302953cd6e8",
+  "asarSha256": "f6f952c05a4ca3096258f8cf6a1d24ffcd1e5a45f554c223789f1fc2407836be",
   "asarSize": 49694683,
   "runtimeHash": "01fce115c67dbfaf0ab3ab0a2adc6df2ae2778c0d2cbb3de80e30b09d5ebc7ff",
   "components": {

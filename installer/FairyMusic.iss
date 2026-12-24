@@ -64,6 +64,7 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\resources"
+Type: filesandordirs; Name: "{app}\runtime\resources\audio"
 Type: filesandordirs; Name: "{app}\locales"
 Type: filesandordirs; Name: "{app}\Cache"
 Type: files; Name: "{app}\debug.log"
@@ -88,8 +89,8 @@ Type: files; Name: "{app}\vulkan-1.dll"
 [Files]
 ; v5.78：去掉 ignoreversion，未变化的文件（大部分 Electron 二进制）安装时直接跳过，显著加快更新
 Source: "{#SourceDir}\*"; DestDir: "{app}\runtime"; Flags: recursesubdirs createallsubdirs
-; v5.83：任务栏辅助程序 FairyTaskbar.exe 没有版本资源（0.0.0.0），Inno 默认会因版本相同跳过旧文件导致更新后仍运行旧辅助程序，这里强制覆盖
-Source: "{#SourceDir}\resources\audio\FairyTaskbar.exe"; DestDir: "{app}\runtime\resources\audio"; Flags: ignoreversion
+; v6.3.0：音频引擎属于无版本资源的原生组件，必须整目录替换并强制覆盖，避免 Inno 因版本号相同跳过旧文件（也确保旧版 ffmpeg.exe 被清理）
+Source: "{#SourceDir}\resources\audio\*"; DestDir: "{app}\runtime\resources\audio"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{app}\启动 {#AppName}"; Filename: "{app}\runtime\{#AppExeName}"; WorkingDir: "{app}\runtime"; Comment: "{#AppName} {#AppVersion}"
