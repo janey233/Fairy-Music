@@ -1,12 +1,12 @@
 {
-  "version": "6.1.0",
-  "notes": "Fairy Music v6.1.0 · 安卓 v2.13.0\n\n电脑端新增统一播放内核，可记录起播耗时、播放错误与故障自愈状态，并让随机播放的上一首按真实历史回溯。\n电脑端新增启动耗时采样与慢启动降级，启动超过 2.8 秒时下次自动跳过整页预热。\n电脑端设置新增音乐库与同步，可选择网盘同步文件夹跨电脑合并收藏、自建歌单、最近播放与历史，也支持备份导出与导入。\n电脑端一起听新增听众点歌投票与房间点歌榜，并实时显示线路质量、延迟和 P2P 或 MQTT 连接方式。\n电脑端新增歌词逐行入场、当前行柔光呼吸和页面分组错峰入场等动效，并完整遵循减少动态效果设置。",
-  "publishedAt": "2026-12-24T07:47:31.803Z",
-  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.1.0/Fairy-Music-Setup-6.1.0-x64.exe",
-  "installerSha256": "0a72daf331d97a381c70030a51e0242f783e42a163b97e2213eb84b51b3696f7",
-  "installerSize": 150687744,
-  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.1.0/Fairy-Music-app-6.1.0.asar",
-  "asarSha256": "d4af34af2fdc75e9fca048761e2571441d53d59d29ca6b313c37fd9891ea1a02",
-  "asarSize": 36275555,
-  "runtimeHash": "8fd764d6a2295f81a33d6e0255d46ca19198b9861956a64cb94611d71a2ec5fd"
+  "version": "6.2.0",
+  "notes": "Fairy Music v6.2.0\r\n\r\n一起听窗口移除独立的房间歌单，房间歌曲直接显示在主播放列表里。\r\n一起听房主与房客都可以把任意歌曲加入共享播放队列，并可互相拖动调整播放顺序。\r\n一起听新增房间聊天，支持消息实时同步和加入时的历史记录。\r\n一起听窗口的延迟与线路信息改为局部刷新，不再整窗重绘。",
+  "publishedAt": "2026-12-24T08:18:16.337Z",
+  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.2.0/Fairy-Music-Setup-6.2.0-x64.exe",
+  "installerSha256": "1731949ea688da1131db964858770b64d90725bb97badd3ec0f97e7eb61104e6",
+  "installerSize": 149546496,
+  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.2.0/Fairy-Music-app-6.2.0.asar",
+  "asarSha256": "1b0af46634aed5b186a2177405b6f23bcfcb841bc1b608d57cb87c69e75067fa",
+  "asarSize": 33592499,
+  "runtimeHash": "c32cd444979ea43d5944368dc90ac4d63ef1b8d3200d2b86812cf602a45eb435"
 }
