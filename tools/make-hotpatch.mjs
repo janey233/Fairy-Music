@@ -133,9 +133,11 @@ async function main() {
       asarSize = (await fsp.stat(asarPath)).size;
     }
     let runtimeHash = '';
+    let components = null;
     try {
       const base = JSON.parse(fs.readFileSync(path.join(ROOT, 'dist', 'Fairy Music-win32-x64', 'resources', 'update-base.json'), 'utf8'));
       runtimeHash = String(base.runtimeHash || '').toLowerCase();
+      if (base.components && typeof base.components === 'object') components = base.components;
     } catch { /* 旧构建没有指纹时仍可走完整安装包 */ }
     const manifest = {
       version,
@@ -149,6 +151,7 @@ async function main() {
         asarSha256: asarSha,
         asarSize,
         runtimeHash,
+        ...(components ? { components } : {}),
       } : {}),
     };
     const manifestPath = path.join(outDir, 'manifest.json');

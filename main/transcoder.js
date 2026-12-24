@@ -4,7 +4,9 @@
  * v5.39：本地母带格式转码（DSD / APE / WV / AIFF / ALAC / MKA / TAK / TTA 等）
  *  - 浏览器内核不能直接解码的格式，首次播放时调用 ffmpeg 转成无损 FLAC 缓存到 userData/transcode-cache
  *  - 之后同一文件（路径 + 大小 + 修改时间）直接命中缓存秒播
- *  - ffmpeg 位置：打包后的 resources/audio/ffmpeg.exe（兼容旧版 resources/bin）；开发态 tools/audio-host/bin 或 node_modules/@ffmpeg-installer
+ *  - ffmpeg 位置：打包后的 resources/audio/ffmpeg.exe（兼容旧版 resources/bin）；开发态 tools/audio-host/bin
+ *  - v6.2.1：转码组件改由 tools/ffmpeg.lock.json 固定版本与哈希并在打包时校验；调用参数收紧为
+ *    仅本地文件、无交互输入、限制单次内存分配，降低处理异常母带文件时的攻击面与资源占用
  */
 
 const fs = require('node:fs');
@@ -28,7 +30,6 @@ function resolveFfmpeg() {
     cands.push(path.join(process.resourcesPath, 'bin', exe));
   }
   cands.push(path.join(__dirname, '..', 'tools', 'audio-host', 'bin', exe));
-  cands.push(path.join(__dirname, '..', 'node_modules', '@ffmpeg-installer', process.platform === 'win32' ? 'win32-x64' : `${process.platform}-${process.arch}`, exe));
   for (const p of cands) {
     try { if (p && fs.existsSync(p)) return p; } catch { /* ignore */ }
   }
@@ -48,7 +49,7 @@ function run(cmd, args, { timeoutMs = 15 * 60 * 1000 } = {}) {
   return new Promise((resolve, reject) => {
     let child;
     try {
-      child = spawn(cmd, args, { windowsHide: true });
+      child = spawn(cmd, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
     } catch (err) {
       reject(err);
       return;
@@ -166,7 +167,14 @@ class Transcoder {
     if (this.jobs.has(key)) return this.jobs.get(key);
     const job = (async () => {
       const part = file + '.part';
-      const baseArgs = ['-y', '-hide_banner', '-loglevel', 'error', '-i', src, '-map', '0:a:0', '-vn'];
+      // 仅允许本地 file 协议、禁用交互输入，并限制单次内存分配；只取第一条音轨转 FLAC
+      const baseArgs = [
+        '-nostdin', '-y', '-hide_banner', '-loglevel', 'error',
+        '-max_alloc', String(512 * 1024 * 1024),
+        '-protocol_whitelist', 'file',
+        '-i', src,
+        '-map', '0:a:0', '-vn', '-sn', '-dn', '-map_chapters', '-1',
+      ];
       let args;
       if (DSD_EXTS.has('.' + ext)) {
         // DSD：先降到 88.2kHz / 24bit 无损 FLAC（保留母带细节，体积可控）

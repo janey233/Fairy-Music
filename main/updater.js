@@ -236,8 +236,13 @@ class Updater {
       asarSha256: String(raw.asarSha256 || asar.sha256 || patch.sha256 || '').trim().toLowerCase(),
       asarSize: Number(raw.asarSize || asar.size || patch.size || 0) || 0,
       runtimeHash: String(raw.runtimeHash || asar.runtimeHash || patch.runtimeHash || '').trim().toLowerCase(),
+      components: raw.components && typeof raw.components === 'object' ? raw.components : {},
       feedUrl,
     };
+  }
+
+  readUpdateBase() {
+    try { return JSON.parse(fs.readFileSync(path.join(this.resourcesPath, 'update-base.json'), 'utf8')); } catch { return null; }
   }
 
   async check(input) {
@@ -374,12 +379,22 @@ class Updater {
     if (!remote.installerUrl) {
       return this.setState({ status: 'error', message: '更新失败', error: '最新发布里没有找到完整安装包', hasUpdate: true }, true);
     }
+    // v6.2.1：FFmpeg 等原生组件变化会改变运行库指纹，快速更新自动失效并改走完整安装包
+    const base = this.readUpdateBase();
+    const runtimeChanged = !!(base && remote.runtimeHash && String(base.runtimeHash || '').toLowerCase() !== remote.runtimeHash);
     try {
       const exe = path.join(dir, `Fairy-Music-Setup-${verSafe}-x64.exe`);
       const reusable = await this.reuseExisting(exe, remote.installerSha256 || '', remote.installerSize || 0);
       if (!reusable) {
         try { await fsp.rm(exe, { force: true }); } catch { /* ignore */ }
-        this.setState({ status: 'downloading', mode: 'full', message: `正在下载 v${remote.version} 安装包…`, error: '', progress: 0, hasUpdate: true }, true);
+        this.setState({
+          status: 'downloading',
+          mode: 'full',
+          message: runtimeChanged ? `检测到音频组件更新，正在下载 v${remote.version} 完整安装包…` : `正在下载 v${remote.version} 安装包…`,
+          error: '',
+          progress: 0,
+          hasUpdate: true,
+        }, true);
         await this.download(remote.installerUrl, exe, remote.installerSha256 || '', this.progressCallback(remote.version, '安装包'), { expectedSize: remote.installerSize || 0 });
       } else {
         this.setState({ status: 'downloading', mode: 'full', message: `已找到已下载的 v${remote.version} 安装包`, error: '', progress: 99, hasUpdate: true }, true);

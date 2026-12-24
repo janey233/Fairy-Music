@@ -1173,7 +1173,17 @@
                     <div class="set-grow">
                       <div class="about-changelog-head">
                         <div class="set-title">更新内容</div>
-                        <span class="about-ver-chip">v6.2.0</span>
+                        <span class="about-ver-chip">v6.2.1</span>
+                      </div>
+                      <ul class="about-changelog">
+                        <li><b>升级转码组件</b>：随包 FFmpeg 升级到最新安全构建并固定版本与哈希，降低解析异常母带文件的风险。</li>
+                        <li><b>收紧本地转码</b>：只读取本地音频文件，限制单次内存分配并关闭交互输入。</li>
+                        <li><b>更新流程适配</b>：检测到音频组件变化时自动改用完整安装包，并明确提示更新原因。</li>
+                        <li><b>打包自动校验</b>：每次打包和发布都会校验转码组件哈希，避免误用旧版解码器。</li>
+                      </ul>
+                      <div class="about-changelog-head about-changelog-sub">
+                        <div class="set-title">v6.2.0</div>
+                        <span class="about-ver-chip about-ver-chip-old">v6.2.0</span>
                       </div>
                       <ul class="about-changelog">
                         <li><b>共享播放队列</b>：一起听不再单列房间歌单，房间歌曲直接进入主播放队列。</li>

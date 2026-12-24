@@ -1,7 +1,7 @@
 {
   "name": "fairy-music",
   "productName": "Fairy Music",
-  "version": "6.2.0",
+  "version": "6.2.1",
   "description": "玻璃风格的多平台聚合音乐桌面客户端",
   "main": "main/main.js",
   "author": "Fairy",
@@ -10,6 +10,7 @@
     "start": "electron .",
     "pack": "node tools/pack-release.mjs --clean",
     "installer": "node tools/pack-release.mjs --clean --installer",
+    "ffmpeg:sync": "node tools/fetch-ffmpeg.mjs",
     "hotpatch": "node tools/make-hotpatch.mjs",
     "publish": "node tools/publish.mjs"
   },
@@ -18,7 +19,6 @@
     "electron": "^45.8.1"
   },
   "dependencies": {
-    "@ffmpeg-installer/win32-x64": "^4.1.0",
     "kuromoji": "^0.1.2",
     "music-metadata": "^11.16.1",
     "peerjs": "^1.5.5",

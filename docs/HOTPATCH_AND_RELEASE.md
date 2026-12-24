@@ -93,3 +93,29 @@ npm run publish            # 或 npm run publish -- "自定义提交说明"
 - 新增的渲染层资源放进 `renderer/assets/` 或 `renderer/js/`，若需热补丁请同步加入 `tools/make-hotpatch.mjs` 的 CSS 白名单。
 - 热补丁 zip 被解压后的根目录必须能直接看到 `index.html`。
 - `main/*.js` 主进程改动无法通过热补丁生效，必须走安装包更新。
+
+## 6. 原生组件（FFmpeg 转码器）升级约定
+
+v6.2.1 起，随包的 Windows FFmpeg 不再来自 npm 里 2018 年的旧包，而是由 `tools/ffmpeg.lock.json` 固定版本、来源、体积与 SHA-256：
+
+- 锁定字段：`version`、`branch`、`license`、`source`、`sourceTag`、`archiveSize`、`archiveSha256`、`exeMember`、`exeSize`、`exeSha256`、`licenseMember`、`licenseSize`、`licenseSha256`。
+- 同步命令：`npm run ffmpeg:sync`（等价于 `node tools/fetch-ffmpeg.mjs`）。压缩包缓存在 `tools/.cache/ffmpeg/`，只下载一次；`--check` 只校验、`--offline` 禁止联网、`--force` 强制重新展开、`--archive <zip>` 使用本地已下载的锁定压缩包。
+- `tools/pack-release.mjs` 每次打包前自动同步并校验 `ffmpeg.exe`；打包完成后再核对 `resources/audio/ffmpeg.exe` 的 SHA-256，不一致直接终止发布。
+- `.github/workflows/release.yml` 会缓存锁定压缩包并在打包前执行 `node tools/fetch-ffmpeg.mjs`。
+- 安装后的 `resources/audio/` 包含 `ffmpeg.exe`、`ffmpeg-build.json`（组件版本与哈希）和 `ffmpeg-LICENSE.txt`。
+- `runtimeHash` 计算包含 `resources/audio/ffmpeg.exe` 与 `ffmpeg-build.json`，因此只要更换 FFmpeg，旧安装的 `app.asar` 快速更新会自动失效，更新器会提示“检测到音频组件更新”并改走完整安装包；`manifest.json` 同时写入 `components.ffmpeg` 便于排查当前版本使用的组件。
+- 删除 `@ffmpeg-installer/win32-x64` 依赖后，开发机若残留 `node_modules/@ffmpeg-installer` 请不要手动把它打回安装包。
+
+### 升级 FFmpeg 的步骤
+
+1. 从上游（推荐 BtbN/FFmpeg-Builds，选择带日期的固定 tag，优先 LGPL 构建）获取新的 Windows x64 压缩包。
+2. 计算压缩包、`ffmpeg.exe`、`LICENSE.txt` 的体积与 SHA-256，更新 `tools/ffmpeg.lock.json` 中全部字段（包括 `exeMember` / `licenseMember` 内的目录名）。
+3. 执行 `node tools/fetch-ffmpeg.mjs --force` 重新展开并校验；确认 `ffmpeg -version` 与所需音频解码器/FLAC 编码器齐全。
+4. 使用 `main/transcoder.js` 的 `Transcoder` 对 AIFF / WMA / DSF 等样本做一次转码与缓存命中测试。
+5. 升 `package.json` 版本并在 `release/notes/<version>.md` 写一句纯文本更新说明，提交后由 GitHub Actions 打包；因为 `runtimeHash` 会变化，本次更新会自动走完整安装包，后续小改动才继续使用 `app.asar` 快速更新。
+
+### 转码安全边界
+
+- 转码器只接受本地母带文件路径，调用参数固定为 `-nostdin -y -hide_banner -loglevel error -max_alloc 536870912 -protocol_whitelist file -i <src> -map 0:a:0 -vn -sn -dn -map_chapters -1`，仅输出 FLAC 到 `userData/transcode-cache`。
+- 不解析网络协议、不启用视频/字幕/章节输出、不写交互输入；单次分配上限 512MB，任务 15 分钟超时，缓存总量超过 3GB 自动清理最旧文件。
+- 普通 MP3 / FLAC / WAV / M4A / AAC / OGG / Opus 由 Chromium 内置解码，不经过随包 `ffmpeg.exe`。

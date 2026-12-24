@@ -1,0 +1,16 @@
+{
+  "name": "FFmpeg",
+  "version": "N-130592-g2f9b44c128-20261223",
+  "branch": "master",
+  "license": "LGPL-3.0-or-later",
+  "source": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-23-12-40/ffmpeg-N-130592-g2f9b44c128-win64-lgpl.zip",
+  "sourceTag": "autobuild-2026-12-23-12-40",
+  "archiveSize": 179890925,
+  "archiveSha256": "9d8b12805b3a937fa7e75cd507d7cc1a788ed84e3009693de4b8fb1e70354662",
+  "exeMember": "ffmpeg-N-130592-g2f9b44c128-win64-lgpl/bin/ffmpeg.exe",
+  "licenseMember": "ffmpeg-N-130592-g2f9b44c128-win64-lgpl/LICENSE.txt",
+  "exeSize": 139525120,
+  "exeSha256": "6ffa05d642094b1717437daf23b65b9cf25e9349eb0c9ee6ca490df95bb64f0c",
+  "licenseSize": 7651,
+  "licenseSha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768"
+}

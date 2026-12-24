@@ -1,12 +1,20 @@
 {
-  "version": "6.2.0",
-  "notes": "Fairy Music v6.2.0\r\n\r\n一起听窗口移除独立的房间歌单，房间歌曲直接显示在主播放列表里。\r\n一起听房主与房客都可以把任意歌曲加入共享播放队列，并可互相拖动调整播放顺序。\r\n一起听新增房间聊天，支持消息实时同步和加入时的历史记录。\r\n一起听窗口的延迟与线路信息改为局部刷新，不再整窗重绘。",
-  "publishedAt": "2026-12-24T08:18:16.337Z",
-  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.2.0/Fairy-Music-Setup-6.2.0-x64.exe",
-  "installerSha256": "1731949ea688da1131db964858770b64d90725bb97badd3ec0f97e7eb61104e6",
-  "installerSize": 149546496,
-  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.2.0/Fairy-Music-app-6.2.0.asar",
-  "asarSha256": "1b0af46634aed5b186a2177405b6f23bcfcb841bc1b608d57cb87c69e75067fa",
-  "asarSize": 33592499,
-  "runtimeHash": "c32cd444979ea43d5944368dc90ac4d63ef1b8d3200d2b86812cf602a45eb435"
+  "version": "6.2.1",
+  "notes": "Fairy Music v6.2.1\n\n升级随包 FFmpeg 音频转码组件到最新安全构建并固定校验哈希。\n本地母带转码只允许读取本地文件，限制单次内存分配并关闭交互输入。\n改进在线更新，检测到音频组件变化时会提示并自动改用完整安装包。\n打包与发布流程新增转码组件自动校验，避免误用旧版解码器。",
+  "publishedAt": "2026-12-24T09:09:17.997Z",
+  "installerUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.2.1/Fairy-Music-Setup-6.2.1-x64.exe",
+  "installerSha256": "a5afd1cd5d5ff121e57828b3a376ea4152be8ebf49654382e5f73fae36208b4e",
+  "installerSize": 178194432,
+  "asarUrl": "https://github.com/janey233/Fairy-Music/releases/download/v6.2.1/Fairy-Music-app-6.2.1.asar",
+  "asarSha256": "ffeb95ffbd342e4e5b486a9b2b95d7f4d65f4ed6583ea387c7ce5ddb82fc2975",
+  "asarSize": 36324820,
+  "runtimeHash": "40e7e37a4d4c58860d34a5eb69b332287ab4f28302532593c95db9b7e7f78a2e",
+  "components": {
+    "ffmpeg": {
+      "version": "N-130592-g2f9b44c128-20261223",
+      "license": "LGPL-3.0-or-later",
+      "size": 139525120,
+      "sha256": "6ffa05d642094b1717437daf23b65b9cf25e9349eb0c9ee6ca490df95bb64f0c"
+    }
+  }
 }

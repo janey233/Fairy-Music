@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(__filename), '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+const FFMPEG_LOCK = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools', 'ffmpeg.lock.json'), 'utf8'));
 const VERSION = pkg.version;
 const APP_NAME = pkg.productName || 'Fairy Music';
 const OUT_DIR = path.join(ROOT, 'dist');
@@ -63,6 +64,10 @@ function dirSize(dir) {
 
 function fmt(n) {
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function fileSha256(file) {
+  return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
 /** v5.78：计算运行库指纹（不含 app.asar / update-base.json），用于判断能否走 app.asar 快速更新 */
@@ -159,25 +164,17 @@ const IGNORE = [
   // 其它包里附带的无用压缩包 / 文档目录
   '^/node_modules/.*/\\.(vscode|idea)(\\/|$)',
   '^/node_modules/.*\\.(zip|tgz)$',
-  // v5.39：ffmpeg 转码器单独复制到 resources/bin，不再重复打进 app.asar
-  '^/node_modules/@ffmpeg-installer($|/)',
   '\\.(md|markdown|ts|map)$',
 ];
 
-// v5.39：准备母带格式转码器 ffmpeg.exe（从 node_modules 复制到 extra-resource 的 bin 目录；git 忽略该二进制）
+// v6.2.1：压缩包只付一次，原生转码组件由 tools/ffmpeg.lock.json 固定版本与 SHA-256，
+// 每次打包前自动校验（缺失时从锁定源下载），不再依赖 npm 里 2018 年的旧 ffmpeg 包。
 try {
-  const ffSrc = path.join(ROOT, 'node_modules', '@ffmpeg-installer', 'win32-x64', 'ffmpeg.exe');
-  const ffDst = path.join(ROOT, 'tools', 'audio-host', 'bin', 'ffmpeg.exe');
-  if (fs.existsSync(ffSrc)) {
-    fs.mkdirSync(path.dirname(ffDst), { recursive: true });
-    let need = true;
-    try { need = fs.statSync(ffDst).size !== fs.statSync(ffSrc).size; } catch { /* 不存在 */ }
-    if (need) fs.copyFileSync(ffSrc, ffDst);
-    log('已准备母带转码器 ffmpeg.exe');
-  } else {
-    log('提示：未找到 @ffmpeg-installer/win32-x64，安装包将不含母带格式转码器');
-  }
-} catch (e) { log('准备 ffmpeg 失败:', e.message || e); }
+  run(process.execPath, [path.join(ROOT, 'tools', 'fetch-ffmpeg.mjs')]);
+} catch (e) {
+  console.error('[pack] 准备 ffmpeg 转码组件失败:', e.message || e);
+  process.exit(1);
+}
 
 // v5.82：编译任务栏悬停辅助程序 FairyTaskbar.exe（UIA 定位任务栏按钮 + 隐藏系统缩略图预览）
 // 与 ffmpeg 一样放进 extra-resource 的 bin 目录，安装后位于 resources/audio/FairyTaskbar.exe
@@ -277,6 +274,20 @@ try {
     log('运行时目录：resources/bin → resources/audio');
   }
 } catch (e) { log('整理 resources/audio 失败:', e.message || e); }
+
+// v6.2.1：校验随包原生组件：ffmpeg.exe 必须是 lock 文件锁定的那一份
+const packagedFfmpeg = path.join(OUT_APP, 'resources', 'audio', 'ffmpeg.exe');
+if (!fs.existsSync(packagedFfmpeg)) {
+  console.error('[pack] 打包结果缺少 resources/audio/ffmpeg.exe');
+  process.exit(1);
+}
+const packagedFfmpegSha = fileSha256(packagedFfmpeg);
+if (packagedFfmpegSha !== String(FFMPEG_LOCK.exeSha256).toLowerCase()) {
+  console.error(`[pack] 打包结果中的 ffmpeg.exe 哈希与锁定值不一致（${packagedFfmpegSha.slice(0, 12)}…）`);
+  process.exit(1);
+}
+log(`转码组件：FFmpeg ${FFMPEG_LOCK.version}（${fmt(fs.statSync(packagedFfmpeg).size)}，sha256 ${packagedFfmpegSha.slice(0, 12)}…）`);
+
 try {
   const licDir = path.join(OUT_APP, 'licenses');
   const moveLic = [
@@ -294,9 +305,22 @@ try {
 } catch (e) { log('整理 licenses 目录失败:', e.message || e); }
 
 // v5.78：写入运行库指纹，供后续版本判定是否可以只替换 app.asar 完成秒级更新
+// v6.2.1：同时记录原生组件版本，FFmpeg 等组件变化会改变 runtimeHash，旧版本会自动改走完整安装包
 const runtimeHash = await computeRuntimeHash(OUT_APP);
 const updateBasePath = path.join(OUT_APP, 'resources', 'update-base.json');
-fs.writeFileSync(updateBasePath, JSON.stringify({ version: VERSION, runtimeHash }, null, 2) + '\n', 'utf8');
+const updateBase = {
+  version: VERSION,
+  runtimeHash,
+  components: {
+    ffmpeg: {
+      version: FFMPEG_LOCK.version,
+      license: FFMPEG_LOCK.license,
+      size: FFMPEG_LOCK.exeSize,
+      sha256: FFMPEG_LOCK.exeSha256,
+    },
+  },
+};
+fs.writeFileSync(updateBasePath, JSON.stringify(updateBase, null, 2) + '\n', 'utf8');
 log(`运行库指纹: ${runtimeHash.slice(0, 16)}… → resources/update-base.json`);
 
 const total = dirSize(OUT_APP);
