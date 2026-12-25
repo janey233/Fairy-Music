@@ -58,7 +58,13 @@ test('build-web：当前仓库磁盘构建产物与源码完全同步（防漂�
 
 test('build-web：package.json / pack-release / build-apk.ps1 均已接入自动构建钩子', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '6.3.0', '本次不发版，电脑端版本号不得变更');
+  const pkgLock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
+  const issSrc = fs.readFileSync(path.join(ROOT, 'installer/FairyMusic.iss'), 'utf8');
+  const issVer = (issSrc.match(/#define AppVersion "([^"]+)"/) || [])[1];
+  assert.equal(pkg.version, '6.4.0');
+  assert.equal(pkgLock.version, pkg.version, 'package-lock.json 顶层版本须与 package.json 同步');
+  assert.equal(pkgLock.packages[''].version, pkg.version, 'package-lock.json packages[""] 版本须与 package.json 同步');
+  assert.equal(issVer, pkg.version, 'Inno 安装脚本 AppVersion 须与 package.json 同步');
   assert.ok(pkg.devDependencies.esbuild, 'esbuild 必须在 devDependencies 中');
   assert.ok(pkg.scripts.prestart && pkg.scripts.prestart.includes('build-web.mjs'), 'npm start 前必须自动构建（prestart）');
   assert.equal(pkg.scripts.start, 'electron .', 'start 入口保持 electron . 可直接运行');

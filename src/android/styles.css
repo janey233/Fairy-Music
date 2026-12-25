@@ -3452,6 +3452,7 @@ html[data-theme="flat"][data-mode="dark"] .settings-nav button.active { color: v
    ========================================================================== */
 :root {
   --glass-l1-blur: blur(24px) saturate(140%);
+  --glass-bg: rgba(18, 19, 24, 0.68);
   --glass-l2-blur: blur(32px) saturate(140%);
   --glass-l2-bg: rgba(28, 29, 36, 0.86);
   --glass-hi: inset 0 1px 0 rgba(255, 255, 255, 0.18);
@@ -3484,18 +3485,51 @@ html[data-theme="flat"][data-mode="dark"] .settings-nav button.active { color: v
   --dur-page: 300ms;
   --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
 }
-html[data-theme="light"] {
-  --glass-l2-bg: rgba(247, 248, 252, 0.88);
+html[data-mode="light"] {
+  --glass-bg: rgba(250, 251, 254, 0.72);
+  --glass-l2-bg: rgba(247, 248, 252, 0.86);
 }
-.toast {
+html[data-theme] .toast {
   background: var(--glass-l2-bg);
-  border-radius: var(--r-md);
-  font-size: var(--fs-13);
+  color: var(--text);
+  border-color: var(--border, rgba(255, 255, 255, 0.1));
+  border-radius: var(--r-pill);
+  font-size: var(--fs-12);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22), var(--glass-hi);
 }
 .sheet {
-  border-radius: var(--r-xl, 20px) var(--r-xl, 20px) 0 0;
+  border-radius: var(--r-dialog) var(--r-dialog) 0 0;
   box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.24), var(--glass-hi);
+}
+html[data-theme="glass"] .sheet {
+  backdrop-filter: var(--glass-l2-blur);
+  -webkit-backdrop-filter: var(--glass-l2-blur);
+}
+html[data-theme="glass"] .mini,
+html[data-theme="glass"] .tabbar,
+html[data-theme="glass"] .tablet-rail,
+html[data-theme="glass"] .tablet-bar {
+  backdrop-filter: var(--glass-l1-blur);
+  -webkit-backdrop-filter: var(--glass-l1-blur);
+}
+@media (orientation: landscape) {
+  html[data-theme] .sheet { border-radius: var(--r-dialog) !important; }
+}
+/* 宽屏设置页改回单列分组流：CSS column-count 双列下跨列分区共享顶部坐标，滚动定位与 spy 高亮会串台 */
+@media (min-width: 1100px) {
+  #sheetSettings .settings-body { column-count: 1; column-gap: 0; }
+  #sheetSettings .settings-body > * { break-inside: auto; -webkit-column-break-inside: auto; }
+  #sheetSettings .settings-body > .about-line { column-span: none; }
+}
+html[data-motion="reduced"] *, html[data-motion="reduced"] *::before, html[data-motion="reduced"] *::after {
+  transition-duration: 1ms !important;
+  transition-delay: 0ms !important;
+  animation-duration: 1ms !important;
+  animation-delay: 0ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
 }
 .switch.on, .switch[aria-checked="true"] {
   background: var(--accent);

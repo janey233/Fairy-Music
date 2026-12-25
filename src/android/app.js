@@ -14,7 +14,7 @@ import { createSingleToastController } from '../../shared/ui/toast.js';
 
 'use strict';
 /* ==========================================================================
-   Fairy Music Android 2.14.0
+   Fairy Music Android 2.15.0
    以桌面端 v5.77.0 为模板的移动端单页应用（竖屏手机 + 横屏模式自适应）
    原生桥：统一经 shared/platform.js 适配层封装（HTTP / 本地音乐 / 播放服务 / 系统栏）
    ========================================================================== */
@@ -125,7 +125,7 @@ import { createSingleToastController } from '../../shared/ui/toast.js';
   let deviceState = { tablet: false, landscape: false, layout: 'portrait', sdk: 0, model: '', navMode: 'three', navModeCode: 0, gestureNav: false, insetTop: 0, insetBottom: 0, insetLeft: 0, insetRight: 0, imeBottom: 0 };
   let inputMode = 'mouse';
 
-  const APP_VERSION = '2.14.0';
+  const APP_VERSION = '2.15.0';
   const DESKTOP_VERSION = '5.80.0';
   const GITHUB_REPO = 'janey233/Fairy-Music';
   const RELEASE_API = 'https://api.github.com/repos/' + GITHUB_REPO + '/releases/latest';
@@ -195,7 +195,7 @@ import { createSingleToastController } from '../../shared/ui/toast.js';
     { id: 'kugou', name: '酷狗音乐' }
   ];
   const COVER_SHAPES = ['vinyl', 'rounded', 'circle', 'full', 'mv'];
-  const DEFAULT_SETTINGS = { theme: 'glass', mode: 'dark', accent: 'coral', accentCustom: '#ff4d6d', accentRecent: ['#ff4d6d', '#4f9dff', '#22c997', '#9b7bff'], coverShape: 'vinyl', quality: 'exhigh', onlineQuality: { netease: 'exhigh', qq: 'exhigh', kugou: 'exhigh' }, downloadQuality: { netease: 'exhigh', qq: 'exhigh', kugou: 'exhigh' }, lyricSize: 1, lyricOffset: 0, showTrans: true, nickname: 'Fairy', avatar: '', searchSource: 'netease', wifiOnlyDownload: true, mobileDataTip: true, glowCover: true, lyricBreath: true, showSpectrum: true, touchGestures: true, hapticFeedback: true, homeHidden: [] };
+  const DEFAULT_SETTINGS = { theme: 'glass', mode: 'dark', accent: 'coral', accentCustom: '#ff4d6d', accentRecent: ['#ff4d6d', '#4f9dff', '#22c997', '#9b7bff'], coverShape: 'vinyl', quality: 'exhigh', onlineQuality: { netease: 'exhigh', qq: 'exhigh', kugou: 'exhigh' }, downloadQuality: { netease: 'exhigh', qq: 'exhigh', kugou: 'exhigh' }, lyricSize: 1, lyricOffset: 0, showTrans: true, nickname: 'Fairy', avatar: '', searchSource: 'netease', wifiOnlyDownload: true, mobileDataTip: true, glowCover: true, lyricBreath: true, showSpectrum: true, touchGestures: true, hapticFeedback: true, reduceMotion: false, homeHidden: [] };
   /* v2.5：平台账号（在应用内官方网页登录，凭证存于原生 SharedPreferences） */
   const ACCOUNT_PLATFORMS = [
     { id: 'netease', name: '网易云音乐', short: '网易云', color: '#e5423e', loginUrl: 'https://music.163.com/m/login', hint: '绑定后会员曲库解析与个人歌单可用' },
@@ -455,7 +455,7 @@ import { createSingleToastController } from '../../shared/ui/toast.js';
     state.settings.quality = state.settings.onlineQuality.netease;
     if (!SEARCH_SOURCES.some((x) => x.id === state.settings.searchSource)) state.settings.searchSource = 'netease';
     if (!AVATARS.includes(state.settings.avatar)) state.settings.avatar = '';
-    ['wifiOnlyDownload', 'mobileDataTip', 'glowCover', 'lyricBreath', 'showSpectrum', 'touchGestures', 'hapticFeedback'].forEach((k) => {
+    ['wifiOnlyDownload', 'mobileDataTip', 'glowCover', 'lyricBreath', 'showSpectrum', 'touchGestures', 'hapticFeedback', 'reduceMotion'].forEach((k) => {
       if (typeof state.settings[k] !== 'boolean') state.settings[k] = !!DEFAULT_SETTINGS[k];
     });
     state.settings.homeHidden = Array.isArray(savedSettings.homeHidden)
@@ -587,6 +587,13 @@ import { createSingleToastController } from '../../shared/ui/toast.js';
     root.dataset.glow = s.glowCover ? '1' : '0';
     root.dataset.breath = s.lyricBreath ? '1' : '0';
     root.dataset.spectrum = s.showSpectrum ? '1' : '0';
+    let motionMq = null;
+    try { motionMq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null; } catch (_) {}
+    root.dataset.motion = (s.reduceMotion || (motionMq && motionMq.matches)) ? 'reduced' : 'full';
+    if (motionMq && !motionMq.__fairyMotionBound && typeof motionMq.addEventListener === 'function') {
+      motionMq.__fairyMotionBound = true;
+      motionMq.addEventListener('change', () => { try { applyTheme(); } catch (_) {} });
+    }
     root.style.setProperty('--accent', accent.hex);
     root.style.setProperty('--accent-rgb', accent.rgb);
     root.style.setProperty('--lyric-scale', String(clamp(Number(s.lyricSize) || 1, 0.85, 1.3)));
@@ -2490,7 +2497,7 @@ import { createSingleToastController } from '../../shared/ui/toast.js';
       '<div class="about-grid">' +
         '<div><span>应用版本</span><b>v' + APP_VERSION + '</b></div>' +
         '<div><span>桌面模板</span><b>v' + DESKTOP_VERSION + '</b></div>' +
-        '<div><span>当前版本号</span><b>2.14.0 (25)</b></div>' +
+        '<div><span>当前版本号</span><b>2.15.0 (26)</b></div>' +
         '<div><span>开源仓库</span><b>janey233/Fairy-Music</b></div>' +
       '</div>' +
       '<p class="profile-note">' + icon('info', 14) + '<span>本版本新增：首页栏目自定义与播放倍速，并参考主流手机音乐软件重新打磨排版与视觉。</span></p>';
@@ -3241,7 +3248,7 @@ import { createSingleToastController } from '../../shared/ui/toast.js';
     const lo = $('#setLyricOffset'); if (lo) lo.value = String(Number(s.lyricOffset) || 0);
     const loh = $('#lyricOffsetHint'); if (loh) loh.textContent = lyricOffsetLabel(s.lyricOffset);
     const tr = $('#setTrans'); if (tr) { tr.classList.toggle('on', !!s.showTrans); tr.setAttribute('aria-checked', s.showTrans ? 'true' : 'false'); }
-    [['setGlow', 'glowCover'], ['setBreath', 'lyricBreath'], ['setSpectrum', 'showSpectrum'], ['setWifiOnly', 'wifiOnlyDownload'], ['setMobileTip', 'mobileDataTip'], ['setTouchGestures', 'touchGestures'], ['setHaptic', 'hapticFeedback']].forEach(([id, key]) => {
+    [['setGlow', 'glowCover'], ['setBreath', 'lyricBreath'], ['setSpectrum', 'showSpectrum'], ['setWifiOnly', 'wifiOnlyDownload'], ['setMobileTip', 'mobileDataTip'], ['setTouchGestures', 'touchGestures'], ['setHaptic', 'hapticFeedback'], ['setReduceMotion', 'reduceMotion']].forEach(([id, key]) => {
       const el = document.getElementById(id);
       if (el) { el.classList.toggle('on', !!s[key]); el.setAttribute('aria-checked', s[key] ? 'true' : 'false'); }
     });
@@ -10003,7 +10010,7 @@ function togetherRandomSig() {
     $('#setTrans').addEventListener('click', () => {
       state.settings.showTrans = !state.settings.showTrans; saveState(); applyTheme(); syncSettingsUI();
     });
-    [['setGlow', 'glowCover'], ['setBreath', 'lyricBreath'], ['setSpectrum', 'showSpectrum'], ['setWifiOnly', 'wifiOnlyDownload'], ['setMobileTip', 'mobileDataTip'], ['setTouchGestures', 'touchGestures'], ['setHaptic', 'hapticFeedback']].forEach(([id, key]) => {
+    [['setGlow', 'glowCover'], ['setBreath', 'lyricBreath'], ['setSpectrum', 'showSpectrum'], ['setWifiOnly', 'wifiOnlyDownload'], ['setMobileTip', 'mobileDataTip'], ['setTouchGestures', 'touchGestures'], ['setHaptic', 'hapticFeedback'], ['setReduceMotion', 'reduceMotion']].forEach(([id, key]) => {
       const el = document.getElementById(id);
       if (!el) return;
       el.addEventListener('click', () => {
@@ -10012,6 +10019,7 @@ function togetherRandomSig() {
         if (key === 'wifiOnlyDownload') toast(state.settings[key] ? '已开启仅 Wi‑Fi 下载' : '已关闭仅 Wi‑Fi 下载，移动网络也可下载');
         if (key === 'touchGestures') toast(state.settings[key] ? '已开启滑动手势' : '已关闭滑动手势');
         if (key === 'hapticFeedback') toast(state.settings[key] ? '已开启触感反馈' : '已关闭触感反馈');
+        if (key === 'reduceMotion') toast(state.settings[key] ? '已开启减弱动态效果' : '已关闭减弱动态效果');
       });
     });
     $('#statsClose').addEventListener('click', hideSheet);
