@@ -32,7 +32,7 @@ test('模糊预算与性能守卫：模糊值只在 glass.css 白名单规则以
   assert.ok(glass.includes('backdrop-filter: var(--glass-l1-blur)'));
   assert.ok(glass.includes('backdrop-filter: var(--glass-l2-blur)'));
   const skinsNoComment = skins.replace(/\/\*[\s\S]*?\*\//g, '');
-  const tailClean = skinsNoComment.slice(skinsNoComment.indexOf('--glass-bg: rgba(248, 249, 253, 0.64)'));
+  const tailClean = skinsNoComment.slice(skinsNoComment.indexOf('--glass-bg:'));
   assert.ok(tailClean.length > 500, '应定位到第三阶段追加块');
   assert.equal((tailClean.match(/backdrop-filter\s*:/g) || []).length, 0, '第三阶段追加块不得声明 backdrop-filter，以免绕过白名单/守卫');
   const budgetCss = DESKTOP_CSS_ORDER.map((f) => read('renderer/' + f)).join('\n');

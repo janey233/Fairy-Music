@@ -64,12 +64,12 @@
     chrome: (w, h) => {
       const m = Math.min(w, h);
       const bezel = clamp(m * 0.10, 9, 14);
-      return { bezel, disp: clamp(bezel * 1.25, 10, 17), blur: 9, sat: 132 };
+      return { bezel, disp: clamp(bezel * 1.25, 10, 17), blur: 24, sat: 140 };
     },
     float: (w, h) => {
       const m = Math.min(w, h);
       const bezel = clamp(m * 0.085, 10, 15);
-      return { bezel, disp: clamp(bezel * 0.85, 8, 12), blur: 18, sat: 118 };
+      return { bezel, disp: clamp(bezel * 0.85, 8, 12), blur: 32, sat: 140 };
     },
     pill: (w, h) => {
       const m = Math.min(w, h);
@@ -82,6 +82,25 @@
       return { bezel, disp: clamp(bezel * 0.62, 3.5, 5), blur: 8, sat: 115 };
     },
   };
+
+  /* 第三阶段 Design Token：完整档透镜模糊读取 :root 的 --glass-l1-blur / --glass-l2-blur（默认 blur(24px) saturate(140%) / blur(32px)），
+     使边缘折射与 Token 模糊值一致；balanced / lite 档位按比例缩放，性能模式仍完全关闭模糊。500ms 缓存且每次 scan 时失效。 */
+  const TOKEN_BLUR_CACHE = { t: 0, chrome: null, float: null };
+  function readTokenBlurSat(kind) {
+    const now = Date.now();
+    const hit = kind === 'chrome' ? TOKEN_BLUR_CACHE.chrome : TOKEN_BLUR_CACHE.float;
+    if (hit && now - TOKEN_BLUR_CACHE.t < 500) return hit;
+    let out = kind === 'chrome' ? { blur: 24, sat: 140 } : { blur: 32, sat: 140 };
+    try {
+      const raw = getComputedStyle(document.documentElement).getPropertyValue(kind === 'chrome' ? '--glass-l1-blur' : '--glass-l2-blur') || '';
+      const mb = raw.match(/blur\(\s*([0-9.]+)px\s*\)/i);
+      const ms = raw.match(/saturate\(\s*([0-9.]+)%\s*\)/i);
+      if (mb) out = { blur: clamp(parseFloat(mb[1]), 1, 64), sat: ms ? clamp(parseFloat(ms[1]), 50, 250) : out.sat };
+    } catch (_) { /* keep fallback */ }
+    if (kind === 'chrome') TOKEN_BLUR_CACHE.chrome = out; else TOKEN_BLUR_CACHE.float = out;
+    TOKEN_BLUR_CACHE.t = now;
+    return out;
+  }
 
   const G = {
     inited: false,
@@ -252,6 +271,7 @@
     const radius = clamp(rawR, 0, Math.min(w, h) / 2);
     const cfgFn = KINDS[st.kind] || KINDS.float;
     let geom = cfgFn(w, h);
+    if (st.kind === 'chrome' || st.kind === 'float') { const tb = readTokenBlurSat(st.kind); geom = { ...geom, blur: tb.blur, sat: tb.sat }; }
     const lv = G.level || 'full';
     if (lv === 'lite') {
       // 轻量档：不做边缘折射贴图与 SVG 滤镜，只保留一层很轻的背景模糊
@@ -326,6 +346,7 @@
 
   function scan() {
     G.scanRaf = 0;
+    TOKEN_BLUR_CACHE.t = 0;
     if (G.suspended || isGlassBlocked()) return;
     prune();
     const list = document.querySelectorAll(WATCH_SEL);

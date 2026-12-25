@@ -12,12 +12,15 @@ import * as SharedUtils from '../../shared/utils.js';
 import { createStackToastController } from '../../shared/ui/toast.js';
 import * as SharedMenu from '../../shared/ui/context-menu.js';
 import * as SharedVirtualList from '../../shared/ui/virtual-list.js';
+import { initPowerampStylesheetLoader } from './poweramp-theme.js';
 
 /* ==========================================================================
    Fairy Music — 渲染进程主逻辑
    ========================================================================== */
 (function () {
   'use strict';
+
+  initPowerampStylesheetLoader();
 
   const U = window.Util;
   const icon = window.icon;
