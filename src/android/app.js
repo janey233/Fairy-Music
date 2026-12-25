@@ -11,6 +11,9 @@ import * as SharedLibrary from '../../shared/library.js';
 import * as SharedDataModel from '../../shared/data-model.js';
 import * as SharedUtils from '../../shared/utils.js';
 import { createSingleToastController } from '../../shared/ui/toast.js';
+import * as TogetherCore from '../../shared/together-core.js';
+import * as IdentityCore from '../../shared/identity-core.js';
+import { IdentitySyncManager } from '../../shared/identity-sync.js';
 
 'use strict';
 /* ==========================================================================
@@ -329,7 +332,9 @@ import { createSingleToastController } from '../../shared/ui/toast.js';
     /* v2.4 房主侧 */
     hostBusy: false, guests: new Map(), calls: new Map(), hostTimer: 0, hostSoonTimer: 0,
     hostPeerDown: false, hostRetryTimer: 0, hostLastQSig: '', hostLastQSigAt: 0,
-    mqttHostBus: null, mqttHostPcs: new Map(), mqttHostReady: false,
+    mqttHostBus: null, mqttHostPcs: new Map(), mqttHostReady: false, mqttSecureHostBus: null,
+    roomKey: '', roomPassHash: '', passHash: '', banKeys: new Set(), rateLimiter: null, clockEst: null,
+    joinPassword: '', kicked: false, intentionalClose: false, selfDjGraceTimer: 0, linkKind: '',
     /* v2.11：听众操作待确认、静默同步、房主清理与 DJ 歌单共享 */
     pendingCmd: null, guestBaseState: null, cmdSeq: 0, lastSyncReqAt: 0, guestSweepAt: 0,
     hostBroadcasting: false, djQueueSig: '',
@@ -3517,7 +3522,7 @@ import { createSingleToastController } from '../../shared/ui/toast.js';
   const TG_GUEST_UNHELLO_MS = 16000;
   const TG_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const TG_MAX_GUESTS = 12;
-  const TG_DEFAULT_SETTINGS = { allowMemberControl: true, autoPauseOnMemberChange: false, shareQueue: true, allowGuestSongs: false };
+  const TG_DEFAULT_SETTINGS = { allowMemberControl: true, autoPauseOnMemberChange: false, shareQueue: true, allowGuestSongs: false, roomLocked: false };
   const tgIce = { servers: [], at: 0, inflight: null };
   async function ensureTogetherIce(force = false) {
     const TTL = 40 * 60 * 1000;
@@ -3615,7 +3620,8 @@ import { createSingleToastController } from '../../shared/ui/toast.js';
       allowMemberControl: raw.allowMemberControl !== false,
       autoPauseOnMemberChange: !!raw.autoPauseOnMemberChange,
       shareQueue: raw.shareQueue !== false,
-      allowGuestSongs: !!raw.allowGuestSongs
+      allowGuestSongs: !!raw.allowGuestSongs,
+      roomLocked: !!raw.roomLocked
     };
   }
   function togetherSelfId() {
@@ -3745,10 +3751,10 @@ import { createSingleToastController } from '../../shared/ui/toast.js';
     if (!Number.isFinite(rtt) || rtt < 0 || rtt > 4000) return;
     const sample = Number(msg.now) - (now - rtt / 2);
     if (!Number.isFinite(sample)) return;
-    together.rtt = together.rtt ? Math.round(together.rtt * 0.7 + rtt * 0.3) : Math.round(rtt);
-    together.clockOffset = together.clockSynced
-      ? Math.round((Number(together.clockOffset) || 0) * 0.7 + sample * 0.3)
-      : Math.round(sample);
+    const est = together.clockEst || (together.clockEst = TogetherCore.createClockEstimator(8));
+    const r = est.addSample(rtt, sample, now);
+    together.rtt = Math.max(1, Math.round(r.rtt || rtt));
+    together.clockOffset = Math.round(r.offset);
     together.clockSynced = true;
   }
   function startTogetherPing(seq, linkGen) {
@@ -3977,6 +3983,7 @@ import { createSingleToastController } from '../../shared/ui/toast.js';
     if (!force && live.dataset.sig === sig) return;
     live.dataset.sig = sig;
     live.innerHTML = together.role === 'host' ? togetherHostInner() : togetherLiveInner();
+    try { hydrateAndroidInviteQr(); } catch (e) {}
     if (live.dataset.role !== together.role) live.dataset.role = together.role;
   }
   function renderTogetherSheet() {
@@ -4030,9 +4037,13 @@ import { createSingleToastController } from '../../shared/ui/toast.js';
       '<div class="tg-sec tg-join-sec">' +
         '<div class="tg-sec-head"><b>我是听众 · 输入房间码加入</b><span>电脑 / 手机房间都支持</span></div>' +
         '<form class="tg-form" id="tgForm" autocomplete="off">' +
-          '<input id="tgCode" class="tg-code" type="text" inputmode="text" maxlength="6" value="' + esc(keepVal) + '" placeholder="6 位房间码" aria-label="房间码" autocomplete="off" autocapitalize="characters" spellcheck="false">' +
-          '<button type="submit" class="tg-btn primary" id="tgJoinBtn"' + ((keepVal || '').length === 6 ? '' : ' disabled') + '>加入房间</button>' +
+          '<input id="tgCode" class="tg-code" type="text" inputmode="text" maxlength="220" value="' + esc(keepVal) + '" placeholder="房间码或邀请链接" aria-label="房间码或邀请链接" autocomplete="off" spellcheck="false">' +
+          '<button type="submit" class="tg-btn primary" id="tgJoinBtn"' + (TogetherCore.parseTogetherInvite(keepVal).room ? '' : ' disabled') + '>加入房间</button>' +
         '</form>' +
+        '<div style="display:flex;gap:8px;margin-top:8px">' +
+          '<input id="tgPassInputAndroid" class="tg-code" type="password" maxlength="32" placeholder="房间密码（可选）" style="flex:1;font-size:14px;letter-spacing:normal">' +
+          '<button type="button" class="tg-btn ghost" id="tgPasteInviteAndroid" style="white-space:nowrap">粘贴链接</button>' +
+        '</div>' +
       '</div>' +
       '<p class="tg-status' + (together.statusType === 'err' ? ' err' : '') + '" id="tgStatus"' + (together.status ? '' : ' hidden') + '>' + esc(together.status || '') + '</p>' +
       recentHtml +
@@ -4158,6 +4169,9 @@ import { createSingleToastController } from '../../shared/ui/toast.js';
     together.reconnectTimer = 0;
     closeTogetherLink(true);
     closeTogetherHost(true);
+    try { if (together.mqttSecureHostBus) together.mqttSecureHostBus.close(); } catch (e) {}
+    together.mqttSecureHostBus = null;
+    clearTimeout(together.selfDjGraceTimer); together.selfDjGraceTimer = 0;
     togetherStopCaptureLocal();
     if (together.captureActive) {
       together.captureActive = false;
@@ -4231,6 +4245,9 @@ import { createSingleToastController } from '../../shared/ui/toast.js';
     together.hostSaved = null;
     together.hostHandover = false;
     together.hostDjTimer = 0;
+    together.roomKey = ''; together.roomPassHash = ''; together.passHash = '';
+    together.banKeys = new Set(); together.rateLimiter = null; together.clockEst = null;
+    together.linkKind = ''; together.mqttSecureHostBus = null;
   }
   function leaveTogether(silent = false) {
     const wasHost = together.role === 'host';
@@ -4613,6 +4630,7 @@ import { createSingleToastController } from '../../shared/ui/toast.js';
     together.reconnectTimer = 0;
     together.connected = true;
     together.everConnected = true;
+    clearTimeout(together.selfDjGraceTimer); together.selfDjGraceTimer = 0;
     saveTogetherRoom(together.room);
     together.joining = false;
     together.reconnecting = false;
@@ -4725,6 +4743,14 @@ import { createSingleToastController } from '../../shared/ui/toast.js';
       if (openSheetId === 'sheetTogether' && !$('#tgLive')) renderTogetherSheet();
     }
   }
+  function togetherHelloPayload() {
+    const idm = identityMgrAndroid && identityMgrAndroid.identity ? identityMgrAndroid.identity : null;
+    return {
+      t: 'hello',
+      from: { id: together.selfId, name: together.selfName, uid: idm ? String(idm.identityId || '') : '', deviceId: idm ? String(idm.deviceId || '') : '' },
+      passHash: together.roomPassHash || ''
+    };
+  }
   function togetherOnData(msg) {
     if (!msg || typeof msg !== 'object') return;
     if (msg.t === 'welcome' || msg.t === 'state') {
@@ -4753,6 +4779,10 @@ import { createSingleToastController } from '../../shared/ui/toast.js';
       toast(msg.reason || '房主未允许该操作', 2200);
       return;
     }
+    if (msg.t === 'kicked') { androidEndGuestNoReconnect((msg && msg.reason) || '你已被房主移出房间', true); return; }
+    if (msg.t === 'room-locked') { androidEndGuestNoReconnect('房间已开启锁定，暂不接受新成员加入', false); return; }
+    if (msg.t === 'room-auth-fail') { androidEndGuestNoReconnect((msg && msg.reason) || '房间密码不正确，请输入正确密码后重试', false); return; }
+    if (msg.t === 'room-auth-required') { together.status = '正在验证房间密码…'; return; }
     if (msg.t === 'bye') { endTogether('房主已关闭一起听房间'); return; }
     if (msg.t === 'busy') { endTogether((msg && msg.msg) || '房间人数已满'); return; }
     if (msg.t === 'host-empty') { toast('房主还没有开始播放歌曲，稍等片刻', 2200); return; }
@@ -4766,13 +4796,32 @@ import { createSingleToastController } from '../../shared/ui/toast.js';
     }
     if (msg.t === 'dj-denied') { toast(msg.reason || '房主未开启允许听众播放自己的歌', 2200); return; }
   }
+  function androidEndGuestNoReconnect(reason, kickedFlag) {
+    endTogether(reason || '');
+    together.kicked = !!kickedFlag;
+    together.intentionalClose = true;
+    together.status = reason || '';
+    together.statusType = reason ? 'err' : '';
+    updateTogetherSubtitles();
+    if (openSheetId === 'sheetTogether') renderTogetherSheet();
+  }
   function scheduleTogetherRetry(reason) {
-    if (together.role !== 'guest') return;
+    if (together.role !== 'guest' || together.kicked || together.intentionalClose) return;
     clearTimeout(together.joinTimer);
     together.joinTimer = 0;
     clearTimeout(together.reconnectTimer);
     together.reconnectTimer = 0;
     stopTogetherPing();
+    if (together.selfDj) {
+      clearTimeout(together.selfDjGraceTimer);
+      const seqDj = together.seq;
+      together.selfDjGraceTimer = setTimeout(() => {
+        if (together.role === 'guest' && together.selfDj && !together.connected && together.seq === seqDj) {
+          togetherGuestAbortSelfDj(true);
+          toast('15 秒内未恢复连接，已停止听众 DJ 播放', 2600);
+        }
+      }, 15000);
+    }
     together.connected = false;
     together.joining = false;
     together.reconnecting = true;
@@ -4797,7 +4846,7 @@ import { createSingleToastController } from '../../shared/ui/toast.js';
     if (openSheetId === 'sheetTogether') renderTogetherSheet();
   }
   function handleTogetherDrop(reason) {
-    if (together.role !== 'guest') return;
+    if (together.role !== 'guest' || together.kicked || together.intentionalClose) return;
     if (together.reconnecting) return;
     together.reconnecting = true;
     together.connected = false;
@@ -4952,18 +5001,18 @@ function togetherRandomSig() {
           if (done || settled || !isCur() || together.conn !== c) return;
           settled = true;
           clearTimeout(deadline); deadline = 0;
-          try { c.send({ t: 'hello', from: { id: together.selfId, name: together.selfName } }); } catch (e) {}
+          try { c.send(togetherHelloPayload()); } catch (e) {}
           together.status = isReconnect && together.everConnected ? '已连接信令，正在恢复同步…' : '已连接信令，等待房主同步…';
           updateTogetherSubtitles();
           if (openSheetId === 'sheetTogether') renderTogetherSheet();
           startTogetherPing(seq, linkGen);
         });
         c.on('data', (msg) => {
-          if (done || !isCur() || together.conn !== c) return;
+          if (done || !isCur() || together.conn !== c || together.kicked || together.intentionalClose) return;
           togetherOnData(msg);
         });
         c.on('close', () => {
-          if (done || !isCur() || together.conn !== c) return;
+          if (done || !isCur() || together.conn !== c || together.kicked || together.intentionalClose) return;
           together.conn = null;
           stopTogetherPing();
           if (together.connected) { handleTogetherDrop('与房主的连接已断开，正在重新连接…'); return; }
@@ -5070,7 +5119,8 @@ function togetherRandomSig() {
       cleanup();
       onFail(isReconnect ? '备用线路超时，正在重试…' : '备用线路未通，请确认网络后重试');
     }, 13500);
-    bus = window.TgSignal.openRoom(together.room, {
+    const guestMqttOpts = together.roomKey ? { topic: TogetherCore.secureRoomTopic(together.room, together.roomKey) } : undefined;
+    const guestMqttHandlers = {
       onMessage: (msg) => {
         if (done || !isCur() || !msg || msg.v !== 1) return;
         if (String(msg.room || '').toUpperCase() !== together.room) return;
@@ -5086,6 +5136,12 @@ function togetherRandomSig() {
           if (settled) return;
           settled = true; cleanup();
           endTogether(msg.msg || '房间人数已满');
+          return;
+        }
+        if (msg.kind === 'room-locked') {
+          if (settled) return;
+          settled = true; cleanup();
+          androidEndGuestNoReconnect('房间已开启锁定，暂不接受新成员加入', false);
           return;
         }
         if (msg.kind === 'answer') {
@@ -5111,7 +5167,14 @@ function togetherRandomSig() {
       },
       onUnavailable: () => {},
       onDown: () => {}
-    });
+    };
+    if (together.roomKey) {
+      const mTopic = guestMqttOpts.topic;
+      guestMqttHandlers.encrypt = (obj) => TogetherCore.encryptJsonEnvelope(together.roomKey, obj, mTopic);
+      guestMqttHandlers.decrypt = (wire) => TogetherCore.decryptJsonEnvelope(together.roomKey, wire, mTopic);
+      guestMqttHandlers.allowPlain = false;
+    }
+    bus = window.TgSignal.openRoom(together.room, guestMqttHandlers, guestMqttOpts);
     together.mqttBus = bus;
     try {
       pc = new RTCPeerConnection(togetherIceOptions().config);
@@ -5131,18 +5194,18 @@ function togetherRandomSig() {
       if (done || settled || !isCur() || together.conn !== conn) return;
       settled = true;
       clearTimeout(deadline); deadline = 0;
-      try { conn.send({ t: 'hello', from: { id: together.selfId, name: together.selfName } }); } catch (e) {}
+      try { conn.send(togetherHelloPayload()); } catch (e) {}
       together.status = isReconnect && together.everConnected ? '备用线路已连接，正在恢复同步…' : '备用线路已连接，等待房主同步…';
       updateTogetherSubtitles();
       if (openSheetId === 'sheetTogether') renderTogetherSheet();
       startTogetherPing(seq, linkGen);
     });
     conn.on('data', (msg) => {
-      if (done || !isCur() || together.conn !== conn) return;
+      if (done || !isCur() || together.conn !== conn || together.kicked || together.intentionalClose) return;
       togetherOnData(msg);
     });
     conn.on('close', () => {
-      if (done || !isCur() || together.conn !== conn) return;
+      if (done || !isCur() || together.conn !== conn || together.kicked || together.intentionalClose) return;
       together.conn = null;
       stopTogetherPing();
       if (together.connected) { handleTogetherDrop('与房主的备用连接已断开，正在重新连接…'); return; }
@@ -5195,22 +5258,32 @@ function togetherRandomSig() {
     })();
     return cleanup;
   }
-  async function joinTogether(rawCode) {
+  async function joinTogether(rawCode, opts) {
+    opts = opts || {};
     if (together.role || together.joining || together.hostBusy) return;
     if (typeof window.Peer !== 'function' && !(window.TgSignal && typeof window.TgSignal.openRoom === 'function')) {
       setTogetherStatus('一起听组件未加载，请检查安装包是否完整', 'err');
       renderTogetherSheet();
       return;
     }
-    const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const inv = TogetherCore.parseTogetherInvite(rawCode);
+    const code = inv.room;
     if (code.length !== 6) {
-      setTogetherStatus('请输入 6 位房间码（字母与数字）', 'err');
+      setTogetherStatus('请输入 6 位房间码，或粘贴邀请链接', 'err');
       return;
     }
+    const passInp = document.getElementById('tgPassInputAndroid');
+    const pwdRaw = opts.password != null ? String(opts.password) : (passInp ? String(passInp.value || '') : '');
+    const roomKeyVal = opts.roomKey != null ? String(opts.roomKey || '') : (inv.key || '');
     const seq = ++together.seq;
     makeSilentStream();
     together.role = 'guest';
     together.room = code;
+    together.roomKey = roomKeyVal;
+    together.roomPassHash = pwdRaw && TogetherCore.isValidRoomPassword(pwdRaw) ? TogetherCore.hashRoomPassword(code, pwdRaw) : '';
+    together.kicked = false;
+    together.intentionalClose = false;
+    together.clockEst = TogetherCore.createClockEstimator(8);
     together.connected = false;
     together.joining = true;
     together.everConnected = false;
@@ -5702,6 +5775,30 @@ function togetherRandomSig() {
   function togetherHostSendToGuest(g, msg) {
     try { if (g && g.conn && g.conn.open) g.conn.send(msg); } catch (e) {}
   }
+  function togetherHostRefuse(conn, msg) {
+    try { if (conn && conn.open !== false) conn.send(msg); } catch (e) {}
+    setTimeout(() => { try { if (conn && conn.open !== false) conn.send(msg); } catch (e) {} }, 70);
+    setTimeout(() => { try { conn && conn.close && conn.close(); } catch (e) {} }, 400);
+  }
+  function togetherHostKickGuest(peerId) {
+    if (together.role !== 'host' || !together.guests) return;
+    const g = together.guests.get(peerId);
+    if (!g) return;
+    if (!together.banKeys) together.banKeys = new Set();
+    for (const k of [peerId, g.id, g.uid, g.deviceId]) { const ks = String(k || '').trim(); if (ks) together.banKeys.add(ks); }
+    if (together.guestDj && together.guestDj.peerId === peerId) {
+      try { togetherHostEndGuestDj('guest-left', { restoreHost: true, toast: false }); } catch (e) {}
+    }
+    const sk = () => togetherHostSendToGuest(g, { t: 'kicked', reason: '你已被房主移出房间' });
+    sk(); setTimeout(sk, 70);
+    toast('已移出「' + (g.name || '听众') + '」并拦截自动重连', 2400);
+    setTimeout(() => {
+      if (together.role === 'host' && together.guests.get(peerId) === g) {
+        togetherHostRemoveGuest(peerId, { silent: true });
+        togetherHostBroadcastSoon();
+      }
+    }, 420);
+  }
   function togetherHostRemoveGuest(peerId, opts) {
     opts = opts || {};
     if (together.role !== 'host' || !together.guests) return;
@@ -5771,7 +5868,8 @@ function togetherRandomSig() {
         guest.seenCmdIds.delete(first);
       }
     }
-    if (!id && now - (guest.lastCmdAt || 0) < 70) return;
+    const rl = together.rateLimiter || (together.rateLimiter = new TogetherCore.RoomRateLimiter());
+    if (!rl.allowCmd(guest.id || guest.peerId, String(msg.cmd || '')).ok) return;
     guest.lastCmdAt = now;
     const s = togetherSettings(together.settings);
     if (!s.allowMemberControl) { deny('房主已关闭成员控制'); return; }
@@ -5832,6 +5930,8 @@ function togetherRandomSig() {
     if (together.role !== 'host' || !together.room) { try { conn.close(); } catch (e) {} return; }
     const peerId = conn.peer || '';
     if (!peerId) { try { conn.close(); } catch (e) {} return; }
+    if (together.banKeys && together.banKeys.has(peerId)) { togetherHostRefuse(conn, { t: 'kicked', reason: '你已被房主移出房间' }); return; }
+    if (together.settings && together.settings.roomLocked) { togetherHostRefuse(conn, { t: 'room-locked' }); return; }
     const old = together.guests.get(peerId);
     if (old) togetherHostRemoveGuest(peerId, { silent: true });
     if (together.guests.size >= TG_MAX_GUESTS) {
@@ -5851,7 +5951,8 @@ function togetherRandomSig() {
     together.guests.set(peerId, g);
     conn.on('open', () => {
       if (together.guests.get(peerId) !== g || together.role !== 'host') return;
-      togetherHostSendWelcome(g);
+      if (together.passHash) togetherHostSendToGuest(g, { t: 'room-auth-required' });
+      else { togetherHostSendWelcome(g); g.welcomed = true; }
       togetherStartHostBroadcast();
       updateTogetherSubtitles();
       if (openSheetId === 'sheetTogether') updateTogetherLive();
@@ -5861,11 +5962,24 @@ function togetherRandomSig() {
       if (together.role !== 'host' || together.guests.get(peerId) !== g) return;
       g.lastSeenAt = Date.now();
       if (msg.t === 'sync-req') {
-        togetherHostSendWelcome(g);
+        if (!together.passHash || g.welcomed) togetherHostSendWelcome(g);
       } else if (msg.t === 'hello') {
         const from = msg.from || {};
         const id = String(from.id || peerId).slice(0, 48);
         const name = String(from.name || '听众').trim().slice(0, 24) || '听众';
+        const uid = String(from.uid || '').slice(0, 64);
+        const devId = String(from.deviceId || '').slice(0, 64);
+        if (together.banKeys && (together.banKeys.has(peerId) || together.banKeys.has(id) || (uid && together.banKeys.has(uid)) || (devId && together.banKeys.has(devId)))) {
+          togetherHostRefuse(conn, { t: 'kicked', reason: '你已被房主移出该房间' });
+          return;
+        }
+        if (together.settings && together.settings.roomLocked && !g.hello) { togetherHostRefuse(conn, { t: 'room-locked' }); return; }
+        if (together.passHash && String(msg.passHash || '') !== together.passHash) {
+          togetherHostRefuse(conn, { t: 'room-auth-fail', reason: '房间密码不正确，请输入正确密码后重试' });
+          return;
+        }
+        g.uid = uid; g.deviceId = devId; g.authOk = true;
+        if (!g.welcomed) { togetherHostSendWelcome(g); g.welcomed = true; }
         let duplicate = null;
         for (const [pid, other] of together.guests) {
           if (pid !== peerId && other.hello && other.id === id) { duplicate = pid; break; }
@@ -5941,6 +6055,7 @@ function togetherRandomSig() {
       try { await s.pc.addIceCandidate(msg.candidate); } catch (e) {}
       return;
     }
+    if (together.settings && together.settings.roomLocked) { try { bus.publish({ v: 1, room: code, from: 'h', to: msg.from, kind: 'room-locked' }); } catch (e) {} return; }
     if (msg.kind !== 'offer' || typeof msg.sdp !== 'string' || !msg.sdp) return;
     const old = together.mqttHostPcs.get(sig);
     if (old && !old.closed) {
@@ -6020,6 +6135,8 @@ function togetherRandomSig() {
     if (!(window.TgSignal && typeof window.TgSignal.openRoom === 'function')) return;
     const old = together.mqttHostBus;
     if (old) { try { old.close(); } catch (e) {} together.mqttHostBus = null; }
+    const oldSec = together.mqttSecureHostBus;
+    if (oldSec) { try { oldSec.close(); } catch (e) {} together.mqttSecureHostBus = null; }
     if (!(together.mqttHostPcs instanceof Map)) together.mqttHostPcs = new Map();
     const bus = window.TgSignal.openRoom(code, {
       onReady: () => {
@@ -6041,6 +6158,28 @@ function togetherRandomSig() {
       }
     });
     together.mqttHostBus = bus;
+    if (together.roomKey) {
+      const sTopic = TogetherCore.secureRoomTopic(code, together.roomKey);
+      const sHandlers = {
+        allowPlain: false,
+        encrypt: (obj) => TogetherCore.encryptJsonEnvelope(together.roomKey, obj, sTopic),
+        decrypt: (wire) => TogetherCore.decryptJsonEnvelope(together.roomKey, wire, sTopic),
+        onReady: () => {
+          if (!togetherHostActiveFor(code) || together.mqttSecureHostBus !== sbus) return;
+          together.mqttHostReady = true;
+          if (openSheetId === 'sheetTogether') updateTogetherLive();
+        },
+        onMessage: (msg) => {
+          if (!togetherHostActiveFor(code) || together.mqttSecureHostBus !== sbus) return;
+          let sig = '';
+          if (msg && typeof msg.from === 'string' && msg.from.indexOf('g:') === 0) sig = msg.from.slice(2);
+          if (!sig) return;
+          togetherHostMqttOnMessage(msg, sig, sbus, code).catch(() => {});
+        }
+      };
+      const sbus = window.TgSignal.openRoom(code, sHandlers, { topic: sTopic });
+      together.mqttSecureHostBus = sbus;
+    }
   }
   function togetherHostSignalReissue(code, retry) {
     if (!togetherHostActiveFor(code)) return;
@@ -6403,6 +6542,12 @@ function togetherRandomSig() {
       const code = togetherRandomCode(6);
       together.role = 'host';
       together.room = code;
+      together.roomKey = TogetherCore.randomHex(24);
+      together.passHash = '';
+      together.banKeys = new Set();
+      together.rateLimiter = new TogetherCore.RoomRateLimiter();
+      together.kicked = false;
+      together.intentionalClose = false;
       together.hostBusy = false;
       together.connected = true;
       together.joining = false;
@@ -6447,7 +6592,7 @@ function togetherRandomSig() {
   }
   function togetherHostSetSetting(key, val) {
     if (together.role !== 'host') return;
-    if (key !== 'allowMemberControl' && key !== 'autoPauseOnMemberChange' && key !== 'shareQueue' && key !== 'allowGuestSongs') return;
+    if (key !== 'allowMemberControl' && key !== 'autoPauseOnMemberChange' && key !== 'shareQueue' && key !== 'allowGuestSongs' && key !== 'roomLocked') return;
     const cur = togetherSettings(together.settings);
     cur[key] = !!val;
     together.settings = cur;
@@ -6552,17 +6697,23 @@ function togetherRandomSig() {
       const role = m.role === 'host' ? 'host' : 'guest';
       const isMe = m.id === together.selfId;
       const name = String(m.name || (role === 'host' ? '房主' : '听众')).slice(0, 24);
+      let kickChip = '';
+      if (!isMe && role === 'guest') {
+        const gg = [...together.guests.values()].find((x) => (x.id || x.peerId) === m.id && x.hello);
+        if (gg) kickChip = '<button type="button" data-tg-kick="' + esc(gg.peerId) + '" style="margin-left:4px;border:none;background:rgba(127,127,127,0.16);color:inherit;border-radius:8px;font-size:11px;padding:2px 5px">移出</button>';
+      }
       return '<span class="tg-member' + (isMe ? ' me' : '') + '">' +
         '<i>' + esc(name.slice(0, 1)) + '</i>' +
         '<b>' + esc(name) + '</b>' +
-        '<em class="' + role + '">' + (role === 'host' ? '房主' : '听众') + '</em>' +
+        '<em class="' + role + '">' + (role === 'host' ? '房主' : '听众') + '</em>' + kickChip +
       '</span>';
     }).join('');
     const settingRows = [
       ['allowMemberControl', '成员可控制播放', '允许听众暂停、切歌、点歌与拖动进度'],
       ['allowGuestSongs', '允许听众播放自己的歌', '听众可播放自己的歌单，全房间同步听到'],
       ['shareQueue', '共享房间歌单', '听众能看到并点播你的播放队列'],
-      ['autoPauseOnMemberChange', '成员进出自动暂停', '有人加入或离开时先暂停播放']
+      ['autoPauseOnMemberChange', '成员进出自动暂停', '有人加入或离开时先暂停播放'],
+      ['roomLocked', '锁定房间', '开启后拒绝新成员加入，已在房间不受影响']
     ].map(([key, label, desc]) =>
       '<label class="tg-switch-row">' +
         '<span class="tg-switch-txt"><b>' + esc(label) + '</b><small>' + esc(desc) + '</small></span>' +
@@ -6589,6 +6740,11 @@ function togetherRandomSig() {
         '<span class="tg-roomcode" id="tgRoomCode">' + esc(together.room) + '</span>' +
         '<button type="button" class="tg-copybtn" id="tgCopyBtn">复制</button>' +
       '</div>' +
+      '<div style="display:flex;gap:8px;margin-bottom:10px">' +
+        '<button type="button" class="tg-btn ghost" id="tgCopyInviteAndroid" style="flex:1;font-size:12px">复制邀请链接</button>' +
+        '<button type="button" class="tg-btn ghost" id="tgToggleQrAndroid" style="flex:1;font-size:12px">二维码邀请</button>' +
+      '</div>' +
+      '<div id="tgQrWrapAndroid" style="display:none;text-align:center;margin-bottom:10px"><img id="tgQrImgAndroid" width="168" height="168" alt="邀请二维码" style="border-radius:12px;background:#fff;padding:8px"><div class="tg-hint" style="font-size:11px">扫码或点链接自动带密钥进房</div></div>' +
       '<div class="tg-audio-row">' +
         '<span class="tg-audio ok">' + icon('check', 15) + '实时共享本机播放声音</span>' +
         '<span class="tg-audio-sub">' + (guests.length ? '好友正在同步收听' : '等待好友加入后自动推送音频') + '</span>' +
@@ -6607,11 +6763,311 @@ function togetherRandomSig() {
       '<div class="tg-sec tg-host-settings">' +
         '<div class="tg-sec-head"><b>房间设置</b><span>仅房主可改</span></div>' +
         '<div class="tg-settings">' + settingRows + '</div>' +
-      '</div>' +
+        '<div style="margin-top:10px"><div class="tg-hint" style="font-size:12px;margin-bottom:5px">房间密码 ' + (together.passHash ? '（已启用）' : '（未启用）') + '</div>' +
+        '<div style="display:flex;gap:6px"><input id="tgHostPassAndroid" type="password" maxlength="32" placeholder="2–32 位密码" style="flex:1;padding:7px 9px;border-radius:10px;border:1px solid rgba(127,127,127,0.25);background:transparent;color:inherit;font-size:13px">' +
+        '<button type="button" class="tg-btn primary" data-tg-pass-act="set" style="padding:6px 10px;font-size:12px">保存</button>' +
+        '<button type="button" class="tg-btn ghost" data-tg-pass-act="clear" style="padding:6px 10px;font-size:12px">清除</button></div></div>' +
       togetherHostQueueHtml() +
       '<p class="tg-hint">你播放、暂停、切歌或拖动进度时，好友会同步听到并更新状态；创建房间期间请保持 Fairy Music 在后台运行，不要强行结束应用。</p>' +
     '</div>';
   }
+
+  /* ============================ 跨设备凭证、同步与续播 + 安全邀请 ============================ */
+  let identityMgrAndroid = null;
+  function hydrateAndroidInviteQr() {
+    const img = document.getElementById('tgQrImgAndroid');
+    if (!img || !together.room) return;
+    const url = TogetherCore.buildTogetherInviteUrl({ room: together.room, key: together.roomKey || '' });
+    if (img.dataset.u !== url && typeof window.qrcode === 'function') {
+      try { const qr = window.qrcode(0, 'M'); qr.addData(url); qr.make(); img.src = qr.createDataURL(4, 2); img.dataset.u = url; } catch (e) {}
+    }
+  }
+  function androidTrackUid(t) { return String((t && (t.uid || (t.platform && t.id != null ? t.platform + ':' + t.id : ''))) || ''); }
+  function tgAndroidIdPanelHTML() {
+    if (!identityMgrAndroid) return '';
+    const v = identityMgrAndroid.getViewState();
+    const myId = v.deviceId;
+    const esc = (x) => escHtmlSafe(x);
+    const peers = Object.values(v.members || {}).filter((m) => m && m.deviceId !== myId).map((m) => {
+      const online = (Date.now() - (Number(m.lastSeenAt) || 0)) < 45000;
+      const song = m.session && m.session.song && m.session.song.title ? String(m.session.song.title) : '';
+      const room = m.session && m.session.together && m.session.together.room ? String(m.session.together.room) : '';
+      return { m, online, song, room };
+    });
+    const pairBox = v.pairHost ? '<div style="margin-top:8px;padding:8px 10px;border-radius:12px;background:rgba(90,160,255,0.12);text-align:center"><div class="tg-hint" style="font-size:12px">' + (v.pairHost.role === 'joiner' ? '正在用配对码请求绑定（自动重试中）' : '本机配对码（3 分钟内有效）') + '</div><div style="font-size:26px;font-weight:800;letter-spacing:6px">' + esc(v.pairHost.code) + '</div></div>' : '';
+    const peerRows = peers.length ? peers.map(({ m, online, song, room }) =>
+      '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid rgba(127,127,127,0.1)">' +
+        '<div style="flex:1;min-width:140px"><b style="font-size:13px">' + esc(m.name || '设备') + '</b> <small style="opacity:0.7">(' + (m.kind === 'android' ? '手机' : '电脑') + ' · ' + (online ? '在线' : '离线') + ')</small>' +
+          '<div class="tg-hint" style="font-size:11px">' + (song ? '正在听《' + esc(song) + '》' : (room ? '一起听房间 ' + esc(room) : '凭证已统一')) + '</div></div>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+          '<button type="button" class="tg-btn ghost" data-tg-id-act="push-play" data-dev="' + esc(m.deviceId) + '" style="font-size:11px;padding:4px 8px">推送继续听</button>' +
+          (room ? '<button type="button" class="tg-btn primary" data-tg-id-act="take-otg" data-dev="' + esc(m.deviceId) + '" style="font-size:11px;padding:4px 8px">接力一起听</button>' : '') +
+        '</div>' +
+      '</div>'
+    ).join('') : '<div class="tg-hint" style="font-size:12px;margin-top:6px">暂无其他已统一凭证的设备。配对后可双向同步平台账号与收藏，并跨设备续播。</div>';
+    return '<div class="tg-sec" id="tgAndroidIdBlock" style="margin-top:12px">' +
+      '<div class="tg-sec-head"><b>跨设备身份与继续听</b><span>' + (v.bound ? '已统一凭证' : '独立凭证') + '</span></div>' +
+      '<div class="tg-hint" style="font-size:12px;line-height:1.6">本机：' + esc(v.deviceName) + '（' + esc(myId.slice(0, 8)) + '）· 凭证号 ' + esc(v.identityId.slice(0, 10)) + '</div>' +
+      '<div style="display:flex;gap:6px;margin-top:6px"><input id="tgAndroidDevName" type="text" maxlength="24" value="' + esc(v.deviceName) + '" placeholder="设备名称" style="flex:1;padding:7px 9px;border-radius:10px;border:1px solid rgba(127,127,127,0.25);background:transparent;color:inherit;font-size:13px"><button type="button" class="tg-btn ghost" data-tg-id-act="save-name" style="font-size:12px">改名</button></div>' +
+      pairBox +
+      '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button type="button" class="tg-btn ghost" data-tg-id-act="pair-host" style="font-size:12px">生成配对码</button><input id="tgAndroidPairInput" type="text" maxlength="40" placeholder="6 位配对码" style="flex:1;min-width:120px;padding:7px 9px;border-radius:10px;border:1px solid rgba(127,127,127,0.25);background:transparent;color:inherit;font-size:13px"><button type="button" class="tg-btn primary" data-tg-id-act="pair-join" style="font-size:12px">绑定</button></div>' +
+      '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button type="button" class="tg-btn ghost" data-tg-id-act="sync-now" style="font-size:12px">同步账号与收藏</button><button type="button" class="tg-btn ghost" data-tg-id-act="unbind" style="font-size:12px">解绑</button></div>' +
+      '<div style="margin-top:6px">' + peerRows + '</div>' +
+    '</div>';
+  }
+  function escHtmlSafe(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function mountAndroidIdPanel() {
+    if (openSheetId !== 'sheetTogether') return;
+    const box = document.getElementById('tgBody');
+    if (!box || document.getElementById('tgAndroidIdBlock')) return;
+    box.insertAdjacentHTML('beforeend', tgAndroidIdPanelHTML());
+  }
+  setInterval(() => {
+    if (openSheetId !== 'sheetTogether' || !identityMgrAndroid) return;
+    const cur = document.getElementById('tgAndroidIdBlock');
+    if (!cur) { mountAndroidIdPanel(); return; }
+    const ae = document.activeElement;
+    if (ae && cur.contains(ae) && ae.tagName === 'INPUT') return;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = tgAndroidIdPanelHTML();
+    if (tmp.firstElementChild) cur.replaceWith(tmp.firstElementChild);
+  }, 2500);
+  const _origRenderTogetherSheetWrap = renderTogetherSheet;
+  renderTogetherSheet = function () {
+    _origRenderTogetherSheetWrap.apply(this, arguments);
+    try { mountAndroidIdPanel(); } catch (e) {}
+  };
+  function initAndroidIdentitySync() {
+    if (identityMgrAndroid) return identityMgrAndroid;
+    if (!window.TgSignal || typeof window.TgSignal.openMesh !== 'function' || !NF || typeof NF.call !== 'function') return null;
+    const PFS = ['netease', 'qq', 'kugou', 'bilibili', 'qishui', 'youtube', 'spotify'];
+    identityMgrAndroid = new IdentitySyncManager({
+      openMesh: (topic, handlers) => window.TgSignal.openMesh(topic, handlers),
+      loadIdentity: () => (state.settings && state.settings.identitySync) || null,
+      saveIdentity: (st) => { state.settings = Object.assign({}, state.settings, { identitySync: st }); try { saveState(); } catch (e) {} },
+      deviceMeta: () => ({ kind: 'android', name: (state.settings.identitySync && state.settings.identitySync.deviceName) || '' }),
+      getAccountsBundle: async () => {
+        const res = await NF.call('platformAuth', { action: 'all' }, 8000).catch(() => null);
+        const accs = (res && res.accounts) || {};
+        const out = {};
+        for (const pf of PFS) {
+          const it = accs[pf];
+          if (it && it.cookie && it.loggedIn !== false) out[pf] = { cookie: String(it.cookie), updatedAt: Number(it.at) || 1, meta: { nickname: String(it.nickname || '') } };
+        }
+        return out;
+      },
+      applyAccountsBundle: async (merged) => {
+        const res = await NF.call('platformAuth', { action: 'all' }, 8000).catch(() => null);
+        const cur = (res && res.accounts) || {};
+        let n = 0;
+        for (const pf of PFS) {
+          const it = merged[pf];
+          if (!it || !it.cookie) continue;
+          if (cur[pf] && cur[pf].cookie === it.cookie) continue;
+          const r = await NF.call('platformAuth', {
+            action: 'save', platform: pf, cookie: it.cookie,
+            at: Number(it.updatedAt) || Date.now(),
+            meta: { nickname: (it.meta && it.meta.nickname) || '' }
+          }, 8000).catch(() => null);
+          if (r && r.ok !== false) n++;
+        }
+        if (n > 0) { accountsState.loaded = false; try { await loadAccounts(); } catch (e) {} }
+        return n;
+      },
+      getLibraryBundle: async () => ({
+        favorites: state.liked.slice(0, 3000).map((t) => Object.assign({}, cleanTrack(t), { uid: androidTrackUid(t) })).filter((t) => t.uid),
+        localPlaylists: state.playlists.slice(0, 200).map((p) => ({ id: p.id, name: p.name, songs: p.tracks.map((t) => Object.assign({}, cleanTrack(t), { uid: androidTrackUid(t) })) })),
+        recent: state.recent.slice(0, 60).map((t) => Object.assign({}, cleanTrack(t), { uid: androidTrackUid(t) })),
+        history: []
+      }),
+      applyLibraryBundle: async (incoming) => {
+        try {
+          const byUid = new Map();
+          state.liked.forEach((t) => { const u = androidTrackUid(t); if (u) byUid.set(u, t); });
+          (incoming.favorites || []).forEach((s) => {
+            const nt = normalizeTrack(s);
+            if (nt) { const u = androidTrackUid(nt); if (!byUid.has(u)) byUid.set(u, nt); }
+          });
+          state.liked = Array.from(byUid.values()).slice(0, 3000);
+          (incoming.localPlaylists || []).slice(0, 200).forEach((ip) => {
+            if (!ip || !ip.name) return;
+            let local = state.playlists.find((p) => p.id === ip.id) || state.playlists.find((p) => p.name === ip.name);
+            const tracks = (ip.songs || ip.tracks || []).map(normalizeTrack).filter(Boolean);
+            if (!local) { local = { id: String(ip.id || genId()), name: String(ip.name).slice(0, 60), tracks: [] }; state.playlists.push(local); }
+            const set = new Set(local.tracks.map(androidTrackUid));
+            tracks.forEach((t) => { const u = androidTrackUid(t); if (u && !set.has(u)) { local.tracks.push(t); set.add(u); } });
+          });
+          saveState();
+          try { if (typeof renderHome === 'function') renderHome(); } catch (e) {}
+          try { if (typeof renderLibrarySheet === 'function' && openSheetId === 'sheetLibrary') renderLibrarySheet(); } catch (e) {}
+        } catch (e) {}
+        return { bundle: incoming };
+      },
+      getSessionSnapshot: () => ({
+        queue: player.queue.slice(0, 80).map((t) => cleanTrack(t)),
+        index: Number(player.index) || 0,
+        positionSec: (Number(player.position) || 0) / 1000,
+        isPlaying: player.status === 'playing',
+        song: currentTrack() || null,
+        together: together.role ? { role: together.role, room: together.room, roomKey: together.roomKey || '' } : null
+      }),
+      applyHandoff: async ({ kind, playback, together: tgField }) => {
+        const posMs = Math.max(0, Math.round((Number(playback && playback.positionSec) || 0) * 1000));
+        const tg = (tgField && tgField.room) ? tgField : (playback && playback.together);
+        if (kind === 'together' && tg && tg.room) {
+          openTogetherSheet();
+          if (together.role === 'guest' && together.room !== tg.room) leaveTogether(true);
+          if (!together.role) joinTogether(tg.room, { roomKey: tg.roomKey || '' }).catch(() => {});
+          return { ok: true, message: '已在手机加入一起听房间' };
+        }
+        if (together.role === 'guest') leaveTogether(true);
+        const q = Array.isArray(playback && playback.queue) ? playback.queue.filter(Boolean).map(normalizeTrack).filter(Boolean) : [];
+        if (!q.length && playback && playback.song) q.push(normalizeTrack(playback.song));
+        if (!q.length) return { ok: false, message: '没有可续播的歌曲' };
+        await playQueueAt(q, Math.max(0, Number(playback.index) || 0), { startMs: posMs });
+        toast('已跨设备接力播放', 2200);
+        return { ok: true, message: '手机已继续播放' };
+      },
+      stopLocalPlayback: () => {
+        if (together.role === 'guest') leaveTogether(true);
+        if (player.status === 'playing') { try { togglePlay(); } catch (e) {} }
+      },
+      releaseTogether: () => {
+        if (together.role === 'guest') leaveTogether(true);
+        else if (player.status === 'playing') { try { togglePlay(); } catch (e) {} }
+      },
+      onStateChange: () => {},
+      onSyncCompleted: ({ appliedAccounts }) => { if (appliedAccounts > 0) toast('已同步并统一 ' + appliedAccounts + ' 个平台账号', 2400); },
+      toast: (text) => toast(text, 2600)
+    });
+    identityMgrAndroid.start();
+    return identityMgrAndroid;
+  }
+  setTimeout(() => { try { initAndroidIdentitySync(); } catch (e) {} }, 2000);
+
+  function handleFairyDeepLink(url) {
+    const u = String(url || '').trim();
+    if (!u.startsWith('fairymusic://')) return false;
+    const m = initAndroidIdentitySync();
+    if (u.indexOf('pair') >= 0) {
+      openTogetherSheet();
+      if (m) { const r = m.joinPair(u); toast((r && r.message) || '正在配对…', 3000); }
+      return true;
+    }
+    const inv = TogetherCore.parseTogetherInvite(u);
+    if (inv.room) {
+      openTogetherSheet();
+      setTimeout(() => {
+        if (together.role === 'guest' && together.room === inv.room) return;
+        if (together.role) leaveTogether(true);
+        joinTogether(inv.room, { roomKey: inv.key || '' }).catch(() => {});
+      }, 150);
+      return true;
+    }
+    return false;
+  }
+  window.__fairyDeepLink = (url) => {
+    try { NF.sync('consumeDeepLink'); } catch (e) {}
+    handleFairyDeepLink(url);
+  };
+  setTimeout(() => {
+    try {
+      const link = NF.sync('consumeDeepLink');
+      if (link && typeof link === 'string' && link) handleFairyDeepLink(link);
+    } catch (e) {}
+  }, 2600);
+
+  (function bindAndroidSecurityEvents() {
+    const root = document.getElementById('sheetTogether') || document.getElementById('tgBody');
+    if (!root || root._secBound) return;
+    root._secBound = true;
+    root.addEventListener('click', async (e) => {
+      const kick = e.target.closest('[data-tg-kick]');
+      if (kick) { togetherHostKickGuest(kick.dataset.tgKick); return; }
+      if (e.target.closest('#tgCopyInviteAndroid')) {
+        const text = TogetherCore.buildTogetherInviteText({ room: together.room, key: together.roomKey || '' });
+        try { await navigator.clipboard.writeText(text); toast('邀请链接已复制（含加密密钥）', 2200); } catch (err) { toast('复制失败，请手动分享房间码 ' + together.room, 2600); }
+        return;
+      }
+      if (e.target.closest('#tgToggleQrAndroid')) {
+        const w = document.getElementById('tgQrWrapAndroid');
+        if (w) { const open = w.style.display === 'none'; w.style.display = open ? 'block' : 'none'; if (open) hydrateAndroidInviteQr(); }
+        return;
+      }
+      if (e.target.closest('#tgPasteInviteAndroid')) {
+        try {
+          const t = await navigator.clipboard.readText();
+          const inp = document.getElementById('tgCode');
+          if (inp) inp.value = String(t || '').slice(0, 200);
+          if (!inp || !inp.value.trim()) { toast('剪贴板为空', 1800); return; }
+          joinTogether(inp.value);
+        } catch (err) { toast('请直接粘贴邀请链接到房间码输入框后点加入', 2400); }
+        return;
+      }
+      const pBtn = e.target.closest('[data-tg-pass-act]');
+      if (pBtn) {
+        if (together.role !== 'host') return;
+        if (pBtn.dataset.tgPassAct === 'clear') {
+          together.passHash = '';
+          toast('已清除房间密码', 2000);
+        } else {
+          const inp = document.getElementById('tgHostPassAndroid');
+          const raw = inp ? inp.value.trim() : '';
+          if (!TogetherCore.isValidRoomPassword(raw)) { toast('密码长度需 2–32 位', 2200); return; }
+          together.passHash = TogetherCore.hashRoomPassword(together.room, TogetherCore.sanitizeRoomPasswordInput(raw));
+          toast('房间密码已设置生效', 2000);
+        }
+        updateTogetherLive(true);
+        return;
+      }
+      const idBtn = e.target.closest('[data-tg-id-act]');
+      if (idBtn) {
+        const m = initAndroidIdentitySync();
+        if (!m) { toast('跨设备模块未就绪', 2000); return; }
+        const act = idBtn.dataset.tgIdAct, dev = idBtn.dataset.dev || '';
+        if (act === 'save-name') {
+          const inp = document.getElementById('tgAndroidDevName');
+          m.setDeviceName(inp ? inp.value : ''); toast('已更新设备名称', 1600);
+        } else if (act === 'pair-host') {
+          const r = m.startPairHost(); if (r && r.ok) toast('配对码：' + r.code + '（3 分钟有效）', 3600);
+        } else if (act === 'pair-join') {
+          const inp = document.getElementById('tgAndroidPairInput');
+          const r = m.joinPair(inp ? inp.value.trim() : '');
+          toast((r && r.message) || '正在配对', r && r.ok ? 2600 : 2600);
+          if (inp && r && r.ok) inp.value = '';
+        } else if (act === 'sync-now') {
+          toast('正在同步平台账号与收藏…', 2000);
+          m.syncAllNow().then((r) => toast(r && r.ok ? '已与在线设备合并同步' : '暂未发现在线协同设备', 2400));
+        } else if (act === 'unbind') {
+          m.unbindLocal(); toast('已恢复本机独立凭证', 2200);
+        } else if (act === 'push-play' && dev) {
+          m.requestHandoff(dev, 'play').then((r) => toast((r && r.message) || '已处理', 2600));
+        } else if (act === 'take-otg' && dev) {
+          const v = m.getViewState();
+          const mem = Object.values(v.members || {}).find((x) => x && x.deviceId === dev);
+          const tg = mem && mem.session && mem.session.together;
+          if (!tg || !tg.room) { toast('对方当前不在一起听中', 2000); return; }
+          if (together.role === 'guest' && together.room === tg.room) { toast('本机已在该房间', 2000); return; }
+          if (together.role) leaveTogether(true);
+          const target = tg.room;
+          joinTogether(target, { roomKey: tg.roomKey || '' }).then(async () => {
+            const t0 = Date.now();
+            while (Date.now() - t0 < 18000) {
+              if (together.role === 'guest' && together.room === target && together.connected) {
+                const rel = await m.requestHandoff(dev, 'release');
+                toast(rel && rel.ok ? '已接力一起听，原设备已释放' : '已在本机加入一起听', 2800);
+                return;
+              }
+              if (!together.role) return;
+              await new Promise((r) => setTimeout(r, 300));
+            }
+          });
+        }
+      }
+    });
+  })();
 
   /* ============================ 下载管理（v1.4） ============================ */
   function fmtBytes(n) {
@@ -9785,10 +10241,13 @@ function togetherRandomSig() {
     $('#tgBody').addEventListener('input', (e) => {
       if (e.target.id !== 'tgCode') return;
       const inp = e.target;
-      const clean = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-      if (inp.value !== clean) inp.value = clean;
+      const looksUrl = /fairymusic:\/\/|room=/i.test(inp.value) || inp.value.trim().length > 8;
+      if (!looksUrl) {
+        const clean = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+        if (inp.value !== clean) inp.value = clean;
+      }
       const btn = $('#tgJoinBtn');
-      if (btn) btn.disabled = clean.length !== 6;
+      if (btn) btn.disabled = !TogetherCore.parseTogetherInvite(inp.value).room;
       if (together.statusType === 'err' && together.role !== 'guest') setTogetherStatus('');
     });
     $('#tgBody').addEventListener('submit', (e) => {

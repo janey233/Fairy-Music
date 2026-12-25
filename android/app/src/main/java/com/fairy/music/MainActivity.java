@@ -148,6 +148,10 @@ public class MainActivity extends Activity {
         if (u.contains("music.163.com") || u.contains(".163.com") || u.contains("126.net")) return "netease";
         if (u.contains("qq.com") || u.contains("gtimg.cn")) return "qq";
         if (u.contains("kugou.com")) return "kugou";
+        if (u.contains("bilibili.com") || u.contains("bilivideo.com")) return "bilibili";
+        if (u.contains("qishui.com")) return "qishui";
+        if (u.contains("youtube.com") || u.contains("googlevideo.com")) return "youtube";
+        if (u.contains("spotify.com") || u.contains("scdn.co")) return "spotify";
         return "";
     }
 
@@ -222,6 +226,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        captureDeepLink(getIntent());
         // v2.8：手机不再强制竖屏；手机横屏时与平板横屏一样自动进入「横屏模式」。
         // 使用 SENSOR 跟随重力传感器：即使系统关闭了自动旋转，只要手机横过来也会切到横屏模式；
         // 竖回来同样自动恢复竖屏手机布局（分别由 Web 层 orientation 媒体查询实时切换）。
@@ -1331,7 +1336,7 @@ public class MainActivity extends Activity {
             JSONObject out = new JSONObject();
             if ("all".equals(action)) {
                 JSONObject accounts = new JSONObject();
-                for (String pf : new String[]{"netease", "qq", "kugou"}) {
+                for (String pf : new String[]{"netease", "qq", "kugou", "bilibili", "qishui", "youtube", "spotify"}) {
                     String raw = p.getString("acct_" + pf, "");
                     if (raw.isEmpty()) continue;
                     try {
@@ -1344,7 +1349,7 @@ public class MainActivity extends Activity {
                 out.put("cookie", platformCookie(a.optString("platform", "")));
             } else if ("save".equals(action)) {
                 String pf = a.optString("platform", "");
-                if (!pf.matches("netease|qq|kugou")) {
+                if (!pf.matches("netease|qq|kugou|bilibili|qishui|youtube|spotify")) {
                     respond(cb, false, "未知平台");
                     return;
                 }
@@ -1352,7 +1357,7 @@ public class MainActivity extends Activity {
                 if (meta == null) meta = new JSONObject();
                 meta.put("cookie", a.optString("cookie", ""));
                 meta.put("loggedIn", true);
-                meta.put("at", System.currentTimeMillis());
+                meta.put("at", a.optLong("at", System.currentTimeMillis()));
                 p.edit().putString("acct_" + pf, meta.toString()).apply();
                 out.put("ok", true);
             } else if ("remove".equals(action)) {
@@ -1725,12 +1730,42 @@ public class MainActivity extends Activity {
         });
     }
 
+    private volatile String pendingDeepLink = "";
+
+    private void captureDeepLink(android.content.Intent it) {
+        try {
+            if (it == null) return;
+            String u = it.getDataString();
+            if (u != null && u.startsWith("fairymusic://")) {
+                pendingDeepLink = u;
+                final String uu = u;
+                if (web != null) {
+                    web.post(() -> {
+                        try { web.evaluateJavascript("window.__fairyDeepLink&&window.__fairyDeepLink(" + JSONObject.quote(uu) + ")", null); } catch (Exception ignored) {}
+                    });
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    @Override
+    protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        captureDeepLink(intent);
+    }
+
     private class Bridge {
         @JavascriptInterface
         public String sync(String method, String argsJson) {
             try {
                 if ("playerState".equals(method)) {
                     return PlaybackService.getStateJson();
+                }
+                if ("consumeDeepLink".equals(method)) {
+                    String s = pendingDeepLink;
+                    pendingDeepLink = "";
+                    return JSONObject.quote(s == null ? "" : s);
                 }
                 if ("volume".equals(method)) {
                     return getVolumeInfo();

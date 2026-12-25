@@ -13,6 +13,9 @@ import { createStackToastController } from '../../shared/ui/toast.js';
 import * as SharedMenu from '../../shared/ui/context-menu.js';
 import * as SharedVirtualList from '../../shared/ui/virtual-list.js';
 import { initPowerampStylesheetLoader } from './poweramp-theme.js';
+import * as TogetherCore from '../../shared/together-core.js';
+import * as IdentityCore from '../../shared/identity-core.js';
+import { IdentitySyncManager } from '../../shared/identity-sync.js';
 
 /* ==========================================================================
    Fairy Music — 渲染进程主逻辑
@@ -701,7 +704,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     if (state.exclusiveActive) api.audio.exclusiveControl('volume', effectiveVolume()).catch(() => {});
     // v5.51：一起听听众端远程音频跟随本机音量
     try {
-      if (state.together.audio) state.together.audio.volume = effectiveVolume();
+      if (state.together.audio && state.together.audio._inEngineGraph) { state.together.audio.volume = 1; try { Engine.setVolume(Math.max(0, Math.min(1, effectiveVolume()))); } catch { /* ignore */ } } else if (state.together.audio) state.together.audio.volume = effectiveVolume();
     } catch { /* ignore */ }
     updateVolumeUI();
     try { pushTrayState(true); } catch { /* ignore */ }
@@ -16177,7 +16180,8 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     try {
       const a = state.together.audio;
       if (!a) return;
-      a.volume = effectiveVolume();
+      if (playing) tgRouteGuestAudio(a);
+      else a.volume = effectiveVolume();
       if (playing) {
         if (a.paused) { const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); }
       } else a.pause();
@@ -16243,10 +16247,60 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
   function tgHostActiveFor(T, code) {
     return !!T && state.together === T && T.role === 'host' && T.room === code;
   }
-  function tgOpenRoomSignal(code, handlers) {
+  function tgOpenRoomSignal(code, handlers, opts) {
     const S = window.TgSignal;
-    if (S && typeof S.openMesh === 'function' && typeof S.roomTopic === 'function') return S.openMesh(S.roomTopic(code), handlers);
-    return S.openRoom(code, handlers);
+    const o = opts || {};
+    if (S && typeof S.openMesh === 'function' && typeof S.roomTopic === 'function') {
+      const topic = o.topic || S.roomTopic(code);
+      if (o.cryptoKey) {
+        const h = Object.assign({}, handlers, {
+          encrypt: (obj) => TogetherCore.encryptJsonEnvelope(o.cryptoKey, obj, topic),
+          decrypt: (wire) => TogetherCore.decryptJsonEnvelope(o.cryptoKey, wire, topic),
+        });
+        if (o.allowPlain === false) h.allowPlain = false;
+        return S.openMesh(topic, h);
+      }
+      return S.openMesh(topic, handlers);
+    }
+    return S.openRoom(code, handlers, { topic: o.topic });
+  }
+  const _tgEngineSrcNodes = new WeakMap();
+  function tgRouteGuestAudio(el) {
+    const a = el || (state.together && state.together.audio);
+    if (!a) return;
+    let attached = false;
+    try {
+      if (typeof Engine !== 'undefined' && Engine && typeof Engine.preGain !== 'undefined') {
+        ensureEngine();
+        if (Engine.ctx && Engine.preGain) {
+          let src = _tgEngineSrcNodes.get(a);
+          if (!src) { src = Engine.ctx.createMediaElementSource(a); _tgEngineSrcNodes.set(a, src); }
+          if (!a._inEngineGraph) { src.connect(Engine.preGain); a._inEngineGraph = true; }
+          if (Engine.ctx.state === 'suspended') Engine.ctx.resume().catch(() => {});
+          attached = true;
+        }
+      }
+    } catch { attached = false; }
+    if (attached) {
+      a.volume = 1;
+      try { Engine.setVolume(Math.max(0, Math.min(1, effectiveVolume()))); } catch { /* ignore */ }
+    } else {
+      a._inEngineGraph = false;
+      a.volume = effectiveVolume();
+    }
+  }
+  function tgDetachRoomAudioFromEngine() {
+    try {
+      const T = state.together;
+      const a = T && T.audio;
+      if (!a) return;
+      if (a._inEngineGraph && typeof Engine !== 'undefined' && Engine.ctx) {
+        const src = _tgEngineSrcNodes.get(a);
+        if (src) { try { src.disconnect(); } catch { /* ignore */ } }
+        a._inEngineGraph = false;
+      }
+      a.volume = effectiveVolume();
+    } catch { /* ignore */ }
   }
   function tgHostMqttStop(T, graceMs) {
     if (!T) return;
@@ -16254,6 +16308,9 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     T.peerRetryTimer = 0;
     const bus = T.mqttHostBus;
     T.mqttHostBus = null;
+    const secureBus = T.mqttSecureHostBus;
+    T.mqttSecureHostBus = null;
+    if (secureBus) { try { secureBus.close(); } catch { /* ignore */ } }
     T.mqttHostReady = false;
     const pcs = T.mqttHostPcs;
     T.mqttHostPcs = new Map();
@@ -16313,6 +16370,10 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
       return;
     }
     if (msg.kind !== 'offer' || typeof msg.sdp !== 'string' || !msg.sdp) return;
+    if (T.settings && T.settings.roomLocked) {
+      sendTo(msg.from, 'room-locked', {});
+      return;
+    }
     const old = T.mqttHostPcs.get(sig);
     if (old && !old.closed) {
       // 听众没收到 answer / ICE 时会重发 offer（多 Broker 并发时也会收到同一份 offer 的副本）：
@@ -16393,6 +16454,8 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     if (!window.TgSignal) return;
     const old = T.mqttHostBus;
     if (old) { try { old.close(); } catch { /* ignore */ } T.mqttHostBus = null; }
+    const oldSec = T.mqttSecureHostBus;
+    if (oldSec) { try { oldSec.close(); } catch { /* ignore */ } T.mqttSecureHostBus = null; }
     if (!T.mqttHostPcs || !(T.mqttHostPcs instanceof Map)) T.mqttHostPcs = new Map();
     const bus = tgOpenRoomSignal(code, {
       onReady: () => {
@@ -16403,7 +16466,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
       },
       onDown: () => {
         if (T.mqttHostBus !== bus) return;
-        T.mqttHostReady = false;
+        T.mqttHostReady = T.mqttSecureHostBus ? !!(T.mqttSecureHostReady) : false;
       },
       onMessage: (msg) => {
         if (!tgHostActiveFor(T, code) || T.mqttHostBus !== bus) return;
@@ -16411,6 +16474,28 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
       },
     });
     T.mqttHostBus = bus;
+    if (T.roomKey) {
+      const secureTopic = TogetherCore.secureRoomTopic(code, T.roomKey);
+      const sbus = tgOpenRoomSignal(code, {
+        onReady: () => {
+          if (!tgHostActiveFor(T, code) || T.mqttSecureHostBus !== sbus) return;
+          T.mqttSecureHostReady = true;
+          T.mqttHostReady = true;
+          updateTogetherChrome();
+          renderTogetherModal();
+        },
+        onDown: () => {
+          if (T.mqttSecureHostBus !== sbus) return;
+          T.mqttSecureHostReady = false;
+          if (T.mqttHostBus) T.mqttHostReady = true;
+        },
+        onMessage: (msg) => {
+          if (!tgHostActiveFor(T, code) || T.mqttSecureHostBus !== sbus) return;
+          tgHostMqttOnMessage(T, code, sbus, msg).catch(() => {});
+        },
+      }, { topic: secureTopic, cryptoKey: T.roomKey, allowPlain: false });
+      T.mqttSecureHostBus = sbus;
+    }
   }
   function tgHostSignalReissue(T, code, retry) {
     if (!tgHostActiveFor(T, code)) return;
@@ -16540,7 +16625,9 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
       peerDown: false, peerRetryTimer: 0,
       prevExclusive: false,
       mqttBus: null, mqttPc: null, mqttGuestSig: '',
-      mqttHostBus: null, mqttHostPcs: new Map(), mqttHostReady: false,
+      mqttHostBus: null, mqttHostPcs: new Map(), mqttHostReady: false, mqttSecureHostBus: null,
+      roomKey: '', roomPassHash: '', passHash: '', banKeys: new Set(), rateLimiter: null, clockEst: null,
+      playoutLagSec: 0, linkKind: '', linkStatsAt: 0, netTier: 'good', joinPassword: '', kicked: false, intentionalClose: false, selfDjGraceTimer: 0,
       guestDj: null, selfDj: false, hostSaved: null, selfDjRev: 0, hostHandover: false, djSyncTimer: 0,
       pendingCmd: null, cmdSeq: 0, lastSyncReqAt: 0, audioIssueSince: 0, djQueueSig: '', guestSweepAt: 0,
     };
@@ -16559,7 +16646,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     };
   }
   function tgDefaultSettings() {
-    return { allowMemberControl: true, autoPauseOnMemberChange: false, shareQueue: true, allowGuestSongs: false };
+    return { allowMemberControl: true, autoPauseOnMemberChange: false, shareQueue: true, allowGuestSongs: false, roomLocked: false };
   }
   function tgSanitizeSettings(raw) {
     const base = tgDefaultSettings();
@@ -16569,6 +16656,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
       autoPauseOnMemberChange: !!raw.autoPauseOnMemberChange,
       shareQueue: raw.shareQueue !== false,
       allowGuestSongs: !!raw.allowGuestSongs,
+      roomLocked: !!raw.roomLocked,
     };
   }
   /* v6.0 一起听 2.0：房间歌曲投票（按 uid 记录点歌听众，轮换队列后票数不丢失） */
@@ -16629,14 +16717,18 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     if (!exists) return;
     const voter = String(guest.id || peerId || '');
     if (!voter) return;
-    T.votes = tgSanitizeVotes(T.votes);
-    const cur = Array.isArray(T.votes[uid]) ? T.votes[uid].slice() : [];
-    const idx = cur.indexOf(voter);
-    const on = msg.on !== undefined ? !!msg.on : idx < 0;
-    if (on && idx < 0) cur.push(voter);
-    else if (!on && idx >= 0) cur.splice(idx, 1);
-    if (cur.length) T.votes[uid] = cur;
-    else delete T.votes[uid];
+    const rl = T.rateLimiter || (T.rateLimiter = new TogetherCore.RoomRateLimiter());
+    if (!rl.allowCmd('vote:' + voter, 'other').ok) return;
+    T.votes = TogetherCore.pruneVotesToQueue(T.votes, tgQueueSharePayload().songs || state.queue);
+    if (msg.on === undefined) {
+      T.votes = TogetherCore.toggleVoteIn(T.votes, uid, voter);
+    } else {
+      const cur = Array.isArray(T.votes[uid]) ? T.votes[uid].slice() : [];
+      const idx = cur.indexOf(voter);
+      if (msg.on && idx < 0) cur.push(voter);
+      else if (!msg.on && idx >= 0) cur.splice(idx, 1);
+      if (cur.length) T.votes[uid] = Array.from(new Set(cur)); else delete T.votes[uid];
+    }
     tgBroadcastSoon();
     if (state.queueOpen) renderQueuePanel();
   }
@@ -16661,7 +16753,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     }
     if (state.queueOpen) renderQueuePanel();
   }
-  function tgLinkInfo(rtt, transport) {
+  function tgLinkInfo(rtt, transport, linkKind) {
     const ms = Math.max(0, Math.round(Number(rtt) || 0));
     let label = '检测中';
     let bars = 0;
@@ -16672,7 +16764,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
       else if (ms <= 360) { label = '一般'; bars = 2; cls = 'fair'; }
       else { label = '偏慢'; bars = 1; cls = 'weak'; }
     }
-    const tr = transport === 'mqtt' ? 'MQTT 中继' : (transport === 'peer' || transport === 'peerjs') ? 'P2P 直连' : '自动线路';
+    const tr = linkKind === 'turn' ? 'TURN 中继' : (linkKind === 'p2p' ? 'P2P 直连' : (transport === 'mqtt' ? 'P2P / 中继协商' : (transport === 'peer' || transport === 'peerjs') ? 'P2P 直连' : '自动线路'));
     return { ms, label, bars, cls, transport: tr };
   }
   // 一起听 2.1：延迟/线路只改数字和样式，不重建整个房间弹窗（输入框和聊天滚动位置都不会被打断）
@@ -16681,7 +16773,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     if (T.role !== 'guest') return;
     const row = $('#tgLinkRow');
     if (!row) return;
-    const lq = tgLinkInfo(T.rtt, T.transport);
+    const lq = tgLinkInfo(T.rtt, T.transport, T.linkKind);
     row.className = `tg-link-row ${lq.cls}`;
     const label = row.querySelector('.tg-link-label');
     if (label) label.textContent = `线路 ${lq.label}${lq.ms ? ` · ${lq.ms} ms` : ''} · ${lq.transport}`;
@@ -16798,6 +16890,11 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     if (T.role !== 'host' || !g) return;
     const text = String((msg && msg.text) || '').trim().slice(0, 240);
     if (!text) return;
+    const rl = T.rateLimiter || (T.rateLimiter = new TogetherCore.RoomRateLimiter());
+    if (!rl.allowChat(g.id || g.peerId).ok) {
+      try { if (g.conn && g.conn.open) g.conn.send({ t: 'chat-rate-limited' }); } catch { /* ignore */ }
+      return;
+    }
     const m = tgSanitizeChatMessage({
       id: String((msg && msg.id) || '').slice(0, 60) || `c${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       from: g.id || g.peerId || 'guest',
@@ -17647,7 +17744,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
       elapsed = (Date.now() - (T.recvAt || Date.now())) / 1000;
     }
     elapsed = Math.max(0, Math.min(elapsed, 30));
-    const pos = base + elapsed;
+    const pos = base + elapsed - Math.max(0, Number(T.playoutLagSec) || 0);
     return dur > 0 ? Math.max(0, Math.min(dur, pos)) : Math.max(0, pos);
   }
   function tgApplyClockSample(cid, hostNow) {
@@ -17657,12 +17754,85 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     if (!Number.isFinite(rtt) || rtt < 0 || rtt > 4000) return;
     const sample = Number(hostNow) - (now - rtt / 2);
     if (!Number.isFinite(sample)) return;
-    T.rtt = T.rtt ? Math.round(T.rtt * 0.7 + rtt * 0.3) : Math.round(rtt);
-    T.clockOffset = T.clockSynced
-      ? Math.round((Number(T.clockOffset) || 0) * 0.7 + sample * 0.3)
-      : Math.round(sample);
+    const est = T.clockEst || (T.clockEst = TogetherCore.createClockEstimator(8));
+    const r = est.addSample(rtt, sample, now);
+    T.rtt = Math.max(1, Math.round(r.rtt || rtt));
+    T.clockOffset = Math.round(r.offset);
     T.clockSynced = true;
+    tgSamplePlayoutAndLinkStats();
     tgUpdateLinkRow();
+  }
+  let _tgStatsBusy = false;
+  function tgSamplePlayoutAndLinkStats() {
+    const T = state.together;
+    if (!T || T.role !== 'guest' || !T.connected || _tgStatsBusy) return;
+    const pc = (T.mqttPc && T.mqttPc.connectionState !== 'closed') ? T.mqttPc : (T.call && T.call.peerConnection ? T.call.peerConnection : null);
+    if (!pc || typeof pc.getStats !== 'function') return;
+    if (T.linkStatsAt && Date.now() - T.linkStatsAt < 3500) return;
+    T.linkStatsAt = Date.now();
+    _tgStatsBusy = true;
+    pc.getStats().then((report) => {
+      _tgStatsBusy = false;
+      let pair = null, transportStat = null, inb = null, remoteInb = null;
+      report.forEach((st) => {
+        if (st.type === 'transport') transportStat = st;
+        else if (st.type === 'candidate-pair' && st.nominated && (st.state === 'succeeded' || st.state === 'in-progress')) pair = st;
+        else if (st.type === 'inbound-rtp' && (st.kind === 'audio' || st.mediaType === 'audio')) inb = st;
+      });
+      if (transportStat && transportStat.selectedCandidatePairId) {
+        const sel = report.get(transportStat.selectedCandidatePairId);
+        if (sel) pair = sel;
+      }
+      if (pair) {
+        const localCand = report.get(pair.localCandidateId);
+        if (localCand && localCand.candidateType) T.linkKind = localCand.candidateType === 'relay' ? 'turn' : 'p2p';
+      }
+      if (inb) {
+        const nowMs = inb.timestamp || Date.now();
+        const prev = T._jbPrev;
+        if (prev && Number(inb.jitterBufferEmittedCount) > Number(prev.count)) {
+          const avgJitterSec = (Number(inb.jitterBufferDelay || 0) - prev.delay) / (Number(inb.jitterBufferEmittedCount) - prev.count);
+          const targetLag = Math.max(0, Math.min(0.45, (Number.isFinite(avgJitterSec) ? avgJitterSec : 0) + 0.04));
+          T.playoutLagSec = T.playoutLagSec ? T.playoutLagSec * 0.7 + targetLag * 0.3 : targetLag;
+        }
+        T._jbPrev = { delay: Number(inb.jitterBufferDelay) || 0, count: Number(inb.jitterBufferEmittedCount) || 0, at: nowMs };
+      }
+      if (pair) {
+        const lost = Number(pair.packetsLost) || 0;
+        const recv = Number(pair.packetsReceived) || 0;
+        const lossRatio = (recv + lost) > 200 ? lost / (recv + lost) : 0;
+        const rtt = T.rtt || 60;
+        const tier = (rtt > 360 || lossRatio > 0.12) ? 'weak' : (rtt > 200 || lossRatio > 0.04) ? 'mid' : 'good';
+        if (tier !== T.netTier) {
+          T.netTier = tier;
+          try { if (T.conn && T.conn.open) T.conn.send({ t: 'net-tier', tier }); } catch { /* ignore */ }
+        }
+      }
+    }).catch(() => { _tgStatsBusy = false; });
+  }
+  function tgHostSetGuestBitrate(g, kbps) {
+    const T = state.together;
+    if (!T || T.role !== 'host' || !g) return;
+    let pc = (g.call && g.call.peerConnection) || null;
+    if (!pc && g.peerId && g.peerId.indexOf('mqtt-') === 0 && T.mqttHostPcs) {
+      const s = T.mqttHostPcs.get(g.peerId.slice(5));
+      if (s && s.pc) pc = s.pc;
+    }
+    if (!pc || typeof pc.getSenders !== 'function') return;
+    const target = Math.max(24, Math.min(320, Number(kbps) || 160)) * 1000;
+    if (pc._tgAppliedBitrate === target) return;
+    pc._tgAppliedBitrate = target;
+    try {
+      for (const sender of pc.getSenders()) {
+        if (!sender.track || sender.track.kind !== 'audio' || typeof sender.getParameters !== 'function') continue;
+        const p = sender.getParameters();
+        if (p && Array.isArray(p.encodings) && p.encodings[0]) {
+          p.encodings[0].maxBitrate = target;
+          const pr = sender.setParameters(p);
+          if (pr && pr.catch) pr.catch(() => {});
+        }
+      }
+    } catch { /* ignore */ }
   }
   function tgStartGuestPing(seq, linkGen) {
     const T = state.together;
@@ -17673,7 +17843,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
         try { T.conn.send({ t: 'ping', cid: Date.now() }); } catch { /* ignore */ }
       }
     };
-    T.pingTimer = setInterval(send, 1000);
+    T.pingTimer = setInterval(() => { send(); tgSamplePlayoutAndLinkStats(); }, 1000);
     setTimeout(send, 120);
   }
   function tgStopGuestPing() {
@@ -17838,6 +18008,351 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     const inp = $('#tgJoinCode');
     if (inp) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); togetherGuestJoin(inp.value); } });
   }
+  function hydrateTogetherInviteQr() {
+    const img = $('#tgInviteQr');
+    const T = state.together;
+    if (!img || !T.room) return;
+    const url = TogetherCore.buildTogetherInviteUrl({ room: T.room, key: T.roomKey || '' });
+    img.dataset.inviteUrl = url;
+    if (img.dataset.u !== url && typeof window.qrcode === 'function') {
+      try {
+        const qr = window.qrcode(0, 'M');
+        qr.addData(url);
+        qr.make();
+        img.src = qr.createDataURL(4, 2);
+        img.dataset.u = url;
+      } catch { /* ignore */ }
+    }
+  }
+  let identityMgr = null;
+  let _idSyncAutoTimer = 0;
+  function identitySnapshotView() {
+    if (!identityMgr) return null;
+    const v = identityMgr.getViewState();
+    const myId = v.deviceId;
+    const peers = Object.values(v.members || {}).filter((m) => m && m.deviceId !== myId).map((m) => {
+      const lastSeen = Number(m.lastSeenAt) || 0;
+      const online = (Date.now() - lastSeen) < 45000;
+      const sess = m.session || null;
+      const songTitle = sess && sess.song && sess.song.title ? String(sess.song.title) : '';
+      const tgRoom = sess && sess.together && sess.together.room ? String(sess.together.room) : '';
+      return { ...m, online, songTitle, tgRoom };
+    });
+    return { ...v, peers };
+  }
+  function tgIdentitySyncPanelHTML() {
+    const st = identitySnapshotView();
+    if (!st) return '';
+    const esc = (x) => U.esc(String(x == null ? '' : x));
+    const myShort = esc(st.deviceId.slice(0, 10));
+    const idShort = esc(st.identityId.slice(0, 12));
+    const pair = st.pairHost;
+    const pairBox = pair
+      ? `<div class="tg-block" style="margin-top:8px;background:rgba(90,160,255,0.08)">
+          <div class="tg-hint">${pair.role === 'joiner' ? '正在用以下配对码请求绑定（每 2.8 秒自动重发，最长 90 秒）：' : '本机绑定码（3 分钟内有效，在另一台设备输入即可统一凭证）：'}</div>
+          <div style="font-size:26px;font-weight:700;letter-spacing:6px;margin:6px 0;font-variant-numeric:tabular-nums">${esc(pair.code)}</div>
+        </div>`
+      : '';
+    const membersHtml = st.peers.length
+      ? st.peers.map((m) => {
+          const kindLabel = m.kind === 'android' ? '手机' : (m.kind === 'desktop' ? '电脑' : '设备');
+          const dot = m.online ? '● 在线' : '○ 离线';
+          const sub = m.songTitle ? `正在听：《${esc(m.songTitle)}》` : (m.tgRoom ? `正在一起听房间 ${esc(m.tgRoom)}` : '跨设备凭证已统一');
+          const tgBtn = m.tgRoom ? `<button class="tg-btn" type="button" data-tg-id-act="take-otg" data-dev="${esc(m.deviceId)}" style="padding:3px 9px;font-size:11px">接力 TA 的一起听</button>` : '';
+          return `<div class="tg-member" style="flex-wrap:wrap;gap:6px;margin-bottom:6px">
+            <span class="tg-member-av tg-avatar" aria-hidden="true">${esc((m.name || '设').slice(0, 1))}</span>
+            <div style="flex:1;min-width:130px">
+              <div class="tg-member-name">${esc(m.name || '未命名设备')} <small style="opacity:0.65;font-weight:400">· ${kindLabel} · ${dot}</small></div>
+              <div class="tg-hint" style="font-size:11px">${sub}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button class="tg-btn" type="button" data-tg-id-act="push-play" data-dev="${esc(m.deviceId)}" style="padding:3px 9px;font-size:11px">推送到此设备继续听</button>
+              ${tgBtn}
+            </div>
+          </div>`;
+        }).join('')
+      : '<div class="tg-hint">暂无其他已统一凭证的设备。两台设备绑定后，可双向同步平台登录与收藏歌单，并跨设备接力播放。</div>';
+    return `<div class="tg-block" id="tgIdentityBlock">
+      <div class="tg-block-title">${icon('cupPhone')}<span>跨设备身份与继续听</span></div>
+      <div class="tg-hint" style="line-height:1.6">
+        本机设备：<b>${esc(st.deviceName)}</b>（设备 ID ${myShort}）<br>
+        身份凭证：${st.bound ? '<b>已与手机/电脑统一</b>' : '独立凭证（本机专属）'} · 凭证号 ${idShort}
+      </div>
+      <div class="tg-input-row" style="margin-top:8px;gap:6px">
+        <input class="tg-code-input" id="tgDeviceNameInput" type="text" maxlength="24" placeholder="给本设备起个名字" value="${esc(st.deviceName)}" style="flex:1;letter-spacing:normal">
+        <button class="tg-btn" type="button" data-tg-id-act="save-name" style="padding:6px 10px;font-size:12px">改名</button>
+      </div>
+      ${pairBox}
+      <div class="tg-input-row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
+        <button class="tg-btn" type="button" data-tg-id-act="pair-host" style="font-size:12px">生成配对码（本机为主设备）</button>
+        <input class="tg-code-input" id="tgPairCodeInput" type="text" maxlength="40" placeholder="6 位配对码或配对链接" style="flex:1;min-width:140px;letter-spacing:2px">
+        <button class="tg-btn tg-btn-primary" type="button" data-tg-id-act="pair-join" style="font-size:12px">绑定统一</button>
+      </div>
+      <div class="tg-input-row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
+        <button class="tg-btn" type="button" data-tg-id-act="sync-now" style="font-size:12px">同步平台账号与收藏歌单</button>
+        <button class="tg-btn" type="button" data-tg-id-act="unbind" style="font-size:12px">解绑恢复独立凭证</button>
+      </div>
+      <div class="tg-hint" style="margin-top:8px">已统一凭证的设备（对方点「推送到此设备」可把本机播放发到对方）：</div>
+      <div style="margin-top:6px">${membersHtml}</div>
+      <div class="tg-hint" id="tgIdSyncLast" style="margin-top:6px;font-size:11px">${st.lastSyncAt ? '上次同步：' + new Date(st.lastSyncAt).toLocaleTimeString() : '同步经端到端加密传输，Broker 无法读取账号与歌单内容'}</div>
+    </div>`;
+  }
+  function mountIdentitySyncPanel(bodyEl) {
+    const el = bodyEl || $('#tgBody');
+    if (!el || $('#tgIdentityBlock')) return;
+    el.insertAdjacentHTML('beforeend', tgIdentitySyncPanelHTML());
+    try { hydrateIcons(el); } catch { /* ignore */ }
+  }
+  setInterval(() => {
+    const block = $('#tgIdentityBlock');
+    if (!block || !identityMgr || !isTogetherModalOpen()) return;
+    const ae = document.activeElement;
+    if (ae && block.contains(ae) && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
+    const html = tgIdentitySyncPanelHTML();
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    block.replaceWith(tmp.firstElementChild);
+    try { hydrateIcons($('#tgIdentityBlock')); } catch { /* ignore */ }
+  }, 2500);
+  function initIdentitySyncOnDesktop() {
+    if (identityMgr || !api || !api.accounts || !api.librarySync || !window.TgSignal || typeof window.TgSignal.openMesh !== 'function') return;
+    const ACCOUNT_PFS = ['netease', 'qq', 'kugou', 'bilibili', 'qishui', 'youtube', 'spotify'];
+    identityMgr = new IdentitySyncManager({
+      openMesh: (topic, handlers) => window.TgSignal.openMesh(topic, handlers),
+      loadIdentity: () => (state.settings && state.settings.identitySync) || null,
+      saveIdentity: (st) => {
+        state.settings = { ...(state.settings || {}), identitySync: st };
+        persistSettings({ identitySync: st }).catch(() => {});
+      },
+      deviceMeta: () => ({ kind: 'desktop', name: (state.settings.identitySync && state.settings.identitySync.deviceName) || '' }),
+      getAccountsBundle: async () => {
+        let st = {};
+        try { st = (await api.accounts.status()) || {}; } catch { st = {}; }
+        const out = {};
+        for (const pf of ACCOUNT_PFS) {
+          const info = st[pf];
+          if (!info || !info.loggedIn) continue;
+          try {
+            const r = await api.accounts.exportCredential(pf);
+            const cookie = r && (r.cookie || (r.data && r.data.cookie));
+            if (r && r.ok !== false && cookie) {
+              out[pf] = { cookie, updatedAt: Number(info.updatedAt) || 1, meta: { nickname: info.nickname || '' } };
+            }
+          } catch { /* 未登录平台跳过 */ }
+        }
+        return out;
+      },
+      applyAccountsBundle: async (merged) => {
+        if (!merged || !Object.keys(merged).length) return 0;
+        let curLocal = {};
+        try { const st = await api.accounts.status(); curLocal = st || {}; } catch { curLocal = {}; }
+        let applied = 0;
+        for (const pf of ACCOUNT_PFS) {
+          const item = merged[pf];
+          if (!item || !item.cookie) continue;
+          if (curLocal[pf] && curLocal[pf].loggedIn && item.meta && item.meta.nickname && curLocal[pf].nickname === item.meta.nickname) continue;
+          // 已是同一 Cookie 字符串时直接跳过，避免重复触发平台 profile 拉取
+          try {
+            const ex = await api.accounts.exportCredential(pf).catch(() => null);
+            const curCookie = ex && (ex.cookie || (ex.data && ex.data.cookie));
+            if (curCookie === item.cookie) continue;
+          } catch { /* ignore */ }
+          const r = await api.accounts.cookieLogin(pf, item.cookie);
+          if (r && r.ok !== false) {
+            applied += 1;
+            if (r.accounts && typeof setAccounts === 'function') { try { setAccounts(r.accounts); } catch { /* ignore */ } }
+            try { if (typeof handleAccountChanged === 'function') await handleAccountChanged(pf); } catch { /* ignore */ }
+          }
+        }
+        return applied;
+      },
+      getLibraryBundle: async () => librarySyncPayload(),
+      applyLibraryBundle: async (incoming) => {
+        try {
+          const r = await api.librarySync.now(incoming || {});
+          if (r && r.ok !== false && r.merged) {
+            applyLibrarySyncMerged(r);
+            return { bundle: r.merged };
+          }
+          return { bundle: incoming || librarySyncPayload() };
+        } catch {
+          return { bundle: incoming || librarySyncPayload() };
+        }
+      },
+      getSessionSnapshot: () => {
+        const T = state.together;
+        return {
+          queue: (state.queue || []).slice(0, 80),
+          index: Number(state.queueIndex) || 0,
+          positionSec: currentPos(),
+          isPlaying: !!state.isPlaying,
+          song: state.current || null,
+          together: T && T.role ? { role: T.role, room: T.room, roomKey: T.roomKey || '' } : null,
+        };
+      },
+      applyHandoff: async ({ kind, playback, together }) => {
+        const pos = Math.max(0, Number(playback && playback.positionSec) || 0);
+        const wantPlay = !playback || playback.isPlaying !== false;
+        const tg = (together && together.room) ? together : (playback && playback.together);
+        if (kind === 'together' && tg && tg.room) {
+          const url = TogetherCore.buildTogetherInviteUrl({ room: tg.room, key: tg.roomKey || '' });
+          if (state.together.role === 'guest' && state.together.room !== tg.room) togetherGuestEnd('');
+          if (!state.together.role) {
+            togetherGuestJoin(url, { roomKey: tg.roomKey || '' }).catch(() => {});
+          }
+          toast('另一台设备邀请你接管一起听，正在加入房间 ' + tg.room, 'ok', null, 2800);
+          return { ok: true, message: '已接管一起听房间' };
+        }
+        if (state.together.role === 'guest') togetherGuestEnd('');
+        const q = Array.isArray(playback && playback.queue) ? playback.queue.filter((x) => x && x.uid) : [];
+        if (q.length) {
+          state.queue = q.slice();
+          state.queueIndex = Math.max(0, Math.min(q.length - 1, Number(playback.index) || 0));
+          try { renderQueuePanel(); } catch { /* ignore */ }
+        }
+        if (!state.queue.length && playback && playback.song) state.queue = [playback.song];
+        if (!state.queue.length) return { ok: false, message: '来源设备没有可续播的歌曲' };
+        await loadCurrent(wantPlay, { resumeAt: pos });
+        toast('已跨设备接力播放，进度 ' + Math.round(pos) + ' 秒', 'ok', null, 2800);
+        return { ok: true, message: '已在目标设备继续播放' };
+      },
+      stopLocalPlayback: () => {
+        if (state.together.role === 'guest') togetherGuestEnd('');
+        if (state.isPlaying) { try { togglePlay(); } catch { /* ignore */ } }
+      },
+      releaseTogether: () => {
+        if (state.together.role === 'guest') togetherGuestEnd('一起听已在另一台设备继续播放');
+        else if (state.isPlaying) { try { togglePlay(); } catch { /* ignore */ } }
+      },
+      onStateChange: () => { /* 由 2.5s 局部刷新处理 */ },
+      onSyncCompleted: ({ appliedAccounts }) => {
+        if (appliedAccounts > 0) toast(`已从其他设备同步并登录 ${appliedAccounts} 个平台账号`, 'ok', null, 2600);
+      },
+      toast: (text) => toast(text, 'info', null, 2600),
+    });
+    identityMgr.start();
+    // 深链/外部唤起（若有 fairymusic://pair 或 together 参数传入 location.hash）
+    try {
+      const rawHash = String(location.hash || '').replace(/^#/, '');
+      if (rawHash.startsWith('fairymusic://pair')) {
+        identityMgr.joinPair(rawHash).then((r) => toast((r && r.message) || '正在配对', 'info', null, 3000)).catch(() => {});
+      }
+    } catch { /* ignore */ }
+  }
+  setTimeout(() => { try { initIdentitySyncOnDesktop(); } catch { /* ignore */ } }, 2200);
+
+  function bindTogetherSecurityAndSyncEvents() {
+    const layer = $('#togetherLayer');
+    if (!layer || layer._secBound) return;
+    layer._secBound = true;
+    layer.addEventListener('click', async (e) => {
+      const kick = e.target.closest('[data-tg-kick]');
+      if (kick) { tgKickGuest(kick.dataset.tgKick); return; }
+      if (e.target.closest('#tgCopyInvite')) {
+        const T = state.together;
+        const url = TogetherCore.buildTogetherInviteUrl({ room: T.room, key: T.roomKey || '' });
+        const text = TogetherCore.buildTogetherInviteText ? TogetherCore.buildTogetherInviteText({ room: T.room, key: T.roomKey || '' }) : ('快来 Fairy Music 一起听歌！\n' + url + '\n房间码：' + T.room);
+        try { await navigator.clipboard.writeText(text); toast('已复制邀请链接与房间密钥，好友点开或粘贴即可进房', 'ok', null, 2800); }
+        catch { try { await navigator.clipboard.writeText(url); toast('已复制邀请链接', 'ok', null, 2400); } catch { toast('复制失败，请手动复制链接：' + url, 'info', null, 6000); } }
+        return;
+      }
+      if (e.target.closest('#tgToggleInviteQr')) {
+        const wrap = $('#tgInviteQrWrap');
+        if (wrap) { const open = wrap.style.display === 'none'; wrap.style.display = open ? 'block' : 'none'; if (open) hydrateTogetherInviteQr(); }
+        return;
+      }
+      if (e.target.closest('#tgPasteInvite')) {
+        try {
+          const txt = await navigator.clipboard.readText();
+          const inp = $('#tgJoinCode');
+          if (inp) inp.value = String(txt || '').slice(0, 200);
+          if (!inp || !inp.value.trim()) { toast('剪贴板里没有邀请链接或房间码', 'info', null, 2000); return; }
+          togetherGuestJoin(inp.value);
+        } catch { toast('读取剪贴板受限，请直接粘贴到输入框后点「加入」', 'info', null, 2600); }
+        return;
+      }
+      const passBtn = e.target.closest('[data-tg-pass-act]');
+      if (passBtn) {
+        const T = state.together;
+        if (T.role !== 'host') return;
+        const act = passBtn.dataset.tgPassAct;
+        if (act === 'clear') {
+          T.passHash = '';
+          toast('已清除房间密码，新听众无需密码即可加入', 'ok', null, 2200);
+        } else {
+          const inp = $('#tgRoomPassInput');
+          const raw = inp ? inp.value.trim() : '';
+          if (!TogetherCore.isValidRoomPassword(raw)) { toast('密码长度需为 2–32 位（留空可直接点「清除」关闭密码）', 'warn', null, 2600); return; }
+          T.passHash = TogetherCore.hashRoomPassword(T.room, TogetherCore.sanitizeRoomPasswordInput(raw));
+          if (inp) inp.value = '';
+          toast('房间密码已设置并即时生效（仅传输加密校验哈希）', 'ok', null, 2600);
+        }
+        const dlg = $('#tgDialog'); if (dlg) dlg.dataset.sig = '';
+        renderTogetherModal();
+        return;
+      }
+      const idBtn = e.target.closest('[data-tg-id-act]');
+      if (idBtn) {
+        if (!identityMgr) { initIdentitySyncOnDesktop(); }
+        if (!identityMgr) { toast('跨设备模块尚未就绪（需在桌面完整环境中运行）', 'warn', null, 2600); return; }
+        const act = idBtn.dataset.tgIdAct;
+        const devId = idBtn.dataset.dev || '';
+        if (act === 'save-name') {
+          const inp = $('#tgDeviceNameInput');
+          identityMgr.setDeviceName(inp ? inp.value : '');
+          toast('已更新本机设备名称', 'ok', null, 1600);
+        } else if (act === 'pair-host') {
+          const r = identityMgr.startPairHost();
+          if (r && r.ok) toast('配对码已生成：' + r.code + '（3 分钟有效）', 'ok', null, 3600);
+        } else if (act === 'pair-join') {
+          const inp = $('#tgPairCodeInput');
+          const val = inp ? inp.value.trim() : '';
+          const r = identityMgr.joinPair(val);
+          toast((r && r.message) || '正在配对…', r && r.ok ? 'ok' : 'warn', null, 2800);
+          if (inp && r && r.ok) inp.value = '';
+        } else if (act === 'sync-now') {
+          toast('正在同步平台账号与收藏歌单…', 'info', null, 2000);
+          identityMgr.syncAllNow().then((r) => {
+            if (r && r.ok) toast('已发起同步，与在线设备双向合并完成', 'ok', null, 2400);
+            else toast('暂未发现在线协同设备，请确认对方也在线或先完成绑定', 'info', null, 3000);
+          });
+        } else if (act === 'unbind') {
+          identityMgr.unbindLocal();
+          toast('已解绑并恢复本机独立设备凭证（原设备端不受影响）', 'info', null, 2800);
+        } else if (act === 'push-play' && devId) {
+          toast('正在把本机播放推送到目标设备…', 'info', null, 2000);
+          identityMgr.requestHandoff(devId, 'play').then((r) => {
+            toast((r && r.message) || '已处理接力请求', r && r.ok ? 'ok' : 'warn', null, 3000);
+          });
+        } else if (act === 'take-otg' && devId) {
+          const st = identitySnapshotView();
+          const m = st && st.peers.find((x) => x.deviceId === devId);
+          const tg = m && m.tgRoom ? (m.session && m.session.together) : null;
+          if (!tg || !tg.room) { toast('对方当前已不在一起听房间中', 'warn', null, 2400); return; }
+          const url = TogetherCore.buildTogetherInviteUrl({ room: tg.room, key: tg.roomKey || '' });
+          if (state.together.role === 'guest') {
+            if (state.together.room === tg.room) { toast('本机已经在该一起听房间内', 'info', null, 2200); return; }
+            togetherGuestEnd('');
+          }
+          const targetRoom = tg.room;
+          togetherGuestJoin(url, { roomKey: tg.roomKey || '' }).then(async () => {
+            toast('正在本机接入房间 ' + targetRoom + '，连上后通知原设备释放…', 'info', null, 3000);
+            const t0 = Date.now();
+            while (Date.now() - t0 < 18000) {
+              if (state.together.role === 'guest' && state.together.room === targetRoom && state.together.connected) {
+                const rel = await identityMgr.requestHandoff(devId, 'release');
+                toast(rel && rel.ok ? '跨设备一起听接力成功，原设备已停止' : '已在本机加入一起听', 'ok', null, 3000);
+                return;
+              }
+              if (!state.together.role) return;
+              await new Promise((r) => setTimeout(r, 300));
+            }
+            toast('已尝试在本机加入房间，请留意连接状态', 'info', null, 3000);
+          });
+        }
+      }
+    });
+  }
   function tgMembersBlock(title) {
     const list = tgRoomMembers();
     const me = publicProfile();
@@ -17845,10 +18360,16 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
       const role = m.role === 'host' ? 'host' : 'guest';
       const isMe = (m.id && me.id && m.id === me.id) || (role === 'host' && state.together.role === 'host');
       const name = sanitizeProfileName(m.name) || (role === 'host' ? '房主' : '听众');
+      let kickBtn = '';
+      if (state.together.role === 'host' && role === 'guest' && !isMe) {
+        const g = [...state.together.guests.values()].find((x) => (x.id || x.peerId) === m.id && x.hello);
+        if (g) kickBtn = `<button class="tg-btn" type="button" data-tg-kick="${U.esc(g.peerId)}" title="移出该成员并阻止自动重连" style="padding:2px 8px;font-size:11px;line-height:1.4;margin-left:6px">移出</button>`;
+      }
       return `<div class="tg-member${isMe ? ' is-me' : ''}">
         <span class="tg-avatar tg-member-av" aria-hidden="true">${U.esc(profileInitial(name))}</span>
         <span class="tg-member-name">${U.esc(name)}${isMe ? '<em>我</em>' : ''}</span>
         <span class="tg-member-role ${role}">${role === 'host' ? '房主' : '听众'}</span>
+        ${kickBtn}
       </div>`;
     }).join('');
     return `<div class="tg-block">
@@ -17872,6 +18393,15 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
         ${tgSettingRow('autoPauseOnMemberChange', '成员进出时自动暂停', '有听众加入或离开房间时自动暂停，避免错过歌曲', s.autoPauseOnMemberChange)}
         ${tgSettingRow('shareQueue', '共享播放队列', '成员可以在主播放队列里看歌、添加任意歌曲、拖动排序和点歌', s.shareQueue)}
         ${tgSettingRow('allowGuestSongs', '允许听众播放自己的歌', '打开后，听众可以从自己的曲库点歌，声音实时传给房间里所有人', s.allowGuestSongs)}
+        ${tgSettingRow('roomLocked', '锁定房间（拒绝新听众加入）', '已在房间的成员不受影响，新加入请求会收到房间已锁定提示', s.roomLocked)}
+      </div>
+      <div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(127,127,127,0.14)">
+        <div class="tg-hint" style="margin-bottom:6px">房间密码 ${state.together.passHash ? '<b>（当前已启用）</b>' : '（未启用）'}：设置后听众需输入密码通过校验才能同步</div>
+        <div class="tg-input-row" style="gap:6px">
+          <input class="tg-code-input" id="tgRoomPassInput" type="password" maxlength="32" placeholder="输入 2–32 位密码" style="flex:1;letter-spacing:normal">
+          <button class="tg-btn" type="button" data-tg-pass-act="set">保存</button>
+          <button class="tg-btn" type="button" data-tg-pass-act="clear">清除</button>
+        </div>
       </div>
     </div>`;
   }
@@ -17886,6 +18416,10 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     return `<div class="tg-room-meta">${chips.map((c) => `<span>${U.esc(c)}</span>`).join('')}</div>`;
   }
   function renderTogetherModal() {
+    renderTogetherModalInner();
+    try { bindTogetherSecurityAndSyncEvents(); mountIdentitySyncPanel(); } catch { /* ignore */ }
+  }
+  function renderTogetherModalInner() {
     const T = state.together;
     const body = $('#tgBody');
     const dlg = $('#tgDialog');
@@ -17918,8 +18452,12 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
           <div class="tg-block">
             <div class="tg-block-title">${icon('cupPhone')}<span>我是听众 · 输入房间码加入</span></div>
             <div class="tg-input-row">
-              <input class="tg-code-input" id="tgJoinCode" type="text" maxlength="6" spellcheck="false" autocomplete="off" placeholder="6 位房间码" aria-label="房间码">
+              <input class="tg-code-input" id="tgJoinCode" type="text" maxlength="220" spellcheck="false" autocomplete="off" placeholder="6 位房间码，或粘贴 fairymusic:// 邀请链接" aria-label="房间码或邀请链接" style="letter-spacing:normal">
               <button class="tg-btn tg-btn-primary" id="tgJoin" type="button">加入</button>
+            </div>
+            <div class="tg-input-row" style="margin-top:8px;gap:8px">
+              <input class="tg-code-input" id="tgJoinPass" type="password" maxlength="32" placeholder="房间密码（如房主设置了密码）" style="flex:1;letter-spacing:normal">
+              <button class="tg-btn" id="tgPasteInvite" type="button">粘贴链接加入</button>
             </div>
           </div>
           ${tgFriendsBlock()}
@@ -17931,6 +18469,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
         const newInp = $('#tgJoinCode');
         if (newInp && keepVal) newInp.value = keepVal;
         if (newInp && keepFocus) { try { newInp.focus(); newInp.setSelectionRange(newInp.value.length, newInp.value.length); } catch { /* ignore */ } }
+        mountIdentitySyncPanel(body);
       } else {
         const st = $('#tgStatus');
         if (st) { st.textContent = T.status || ''; st.className = `tg-status${togetherStatusClass()}`; }
@@ -17956,6 +18495,14 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
             <span class="tg-code" id="tgRoomCode">${U.esc(T.room)}</span>
             <button class="tg-copy" id="tgCopy" type="button" title="复制房间码">${icon('copy')}</button>
           </div>
+          <div class="tg-input-row" style="margin-top:10px;gap:8px">
+            <button class="tg-btn" id="tgCopyInvite" type="button" style="flex:1">复制邀请链接</button>
+            <button class="tg-btn" id="tgToggleInviteQr" type="button" style="flex:1">二维码邀请</button>
+          </div>
+          <div id="tgInviteQrWrap" style="display:none;margin-top:10px;text-align:center">
+            <img id="tgInviteQr" width="168" height="168" alt="房间邀请二维码" style="border-radius:12px;background:#fff;padding:8px">
+            <div class="tg-hint" style="margin-top:4px">${T.roomKey ? '邀请链接已内嵌加密密钥（MQTT 信令全程加密，Topic 不含房间号）' : '扫码或点链接即可加入本房间'}</div>
+          </div>
           ${guests.length
             ? `<div class="tg-status ok" id="tgStatus">${guestText ? U.esc(guestText) + '，' : ''}实时同步中</div>`
             : `<div class="tg-waiting"><span class="tg-pulse-dot"><i></i><i></i><i></i></span><span>等待好友输入房间码或接收邀请…</span></div>`}
@@ -17973,6 +18520,8 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
       body.innerHTML = html;
       hydrateIcons(body);
       tgAfterChatRender(chatDraft, chatFocus);
+      hydrateTogetherInviteQr();
+      mountIdentitySyncPanel(body);
       return;
     }
     // guest：连接中 / 断线重连
@@ -18001,7 +18550,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     // guest：已连接
     const s = tgSanitizeSettings(T.settings);
     const hostName = sanitizeProfileName(T.peerName);
-    const lq = tgLinkInfo(T.rtt, T.transport);
+    const lq = tgLinkInfo(T.rtt, T.transport, T.linkKind);
     const djStateSig = T.selfDj ? '我唱' : (T.state && T.state.dj ? `dj:${T.state.dj.name || ''}` : '');
     sig = `guest|${T.room}|${T.connected ? 1 : 0}|${T.hostOffline ? 1 : 0}|${hostName}|${curSig}|${T.state ? (T.state.playing ? 1 : 0) : -1}|${T.status || ''}|${T.statusType || ''}|${setSig}|${(T.members || []).length}|${meSig}|${friendsSig}|${djStateSig}`;
     if (dlg.dataset.sig === sig) return;
@@ -18206,7 +18755,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
   function tgSetSetting(key, val) {
     const T = state.together;
     if (T.role !== 'host') return;
-    if (key !== 'allowMemberControl' && key !== 'autoPauseOnMemberChange' && key !== 'shareQueue' && key !== 'allowGuestSongs') return;
+    if (key !== 'allowMemberControl' && key !== 'autoPauseOnMemberChange' && key !== 'shareQueue' && key !== 'allowGuestSongs' && key !== 'roomLocked') return;
     T.settings = { ...tgSanitizeSettings(T.settings), [key]: !!val };
     if (key === 'shareQueue') { T.lastQSig = ''; T.lastQSigAt = 0; if (!val) T.votes = {}; }
     if (key === 'allowGuestSongs' && !val && T.guestDj) {
@@ -18234,7 +18783,8 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
       if (now - (guest.lastCmdAt || 0) < 70) return;
       guest.lastCmdAt = now;
     } else {
-      if (now - (guest.lastCmdAt || 0) < 70) return;
+      const rl = T.rateLimiter || (T.rateLimiter = new TogetherCore.RoomRateLimiter());
+      if (!rl.allowCmd(guest.id || guest.peerId, String(msg.cmd || '')).ok) return;
       guest.lastCmdAt = now;
       if (cmdId && guest.seenCmdIds) {
         guest.seenCmdIds.add(cmdId);
@@ -18306,6 +18856,49 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     try { g.conn.send({ t: 'queue', q }); } catch { /* ignore */ }
     try { g.conn.send({ t: 'chat-history', chat: tgSanitizeChatList(T.chat).slice(-60) }); } catch { /* ignore */ }
   }
+  function tgKickGuest(peerId) {
+    const T = state.together;
+    if (!T || T.role !== 'host' || !T.guests) return;
+    const g = T.guests.get(peerId);
+    if (!g) return;
+    if (!T.banKeys) T.banKeys = new Set();
+    for (const k of [peerId, g.id, g.uid, g.deviceId]) { const ks = String(k || '').trim(); if (ks) T.banKeys.add(ks); }
+    if (T.guestDj && T.guestDj.peerId === peerId) {
+      try { tgHostEndGuestDj('guest-left', { restoreHost: true, toast: false }); } catch { /* ignore */ }
+    }
+    const sendKick = () => { try { if (g.conn && g.conn.open !== false) g.conn.send({ t: 'kicked', reason: '你已被房主移出房间' }); } catch { /* ignore */ } };
+    sendKick();
+    setTimeout(sendKick, 70);
+    toast(`已将「${g.name || '听众'}」移出房间，并拦截其自动重连`, 'ok', null, 2600);
+    setTimeout(() => {
+      if (state.together === T && T.guests.get(peerId) === g) {
+        tgRemoveGuest(peerId, { silent: true });
+        tgBroadcastSoon();
+      }
+    }, 400);
+  }
+  function tgHostRefuse(conn, peerId, msg) {
+    const send = () => { try { if (conn && conn.open !== false) conn.send(msg); } catch { /* ignore */ } };
+    send();
+    setTimeout(send, 70);
+    setTimeout(() => {
+      const T = state.together;
+      if (T && T.guests && T.guests.get(peerId)) tgRemoveGuest(peerId, { silent: true });
+      else { try { if (conn) conn.close(); } catch { /* ignore */ } }
+    }, 420);
+  }
+  function tgEndGuestNoReconnect(reason, kickedFlag) {
+    const old = state.together;
+    if (old) { old.kicked = !!kickedFlag; old.intentionalClose = true; clearTimeout(old.selfDjGraceTimer); }
+    togetherGuestEnd(reason || '');
+    const cur = state.together;
+    cur.kicked = !!kickedFlag;
+    cur.intentionalClose = true;
+    cur.status = reason || '';
+    cur.statusType = reason ? 'err' : '';
+    updateTogetherChrome();
+    if (isTogetherModalOpen()) { const dlg = $('#tgDialog'); if (dlg) dlg.dataset.sig = ''; renderTogetherModal(); }
+  }
   function tgRemoveGuest(peerId, opts = {}) {
     const T = state.together;
     const g = T.guests.get(peerId);
@@ -18358,6 +18951,8 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     if (T.role !== 'host' || !T.room) { try { conn.close(); } catch { /* ignore */ } return; }
     const peerId = conn.peer || '';
     if (!peerId) return;
+    if (T.banKeys && T.banKeys.has(peerId)) { tgHostRefuse(conn, peerId, { t: 'kicked', reason: '你已被房主移出房间' }); return; }
+    if (T.settings && T.settings.roomLocked) { tgHostRefuse(conn, peerId, { t: 'room-locked' }); return; }
     const old = T.guests.get(peerId);
     if (old) tgRemoveGuest(peerId, { silent: true });
     if (T.guests.size >= TG_MAX_GUESTS) {
@@ -18383,7 +18978,8 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     conn.on('open', () => {
       if (T.guests.get(peerId) !== g || state.together.role !== 'host') return;
       g.lastSeenAt = Date.now();
-      tgSendWelcome(g);
+      if (T.passHash) { try { conn.send({ t: 'room-auth-required' }); } catch { /* ignore */ } }
+      else { tgSendWelcome(g); g.welcomed = true; }
       tgStartBroadcast();
       updateTogetherChrome();
       renderTogetherModal();
@@ -18396,6 +18992,24 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
         const fallbackName = sanitizeProfileName(msg.from && msg.from.name) || '听众';
         const id = (f && f.id) || String((msg.from && msg.from.id) || peerId);
         const name = (f && f.name) || fallbackName;
+        const uid = String((msg.from && msg.from.uid) || '').slice(0, 64);
+        const devId = String((msg.from && msg.from.deviceId) || '').slice(0, 64);
+        if (T.banKeys && (T.banKeys.has(peerId) || (id && T.banKeys.has(id)) || (uid && T.banKeys.has(uid)) || (devId && T.banKeys.has(devId)))) {
+          tgHostRefuse(conn, peerId, { t: 'kicked', reason: '你已被房主移出该房间' });
+          return;
+        }
+        if (T.settings && T.settings.roomLocked && !g.hello) {
+          tgHostRefuse(conn, peerId, { t: 'room-locked' });
+          return;
+        }
+        if (T.passHash && String(msg.passHash || '') !== T.passHash) {
+          tgHostRefuse(conn, peerId, { t: 'room-auth-fail', reason: '房间密码不正确，请输入正确密码后重试' });
+          return;
+        }
+        g.authOk = true;
+        g.uid = uid;
+        g.deviceId = devId;
+        if (!g.welcomed) { tgSendWelcome(g); g.welcomed = true; }
         let duplicate = null;
         if (id) {
           for (const [pid, other] of T.guests) {
@@ -18435,6 +19049,10 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
         tgHostOnChat(g, msg);
       } else if (msg.t === 'vote') {
         tgHostOnVote(g, msg, peerId);
+      } else if (msg.t === 'net-tier') {
+        const map = { good: 160, mid: 96, weak: 48 };
+        const kbps = map[msg.tier];
+        if (kbps) tgHostSetGuestBitrate(g, kbps);
       } else if (msg.t === 'dj-state') {
         tgHostOnGuestDjState(g, msg);
       } else if (msg.t === 'dj-stop') {
@@ -18504,6 +19122,12 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
       const code = tgRandomCode(6);
       T.role = 'host';
       T.room = code;
+      T.roomKey = TogetherCore.randomHex(24);
+      T.passHash = '';
+      T.banKeys = new Set();
+      T.rateLimiter = new TogetherCore.RoomRateLimiter();
+      T.kicked = false;
+      T.intentionalClose = false;
       T.peer = null;
       T.conn = null;
       T.call = null;
@@ -18650,6 +19274,8 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     if (!T.settings || T.settings.shareQueue === false) { deny('房主未开启共享播放队列'); return; }
     const song = tgSanitizeSong(msg && msg.song);
     if (!song || !song.title) { deny('歌曲信息不完整'); return; }
+    const rl = T.rateLimiter || (T.rateLimiter = new TogetherCore.RoomRateLimiter());
+    if (!rl.allowQueue(g.id || g.peerId, song.uid || song.id || song.title).ok) { deny('点歌过于频繁，或 30 秒内重复点了同一首歌，请稍后再试'); return; }
     if (!tgHostAddQueueSong(song, { next: !!(msg && msg.next), fromGuest: true })) { deny('无法添加到播放列表'); return; }
     reply({ kind: 'add' });
     tgHostQueueChanged();
@@ -18774,6 +19400,8 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     T.attemptTimeout = 0;
     T.connected = true;
     T.everConnected = true;
+    if (T.selfDjGraceTimer) { clearTimeout(T.selfDjGraceTimer); T.selfDjGraceTimer = 0; }
+    if (T.audio && T.audio._inEngineGraph) tgRouteGuestAudio(T.audio);
     if (!wasConnected && T.transport) T.prefTransport = T.transport;
     T.reconnecting = false;
     T.reconnectAttempt = 0;
@@ -18952,6 +19580,26 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
       toast(msg.reason || '房主未允许该操作', 'info', null, 2200);
       return;
     }
+    if (msg.t === 'kicked') {
+      tgEndGuestNoReconnect((msg && msg.reason) || '你已被房主移出房间', true);
+      return;
+    }
+    if (msg.t === 'room-locked') {
+      tgEndGuestNoReconnect('房间已开启锁定，暂不接受新成员加入', false);
+      return;
+    }
+    if (msg.t === 'room-auth-fail') {
+      tgEndGuestNoReconnect((msg && msg.reason) || '房间密码不正确，请重新输入密码后再加入', false);
+      return;
+    }
+    if (msg.t === 'room-auth-required') {
+      T.status = '正在验证房间密码…';
+      return;
+    }
+    if (msg.t === 'chat-rate-limited') {
+      toast('发言太快了，请稍等几秒再发送', 'info', null, 2000);
+      return;
+    }
     if (msg.t === 'bye') {
       togetherGuestEnd('房主已关闭一起听房间');
       return;
@@ -19006,6 +19654,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     const T = state.together;
     if (T.role !== 'guest') return;
     const prevExclusive = !!T.prevExclusive;
+    tgDetachRoomAudioFromEngine();
     tgResetState(false);
     state.together.status = reason || '';
     state.together.statusType = reason ? 'err' : '';
@@ -19018,7 +19667,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
   }
   function tgRetryLater(reason) {
     const T = state.together;
-    if (T.role !== 'guest') return;
+    if (T.role !== 'guest' || T.kicked || T.intentionalClose) return;
     tgGuestClearPendingCmd(false);
     clearTimeout(T.joinTimer);
     T.joinTimer = 0;
@@ -19026,8 +19675,16 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     clearInterval(T.pingTimer);
     T.pingTimer = 0;
     if (T.selfDj) {
-      tgGuestAbortSelfDj(true);
-      toast('与房主连接中断，已停止播放你的歌曲，正在重连…', 'info', null, 2600);
+      clearTimeout(T.selfDjGraceTimer);
+      const graceGen = T.gen;
+      T.selfDjGraceTimer = setTimeout(() => {
+        const cur = state.together;
+        if (cur && cur.role === 'guest' && cur.selfDj && !cur.connected && cur.gen === graceGen) {
+          tgGuestAbortSelfDj(true);
+          toast('15 秒内未能恢复连接，已停止听众 DJ 播放', 'info', null, 2800);
+        }
+      }, 15000);
+      toast('与房主连接中断，正在重连（你的听众 DJ 播放保留 15 秒）…', 'info', null, 2600);
     }
     T.connected = false;
     T.reconnecting = true;
@@ -19055,7 +19712,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
   }
   function tgGuestDrop(reason) {
     const T = state.together;
-    if (T.role !== 'guest' || !T.gen) return;
+    if (T.role !== 'guest' || !T.gen || T.kicked || T.intentionalClose) return;
     if (T.reconnecting) return;
     T.reconnecting = true;
     T.connected = false;
@@ -19088,7 +19745,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     order = order.filter((k) => (k === 'peerjs' ? typeof window.Peer === 'function' : !!window.TgSignal));
     let idx = 0, finished = false, cleanup = null, lastFail = '';
     const finishFail = (msg) => {
-      if (finished || !isCur()) return;
+      if (finished || !isCur() || T.kicked || T.intentionalClose) return;
       finished = true;
       clearTimeout(T.attemptTimeout);
       T.attemptTimeout = 0;
@@ -19138,6 +19795,19 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     tryNext();
     updateTogetherChrome();
     renderTogetherModal();
+  }
+  function tgGuestHelloPayload(T) {
+    const idm = typeof identityMgr !== 'undefined' && identityMgr && identityMgr.identity ? identityMgr.identity : null;
+    return {
+      t: 'hello',
+      from: {
+        id: T.selfId || (publicProfile().id || 'guest-local'),
+        name: T.selfName || publicProfile().name || '听众',
+        uid: idm ? String(idm.identityId || '') : '',
+        deviceId: idm ? String(idm.deviceId || '') : '',
+      },
+      passHash: T.roomPassHash || '',
+    };
   }
   function tgGuestTryPeer(seq, attempt, isReconnect, onFail) {
     const T = state.together;
@@ -19198,7 +19868,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
           // v5.93：数据通道已打开后不再让 6.5 秒切换计时器误判线路超时
           clearTimeout(deadline);
           deadline = 0;
-          try { conn.send({ t: 'hello', from: { id: T.selfId || (publicProfile().id || 'guest-local'), name: T.selfName || publicProfile().name || '听众' } }); } catch { /* ignore */ }
+          try { conn.send(tgGuestHelloPayload(T)); } catch { /* ignore */ }
           T.status = isReconnect && T.everConnected ? '已连接信令，正在恢复同步…' : '已连接信令，等待房主同步…';
           updateTogetherChrome();
           renderTogetherModal();
@@ -19209,7 +19879,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
           tgGuestOnData(msg, conn);
         });
         conn.on('close', () => {
-          if (!isCur() || done || T.conn !== conn) return;
+          if (!isCur() || done || T.conn !== conn || T.kicked || T.intentionalClose) return;
           T.conn = null;
           if (T.connected) { markSettled(); tgGuestDrop('与房主的连接已断开，正在重新连接…'); }
           else fail('直连线路中断，正在切换备用线路…');
@@ -19227,7 +19897,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
                 const a = T.audio;
                 if (!a) return;
                 a.srcObject = remote;
-                a.volume = effectiveVolume();
+                tgRouteGuestAudio(a);
                 if (T.connected && T.state && T.state.playing && !T.hostOffline) tgSetGuestPlaying(true);
               } catch { /* ignore */ }
             });
@@ -19354,6 +20024,13 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
           togetherGuestEnd((msg && msg.msg) || '房间人数已满');
           return;
         }
+        if (msg.kind === 'room-locked') {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          tgEndGuestNoReconnect('房间已开启锁定，暂不接受新成员加入', false);
+          return;
+        }
         if (!pc) return;
         (async () => {
           try {
@@ -19373,7 +20050,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
           } catch { /* ignore */ }
         })();
       },
-    });
+    }, T.roomKey ? { topic: TogetherCore.secureRoomTopic(T.room, T.roomKey), cryptoKey: T.roomKey, allowPlain: false } : undefined);
     T.mqttBus = bus;
     conn = tgConnShim('host');
     T.conn = conn;
@@ -19390,7 +20067,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
       if (!isCur() || done || T.conn !== conn) return;
       clearTimeout(deadline);
       deadline = 0;
-      try { conn.send({ t: 'hello', from: { id: T.selfId || (publicProfile().id || 'guest-local'), name: T.selfName || publicProfile().name || '听众' } }); } catch { /* ignore */ }
+      try { conn.send(tgGuestHelloPayload(T)); } catch { /* ignore */ }
       T.status = isReconnect && T.everConnected ? '已连接备用线路，正在恢复同步…' : '已连接备用线路，等待房主同步…';
       updateTogetherChrome();
       renderTogetherModal();
@@ -19401,7 +20078,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
       tgGuestOnData(msg, conn);
     });
     conn.on('close', () => {
-      if (!isCur() || done || T.conn !== conn) return;
+      if (!isCur() || done || T.conn !== conn || T.kicked || T.intentionalClose) return;
       T.conn = null;
       if (T.connected) { markSettled(); tgGuestDrop('与房主的连接已断开，正在重新连接…'); }
       else fail('备用线路中断，正在重试…');
@@ -19422,7 +20099,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
         const a = T.audio;
         if (!a) return;
         a.srcObject = remote;
-        a.volume = effectiveVolume();
+        tgRouteGuestAudio(a);
         if (T.connected && T.state && T.state.playing && !T.hostOffline) tgSetGuestPlaying(true);
       } catch { /* ignore */ }
     };
@@ -19451,8 +20128,9 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     })();
     return cleanup;
   }
-  async function togetherGuestJoin(rawCode) {
+  async function togetherGuestJoin(rawCode, opts) {
     const T = state.together;
+    opts = opts || {};
     if (T.busy || T.role) return;
     if (typeof window.Peer !== 'function' && !window.TgSignal) {
       T.status = '一起听组件未加载，请检查安装包是否完整';
@@ -19460,13 +20138,18 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
       renderTogetherModal();
       return;
     }
-    const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const inv = TogetherCore.parseTogetherInvite(rawCode);
+    const code = inv.room;
     if (code.length !== 6) {
-      T.status = '请输入 6 位房间码（字母与数字）';
+      T.status = '请输入 6 位房间码，或粘贴包含房间号的邀请链接';
       T.statusType = 'err';
       renderTogetherModal();
       return;
     }
+    const passInputEl = $('#tgJoinPass');
+    const pwdRaw = opts.password != null ? String(opts.password) : (passInputEl ? String(passInputEl.value || '') : '');
+    const roomKeyVal = opts.roomKey != null ? String(opts.roomKey || '') : (inv.key || '');
+    T.joinPassword = pwdRaw;
     T.busy = true;
     T.status = '正在连接房主…';
     T.statusType = '';
@@ -19501,6 +20184,14 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
       T.gen = seq;
       T.role = 'guest';
       T.room = code;
+      T.roomKey = roomKeyVal;
+      T.roomPassHash = pwdRaw && TogetherCore.isValidRoomPassword(pwdRaw) ? TogetherCore.hashRoomPassword(code, pwdRaw) : '';
+      T.kicked = false;
+      T.intentionalClose = false;
+      T.clockEst = TogetherCore.createClockEstimator(8);
+      T.playoutLagSec = 0;
+      T.linkKind = '';
+      T.netTier = 'good';
       T.peer = null;
       T.conn = null;
       T.call = null;
@@ -21292,6 +21983,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
         }
       });
     }
+    bindTogetherSecurityAndSyncEvents();
     // v5.51：Esc 关闭最上层弹窗（封面查看 / 一起听）
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;

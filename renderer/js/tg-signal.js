@@ -236,9 +236,19 @@
       }
       return false;
     }
+    const useCrypto = typeof handlers.encrypt === 'function' && typeof handlers.decrypt === 'function';
     function accept(msg) {
       if (closed || !msg || typeof msg !== 'object') return;
       if (msg.mid && rememberSeen(msg.mid)) return;
+      if (msg.enc === 1) {
+        if (!useCrypto) return;
+        handlers.decrypt(msg).then((plain) => {
+          if (closed || !plain || typeof plain !== 'object' || (msg.mid && plain.mid && plain.mid !== msg.mid)) return;
+          try { handlers.onMessage && handlers.onMessage(plain); } catch { /* ignore */ }
+        }).catch(() => {});
+        return;
+      }
+      if (useCrypto && !handlers.allowPlain) return;
       try { handlers.onMessage && handlers.onMessage(msg); } catch { /* ignore */ }
     }
     const buses = BROKERS.map((broker) => openBroker(topic, broker, {
@@ -275,17 +285,32 @@
       unavailableNotified = true;
       try { handlers.onUnavailable && handlers.onUnavailable(); } catch { /* ignore */ }
     }, 10000);
-    function sendObj(destTopic, obj) {
-      if (closed || !destTopic) return false;
-      if (!obj || typeof obj !== 'object') return false;
-      try { if (!obj.mid) obj.mid = 'm' + randId(10) + Date.now().toString(36).slice(-4); } catch { /* ignore */ }
+    function rawSend(destTopic, obj) {
       let json;
       try { json = JSON.stringify(obj); } catch { return false; }
-      // 自己发出的消息也记入去重表，避免回显（若误订阅到同一主题）重复处理
       if (obj.mid) rememberSeen(obj.mid);
       let any = false;
       for (const b of buses) { try { if (b.publishTo(destTopic, json)) any = true; } catch { /* ignore */ } }
       return any;
+    }
+    let sendChain = Promise.resolve();
+    function sendObj(destTopic, obj) {
+      if (closed || !destTopic) return false;
+      if (!obj || typeof obj !== 'object') return false;
+      const plain = Object.assign({}, obj);
+      try { if (!plain.mid) plain.mid = 'm' + randId(10) + Date.now().toString(36).slice(-4); } catch { /* ignore */ }
+      if (!useCrypto) return rawSend(destTopic, plain);
+      rememberSeen(plain.mid);
+      sendChain = sendChain.then(async () => {
+        if (closed) return;
+        try {
+          const env = await handlers.encrypt(plain);
+          if (env && typeof env === 'object' && env.ct && env.iv) {
+            rawSend(destTopic, { v: 1, enc: 1, mid: plain.mid, iv: env.iv, ct: env.ct });
+          }
+        } catch { /* ignore */ }
+      });
+      return true;
     }
     return {
       topic,
@@ -303,7 +328,7 @@
   }
 
   window.TgSignal = {
-    openRoom(room, handlers) { return openMesh(roomTopic(room), handlers); },
+    openRoom(room, handlers, opts) { return openMesh((opts && opts.topic) || roomTopic(room), handlers); },
     openMesh,
     openPresence(id, handlers) { return openMesh(presenceTopic(id), handlers); },
     roomTopic,
