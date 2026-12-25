@@ -530,6 +530,17 @@
                     </label>
                     <button class="btn btn-sm accent-reset" id="setAccentReset" type="button" data-icon="retry">恢复默认</button>
                   </div>
+                  <div class="glass-tint-row" id="setGlassTintRow" style="margin-top:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+                    <div>
+                      <div class="set-label">极光背景染色强度</div>
+                      <div class="set-desc">调节主题色与封面柔光在玻璃背景上的浓淡</div>
+                    </div>
+                    <div class="glass-tint-seg" role="radiogroup" aria-label="背景染色强度" style="display:flex;gap:6px;flex:none;">
+                      <button type="button" class="btn btn-sm" data-glass-tint="light" role="radio" aria-checked="false">淡染</button>
+                      <button type="button" class="btn btn-sm" data-glass-tint="standard" role="radio" aria-checked="true">标准</button>
+                      <button type="button" class="btn btn-sm" data-glass-tint="rich" role="radio" aria-checked="false">浓郁</button>
+                    </div>
+                  </div>
                   <!-- v5.59.3：保存 / 一键套用主题配色 -->
                   <div class="color-save-block" id="setThemeColorSaved">
                     <div class="color-save-head">
@@ -1144,7 +1155,20 @@
                     <div class="set-grow">
                       <div class="about-changelog-head">
                         <div class="set-title">更新内容</div>
-                        <span class="about-ver-chip">v6.5.2</span>
+                        <span class="about-ver-chip">v6.6.0</span>
+                      </div>
+                      <ul class="about-changelog">
+                        <li>新增墨黑声场 Hi-Fi 硬件台、奶油纸感杂志编辑风与暗夜黑胶三套内置主题，并升级为极光液态玻璃 2.0。</li>
+                        <li>液态玻璃背景新增封面取色双光斑交叉淡化、1px 内描边与内高光，并提供淡染、标准、浓郁三档染色强度。</li>
+                        <li>歌词页精修透明度阶梯与当前行缩放，静置 3 秒自动淡出非必要控件至 45% 透明度，悬停即刻恢复。</li>
+                        <li>播放栏进度条收细为 2px 细轨并在悬停时展开 4px 浮出圆点手柄，时间与列表时长启用等宽数字对齐。</li>
+                        <li>歌单封面卡统一圆角与 2px 微浮起防跳动，弹层过渡缩短至 200ms 淡入，所有新增动效完整适配减弱动态效果。</li>
+                        <li>新增跨设备独立凭证、双端凭证配对统一、平台账号与收藏歌单同步，支持跨设备接力播放。</li>
+                        <li>重构一起听为 PeerJS 混合 P2P 信令总线并增强弱网自愈，去除歌词当前行外圈光晕并提升切歌与断控恢复流畅度。</li>
+                      </ul>
+                      <div class="about-changelog-head about-changelog-sub">
+                        <div class="set-title">v6.5.2</div>
+                        <span class="about-ver-chip about-ver-chip-old">v6.5.2</span>
                       </div>
                       <ul class="about-changelog">
                         <li><b>任务栏组件防顶开</b>：优化任务栏悬停判定消抖与预览拦截频率，系统预览遮挡不再导致弹出组件反复停驻重弹或位置抖动。</li>

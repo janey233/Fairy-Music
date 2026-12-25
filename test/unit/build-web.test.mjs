@@ -61,7 +61,7 @@ test('build-web：package.json / pack-release / build-apk.ps1 均已接入自动
   const pkgLock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
   const issSrc = fs.readFileSync(path.join(ROOT, 'installer/FairyMusic.iss'), 'utf8');
   const issVer = (issSrc.match(/#define AppVersion "([^"]+)"/) || [])[1];
-  assert.equal(pkg.version, '6.5.2');
+  assert.equal(pkg.version, '6.6.0');
   assert.equal(pkgLock.version, pkg.version, 'package-lock.json 顶层版本须与 package.json 同步');
   assert.equal(pkgLock.packages[''].version, pkg.version, 'package-lock.json packages[""] 版本须与 package.json 同步');
   assert.equal(issVer, pkg.version, 'Inno 安装脚本 AppVersion 须与 package.json 同步');

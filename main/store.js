@@ -264,6 +264,7 @@ const DEFAULTS = {
     accentSecondary: '#ff5f73',
     // v5.38：主题风格（默认液态玻璃；插件主题写入对应主题 id）
     themeStyle: 'glass',
+    glassTint: 'standard',
     // v5.58：扁平风主题（原 Poweramp 皮肤转正）当前皮肤与导入的皮肤列表
     flatSkin: 'sand',
     flatSkins: [],
@@ -493,6 +494,7 @@ function normalizeSettings(raw, base) {
   // v5.58：扁平风主题（glass 为默认液态玻璃，flat 为正式扁平风主题，其余由主题插件注册）
   out.themeStyle = (typeof out.themeStyle === 'string' && /^[a-zA-Z0-9_-]{1,48}$/.test(out.themeStyle)) ? out.themeStyle : 'glass';
   if (!out.themeStyle) out.themeStyle = 'glass';
+  if (!['light', 'standard', 'rich'].includes(out.glassTint)) out.glassTint = 'standard';
   {
     const RAW_HEX = /^#[0-9a-fA-F]{6}$/;
     const cleanStr = (v, n) => String(v == null ? '' : v).replace(/[\r\n<>]/g, '').slice(0, n);

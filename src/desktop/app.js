@@ -13,6 +13,7 @@ import { createStackToastController } from '../../shared/ui/toast.js';
 import * as SharedMenu from '../../shared/ui/context-menu.js';
 import * as SharedVirtualList from '../../shared/ui/virtual-list.js';
 import { initPowerampStylesheetLoader } from './poweramp-theme.js';
+import { initStudioStylesheetLoader, registerStudioThemes } from './studio-themes.js';
 import * as TogetherCore from '../../shared/together-core.js';
 import * as IdentityCore from '../../shared/identity-core.js';
 import { IdentitySyncManager } from '../../shared/identity-sync.js';
@@ -24,6 +25,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
   'use strict';
 
   initPowerampStylesheetLoader();
+  initStudioStylesheetLoader();
 
   const U = window.Util;
   const icon = window.icon;
@@ -875,12 +877,25 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       });
     } catch (e) { /* 忽略：托盘不可用时不影响主界面 */ }
   }
+  function syncGlassTintUi() {
+    const level = (state.settings && ['light', 'standard', 'rich'].includes(state.settings.glassTint)) ? state.settings.glassTint : 'standard';
+    document.documentElement.dataset.glassTint = level;
+    document.querySelectorAll('[data-glass-tint]').forEach((b) => {
+      const on = b.dataset.glassTint === level;
+      b.classList.toggle('btn-accent', on);
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-checked', String(on));
+    });
+  }
   function applyAccentColors() {
     const root = document.documentElement;
     const c = accentColors();
     const p = hexToRgb(c.primary);
     const s = hexToRgb(c.secondary);
-    const dark = root.dataset.theme !== 'light';
+    const kindNow = root.dataset.fairyThemeKind || '';
+    const forcedTone = (['poweramp', 'hifi', 'paper', 'vinyl'].includes(kindNow) && root.dataset.fairyThemeTone) ? root.dataset.fairyThemeTone : '';
+    const dark = (forcedTone || root.dataset.theme) !== 'light';
+    syncGlassTintUi();
     root.style.setProperty('--accent', c.primary);
     root.style.setProperty('--accent-2', c.secondary);
     root.style.setProperty('--accent-rgb', `${p.r}, ${p.g}, ${p.b}`);
@@ -894,7 +909,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     // v5.38：主题风格（液态玻璃 / 扁平风皮肤）在主题色之后重新套用
     try { if (window.FairyThemes && window.FairyThemes.reapply) window.FairyThemes.reapply(); } catch (e) {}
     // v5.58：扁平风皮肤自带明暗基调，data-theme 与皮肤基调保持一致（滚动条、原生控件、托盘同步都跟着变）
-    if (root.dataset.fairyThemeKind === 'poweramp' && root.dataset.fairyThemeTone) {
+    if (['poweramp', 'hifi', 'paper', 'vinyl'].includes(root.dataset.fairyThemeKind) && root.dataset.fairyThemeTone) {
       root.dataset.theme = root.dataset.fairyThemeTone;
       root.dataset.scheme = root.dataset.fairyThemeTone;
     }
@@ -997,7 +1012,8 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     const kindLabel = (t) => {
       if (t.id === 'glass') return '默认';
       if (t.id === 'flat') return '正式';
-      if (t.kind === 'poweramp') return '皮肤';
+      if (t.id === 'poweramp' || t.kind === 'poweramp') return '皮肤';
+      if (t.builtin) return '内置';
       return '插件';
     };
     box.innerHTML = list.map((t) => {
@@ -1116,6 +1132,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       }
     }
     if (dirty) persistSettings({ themeStyle: s.themeStyle, flatSkin: s.flatSkin || 'sand', flatSkins: imported });
+    registerStudioThemes(FT);
     FT.configure({
       initial: s.themeStyle || 'glass',
       persist: (id) => { state.settings.themeStyle = id; persistSettings({ themeStyle: id }); },
@@ -22552,6 +22569,13 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     $('#setTheme').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-theme]');
       if (b) changeTheme(b.dataset.theme);
+    });
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-glass-tint]');
+      if (!b) return;
+      state.settings.glassTint = b.dataset.glassTint;
+      syncGlassTintUi();
+      persistSettings({ glassTint: state.settings.glassTint });
     });
     // v5.38：主题风格（液态玻璃 / 插件主题 / Poweramp 皮肤）
     {

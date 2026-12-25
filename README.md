@@ -2,12 +2,26 @@
 
 Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音乐播放器：Windows 桌面端基于 Electron，Android 手机端基于原生 Java + WebView。把网易云音乐、QQ 音乐、酷狗音乐、哔哩哔哩、汽水音乐等平台的音乐、歌单与搜索结果聚合到一个播放器中，同时支持本地音乐与母带原生解码、沉浸歌词、频谱、一起听、听歌统计、设备监听与耳机调音、跨端音乐库同步和插件扩展。
 
-当前版本：**桌面端 v6.5.2 · 安卓端 v2.15.3**。电脑端与安卓安装包合并发布在同一个 [GitHub Release](https://github.com/janey233/Fairy-Music/releases)，项目代码以 [MIT License](LICENSE) 开源（第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
+当前版本：**桌面端 v6.6.0 · 安卓端 v2.16.0**。电脑端与安卓安装包合并发布在同一个 [GitHub Release](https://github.com/janey233/Fairy-Music/releases)，项目代码以 [MIT License](LICENSE) 开源（第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
 
 > 仅供个人学习、技术研究与体验；音乐版权归各平台与版权方所有，账号凭证只保存在本机。
 
 ![首页](docs/screenshots/v652-home.png)
 ![沉浸歌词与频谱](docs/screenshots/v652-lyrics.png)
+
+## v6.6.0 更新
+
+- **全新内置视觉风格**：新增「墨黑声场 · Hi-Fi 硬件台」「奶油纸感 · 杂志编辑风」「暗夜黑胶 · 沉浸深色」三套正式内置主题，与原有液态玻璃、扁平风主题并列可在设置中一键切换、重启自动记忆，全部按需加载独立样式、不占用默认模糊预算。
+- **极光液态玻璃 2.0**：背景融合当前封面取色与主题色双光斑交叉淡化，叠加 1px 内描边与内高光，提供淡染、标准、浓郁三档染色强度。
+- **细节精修**：歌词透明度阶梯与当前行缩放、3 秒静置控件淡出至 45%、播放栏 2px 细轨与悬停 4px 圆点手柄、歌单卡片圆角与 2px 微浮起、等宽数字与 200ms 过渡，全部适配「减弱动态效果」开关。
+- **跨设备身份与同步**：新增设备独立凭证、双端凭证配对统一、7 平台登录状态与软件收藏歌单双向同步，支持跨设备接力播放。
+- **一起听稳定性**：引入 PeerJS 混合 P2P 信令总线、断控保流、ICE 自动恢复与平滑静音，去除歌词当前行光晕。
+
+| 墨黑声场 Hi-Fi | 奶油纸感杂志 |
+| --- | --- |
+| ![墨黑声场](docs/screenshots/v660-hifi.png) | ![奶油纸感](docs/screenshots/v660-paper.png) |
+
+![暗夜黑胶歌词页](docs/screenshots/v660-vinyl-lyrics.png)
 
 ## v6.5.2 更新
 
@@ -124,7 +138,7 @@ Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音�
 ## 下载与安装
 
 - **Windows 10 / 11 x64**：从 [Releases](https://github.com/janey233/Fairy-Music/releases) 下载 `Fairy-Music-Setup-<版本>-x64.exe`。无需管理员权限，安装器内可选择安装磁盘、自定义文件夹、桌面快捷方式与安装后立即启动；升级安装会保留歌单、主题、插件与本地资料。应用内「设置 → 关于 → 检查并更新」支持一键下载并静默覆盖安装。
-- **Android 8.0+**：在同一 Release 中下载 `FairyMusic-Android-v<版本>.apk`，最新为 v2.15.3。
+- **Android 8.0+**：在同一 Release 中下载 `FairyMusic-Android-v<版本>.apk`，最新为 v2.16.0。
 - **更新历史**：完整版本说明见 [Releases](https://github.com/janey233/Fairy-Music/releases) 与 `release/notes/`。
 
 ## 本地开发
@@ -143,7 +157,7 @@ npm run installer         # 打包并生成独立安装器到 dist/installer/
 ```powershell
 $env:JAVA_HOME = "<JDK17 目录>"
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-pwsh -File .\android\build-apk.ps1 -VersionName 2.15.3 -VersionCode 29 -JdkBin "$env:JAVA_HOME\bin"
+pwsh -File .\android\build-apk.ps1 -VersionName 2.16.0 -VersionCode 30 -JdkBin "$env:JAVA_HOME\bin"
 ```
 
 详见 [android/README.md](android/README.md)。

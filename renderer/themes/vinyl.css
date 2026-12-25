@@ -1,0 +1,94 @@
+/* ======================================================================
+ * 暗夜黑胶 · 沉浸深色（themeStyle = vinyl）
+ * 深空灰 #0b0c10、极低饱和实色面板、主题色克制点缀、歌词页静态黑胶纹理装饰。
+ * 黑胶纹理默认静止，播放态仅做 28s 超慢合成器旋转，减动效/暂停立即静止。
+ * ====================================================================== */
+
+html[data-fairy-theme-kind="vinyl"] {
+  --vinyl-bg: #0b0c10;
+  --vinyl-panel: #13151b;
+  --vinyl-card: #171922;
+  --vinyl-line: rgba(255, 255, 255, 0.055);
+  --base-solid: #0b0c10;
+  --base: rgba(11, 12, 16, 0.92);
+  --card-2: #1a1d26;
+  --text: #e8eaef;
+  --text-2: rgba(232, 234, 239, 0.62);
+  --text-3: rgba(232, 234, 239, 0.36);
+  --sep: rgba(255, 255, 255, 0.055);
+  --hover: rgba(255, 255, 255, 0.04);
+  --active: rgba(var(--accent-rgb), 0.12);
+  --glass-stroke: rgba(255, 255, 255, 0.06);
+}
+
+html[data-fairy-theme-kind="vinyl"] body,
+html[data-fairy-theme-kind="vinyl"] #app { background: var(--vinyl-bg) !important; color: var(--text); }
+html[data-fairy-theme-kind="vinyl"] #ambient { opacity: 0.22; filter: saturate(0.55) brightness(0.6); }
+
+/* 低饱和实色结构层 */
+html[data-fairy-theme-kind="vinyl"] :is(#sidebar, #topbar, #playerbar) {
+  background: #101218 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+html[data-fairy-theme-kind="vinyl"] #sidebar { border-right: 1px solid var(--vinyl-line); }
+html[data-fairy-theme-kind="vinyl"] #topbar { border-bottom: 1px solid var(--vinyl-line); }
+html[data-fairy-theme-kind="vinyl"] #playerbar { border-top: 1px solid rgba(255, 255, 255, 0.075); }
+
+/* 卡片去泛光：只有细边和极深实底 */
+html[data-fairy-theme-kind="vinyl"] :is(.glass-panel, .idle-tip, .chip, .card, .panel, .set-card, .set-group, .modal, .dialog, .popmenu, .song-row) {
+  background-color: var(--vinyl-panel);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  border: 1px solid var(--vinyl-line) !important;
+}
+html[data-fairy-theme-kind="vinyl"] .chip:hover { background: #1b1e27; border-color: rgba(255, 255, 255, 0.11) !important; }
+html[data-fairy-theme-kind="vinyl"] .nav-item.is-active,
+html[data-fairy-theme-kind="vinyl"] .nav-item.active {
+  background: rgba(var(--accent-rgb), 0.1) !important;
+  box-shadow: inset 2px 0 0 var(--accent) !important;
+}
+
+/* 克制的主题色点缀：按钮细描边、播放键保留唯一高饱和色块 */
+html[data-fairy-theme-kind="vinyl"] .btn-accent:not(.pb-play) {
+  background: rgba(var(--accent-rgb), 0.14) !important;
+  color: #fff !important;
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.45) !important;
+}
+html[data-fairy-theme-kind="vinyl"] .pl-card-cover { box-shadow: none !important; border: 1px solid rgba(255, 255, 255, 0.07); }
+html[data-fairy-theme-kind="vinyl"] .pl-card:hover .pl-card-cover { box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.45) !important; }
+
+/* 歌词页：静态黑胶纹理装饰（右侧圆盘沟槽纯 CSS 生成，无图片无 blur） */
+html[data-fairy-theme-kind="vinyl"] #nowplaying.np { background: #08090c !important; }
+html[data-fairy-theme-kind="vinyl"] #nowplaying .np-backdrop {
+  background: radial-gradient(circle at 82% 52%, rgba(var(--accent-rgb), 0.06), transparent 46%), #08090c !important;
+  backdrop-filter: none !important;
+}
+html[data-fairy-theme-kind="vinyl"] #nowplaying .np-bg { opacity: 0.1 !important; filter: blur(60px) brightness(0.6) saturate(0.7) !important; }
+html[data-fairy-theme-kind="vinyl"] #nowplaying .np-backdrop::after {
+  content: "";
+  position: absolute;
+  right: -9vw;
+  top: 50%;
+  width: min(46vw, 68vh);
+  aspect-ratio: 1;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0.62;
+  background:
+    radial-gradient(circle, #14151b 0 15.5%, rgba(var(--accent-rgb), 0.55) 15.8% 16.4%, #14151b 16.7% 18%, transparent 18.2% 100%),
+    conic-gradient(from 35deg, rgba(255, 255, 255, 0.05), transparent 18%, rgba(255, 255, 255, 0.06) 30%, transparent 46%, rgba(255, 255, 255, 0.05) 68%, transparent 84%),
+    repeating-radial-gradient(circle, rgba(255, 255, 255, 0.065) 0 1px, rgba(0, 0, 0, 0.45) 1px 3px, transparent 3px 5px);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09), 0 0 60px rgba(0, 0, 0, 0.6);
+}
+html[data-fairy-theme-kind="vinyl"] #nowplaying .lyric-line.active .lrc-text { text-shadow: none !important; }
+
+/* 当前唱片盘沟槽强化（静态质感） */
+html[data-fairy-theme-kind="vinyl"] #nowplaying .np-disc .np-art-rim {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+html[data-motion="reduced"] #nowplaying .np-backdrop::after { transition: none !important; }
