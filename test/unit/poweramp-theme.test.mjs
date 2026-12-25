@@ -40,7 +40,8 @@ test('Poweramp 与玻璃构建隔离：bundle.css 不再内嵌大段 Poweramp �
   assert.ok(d.powerampCss.includes('#nowplaying.np .np-backdrop'), '独立 powerampCss 必须保留 Poweramp 主界面规则');
   const disk = path.join(ROOT, 'renderer/dist-web/themes/poweramp.css');
   assert.ok(fs.existsSync(disk), '构建脚本必须生成 renderer/dist-web/themes/poweramp.css');
-  assert.equal(fs.readFileSync(disk, 'utf8'), d.powerampCss, '磁盘上的 poweramp.css 与源码构建结果一致');
+  const normLf = (s) => String(s).replace(/\r\n/g, '\n');
+  assert.equal(normLf(fs.readFileSync(disk, 'utf8')), normLf(d.powerampCss), '磁盘上的 poweramp.css 与源码构建结果一致');
   const mismatches = await checkWebBuildFresh({ target: 'desktop' });
   assert.deepEqual(mismatches, [], '桌面全部构建产物（含 poweramp.css）必须与源码同步');
   // skins.css 仍保留 Poweramp none !important 预算守卫与第三阶段玻璃 Token
