@@ -102,6 +102,7 @@ namespace FairyTaskbar
         // 记录悬停开始时就已经可见的 XAML 浮出层（例如用户先打开的右键菜单），只隐藏悬停期间新冒出来的预览层。
         static HashSet<IntPtr> xamlPreexisting = new HashSet<IntPtr>();
         static bool wasOver = false;
+        static long overLeaveSince = 0; // v6.5.2：离开任务栏按钮的消抖起点，防止预览浮层遮挡探测点导致 over 抖动重弹面板
         static uint trayPid = 0;
         // v5.86.1：Win11 的 XAML 预览宿主窗口（Xaml_WindowedPopupClass「主机弹出窗口」）会被系统复用且长期保持可见状态，
         // 如果悬停开始时它刚好可见并被记入 xamlPreexisting，后续预览内容复用到同一窗口就再也不会被隐藏（系统预览暴露）。
@@ -728,6 +729,27 @@ namespace FairyTaskbar
                                 over = false;
                             }
                         }
+                        // v6.5.2：光标仍停留在按钮矩形（含 6px 容差）内时，不因 WindowFromPoint 被系统预览/浮层遮挡而判离开；
+                        // 离开按钮后再给 180ms 消抖，杜绝 over false→true 抖动把已弹出的迷你面板停驻再重弹（被预览“顶开”）
+                        if (!over && wasOver)
+                        {
+                            long nowMs = Environment.TickCount;
+                            bool stillInsideBtn = hasRect && rectTrusted && PointInButton(p, 6) && btnEl != null && sinceFind >= 0 && sinceFind <= 20000;
+                            if (stillInsideBtn)
+                            {
+                                over = true;
+                                overLeaveSince = 0;
+                            }
+                            else
+                            {
+                                if (overLeaveSince == 0) overLeaveSince = nowMs;
+                                if (unchecked(nowMs - overLeaveSince) < 180) over = true;
+                            }
+                        }
+                        else if (over)
+                        {
+                            overLeaveSince = 0;
+                        }
                         // 预热放在 over 判定之后：悬停期间 allowUia=false，绝不跨进程读 UIA
                         PreloadRect(onTaskbar && !over, onTaskbar && !over);
                         if (over)
@@ -744,14 +766,14 @@ namespace FairyTaskbar
                                 lastProbeScan = 0;
                             }
                             StartHideHook();
-                            // 钩子负责 0ms 即时隐藏；轮询只作兜底：轻量点探测约 35ms 一次，全量 EnumWindows 兜底放宽到 120ms
+                            // 钩子负责 0ms 即时隐藏；轮询兜底收紧：点探测 35ms、全量 EnumWindows 45ms，压缩预览重显的可见缝隙
                             long scanNow = Environment.TickCount;
                             if (lastProbeScan == 0 || scanNow - lastProbeScan >= 35 || scanNow - lastProbeScan < 0)
                             {
                                 lastProbeScan = scanNow;
                                 HidePreviewAtProbes();
                             }
-                            if (lastScan == 0 || scanNow - lastScan >= 120 || scanNow - lastScan < 0)
+                            if (lastScan == 0 || scanNow - lastScan >= 45 || scanNow - lastScan < 0)
                             {
                                 lastScan = scanNow;
                                 HideThumbnailPreviews();

@@ -20,6 +20,7 @@
   var raf = 0;
   var running = false;
   var lastTs = 0;
+  var idleStartTs = 0;
   var cssW = 0;
   var cssH = 0;
   var dpr = 1;
@@ -376,12 +377,22 @@
     var dt = lastTs ? Math.min(80, ts - lastTs) : 16.67;
     lastTs = ts;
     draw(ts, playing, dt);
-    raf = requestAnimationFrame(loop);
+    // v6.5.2：未播放时只做 1.5s 柔和落位，随后冻结保留最后一帧曲线并停止 rAF（尺寸/主题/开关变化由 syncRun 重新唤醒）。
+    // 避免暂停态每 50ms 重绘画布触发歌词页毛玻璃整屏重采样，显著降低 renderer 原生绘制与 GPU 占用。
+    if (playing) {
+      idleStartTs = 0;
+      raf = requestAnimationFrame(loop);
+    } else {
+      if (!idleStartTs) idleStartTs = ts;
+      if (ts - idleStartTs >= 1500) { running = false; idleStartTs = 0; return; }
+      raf = requestAnimationFrame(loop);
+    }
   }
   function startLoop() {
     if (running || !isActive()) return;
     running = true;
     lastTs = 0;
+    idleStartTs = 0;
     raf = requestAnimationFrame(loop);
   }
   function stopLoop() {

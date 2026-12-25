@@ -390,6 +390,9 @@ body.fx-knob-dragging { user-select: none; -webkit-user-select: none; }
 .hw-arc-wave .hw-ecg-live { stroke-width: 2.2; stroke-dasharray: 150 450; stroke-dashoffset: 0; animation: hwArcBreathe 2.4s ease-in-out infinite alternate; }
 .hw-arc-line:hover .hw-arc-wave .hw-ecg-live { animation-duration: var(--motion-slow); }
 .hw-arc-line:hover .hw-ring-arc { animation-duration: var(--motion-slow); }
+/* v6.5.2：心动电波装饰 SVG 在非首页或歌词页打开遮挡期间暂停播放（animation-play-state 冻结当前帧，回到首页无缝续动，消除高刷屏下 240Hz 隐式重绘） */
+.view:not(.active) .hw-ring-arc, .view:not(.active) .hw-ring-core, .view:not(.active) .hw-arc-wave .hw-ecg-live,
+body:has(#nowplaying.open) .hw-ring-arc, body:has(#nowplaying.open) .hw-ring-core, body:has(#nowplaying.open) .hw-arc-wave .hw-ecg-live { animation-play-state: paused; }
 #app { grid-template-columns: 80px minmax(0, 1fr); }
 .brand { justify-content: flex-start; gap: 10px; padding: 0 8px; transition: padding var(--motion-slow) var(--ease-standard), gap var(--motion-slow) var(--ease-standard); overflow: visible; }
 .brand-tx { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; white-space: nowrap; opacity: 1; transform: translateX(0); }

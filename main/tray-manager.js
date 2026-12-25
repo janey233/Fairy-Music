@@ -225,6 +225,11 @@ function installTrayManager(ctx) {
   const by = Math.round(y);
   const bw = Math.round(pw);
   const bh = Math.round(ph);
+  // 目标坐标未变化时跳过 setBounds，避免重复重设窗口矩形引发 DWM 位置抖动
+  try {
+    const cur = panel.getBounds();
+    if (cur && cur.x === bx && cur.y === by && cur.width === bw && cur.height === bh) return;
+  } catch { /* ignore */ }
   try { panel.setBounds({ x: bx, y: by, width: bw, height: bh }, false); } catch {
     try { panel.setPosition(bx, by, false); } catch { /* ignore */ }
   }

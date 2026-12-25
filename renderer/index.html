@@ -1144,7 +1144,47 @@
                     <div class="set-grow">
                       <div class="about-changelog-head">
                         <div class="set-title">更新内容</div>
-                        <span class="about-ver-chip">v6.5.1</span>
+                        <span class="about-ver-chip">v6.5.2</span>
+                      </div>
+                      <ul class="about-changelog">
+                        <li><b>任务栏组件防顶开</b>：优化任务栏悬停判定消抖与预览拦截频率，系统预览遮挡不再导致弹出组件反复停驻重弹或位置抖动。</li>
+                        <li><b>平滑转场动画</b>：页面切换与顶栏标题变更新增轻量上浮淡入过渡，浅色、深色玻璃及扁平 Poweramp 等主题通用并遵循减弱动态效果。</li>
+                        <li><b>高占用治理</b>：非首页或歌词页遮挡期间暂停首页装饰 SVG 动画，频谱落位后自动休眠，消除高刷屏下持续隐式重绘，降低 CPU 与 GPU 占用。</li>
+                        <li><b>更新说明同步</b>：补齐「关于」页 v6.3.0 至 v6.5.1 历史更新记录，版本角标与当前安装版本保持一致。</li>
+                      </ul>
+                      <div class="about-changelog-head about-changelog-sub">
+                        <div class="set-title">v6.5.1</div>
+                        <span class="about-ver-chip about-ver-chip-old">v6.5.1</span>
+                      </div>
+                      <ul class="about-changelog">
+                        <li><b>封面缓存优化</b>：封面缩略图命中本地缓存时不再重复下载和加载原图，减少主进程图片内存驻留。</li>
+                        <li><b>缩略图磁盘缓存</b>：新增带容量上限的本地封面缩略图磁盘缓存，重启后再次浏览列表加载更快、更省流量。</li>
+                        <li><b>小封面精准加载</b>：首页继续播放小封面与封面叠卡改用匹配显示尺寸的缩略图，兼顾清晰度与解码开销。</li>
+                        <li><b>原生图像组件</b>：内置可选 Rust 原生图像处理组件并具备自动回退机制，各主题、排版与动画保持原版表现。</li>
+                      </ul>
+                      <div class="about-changelog-head about-changelog-sub">
+                        <div class="set-title">v6.5.0</div>
+                        <span class="about-ver-chip about-ver-chip-old">v6.5.0</span>
+                      </div>
+                      <ul class="about-changelog">
+                        <li><b>玻璃材质减负</b>：使用 Design Token 模糊配合静态内高光替代常驻 SVG 位移折射，减轻背景变化时的 GPU 负担。</li>
+                        <li><b>歌词动画优化</b>：逐字点亮改为精准切换并移除主线程文字颜色过渡，歌词滚动时样式重算耗时下降约一半。</li>
+                        <li><b>封面背景预模糊</b>：模糊效果提前在离屏小画布生成并缓存复用，减少全屏实时模糊开销且切歌平滑过渡。</li>
+                        <li><b>日文注音线程化</b>：改由独立工作线程分批处理并在闲置后自动销毁，避免词典占用主进程内存与强制垃圾回收造成卡顿。</li>
+                      </ul>
+                      <div class="about-changelog-head about-changelog-sub">
+                        <div class="set-title">v6.4.0</div>
+                        <span class="about-ver-chip about-ver-chip-old">v6.4.0</span>
+                      </div>
+                      <ul class="about-changelog">
+                        <li><b>统一设计令牌</b>：双端统一 Design Token 体系，规范 L1/L2 玻璃材质、4px 间距网格、圆角档位、字号字重与动效时长缓动。</li>
+                        <li><b>玻璃可读性</b>：L1 结构玻璃统一参数并去除外发光，L2 浮层统一 blur(32px) 与高不透明自适应底色，深浅色文字对比度达标。</li>
+                        <li><b>Poweramp 独立化</b>：Poweramp 扁平主题拆分为独立样式文件，仅在主动选择该主题时按需加载，不覆盖默认玻璃主题。</li>
+                        <li><b>移动端体验</b>：外观新增「减弱动态效果」开关，统一设置单列排布与横屏、平板弹窗和迷你播放栏规格，消除越界遮挡。</li>
+                      </ul>
+                      <div class="about-changelog-head about-changelog-sub">
+                        <div class="set-title">v6.3.0</div>
+                        <span class="about-ver-chip about-ver-chip-old">v6.3.0</span>
                       </div>
                       <ul class="about-changelog">
                         <li><b>原生音频引擎</b>：双端彻底移除 FFmpeg，本地母带由平台原生解码与独立轻量解码库直接播放。</li>

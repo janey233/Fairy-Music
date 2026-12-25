@@ -5,3 +5,8 @@ renderer/index.html text eol=lf
 android/app/src/main/assets/www/*.js text eol=lf
 android/app/src/main/assets/www/*.css text eol=lf
 android/app/src/main/assets/www/index.html text eol=lf
+# GitHub Linguist 语言统计：排除打包压缩产物与第三方 vendored 代码，反映真实自研代码占比
+renderer/dist-web/** linguist-generated=true
+android/app/src/main/assets/www/** linguist-generated=true
+android/app/src/main/cpp/third_party/** linguist-vendored=true
+renderer/js/vendor/** linguist-vendored=true

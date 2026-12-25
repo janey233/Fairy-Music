@@ -2,12 +2,29 @@
 
 Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音乐播放器：Windows 桌面端基于 Electron，Android 手机端基于原生 Java + WebView。把网易云音乐、QQ 音乐、酷狗音乐、哔哩哔哩、汽水音乐等平台的音乐、歌单与搜索结果聚合到一个播放器中，同时支持本地音乐与母带原生解码、沉浸歌词、频谱、一起听、听歌统计、设备监听与耳机调音、跨端音乐库同步和插件扩展。
 
-当前版本：**桌面端 v6.3.0 · 安卓端 v2.14.0**。电脑端与安卓安装包合并发布在同一个 [GitHub Release](https://github.com/janey233/Fairy-Music/releases)。
+当前版本：**桌面端 v6.5.2 · 安卓端 v2.15.3**。电脑端与安卓安装包合并发布在同一个 [GitHub Release](https://github.com/janey233/Fairy-Music/releases)，项目代码以 [MIT License](LICENSE) 开源（第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
 
 > 仅供个人学习、技术研究与体验；音乐版权归各平台与版权方所有，账号凭证只保存在本机。
 
-![首页](docs/screenshots/v62-home.jpg)
-![沉浸歌词与频谱](docs/screenshots/v62-lyrics.jpg)
+![首页](docs/screenshots/v652-home.png)
+![沉浸歌词与频谱](docs/screenshots/v652-lyrics.png)
+
+## v6.5.2 更新
+
+- **任务栏组件防顶开**：优化任务栏悬停判定消抖与预览拦截频率，系统预览遮挡不再导致弹出组件反复停驻重弹或位置抖动。
+- **平滑转场动画**：页面切换与顶栏标题变更新增轻量上浮淡入过渡，浅色、深色玻璃及扁平 Poweramp 等主题通用并遵循减弱动态效果。
+- **高占用治理**：非首页或歌词页遮挡期间暂停首页装饰 SVG 动画，频谱落位后自动休眠，消除高刷屏下持续隐式重绘，降低 CPU 与 GPU 占用。
+- **更新说明同步**：补齐应用内「关于」页 v6.3.0 至 v6.5.1 历史更新记录并同步版本角标；安卓端同步至 v2.15.3。
+
+## v6.5.1 更新
+
+- **封面缓存优化**：封面缩略图命中本地缓存时不再重复下载和加载原图，并新增带容量上限的本地缩略图磁盘缓存。
+- **小封面精准加载**：首页继续播放小封面与封面叠卡改用匹配显示尺寸的缩略图；内置可选 Rust 原生图像处理组件并具备自动回退。
+
+## v6.5.0 更新
+
+- **渲染减负**：玻璃材质使用 Design Token 模糊配合静态内高光替代常驻 SVG 位移折射；歌词逐字点亮精准切换，播放页封面模糊离屏预生成。
+- **注音线程化**：日文注音改由独立工作线程分批处理并在闲置后自动销毁，避免词典占用主进程 V8 堆造成卡顿。
 
 ## v6.3.0 更新
 
@@ -61,7 +78,7 @@ Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音�
 
 | 设置 · 关于与更新内容 | 安卓端 · 设备监听与设置 |
 | --- | --- |
-| ![关于与更新内容](docs/screenshots/v62-about.jpg) | ![安卓端设置](docs/screenshots/v213-android-settings.png) |
+| ![关于与更新内容](docs/screenshots/v652-about.png) | ![安卓端设置](docs/screenshots/v213-android-settings.png) |
 
 ## 主要功能
 
@@ -107,7 +124,7 @@ Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音�
 ## 下载与安装
 
 - **Windows 10 / 11 x64**：从 [Releases](https://github.com/janey233/Fairy-Music/releases) 下载 `Fairy-Music-Setup-<版本>-x64.exe`。无需管理员权限，安装器内可选择安装磁盘、自定义文件夹、桌面快捷方式与安装后立即启动；升级安装会保留歌单、主题、插件与本地资料。应用内「设置 → 关于 → 检查并更新」支持一键下载并静默覆盖安装。
-- **Android 8.0+**：在同一 Release 中下载 `FairyMusic-Android-v<版本>.apk`，最新为 v2.13.0。
+- **Android 8.0+**：在同一 Release 中下载 `FairyMusic-Android-v<版本>.apk`，最新为 v2.15.3。
 - **更新历史**：完整版本说明见 [Releases](https://github.com/janey233/Fairy-Music/releases) 与 `release/notes/`。
 
 ## 本地开发
@@ -126,7 +143,7 @@ npm run installer         # 打包并生成独立安装器到 dist/installer/
 ```powershell
 $env:JAVA_HOME = "<JDK17 目录>"
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-pwsh -File .\android\build-apk.ps1 -VersionName 2.13.0 -VersionCode 24 -JdkBin "$env:JAVA_HOME\bin"
+pwsh -File .\android\build-apk.ps1 -VersionName 2.15.3 -VersionCode 29 -JdkBin "$env:JAVA_HOME\bin"
 ```
 
 详见 [android/README.md](android/README.md)。
@@ -155,3 +172,7 @@ docs/            文档与截图
 - 独占音频宿主：`tools/audio-host`（NAudio / WASAPI 独占与共享、Media Foundation、DoP / 原生 DSD 输出规划）
 - 安装器：C# WinForms 独立界面 + Inno Setup 6 静默负载
 - 发布：GitHub Actions 与 GitHub Releases
+
+## 开源许可
+
+本仓库代码基于 [MIT License](LICENSE) 开源，欢迎学习与二次开发。第三方开源组件与许可文本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

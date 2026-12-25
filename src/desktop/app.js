@@ -1885,9 +1885,23 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
       if (window.FairyPlugins && window.FairyPlugins.emit) window.FairyPlugins.emit('route', { route: state.route });
     }
     // v5.41：搜索态也展示首页容器（#view-home），由 syncHomeSearchMode 切换推荐区 / 搜索结果区
+    const prevActiveView = document.querySelector('#content .view.active');
     $$('.view').forEach((v) =>
       v.classList.toggle('active', v.id === `view-${state.route}` || (v.id === 'view-home' && state.route === 'search'))
     );
+    // v6.5.2：主页面切换补充平滑上浮淡入转场（仅 transform，合成器执行，结束后回归 CSS transform:none，全主题通用）
+    const nextActiveView = document.querySelector('#content .view.active');
+    if (
+      nextActiveView && nextActiveView !== prevActiveView && state.booted && !reduceMotion() &&
+      document.documentElement.dataset.perf !== 'super' && !document.documentElement.classList.contains('perf-mode')
+    ) {
+      try {
+        nextActiveView.animate(
+          [{ transform: 'translate3d(0, 12px, 0)' }, { transform: 'translate3d(0, 0, 0)' }],
+          { duration: 300, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+        );
+      } catch { /* ignore */ }
+    }
     syncHomeSearchMode();
     syncNavActive();
     updateTopbarTitle();
@@ -1937,7 +1951,17 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     if (state.route === 'search') t = state.scope === 'all' ? '搜索' : U.platformName(state.scope);
     else if (state.route === 'playlist') t = (state.playlist && state.playlist.name) || '歌单';
     else t = ROUTE_TITLES[state.route] || '';
-    $('#topbar-title').textContent = t;
+    const titleEl = $('#topbar-title');
+    const titleChanged = titleEl.textContent !== t;
+    titleEl.textContent = t;
+    if (titleChanged && state.booted && !reduceMotion() && document.documentElement.dataset.perf !== 'super') {
+      try {
+        titleEl.animate(
+          [{ opacity: 0.25, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'translateY(0)' }],
+          { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+        );
+      } catch { /* ignore */ }
+    }
   }
 
   /* v5.6：顶栏标题只在页面滚动后才淡入（未滚动时与大标题重复），像 iOS 的大标题收起效果 */
