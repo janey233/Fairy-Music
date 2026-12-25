@@ -105,3 +105,26 @@ html[data-fairy-theme-kind="hifi"] #nowplaying .lyric-line { color: rgba(238, 24
 html[data-fairy-theme-kind="hifi"] #nowplaying .lyric-line.active { color: #ffffff !important; text-shadow: none !important; transform: scale(1.04); }
 html[data-fairy-theme-kind="hifi"] #nowplaying .np-controls button { background: #17181d; border: 1px solid #2b2d35; }
 html[data-fairy-theme-kind="hifi"] #nowplaying .np-controls .np-play { background: var(--accent); border-color: transparent; border-radius: 6px; }
+
+/* v6.7 卡片式布局适配：硬朗小圆角机箱卡 + 1px 刻度线，零投影、零外泛光 */
+html[data-fairy-theme-kind="hifi"] {
+  --card-r: 8px;
+  --card-r-in: 6px;
+  --card-pad: 22px;
+  --card-gap: 18px;
+  --card-bg: linear-gradient(180deg, #1b1c22 0%, #17181d 100%);
+  --card-border: #2a2c34;
+  --card-hi: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --card-shadow: none;
+  --card-sheen: linear-gradient(120deg, rgba(255, 255, 255, 0.035), transparent 40%);
+  --card-glow: 0.26;
+  --card-in-bg: #15161a;
+  --card-in-border: #24262d;
+  --card-in-shadow: none;
+  --card-inset-bg: #131418;
+  --card-inset-border: #22242b;
+  --card-chip-bg: #1e2026;
+}
+html[data-fairy-theme-kind="hifi"] :is(#view-home .home-head, .view > .page-head:not(.home-head)) { border-radius: 8px; }
+html[data-fairy-theme-kind="hifi"] #homeSync.is-open { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+html[data-fairy-theme-kind="hifi"] .home-body .home-sec-sub { border-radius: 4px; }

@@ -2,12 +2,25 @@
 
 Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音乐播放器：Windows 桌面端基于 Electron，Android 手机端基于原生 Java + WebView。把网易云音乐、QQ 音乐、酷狗音乐、哔哩哔哩、汽水音乐等平台的音乐、歌单与搜索结果聚合到一个播放器中，同时支持本地音乐与母带原生解码、沉浸歌词、频谱、一起听、听歌统计、设备监听与耳机调音、跨端音乐库同步和插件扩展。
 
-当前版本：**桌面端 v6.6.1 · 安卓端 v2.16.1**。电脑端与安卓安装包合并发布在同一个 [GitHub Release](https://github.com/janey233/Fairy-Music/releases)，项目代码以 [MIT License](LICENSE) 开源（第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
+当前版本：**桌面端 v6.7.0 · 安卓端 v2.16.1**。电脑端与安卓安装包合并发布在同一个 [GitHub Release](https://github.com/janey233/Fairy-Music/releases)，项目代码以 [MIT License](LICENSE) 开源（第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
 
 > 仅供个人学习、技术研究与体验；音乐版权归各平台与版权方所有，账号凭证只保存在本机。
 
-![首页](docs/screenshots/v652-home.png)
+![首页](docs/screenshots/v670-glass-home.png)
 ![沉浸歌词与频谱](docs/screenshots/v652-lyrics.png)
+
+## v6.7.0 更新
+
+- **卡片式布局**：首页主视觉、搜索框、平台同步条与各推荐栏目统一重构为圆角卡片排版，宽度对齐、间距与投影层次统一。
+- **玻璃与卡片融合**：液态玻璃主题卡片带渐变玻璃底、内描边与内高光、主题色柔光与顶部光泽扫过，并区分外层卡片与内嵌磁贴两级材质。
+- **全主题适配**：墨黑声场 Hi-Fi 硬件台、奶油纸感、暗夜黑胶与扁平风主题同步适配各自圆角、底色、边框与投影，保留原有主题气质。
+- **其余页面统一**：我的音乐、下载、听歌统计与设置页头统一为卡片横幅，并修复设置与听歌统计页头内边距错位。
+
+| 玻璃 · 卡片首页 | 玻璃 · 栏目卡片 |
+| --- | --- |
+| ![玻璃卡片首页](docs/screenshots/v670-glass-home.png) | ![玻璃栏目卡片](docs/screenshots/v670-glass-mock.png) |
+| 奶油纸感 · 卡片首页 | 暗夜黑胶 · 栏目卡片 |
+| ![奶油纸感卡片首页](docs/screenshots/v670-paper.png) | ![暗夜黑胶栏目卡片](docs/screenshots/v670-vinyl.png) |
 
 ## v6.6.1 更新
 

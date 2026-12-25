@@ -133,3 +133,23 @@ html[data-fairy-theme-kind="vinyl"] #nowplaying .np-disc .np-art-rim {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), inset 0 0 22px rgba(0, 0, 0, 0.5);
 }
 html[data-motion="reduced"] #nowplaying.np.open:not(.np-focus) #npArt:hover { transform: none; }
+
+/* v6.7 卡片式布局适配：深空灰唱片封套卡片，极细描边 + 内高光，克制主题色光晕 */
+html[data-fairy-theme-kind="vinyl"] {
+  --card-r: 22px;
+  --card-r-in: 16px;
+  --card-pad: 24px;
+  --card-gap: 20px;
+  --card-bg: linear-gradient(165deg, #191c26 0%, #14161e 48%, #111319 100%);
+  --card-border: rgba(255, 255, 255, 0.075);
+  --card-hi: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --card-shadow: 0 26px 54px -38px rgba(0, 0, 0, 0.85);
+  --card-sheen: linear-gradient(120deg, rgba(255, 255, 255, 0.045), transparent 36%);
+  --card-glow: 0.34;
+  --card-in-bg: #101218;
+  --card-in-border: rgba(255, 255, 255, 0.06);
+  --card-in-shadow: none;
+  --card-inset-bg: #0d0f14;
+  --card-inset-border: rgba(255, 255, 255, 0.055);
+  --card-chip-bg: #1a1d26;
+}

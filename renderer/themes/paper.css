@@ -145,3 +145,23 @@ html[data-fairy-theme-kind="paper"] #nowplaying .np-side-dock .np-vol-range::-we
 html[data-fairy-theme-kind="paper"] #nowplaying .np-side-dock .np-vol-range:active::-webkit-slider-thumb { transform: scale(1.12); }
 html[data-fairy-theme-kind="paper"] #nowplaying .np-device-name, html[data-fairy-theme-kind="paper"] #nowplaying .np-device-src { color: var(--paper-ink) !important; }
 html[data-fairy-theme-kind="paper"] #nowplaying :is(.np-top, .np-progress) { border-color: var(--paper-line); }
+
+/* v6.7 卡片式布局适配：奶油纸张卡片、细墨线描边、纸面极浅投影与顶部纸白高光 */
+html[data-fairy-theme-kind="paper"] {
+  --card-r: 26px;
+  --card-r-in: 18px;
+  --card-pad: 24px;
+  --card-gap: 20px;
+  --card-bg: linear-gradient(160deg, #fdfbf6 0%, #faf6ee 52%, #f8f3e9 100%);
+  --card-border: rgba(38, 34, 28, 0.12);
+  --card-hi: inset 0 1px 0 #ffffff;
+  --card-shadow: 0 22px 44px -34px rgba(96, 70, 34, 0.38), 0 1px 2px rgba(96, 70, 34, 0.06);
+  --card-sheen: linear-gradient(118deg, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.1) 34%, transparent 56%);
+  --card-glow: 0.3;
+  --card-in-bg: #f6f1e7;
+  --card-in-border: rgba(38, 34, 28, 0.09);
+  --card-in-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --card-inset-bg: #f1ebdf;
+  --card-inset-border: rgba(38, 34, 28, 0.08);
+  --card-chip-bg: #f6f1e7;
+}
