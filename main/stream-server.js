@@ -16,6 +16,7 @@ const crypto = require('node:crypto');
 const { Readable } = require('node:stream');
 const { DEFAULT_UA } = require('./providers/http');
 const { createByteLru } = require('../renderer/js/lru-cache');
+const { getSharedImgCore } = require('./img-native');
 
 const AUDIO_MIME = {
   '.mp3': 'audio/mpeg',
@@ -108,6 +109,9 @@ class StreamServer {
     this.imageCache = createByteLru({ maxEntries: 160, maxBytes: 96 * 1024 * 1024, sizeOf: (v) => (v && v.buf ? v.buf.length : 0) });
     this.thumbCache = createByteLru({ maxEntries: 480, maxBytes: 32 * 1024 * 1024, sizeOf: (v) => (v && v.buf ? v.buf.length : 0) });
     this.imageInflight = new Map(); // key -> Promise
+    this.thumbDiskDir = '';
+    this.thumbDiskWrites = 0;
+    this.thumbDiskCleaning = null;
     this.coverDir = '';
     this.audioDir = '';
     // v5.36：渲染层目录（热补丁覆盖层优先，安装包自带 renderer 兜底）
@@ -544,16 +548,92 @@ class StreamServer {
     }
   }
 
-  /* 按尺寸桶取缩略图：共享同一份原图缓存，不重复下载；nativeImage 不可用或原图已够小时回退原图 */
+  setThumbDiskDir(dir) { this.thumbDiskDir = dir || ''; }
+
+  thumbDiskPath(tKey) {
+    return path.join(this.thumbDiskDir, crypto.createHash('sha256').update(tKey).digest('hex') + '.jpg');
+  }
+
+  async readThumbDisk(tKey) {
+    if (!this.thumbDiskDir) return null;
+    try {
+      const fp = this.thumbDiskPath(tKey);
+      const buf = await fsp.readFile(fp);
+      if (!buf || buf.length < 64 || buf[0] !== 0xff || buf[1] !== 0xd8) return null;
+      const now = new Date();
+      fsp.utimes(fp, now, now).catch(() => {});
+      return { buf, type: 'image/jpeg' };
+    } catch { return null; }
+  }
+
+  writeThumbDisk(tKey, thumb) {
+    if (!this.thumbDiskDir || !thumb || thumb.type !== 'image/jpeg' || !thumb.buf) return;
+    const fp = this.thumbDiskPath(tKey);
+    const tmp = `${fp}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    fsp.mkdir(this.thumbDiskDir, { recursive: true })
+      .then(() => fsp.writeFile(tmp, thumb.buf))
+      .then(() => fsp.rename(tmp, fp))
+      .catch(() => { fsp.unlink(tmp).catch(() => {}); });
+    if (++this.thumbDiskWrites % 40 === 0) this.pruneThumbDisk().catch(() => {});
+  }
+
+  async pruneThumbDisk(maxBytes = 48 * 1024 * 1024, maxFiles = 1600) {
+    if (!this.thumbDiskDir || this.thumbDiskCleaning) return this.thumbDiskCleaning;
+    this.thumbDiskCleaning = (async () => {
+      try {
+        const names = await fsp.readdir(this.thumbDiskDir);
+        const list = [];
+        let total = 0;
+        for (const n of names) {
+          if (!n.endsWith('.jpg')) continue;
+          try {
+            const st = await fsp.stat(path.join(this.thumbDiskDir, n));
+            list.push({ n, size: st.size, mtime: st.mtimeMs });
+            total += st.size;
+          } catch { /* ignore */ }
+        }
+        if (total <= maxBytes && list.length <= maxFiles) return;
+        list.sort((a, b) => a.mtime - b.mtime);
+        const targetBytes = maxBytes * 0.82;
+        const targetCount = Math.floor(maxFiles * 0.85);
+        let count = list.length;
+        for (const it of list) {
+          if (total <= targetBytes && count <= targetCount) break;
+          try { await fsp.unlink(path.join(this.thumbDiskDir, it.n)); total -= it.size; count--; } catch { /* ignore */ }
+        }
+      } finally {
+        this.thumbDiskCleaning = null;
+      }
+    })();
+    return this.thumbDiskCleaning;
+  }
+
+  /* Rust 进程内完成解码与高质量缩放（不占 Electron 主线程），任何失败原样回退 nativeImage 同步链 */
+  async buildThumbAsync(orig, targetPx) {
+    if (!targetPx || !orig || !orig.buf) return null;
+    try {
+      const rustOut = await getSharedImgCore().resizeJpeg(orig.buf, targetPx);
+      if (rustOut && rustOut.length > 64) return { buf: rustOut, type: 'image/jpeg' };
+    } catch { /* fall through to nativeImage */ }
+    return buildThumbItem(orig, targetPx);
+  }
+
+  /* 按尺寸桶取缩略图：先查缩略图内存/磁盘缓存（命中不再加载原图进内存），再回退原图缓存与缩放 */
   async fetchScaledImage(key, url, referer, bucket) {
-    const orig = await this.fetchImage(key, url, referer);
-    if (!bucket) return orig;
+    if (!bucket) return this.fetchImage(key, url, referer);
     const tKey = `${key}|s${bucket}`;
     const tHit = this.thumbCache.get(tKey);
     if (tHit) return tHit;
-    const thumb = buildThumbItem(orig, bucket);
+    const dHit = await this.readThumbDisk(tKey);
+    if (dHit) {
+      this.thumbCache.set(tKey, dHit);
+      return dHit;
+    }
+    const orig = await this.fetchImage(key, url, referer);
+    const thumb = await this.buildThumbAsync(orig, bucket);
     if (!thumb) return orig;
     this.thumbCache.set(tKey, thumb);
+    this.writeThumbDisk(tKey, thumb);
     return thumb;
   }
 
@@ -595,11 +675,18 @@ class StreamServer {
       const bucket = u ? normalizeThumbSize(u.searchParams.get('s')) : 0;
       const tKey = `cover:${name}|s${bucket}`;
       let item = bucket ? this.thumbCache.get(tKey) : null;
+      if (!item && bucket) {
+        const dHit = await this.readThumbDisk(tKey);
+        if (dHit) { this.thumbCache.set(tKey, dHit); item = dHit; }
+      }
       if (!item) {
         const buf = await fsp.readFile(path.join(this.coverDir, name));
         const orig = { buf, type: guessImageType(buf) };
-        item = (bucket && buildThumbItem(orig, bucket)) || orig;
-        if (bucket && item !== orig) this.thumbCache.set(tKey, item);
+        item = (bucket && (await this.buildThumbAsync(orig, bucket))) || orig;
+        if (bucket && item !== orig) {
+          this.thumbCache.set(tKey, item);
+          this.writeThumbDisk(tKey, item);
+        }
       }
       res.writeHead(200, {
         'Content-Type': item.type,

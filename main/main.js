@@ -386,6 +386,7 @@ async function bootstrap() {
     bundledDir: path.join(__dirname, '..', 'renderer'),
   });
   ctx.streamServer.setDirs({ coverDir: ctx.coversDir, audioDir: settings.downloadDir });
+  ctx.streamServer.setThumbDiskDir(process.env.SONA_THUMB_CACHE_DIR || path.join(app.getPath('userData'), 'thumb-cache'));
   await ctx.streamServer.start();
 
   ctx.audioHost = new AudioHost(ctx.resolveHelperPath());
@@ -557,6 +558,7 @@ if (ctx.bootGpuFallbackRec) ctx.armGpuCleanClearTimer();
 
 app.on('before-quit', () => {
   ctx.appQuitting = true;
+  try { require('./img-native').getSharedImgCore().dispose(); } catch { /* ignore */ }
   clearTimeout(ctx.trayPanelParkDisposeTimer);
   ctx.trayPanelParkDisposeTimer = 0;
   clearTimeout(ctx.gpuCleanClearTimer);

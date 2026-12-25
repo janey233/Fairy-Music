@@ -1,0 +1,21 @@
+[package]
+name = "fairy_img_core"
+version = "1.0.0"
+edition = "2021"
+description = "Fairy Music native image thumbnail worker (off-main-process decode & resize, pure Rust)"
+
+[[bin]]
+name = "fairy_img_core"
+path = "src/main.rs"
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+serde_json = "1"
+base64 = "0.22"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"

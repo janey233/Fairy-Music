@@ -174,6 +174,7 @@ const IGNORE = [
   '^/\\.cache($|/)',
   '^/src($|/)',
   '^/shared($|/)',
+  '^/native($|/)',
   '^/node_modules/kuromoji/test($|/)',
   '^/node_modules/kuromoji/build($|/)',
   '^/node_modules/doublearray/test($|/)',

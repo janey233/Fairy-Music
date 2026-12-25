@@ -2128,7 +2128,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     rememberSongs(rec);
     const recentHtml = rec.length
       ? homeCarouselHTML('hc-recent', rec.map((s, i) => `<button class="hc-mini" type="button" data-act="home-recent-play" data-index="${i}" style="--pc:${U.platformColor(s.platform)}" title="${U.esc(s.title)} — ${U.esc(s.artist || '')}">
-          <span class="hc-mini-cover"><img src="${U.esc(U.coverSrc(s))}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false"><span class="hc-mini-play">${icon('play')}</span></span>
+          <span class="hc-mini-cover"><img src="${U.esc(U.coverSrc(s, 96))}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false"><span class="hc-mini-play">${icon('play')}</span></span>
           <span class="hc-mini-tx"><b>${U.esc(s.title)}</b><i>${U.esc(s.artist || '未知歌手')}</i></span>
         </button>`).join(''), 'hc-recent-car', '继续播放')
       : '';
@@ -2212,7 +2212,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
       const total = d.total || d.songs.length;
       const stack = d.songs.slice(0, 8);
       const covers = stack.map((s, i) => {
-        const src = U.coverSrc(s);
+        const src = U.coverSrc(s, 224);
         return `<button class="hd-stk" type="button" data-act="home-daily-track" data-platform="${p}" data-index="${i}" style="--i:${i};z-index:${i + 1}" title="${U.esc(s.title || '未知歌曲')} — ${U.esc(s.artist || '')}（点击播放）">
           ${src ? `<img src="${U.esc(src)}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">` : `<span class="hd-stk-ph">${icon(p)}</span>`}
           <span class="hd-stk-play">${icon('play')}</span>
