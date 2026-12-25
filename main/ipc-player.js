@@ -30,6 +30,26 @@ const mediaVideo = require('./media-video');
 const { ResourceGovernor } = require('./resource-governor');
 const { createThrottledSender } = require('./ipc-throttle');
 const gpuPolicy = require('./gpu-policy');
+const { LoudnessCache } = require('./loudness-cache');
+
+let loudnessCache = null;
+function getLoudnessCache() {
+  if (!loudnessCache) {
+    loudnessCache = new LoudnessCache(path.join(app.getPath('userData'), 'loudness-cache.json'), { limit: 5000, writeDelay: 900 });
+  }
+  return loudnessCache;
+}
+
+const SOURCE_FALLBACK_PLATFORMS = ['netease', 'qq', 'kugou', 'bilibili', 'qishui'];
+const SOURCE_PLATFORM_NAMES = {
+  netease: '网易云音乐', qq: 'QQ音乐', kugou: '酷狗音乐', bilibili: '哔哩哔哩',
+  qishui: '汽水音乐', youtube: 'YouTube', spotify: 'Spotify', apple: 'Apple Music', local: '本地音乐',
+};
+function sourceTimeout(p, ms) {
+  let timer;
+  const timeout = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('timeout')), ms); });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
+}
 
 function registerPlayerIpc(ctx) {
   const h = ctx.ipc.h;
@@ -51,6 +71,80 @@ h('song:comments', async (_e, { platform, song, page = 1, limit = 20 } = {}) => 
     } catch (err) {
       return ctx.ok({ supported: false, reason: (err && err.message) || '该平台评论暂时无法读取', hot: [], list: [], total: 0, more: false });
     }
+  });
+// v2 第二阶段：播放失败自动换源兜底。使用全局同曲置信度评分器在其它平台候选里严格挑选，
+// 只替换当前播放项，不改变任何平台正常搜索结果的原始排序。
+h('stream:fallback', async (_e, song) => {
+    if (!song || !song.title || song.local || !song.platform) return ctx.ok({ found: false });
+    const tm = await lyricMatch.loadTrackMatch();
+    if (!tm || typeof tm.pickBestMatch !== 'function') return ctx.ok({ found: false });
+    const tried = Array.isArray(song._fallbackTried) ? song._fallbackTried.map(String) : [];
+    const exclude = new Set([String(song.platform), ...tried]);
+    const ids = SOURCE_FALLBACK_PLATFORMS.filter((id) => !exclude.has(id) && providers[id] && typeof providers[id].search === 'function');
+    if (!ids.length) return ctx.ok({ found: false, tried });
+    const keyword = `${song.title || ''} ${song.artist || ''}`.replace(/\s+/g, ' ').trim();
+    const settled = await Promise.allSettled(ids.map((id) => sourceTimeout(
+      providers[id].search(keyword, { limit: 8, page: 1 }), 7000
+    )));
+    const candidates = [];
+    settled.forEach((r, i) => {
+      if (r.status !== 'fulfilled' || !Array.isArray(r.value)) return;
+      for (const s of r.value) {
+        if (!s || !s.title) continue;
+        candidates.push({ ...s, _platform: ids[i] });
+      }
+    });
+    const target = {
+      title: song.title || '',
+      artist: song.artist || '',
+      album: song.album || '',
+      duration: Number(song.duration) || 0,
+    };
+    // 自动换源宁缺毋滥：默认 78 分，确保同名翻唱 / DJ 变速 / 现场剪辑不会顶替原唱
+    const best = tm.pickBestMatch(candidates, target, { minScore: Number(song._fallbackMinScore) || 78 });
+    if (!best || !best.candidate) return ctx.ok({ found: false, tried });
+    const c = best.candidate;
+    const platform = c._platform;
+    const platformName = SOURCE_PLATFORM_NAMES[platform] || platform;
+    const nextTried = Array.from(new Set([...exclude, platform]));
+    return ctx.ok({
+      found: true,
+      score: best.score,
+      reason: best.reason,
+      platform,
+      platformName,
+      tried: nextTried,
+      song: {
+        ...c,
+        platform,
+        uid: c.uid || `${platform}:${c.id || ''}`,
+        _platform: undefined,
+        _fallbackTried: nextTried,
+      },
+    });
+  });
+// v2 第二阶段：在线流响度增益 LRU 缓存（uid + 音质档位，上限 5000 条，原子写入本地 JSON）
+h('loudness:get', (_e, { uid, tier } = {}) => {
+    const v = uid ? getLoudnessCache().get(uid, tier) : null;
+    return ctx.ok({ entry: v });
+  });
+h('loudness:set', (_e, { uid, tier, lufs, gainDb } = {}) => {
+    if (!uid) return ctx.ok({ saved: false });
+    const saved = getLoudnessCache().set(uid, tier, { lufs, gainDb, at: Date.now() });
+    return ctx.ok({ saved });
+  });
+h('loudness:batchGet', (_e, items) => {
+    const cache = getLoudnessCache();
+    const out = {};
+    if (Array.isArray(items)) {
+      for (const it of items.slice(0, 300)) {
+        if (!it || !it.uid) continue;
+        const k = `${it.uid}|${it.tier || 'default'}`;
+        const v = cache.get(it.uid, it.tier);
+        if (v) out[k] = v;
+      }
+    }
+    return ctx.ok({ entries: out });
   });
 h('stream:resolve', async (_e, song) => {
     if (!song || !song.platform) throw new Error('无效的歌曲信息');
@@ -133,7 +227,10 @@ h('stream:prefetch', async (_e, song) => {
       return ctx.ok({ skipped: true, error: String((err && err.message) || err) });
     }
   });
-app.on('before-quit', () => { try { if (ctx.audioHost) ctx.audioHost.stopWatch(); } catch { /* ignore */ } });
+app.on('before-quit', () => {
+    try { if (ctx.audioHost) ctx.audioHost.stopWatch(); } catch { /* ignore */ }
+    try { if (loudnessCache) loudnessCache.flush(); } catch { /* ignore */ }
+  });
 h('audio:devices', async () => {
     if (!ctx.audioHost.available) return ctx.ok({ devices: [], available: false });
     // v6.0：首次读取时同时启动设备监听（输出设备插拔 / 默认设备切换时通知渲染层）

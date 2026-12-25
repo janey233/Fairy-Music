@@ -8,6 +8,22 @@
 const { providers } = require('./providers');
 const { requestBuffer } = require('./providers/http');
 
+// 第二阶段：全局同曲置信度评分器（shared/track-match.js 为 ESM，主进程按需动态加载并缓存）
+let _trackMatchPromise = null;
+function loadTrackMatch() {
+  if (!_trackMatchPromise) {
+    try {
+      const { pathToFileURL } = require('node:url');
+      const path = require('node:path');
+      const url = pathToFileURL(path.join(__dirname, '..', 'shared', 'track-match.js')).href;
+      _trackMatchPromise = import(url).catch(() => null);
+    } catch {
+      _trackMatchPromise = Promise.resolve(null);
+    }
+  }
+  return _trackMatchPromise;
+}
+
 const SEARCH_PLATFORMS = ['netease', 'qq', 'kugou'];
 const SEARCH_LIMIT = 8;
 
@@ -376,6 +392,7 @@ function scoreCandidate(info, cand) {
 /** v5.71：B 站回退歌词时使用更严格的接收条件，宁可没有歌词也不串到无关歌曲 */
 function strictAccept(c, info) {
   if (!c || c._weak || info.ambiguous) return false;
+  if (c._tm != null && c._tm < 78) return false;
   const hasDur = info.duration > 0 && c.duration > 0;
   if (info.bookTitle) {
     const want = norm(info.bookTitle);
@@ -454,6 +471,14 @@ async function findOnce(input) {
   const needLyric = input.needLyric !== false;
   if (strict && info.ambiguous) return { ok: false, info, cover: null, lyric: null, reason: '歌名包含多首歌曲，跳过猜测' };
   const queries = buildQueries(info);
+  const tm = await loadTrackMatch();
+  const tmTarget = {
+    title: info.title || input.title || '',
+    artist: info.artist || (info.artistHints && info.artistHints[0]) || '',
+    album: input.album || '',
+    duration: info.duration || 0,
+  };
+  const rank = (a, b) => (Number(b._tm) || 0) - (Number(a._tm) || 0) || b._score - a._score;
   const seen = new Map();
   let bestPool = [];
 
@@ -465,12 +490,15 @@ async function findOnce(input) {
         if (!s || !s.uid) continue;
         const key = s.uid;
         const sc = scoreCandidate(info, s);
-        const item = { ...s, _score: sc.score, _ts: sc.ts, _as: sc.as, _ds: sc.ds, _weak: sc.weak, _tagConfirmed: sc.tagConfirmed };
+        const tmr = tm ? tm.scoreTrackMatch(s, tmTarget) : null;
+        const tmScore = tmr ? tmr.score : null;
+        const score = tmr ? sc.score * 0.4 + (tmr.score / 100) * 0.6 : sc.score;
+        const item = { ...s, _score: score, _tm: tmScore, _tmReason: tmr ? tmr.reason : '', _ts: sc.ts, _as: sc.as, _ds: sc.ds, _weak: sc.weak, _tagConfirmed: sc.tagConfirmed };
         if (!seen.has(key)) seen.set(key, item);
         pool.push(item);
       }
     }
-    pool.sort((a, b) => b._score - a._score);
+    pool.sort(rank);
     for (const it of pool) {
       const old = bestPool.find((x) => x.uid === it.uid);
       if (!old || it._score > old._score) {
@@ -479,7 +507,7 @@ async function findOnce(input) {
         seen.set(it.uid, it);
       }
     }
-    bestPool = Array.from(seen.values()).sort((a, b) => b._score - a._score);
+    bestPool = Array.from(seen.values()).sort(rank);
     const top = bestPool[0];
     // v5.71：只有分数和歌名都非常可靠时才提前结束，否则把所有查询跑完再比（避免 0.66 的噪声候选抢先命中）
     // 严格模式下还要求歌手匹配或分数极高，防止第一轮「翻唱 / 女版」词查询的翻唱候选截胡原唱
@@ -490,8 +518,11 @@ async function findOnce(input) {
     if (topGood) break;
   }
 
-  bestPool.sort((a, b) => b._score - a._score);
-  const strong = bestPool.filter((c) => strict ? strictAccept(c, info) : (!c._weak && c._ts >= 0.55 && c._score >= 0.42));
+  bestPool.sort(rank);
+  const strong = bestPool.filter((c) => {
+    if (c._tm != null && c._tm < (strict ? 78 : 62)) return false;
+    return strict ? strictAccept(c, info) : (!c._weak && c._ts >= 0.55 && c._score >= 0.42);
+  });
   if (!strong.length) return { ok: false, info, cover: null, lyric: null, reason: '没有找到足够相似的歌曲' };
 
   // 封面：取分数最高且有封面的候选
@@ -633,6 +664,7 @@ async function downloadCover(url, referer) {
 }
 
 module.exports = {
+  loadTrackMatch,
   extractSongInfo,
   cleanDecor,
   cleanQuery: cleanDecor,

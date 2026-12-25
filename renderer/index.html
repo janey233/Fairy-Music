@@ -758,6 +758,26 @@
                     <button type="button" data-crossfade="12">12 秒</button>
                   </div>
                 </div>
+                <!-- v2 第二阶段：智能响度均衡 -->
+                <div class="set-group set-group-loudness">
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">智能响度均衡 <span class="set-state" data-loudness-state>已开启 · 非位完美处理</span></div>
+                      <div class="set-desc" data-loudness-note>参考响度约 -14 LUFS，正增益封顶 +6dB；开启后属于非位完美处理（共享输出生效）。</div>
+                    </div>
+                    <button class="switch" id="setLoudness" data-loudness-toggle type="button" role="switch" aria-checked="true" title="开启 / 关闭智能响度均衡"><span class="switch-knob"></span></button>
+                  </div>
+                </div>
+                <!-- v2 第二阶段：无缝专辑模式（Gapless） -->
+                <div class="set-group set-group-gapless">
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">无缝播放（专辑模式） <span class="set-state" data-gapless-state>已关闭</span></div>
+                      <div class="set-desc">连续曲目在曲末提前预缓冲下一首并零淡化接力，适合古典连章、Live 演唱会与原声带；开启后优先于 Crossfade，随机播放与单曲循环自动跳过。独占 / 原生直通受引擎切流限制，仅做预解析优化，并非严格 0ms。</div>
+                    </div>
+                    <button class="switch" id="setGapless" data-gapless-toggle type="button" role="switch" aria-checked="false" title="开启 / 关闭无缝专辑模式"><span class="switch-knob"></span></button>
+                  </div>
+                </div>
                 <div class="set-group">
                   <div class="set-label">壁纸引擎联动（Wallpaper Engine）</div>
                   <div class="set-row">

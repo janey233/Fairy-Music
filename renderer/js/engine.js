@@ -91,6 +91,11 @@
     stereoSide: null,
     stereoSideNeg: null,
     balance: null,
+    // v2 第二阶段：智能响度均衡增益（位于平衡之后、干湿分路之前；正增益由后级限幅器兜底）
+    loudnessGain: null,
+    loudnessAnalyser: null,
+    loudnessTap: null,
+    loudnessDb: 0,
     dryGain: null,
     limiter: null,
     convolver: null,
@@ -197,6 +202,14 @@
         sideNeg.connect(merge, 0, 1);
 
         const balance = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
+        // v2 第二阶段：智能响度均衡节点（在平衡之后、干湿分路与限幅之前，+6dB 封顶由限幅器兜底）
+        const loudnessGain = ctx.createGain();
+        loudnessGain.gain.value = dbToLin(clamp(Engine.loudnessDb, -18, 6));
+        const loudnessAnalyser = ctx.createAnalyser();
+        loudnessAnalyser.fftSize = 4096;
+        loudnessAnalyser.smoothingTimeConstant = 0;
+        const loudnessTap = ctx.createGain();
+        loudnessTap.gain.value = 0;
         const dryGain = ctx.createGain(); dryGain.gain.value = 1;
 
         // 限幅器（DynamicsCompressor 近阈值高压缩比）
@@ -230,11 +243,16 @@
         for (const f of paramFilters) { node.connect(f); node = f; }
         node.connect(split);
         merge.connect(balance);
-        balance.connect(dryGain);
+        balance.connect(loudnessGain);
+        // 采样支路接零增益到 destination，保证 AnalyserNode 持续被音频线程拉动且不产生额外声音
+        loudnessGain.connect(loudnessAnalyser);
+        loudnessAnalyser.connect(loudnessTap);
+        loudnessTap.connect(ctx.destination);
+        loudnessGain.connect(dryGain);
         dryGain.connect(limiter);
         limiter.connect(master);
         // 混响支路（并联）
-        balance.connect(convolver);
+        loudnessGain.connect(convolver);
         convolver.connect(wetGain);
         wetGain.connect(master);
         // 输出
@@ -270,6 +288,9 @@
         Engine.stereoSideIn = [sL, sR];
         Engine.stereoSideNeg = sideNeg;
         Engine.balance = balance;
+        Engine.loudnessGain = loudnessGain;
+        Engine.loudnessAnalyser = loudnessAnalyser;
+        Engine.loudnessTap = loudnessTap;
         Engine.dryGain = dryGain;
         Engine.limiter = limiter;
         Engine.convolver = convolver;
@@ -430,6 +451,57 @@
     setMuted(m) {
       Engine.muted = !!m;
       Engine.applyGain();
+    },
+
+    /**
+     * v2 第二阶段：智能响度均衡增益。
+     * 默认用 250~400ms 线性 Ramp 平滑过渡，切歌或增益更新时不会瞬时跳变爆音。
+     */
+    setLoudnessDb(db, rampMs = 320, immediate = false) {
+      const targetDb = clamp(db, -18, 6);
+      Engine.loudnessDb = targetDb;
+      if (!Engine.ctx || !Engine.loudnessGain) return;
+      const target = dbToLin(targetDb);
+      const t = Engine.ctx.currentTime;
+      const dur = Math.max(0.25, Math.min(0.4, (Number(rampMs) || 320) / 1000));
+      const param = Engine.loudnessGain.gain;
+      try {
+        param.cancelScheduledValues(t);
+        if (immediate) {
+          param.setValueAtTime(target, t);
+          return;
+        }
+        let current = target;
+        try {
+          if (typeof param.cancelAndHoldAtTime === 'function') {
+            param.cancelAndHoldAtTime(t);
+            current = param.value;
+          } else {
+            current = param.value;
+            param.setValueAtTime(current, t);
+          }
+        } catch {
+          current = param.value;
+          try { param.setValueAtTime(current, t); } catch { /* ignore */ }
+        }
+        param.linearRampToValueAtTime(target, t + dur);
+      } catch {
+        try { param.value = target; } catch { /* ignore */ }
+      }
+    },
+
+    /** 读取响度采样支路最近的时域波形（用于在线流前 15~20 秒估算积分响度） */
+    sampleLoudness() {
+      if (!Engine.ctx || !Engine.loudnessAnalyser) return null;
+      try {
+        if (!Engine._loudnessBuf || Engine._loudnessBuf.length !== Engine.loudnessAnalyser.fftSize) {
+          Engine._loudnessBuf = new Float32Array(Engine.loudnessAnalyser.fftSize);
+        }
+        Engine.loudnessAnalyser.getFloatTimeDomainData(Engine._loudnessBuf);
+        return Engine._loudnessBuf;
+      } catch {
+        return null;
+      }
     },
 
     /** 应用整套音效配置（enabled 关闭时全部归零，相当于直通） */

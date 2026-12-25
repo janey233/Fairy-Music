@@ -17,6 +17,7 @@ import { initStudioStylesheetLoader, registerStudioThemes } from './studio-theme
 import * as TogetherCore from '../../shared/together-core.js';
 import * as IdentityCore from '../../shared/identity-core.js';
 import { IdentitySyncManager } from '../../shared/identity-sync.js';
+import * as SharedLoudness from '../../shared/loudness.js';
 
 /* ==========================================================================
    Fairy Music — 渲染进程主逻辑
@@ -259,6 +260,9 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       channelLayout: 'auto',
       // v6.6.1：无缝切歌时长（0=关闭，默认 4 秒等功率交叉淡化）
       crossfadeSec: 4,
+      // v2 第二阶段：智能响度均衡（默认开启）与无缝专辑模式（默认关闭；开启后优先于 Crossfade）
+      loudnessNormalization: true,
+      gaplessEnabled: false,
       motion: 'full',
       // v5.53：全局界面字体（空字符串 = 默认系统字体）；桌面歌词默认跟随，可单独覆盖
       uiFont: '',
@@ -5604,6 +5608,8 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     }
     // v6.6.1：手动切歌 / 重载时取消进行中的无缝切歌（恢复旧 deck 增益并释放预载 deck）
     cancelCrossfade({ silent: true });
+    // v2 第二阶段：切歌先归零响度增益并停止旧采样，避免上首增益/采样泄漏到新曲
+    resetLoudnessForTrack();
     const song = resolvePlayable(raw);
     const seq = ++state.loadSeq;
     state.playbackKernel.loadStartAt = performance.now();
@@ -5637,6 +5643,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
         throw e;
       }
       state.currentStream = r.stream;
+      renderLoudnessControls(); // 独占 / 原生直通自动旁路提示
       const nativeOnly = !!(r.stream && r.stream.nativeOnly && r.stream.localPath);
       const exclusiveWanted = !!state.settings.exclusive && !(state.together.role === 'guest' && state.together.selfDj);
       if (exclusiveWanted || nativeOnly) {
@@ -5680,6 +5687,8 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       }
       if (seq !== state.loadSeq) return;
       renderCurrent();
+      // v2 第二阶段：共享输出应用智能响度均衡（ReplayGain / 缓存 / 15~20s 采样估算）
+      syncLoudnessForCurrent(song, r.stream, seq).catch(() => {});
       finishLoaded(song, seq);
     } catch (err) {
       if (seq !== state.loadSeq) return;
@@ -5689,6 +5698,11 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       stopSharedAudio();
       await stopExclusive();
       renderCurrent();
+      if (!opts.sourceFallback) {
+        const fbOk = await tryFallbackSource(song, seq, { autoplay, resumeAt: state.resumeAt || opts.resumeAt || 0 });
+        if (seq !== state.loadSeq) return;
+        if (fbOk) return;
+      }
       handlePlayError(song, err, opts, seq);
     }
   }
@@ -5845,17 +5859,202 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     nextPrefetchSeq++;
   }
 
+  /* ------------------------------------------------------------------ v2 第二阶段：智能响度均衡
+     共享输出（WebAudio）在限幅器前串联 loudnessGain 节点；本地优先 ReplayGain / 已测响度，
+     无标签或在线流在起播后 15~20 秒于解码输出端采样估算（K 加权近似 LUFS），平滑 Ramp 施加。
+     WASAPI 独占 / 原生直通（SonaAudio.exe 无软件增益通道）自动旁路，绝不为了响度均衡降级独占。 */
+  const LOUD = { token: 0, timer: 0, acc: null, startedAt: 0, songUid: '', tier: '' };
+  function loudnessBypassReason() {
+    if (state.exclusiveActive || state.settings.exclusive) return 'exclusive';
+    if (state.currentStream && state.currentStream.nativeOnly) return 'native';
+    return '';
+  }
+  function loudnessEnabledForCurrent() {
+    return state.settings.loudnessNormalization !== false && !loudnessBypassReason();
+  }
+  function loudnessTier(stream) {
+    if (!stream) return 'default';
+    return String(stream.qualityTier || stream.tier || stream.quality || stream.requestedQuality || stream.source || 'default').slice(0, 40);
+  }
+  function setEngineLoudness(db, rampMs = SharedLoudness.LOUDNESS_RAMP_MS, immediate = false) {
+    try { Engine.setLoudnessDb(db, rampMs, immediate); } catch { /* ignore */ }
+  }
+  function stopLoudnessSession() {
+    LOUD.token++;
+    if (LOUD.timer) { clearInterval(LOUD.timer); LOUD.timer = 0; }
+    LOUD.acc = null; LOUD.startedAt = 0; LOUD.songUid = ''; LOUD.tier = '';
+  }
+  /** 切歌前把增益归零并停止旧采样，避免上一首的 +6dB 或采样结果泄漏到下一首 */
+  function resetLoudnessForTrack() {
+    stopLoudnessSession();
+    setEngineLoudness(0, 250); // 切歌前 250ms 平滑回零，避免上一首增益在旧流上瞬时跳变
+  }
+  function hasLoudnessMetadata(song) {
+    if (!song) return false;
+    const rg = song.replayGainDb;
+    if (rg !== null && rg !== undefined && rg !== '' && Number.isFinite(Number(rg)) && Math.abs(Number(rg)) < 40) return true;
+    const lufs = song.loudnessLufs != null ? song.loudnessLufs : song.loudness;
+    return lufs !== null && lufs !== undefined && lufs !== '' && Number.isFinite(Number(lufs)) && Number(lufs) < 0;
+  }
+  function startLoudnessSampling(song, stream, seq, token) {
+    if (LOUD.timer) { clearInterval(LOUD.timer); LOUD.timer = 0; }
+    const sr = (Engine.ctx && Engine.ctx.sampleRate) || 48000;
+    LOUD.acc = SharedLoudness.createLoudnessAccumulator(sr);
+    LOUD.startedAt = performance.now();
+    LOUD.songUid = String(song.uid || '');
+    LOUD.tier = loudnessTier(stream);
+    let finished = false;
+    let activeMs = 0;
+    let lastTick = performance.now();
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (LOUD.timer) { clearInterval(LOUD.timer); LOUD.timer = 0; }
+      const lufs = SharedLoudness.finishLoudness(LOUD.acc);
+      LOUD.acc = null;
+      if (!Number.isFinite(lufs)) return;
+      if (token !== LOUD.token || seq !== state.loadSeq) return;
+      const db = SharedLoudness.gainDbFromLoudness(lufs);
+      setEngineLoudness(db, SharedLoudness.LOUDNESS_RAMP_MS);
+      song.loudnessLufs = lufs;
+      song.loudnessMeasuredAt = Date.now();
+      const isLocal = !!(song.local || stream.local);
+      try {
+        if (isLocal) {
+          if (api && api.local && typeof api.local.setLoudness === 'function') api.local.setLoudness(song.uid, lufs).catch(() => {});
+        } else if (api && typeof api.loudnessSet === 'function') {
+          api.loudnessSet({ uid: String(song.uid || ''), tier: LOUD.tier, lufs, gainDb: db, at: Date.now() }).catch(() => {});
+        }
+      } catch { /* ignore */ }
+    };
+    LOUD.timer = setInterval(() => {
+      if (token !== LOUD.token || seq !== state.loadSeq) {
+        clearInterval(LOUD.timer); LOUD.timer = 0; return;
+      }
+      const now = performance.now();
+      const elapsed = now - LOUD.startedAt;
+      const dt = Math.max(0, Math.min(500, now - lastTick));
+      lastTick = now;
+      const active = audio && !audio.paused && !audio.ended && state.isPlaying && !state.loading && !state.seeking;
+      if (!active) {
+        if (elapsed >= 60000) finish();
+        return;
+      }
+      activeMs += dt;
+      try {
+        const buf = Engine.sampleLoudness();
+        if (buf && buf.length && LOUD.acc) SharedLoudness.accumulateLoudness(LOUD.acc, buf);
+      } catch { /* ignore */ }
+      if (activeMs >= SharedLoudness.LOUDNESS_SAMPLE_MAX_MS) { finish(); return; }
+      if (activeMs >= SharedLoudness.LOUDNESS_SAMPLE_MIN_MS && LOUD.acc && LOUD.acc.sampleCount >= sr * 12) finish();
+    }, 100);
+  }
+  async function syncLoudnessForCurrent(song, stream, seq) {
+    if (!song || !stream) return;
+    const token = ++LOUD.token;
+    LOUD.songUid = String(song.uid || '');
+    if (!loudnessEnabledForCurrent()) {
+      stopLoudnessSession();
+      setEngineLoudness(0, SharedLoudness.LOUDNESS_RAMP_MS, true);
+      return;
+    }
+    const isLocal = !!(song.local || stream.local);
+    if (isLocal && hasLoudnessMetadata(song)) {
+      setEngineLoudness(SharedLoudness.resolveTrackGainDb(song), SharedLoudness.LOUDNESS_RAMP_MS);
+      return;
+    }
+    if (!isLocal && api && typeof api.loudnessGet === 'function') {
+      let cached = null;
+      const tier = loudnessTier(stream);
+      try { cached = await api.loudnessGet(String(song.uid || ''), tier); } catch { /* ignore */ }
+      if (token !== LOUD.token || seq !== state.loadSeq || !loudnessEnabledForCurrent()) return;
+      const entry = cached && cached.ok !== false ? cached.entry : null;
+      const g = entry && entry.gainDb;
+      if (g !== null && g !== undefined && Number.isFinite(Number(g))) {
+        setEngineLoudness(Number(g), SharedLoudness.LOUDNESS_RAMP_MS);
+        return;
+      }
+    }
+    startLoudnessSampling(song, stream, seq, token);
+  }
+  function setLoudnessNormalization(on, opts = {}) {
+    state.settings.loudnessNormalization = !!on;
+    try { api.settings.set({ loudnessNormalization: !!on }).catch(() => {}); } catch { /* ignore */ }
+    renderLoudnessControls();
+    if (!on) {
+      // 关闭：立即以 320ms Ramp 回到 0dB，不产生瞬时跳变
+      stopLoudnessSession();
+      setEngineLoudness(0, SharedLoudness.LOUDNESS_RAMP_MS);
+      if (!opts.silent) toast('已关闭智能响度均衡', 'info');
+      return;
+    }
+    if (loudnessBypassReason()) {
+      if (!opts.silent) toast('独占 / 原生直通模式自动旁路响度均衡（保持位完美直出）', 'info');
+      return;
+    }
+    if (!opts.silent) toast('已开启智能响度均衡（非位完美处理）', 'info');
+    if (state.current && state.currentStream && state.currentStream.url) {
+      syncLoudnessForCurrent(state.current, state.currentStream, state.loadSeq);
+    }
+  }
+  function renderLoudnessControls() {
+    const on = state.settings.loudnessNormalization !== false;
+    const bypass = !!loudnessBypassReason();
+    for (const input of document.querySelectorAll('[data-loudness-toggle]')) {
+      input.classList.toggle('on', on);
+      if ('checked' in input) input.checked = on;
+      input.setAttribute('aria-checked', on ? 'true' : 'false');
+    }
+    for (const el of document.querySelectorAll('[data-loudness-state]')) {
+      el.textContent = !on ? '已关闭' : bypass ? '自动旁路（位完美直通）' : '已开启 · 非位完美处理';
+    }
+    for (const el of document.querySelectorAll('[data-loudness-note]')) {
+      el.textContent = bypass
+        ? '当前为独占 / 原生直通输出，已自动旁路响度均衡，保持位完美直出不降级。'
+        : '参考响度约 -14 LUFS，正增益封顶 +6dB；开启后属于非位完美处理（共享输出生效）。';
+    }
+    for (const btn of document.querySelectorAll('[data-loudness-quick]')) {
+      btn.classList.toggle('on', on);
+      btn.classList.toggle('is-on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    }
+  }
+  function renderGaplessControls() {
+    const on = !!state.settings.gaplessEnabled;
+    for (const input of document.querySelectorAll('[data-gapless-toggle]')) {
+      input.classList.toggle('on', on);
+      if ('checked' in input) input.checked = on;
+      input.setAttribute('aria-checked', on ? 'true' : 'false');
+    }
+    for (const el of document.querySelectorAll('[data-gapless-state]')) el.textContent = on ? '已开启 · 自动禁用 Crossfade' : '已关闭';
+  }
+  function setGaplessEnabled(on, opts = {}) {
+    state.settings.gaplessEnabled = !!on;
+    try { api.settings.set({ gaplessEnabled: !!on }).catch(() => {}); } catch { /* ignore */ }
+    renderGaplessControls();
+    renderCrossfadeSetting();
+    cancelCrossfade({ silent: true });
+    if (state.settings.gaplessEnabled && state.settings.crossfadeSec > 0) {
+      if (!opts.silent) toast('无缝专辑模式已开启，将优先于 Crossfade（交叉淡化暂时停用）', 'info');
+    } else if (!opts.silent) {
+      toast(on ? '已开启无缝专辑模式' : '已关闭无缝专辑模式', 'info');
+    }
+  }
+
   /* ------------------------------------------------------------------ v6.6.1：Apple Music 风格无缝切歌（双 Deck 预载 + 等功率交叉淡化）
      流程：曲末倒计时进入淡化窗口 → 另一块 deck 以 0 增益静默加载下一首 → 剩余时间 ≤ 淡化时长时同时播放，
      WebAudio 用 sin/cos 等功率曲线交换两块 deck 的增益 → 淡化结束把活动 deck / 状态 / 歌词一次性切到新曲。 */
   const CROSSFADE_STEPS = [0, 2, 4, 6, 8, 12];
-  const XF = { armed: false, active: false, started: false, token: 0, incoming: null, nextIdx: -1, nextSong: null, nextStream: null, dur: 0, timer: 0, endedAt: 0 };
+  const XF = { armed: false, active: false, started: false, mode: '', token: 0, incoming: null, nextIdx: -1, nextSong: null, nextStream: null, dur: 0, timer: 0, endedAt: 0 };
   function crossfadeSeconds() {
     const v = Number(state.settings.crossfadeSec);
     return CROSSFADE_STEPS.includes(v) ? v : 4;
   }
   /** 当前场景是否允许交叉淡化，返回淡化秒数（0 表示退回普通硬切 / 预加载接力） */
   function crossfadeAllowed() {
+    // v2 第二阶段：无缝专辑模式与 Crossfade 互斥，且优先级更高（开启 Gapless 后不再淡入淡出）
+    if (state.settings.gaplessEnabled) return 0;
     const sec = crossfadeSeconds();
     if (sec <= 0) return 0;
     if (state.exclusiveActive || state.settings.exclusive) return 0;
@@ -5863,6 +6062,15 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     if (!Engine.ctx || Engine.ctx.state === 'closed' || !Engine.decks || Engine.decks.size < 2) return 0;
     if (!state.currentStream || state.currentStream.nativeOnly) return 0;
     return sec;
+  }
+  /** v2 第二阶段：当前场景是否允许无缝专辑预缓冲（独占 / 原生直通 / 一起听 / 随机 / 单曲循环自动跳过） */
+  function gaplessAllowed() {
+    if (!state.settings.gaplessEnabled) return false;
+    if (state.exclusiveActive || state.settings.exclusive) return false;
+    if (state.together && state.together.role) return false;
+    if (!Engine.ctx || Engine.ctx.state === 'closed' || !Engine.decks || Engine.decks.size < 2) return false;
+    if (!state.currentStream || state.currentStream.nativeOnly) return false;
+    return true;
   }
   function crossfadeNextPlan() {
     if (!state.queue.length) return null;
@@ -5875,14 +6083,14 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     XF.token++;
     if (XF.timer) { clearTimeout(XF.timer); XF.timer = 0; }
     const inc = XF.incoming;
-    XF.armed = false; XF.active = false; XF.started = false; XF.incoming = null; XF.nextIdx = -1; XF.nextSong = null; XF.nextStream = null; XF.dur = 0;
+    XF.armed = false; XF.active = false; XF.started = false; XF.mode = ''; XF.incoming = null; XF.nextIdx = -1; XF.nextSong = null; XF.nextStream = null; XF.dur = 0;
     if (inc && inc !== audio) {
       try { inc.pause(); inc.removeAttribute('src'); inc.load(); } catch { /* ignore */ }
       try { Engine.setDeckGain(inc, 0); } catch { /* ignore */ }
     }
     try { Engine.setDeckGain(audio, 1); } catch { /* ignore */ }
   }
-  function armCrossfade(durSec) {
+  function armCrossfade(durSec, gapless = false) {
     const idx = crossfadeNextPlan();
     if (idx == null) return;
     const raw = state.queue[idx];
@@ -5892,13 +6100,14 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     const inc = otherAudioDeck();
     if (!inc || inc === audio) return;
     const token = ++XF.token;
-    XF.armed = true; XF.active = false; XF.started = false; XF.incoming = inc; XF.nextIdx = idx; XF.nextSong = song; XF.nextStream = null; XF.dur = durSec;
+    XF.armed = true; XF.active = false; XF.started = false; XF.mode = gapless ? 'gapless' : 'fade'; XF.incoming = inc; XF.nextIdx = idx; XF.nextSong = song; XF.nextStream = null; XF.dur = durSec;
     try { inc.pause(); inc.removeAttribute('src'); inc.load(); } catch { /* ignore */ }
     try { Engine.setDeckGain(inc, 0); } catch { /* ignore */ }
     const seq = state.loadSeq;
     const fail = () => { if (XF.token === token) cancelCrossfade(); };
     api.resolveStream(song).then((r) => {
-      if (XF.token !== token || seq !== state.loadSeq || !state.isPlaying) return;
+      if (XF.token !== token || seq !== state.loadSeq) return;
+      if (!state.isPlaying) { fail(); return; } // 预载期间被暂停：释放本次预载，恢复播放后再重新预缓冲
       if (!r || !r.ok || !r.stream || !r.stream.url || r.stream.nativeOnly) { fail(); return; }
       if (state.currentStream && r.stream.url === state.currentStream.url) { fail(); return; }
       XF.nextStream = r.stream;
@@ -5914,6 +6123,17 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     if (!Number.isFinite(dur) || dur <= 0) return;
     const remain = dur - (deck.currentTime || 0);
     if (!remain) return;
+    // v2 第二阶段：无缝专辑模式 —— 提前 25 秒预缓冲下一首，曲末零淡化直接接力（不进入 Crossfade 曲线）
+    if (state.settings.gaplessEnabled) {
+      if (XF.active) return;
+      if (!XF.armed) {
+        if (XF.endedAt && Date.now() - XF.endedAt < 1200) return;
+        if (remain > 0 && remain <= 25 && gaplessAllowed()) armCrossfade(0, true);
+      } else if (XF.mode === 'gapless' && remain > 30) {
+        cancelCrossfade(); // 用户拖动进度离开曲末后立即释放预缓冲，避免切错曲或抢声道
+      }
+      return;
+    }
     if (!XF.armed && !XF.active) {
       if (XF.endedAt && Date.now() - XF.endedAt < 1200) return;
       const sec = crossfadeAllowed();
@@ -5944,6 +6164,37 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       XF.timer = setTimeout(() => { XF.timer = 0; finalizeCrossfade(); }, fadeDur * 1000 + 30);
     }).catch(() => { if (XF.token === token) cancelCrossfade(); });
   }
+  /** v2 第二阶段：Gapless 曲末接力 —— 另一块 deck 已静默预缓冲，曲末立刻播放新曲并切增益，绝无交叉淡化 */
+  function beginGapless(deck) {
+    if (!XF.armed || XF.mode !== 'gapless' || !XF.incoming || !XF.nextStream) return false;
+    // 预缓冲期间队列被修改 / 重排：放弃本次预载，交回正常曲末切歌，绝不切错曲
+    const liveRaw = XF.nextIdx >= 0 ? state.queue[XF.nextIdx] : null;
+    const liveSong = liveRaw ? resolvePlayable(liveRaw) : null;
+    if (!liveSong || !XF.nextSong || String(liveSong.uid) !== String(XF.nextSong.uid)) {
+      cancelCrossfade();
+      return false;
+    }
+    const inc = XF.incoming;
+    XF.armed = false; XF.active = true; XF.started = false;
+    const token = XF.token;
+    try { inc.currentTime = 0; } catch { /* ignore */ }
+    let p = null;
+    try { p = inc.play(); } catch { cancelCrossfade(); return false; }
+    Promise.resolve(p).then(() => {
+      if (XF.token !== token || !XF.active) return;
+      XF.started = true;
+      try { Engine.resume(); } catch { /* ignore */ }
+      try { Engine.setDeckGain(deck, 0); Engine.setDeckGain(inc, 1); } catch { /* ignore */ }
+      finalizeCrossfade();
+    }).catch(() => {
+      if (XF.token !== token) return;
+      cancelCrossfade();
+      state.isPlaying = false;
+      statsMarkComplete();
+      nextTrack({ auto: true });
+    });
+    return true;
+  }
   /** 淡化结束（或旧曲提前 ended）：把活动 deck、播放状态、歌词与统计一次性切到新曲，不重新加载音频 */
   function finalizeCrossfade() {
     if (!XF.active || !XF.incoming) return;
@@ -5954,7 +6205,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     const nextStream = XF.nextStream;
     const started = XF.started;
     if (XF.timer) { clearTimeout(XF.timer); XF.timer = 0; }
-    XF.armed = false; XF.active = false; XF.started = false; XF.incoming = null; XF.nextIdx = -1; XF.nextSong = null; XF.nextStream = null; XF.dur = 0;
+    XF.armed = false; XF.active = false; XF.started = false; XF.mode = ''; XF.incoming = null; XF.nextIdx = -1; XF.nextSong = null; XF.nextStream = null; XF.dur = 0;
     // 新曲还没真正出声：放弃淡化，退回普通曲末切歌，避免静音
     if (!started || !nextSong || !nextStream || inc.paused || inc.readyState < 2) {
       try { Engine.setDeckGain(prev, 1); Engine.setDeckGain(inc, 0); } catch { /* ignore */ }
@@ -5999,6 +6250,10 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     renderQueuePanel();
     updatePlayUI();
     loadLyric(nextSong, seq);
+    // v2 第二阶段：Crossfade / Gapless 切到新曲后重算响度，先 250ms 回零避免上一首高增益炸耳
+    stopLoudnessSession();
+    setEngineLoudness(0, 250);
+    syncLoudnessForCurrent(nextSong, nextStream, seq).catch(() => {});
     finishLoaded(nextSong, seq);
   }
 
@@ -6034,6 +6289,32 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       } catch { /* ignore */ }
       setTimeout(() => { if (state.together.selfDj && seq === state.loadSeq) tgGuestDjSendState('start'); }, 70);
       setTimeout(() => { if (state.together.selfDj && seq === state.loadSeq) tgGuestDjSendState('sync'); }, 460);
+    }
+  }
+
+  /* v2 第二阶段：播放失败自动换源兜底。
+     由主进程用 shared/track-match.js 严格评分（>=78 分才换），仅替换当前队列项，不改平台正常搜索结果排序。 */
+  async function tryFallbackSource(song, seq, opts = {}) {
+    if (!song || song.local || !song.platform) return false;
+    if (!api || typeof api.streamFallback !== 'function') return false;
+    if (state.together.role === 'guest' && state.together.selfDj) return false;
+    try {
+      const r = await api.streamFallback(song);
+      if (seq !== state.loadSeq) return false;
+      if (!r || !r.ok || !r.found || !r.song) return false;
+      const next = {
+        ...r.song,
+        platform: r.platform || r.song.platform,
+        _fallbackTried: Array.isArray(r.tried) ? r.tried.slice() : [],
+      };
+      // 仅替换当前队列项（保留原队列位置、收藏/历史等用户数据不动）
+      if (state.queueIndex >= 0 && state.queue[state.queueIndex]) state.queue[state.queueIndex] = next;
+      else state.current = next;
+      toast(`已切换至 ${r.platformName || r.platform || '其他'} 音源`, 'info', null, 2200);
+      await loadCurrent(opts.autoplay !== false, { sourceFallback: true, resumeAt: Number(opts.resumeAt) || 0 });
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -6156,6 +6437,8 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       return;
     }
     if (!state.current || !state.currentStream) return;
+    // 手动拖动进度立即退出交叉淡化 / Gapless 预缓冲，避免切换错曲或双声叠加
+    cancelCrossfade({ silent: true });
     const d = state.duration || 0;
     const t = Math.max(0, Math.min(Number(seconds) || 0, d || Number(seconds) || 0));
     state.resumeAt = 0;
@@ -6282,11 +6565,13 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
 
   function toggleShuffle() {
     state.shuffle = !state.shuffle;
+    if (state.shuffle) cancelCrossfade({ silent: true });
     updateModeButtons();
   }
 
   function cycleRepeat() {
     state.repeat = SharedQueue.nextRepeatMode(state.repeat);
+    if (state.repeat === 'one') cancelCrossfade({ silent: true });
     updateModeButtons();
   }
 
@@ -6497,6 +6782,10 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
         if (deck !== audio || state.exclusiveActive) return;
         // v6.6.1：交叉淡化进行中旧曲先播完 —— 直接收尾交给下一首（新曲已在淡入），不中断声音
         if (XF.active) { finalizeCrossfade(); return; }
+        // v2 第二阶段：Gapless 预缓冲已就绪 —— 曲末立刻接力下一首（零淡化、最低切换耗时）
+        if (XF.armed && XF.mode === 'gapless' && XF.nextStream) {
+          if (beginGapless(deck)) return;
+        }
         cancelCrossfade();
         state.isPlaying = false;
         statsMarkComplete();
@@ -6542,10 +6831,12 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     const seq = state.loadSeq;
     const resumeAt = state.currentTime || 0;
     const wasPlaying = state.wantPlay || state.isPlaying;
+    let recovered = false;
     try {
       const r = await api.resolveStream(song);
       if (seq !== state.loadSeq || !state.current) return;
       if (r.ok) {
+        recovered = true;
         state.currentStream = r.stream;
         audio.src = r.stream.url;
         audio.load();
@@ -6559,6 +6850,9 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       }
     } catch { /* ignore */ } finally {
       state.recovering = false;
+    }
+    if (!recovered && seq === state.loadSeq && state.current) {
+      await tryFallbackSource(song, seq, { autoplay: wasPlaying, resumeAt });
     }
   }
 
@@ -8165,7 +8459,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     if (!n) return s;
     if (n.updatedAt && s.updatedAt && n.updatedAt <= s.updatedAt) return s;
     let changed = false;
-    for (const k of ['title', 'artist', 'album', 'albumArtist', 'duration', 'coverFile', 'coverSource', 'hasLyric', 'lyricSource', 'matchSource', 'matchMeta', 'bitrate', 'sampleRate', 'bitDepth', 'channels', 'codec', 'container', 'lossless', 'dsd', 'master', 'year', 'genre', 'trackNo', 'trackOf', 'discNo', 'discOf', 'composer', 'lyricist', 'publisher', 'fromName', 'ext', 'size', 'updatedAt']) {
+    for (const k of ['title', 'artist', 'album', 'albumArtist', 'duration', 'coverFile', 'coverSource', 'hasLyric', 'lyricSource', 'matchSource', 'matchMeta', 'bitrate', 'sampleRate', 'bitDepth', 'channels', 'codec', 'container', 'lossless', 'dsd', 'master', 'year', 'genre', 'trackNo', 'trackOf', 'discNo', 'discOf', 'composer', 'lyricist', 'publisher', 'fromName', 'ext', 'size', 'replayGainDb', 'loudnessLufs', 'loudnessMeasuredAt', 'updatedAt']) {
       if (n[k] !== undefined && n[k] !== s[k]) { changed = true; break; }
     }
     return changed ? { ...s, ...n } : s;
@@ -12462,6 +12756,14 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
         <button class="fx-reset-mini" data-fx-reset type="button" title="重置全部音效">重置</button>
       </div>
       <div class="fx-note">独占直通输出时由声卡原声输出，不经过此处处理。</div>
+      <div class="fx-loudness-quick">
+        <div class="fx-power">
+          <span class="fx-power-label">智能响度均衡（歌词页快捷开关）</span>
+          <button class="fx-switch" data-loudness-quick type="button" role="switch" aria-checked="true" aria-label="开启或关闭智能响度均衡"><span></span></button>
+        </div>
+        <span class="fx-power-state" data-loudness-state>已开启 · 非位完美处理</span>
+      </div>
+      <div class="fx-note" data-loudness-note>参考响度约 -14 LUFS，正增益封顶 +6dB；开启后属于非位完美处理，独占 / 原生直通自动旁路。</div>
       <section class="fx-section">
         <div class="fx-sec-head"><b>音色</b><small>TONE · 拖动旋钮 / 双击归零</small></div>
         <div class="fx-knob-grid" data-fx-knobs="tone"></div>
@@ -13619,9 +13921,13 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     const xfDesc = $('#setCrossfadeDesc');
     if (xfDesc) {
       if (inRoom) xfDesc.textContent = '一起听期间保持严格同步，切歌不做交叉淡化；退出房间后自动恢复。';
+      else if (state.settings.gaplessEnabled) xfDesc.textContent = '已开启无缝专辑模式：曲末预缓冲下一首并零淡化接力，Crossfade 暂时停用（优先级低于 Gapless）。';
       else if (state.settings.exclusive) xfDesc.textContent = '独占 / 原生直出时不做交叉淡化，改用下一首预解析快速衔接。';
       else xfDesc.textContent = '曲末提前淡入下一首并等功率交叉淡化（Apple Music 风格）；单曲循环与随机播放不淡化。';
     }
+    // v2 第二阶段：同步响度均衡 / 无缝专辑模式开关与旁路提示
+    renderGaplessControls();
+    renderLoudnessControls();
   }
 
   /** v6.6.1：设置无缝切歌时长（0 关闭 / 2·4·6·8·12 秒） */
@@ -23152,6 +23458,19 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       setCrossfadeEl.addEventListener('click', (e) => {
         const b = e.target.closest('button[data-crossfade]');
         if (b) setCrossfadeSec(b.dataset.crossfade);
+      });
+    }
+    // v2 第二阶段：智能响度均衡 / 无缝专辑模式
+    const setLoudnessEl = $('#setLoudness');
+    if (setLoudnessEl) setLoudnessEl.addEventListener('click', () => setLoudnessNormalization(!(state.settings.loudnessNormalization !== false)));
+    const setGaplessEl = $('#setGapless');
+    if (setGaplessEl) setGaplessEl.addEventListener('click', () => setGaplessEnabled(!state.settings.gaplessEnabled));
+    // 歌词页音效面板快捷开关（事件委托，面板重建后仍生效）
+    const npFxBodyEl = $('#npFxBody');
+    if (npFxBodyEl) {
+      npFxBodyEl.addEventListener('click', (e) => {
+        const q = e.target && e.target.closest ? e.target.closest('[data-loudness-quick]') : null;
+        if (q) setLoudnessNormalization(!(state.settings.loudnessNormalization !== false));
       });
     }
     $('#setExclusive').addEventListener('click', () => toggleExclusive(!state.settings.exclusive));

@@ -49,6 +49,7 @@ h('local:rescan', () => ctx.ok(ctx.localLib.rescan()));
 h('local:remove', (_e, uid) => ctx.ok(ctx.localLib.removeTrack(uid)));
 h('local:match', async (_e, uid, force) => ctx.ok({ song: await ctx.localLib.matchOne(uid, !!force) }));
 h('local:matchMissing', () => ctx.ok(ctx.localLib.queueMissing(false)));
+h('local:setLoudness', (_e, uid, lufs) => ctx.ok({ song: ctx.localLib.setLoudness(uid, lufs) }));
 h('local:openFolder', async (_e, uid) => {
     const t = ctx.localLib.findTrack(uid);
     if (t && t.filePath && fs.existsSync(t.filePath)) shell.showItemInFolder(t.filePath);

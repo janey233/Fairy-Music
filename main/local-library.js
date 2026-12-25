@@ -384,6 +384,9 @@ class LocalLibrary {
       matchMeta,
       fromName: !!t.fromName,
       metaVersion: Number(t.metaVersion) || 0,
+      replayGainDb: (t.replayGainDb !== null && t.replayGainDb !== undefined && t.replayGainDb !== '' && Number.isFinite(Number(t.replayGainDb))) ? Number(t.replayGainDb) : null,
+      loudnessLufs: (t.loudnessLufs !== null && t.loudnessLufs !== undefined && t.loudnessLufs !== '' && Number.isFinite(Number(t.loudnessLufs))) ? Number(t.loudnessLufs) : null,
+      loudnessMeasuredAt: Number(t.loudnessMeasuredAt) || 0,
       addedAt: t.addedAt || 0,
       updatedAt: t.updatedAt || 0,
     };
@@ -549,6 +552,8 @@ class LocalLibrary {
     let format = {};
     let picture = null;
     let embeddedLyric = '';
+    let replayGainDb = 0;
+    let hasReplayGain = false;
     try {
       const mm = await getMM();
       let meta = null;
@@ -575,6 +580,14 @@ class LocalLibrary {
           }
         }
         if (!embeddedLyric && typeof common.lyric === 'string' && common.lyric.trim()) embeddedLyric = common.lyric.trim();
+        // v2 第二阶段：优先读取 ReplayGain 标签（track gain，缺失时退回 album gain）
+        const rgTrack = Number(common.replaygain_track_gain && common.replaygain_track_gain.dB);
+        const rgAlbum = Number(common.replaygain_album_gain && common.replaygain_album_gain.dB);
+        const rgRatio = Number(common.replaygain_track_gain_ratio);
+        const rg = Number.isFinite(rgTrack) ? rgTrack
+          : (Number.isFinite(rgAlbum) ? rgAlbum
+            : (Number.isFinite(rgRatio) && rgRatio > 0 ? 20 * Math.log10(rgRatio) : NaN));
+        if (Number.isFinite(rg) && Math.abs(rg) <= 40) { replayGainDb = Math.round(rg * 100) / 100; hasReplayGain = true; }
       }
     } catch { /* 标签解析失败仍保留文件 */ }
 
@@ -708,6 +721,9 @@ class LocalLibrary {
       coverSource,
       lyricSource,
       match: matchMeta,
+      replayGainDb: hasReplayGain ? replayGainDb : null,
+      loudnessLufs: sameFile && old && Number.isFinite(Number(old.loudnessLufs)) ? Number(old.loudnessLufs) : null,
+      loudnessMeasuredAt: sameFile && old ? Number(old.loudnessMeasuredAt) || 0 : 0,
       metaVersion: TRACK_META_VERSION,
       addedAt: old && old.addedAt ? old.addedAt : Date.now(),
       updatedAt: Date.now(),
@@ -921,6 +937,7 @@ class LocalLibrary {
       res = await lyricMatch.findBestMatch({
         title: t.title || t.fileName,
         artist: t.artist && t.artist !== '未知歌手' ? t.artist : '',
+        album: t.album || '',
         duration: Number(t.duration) || 0,
         needCover,
         needLyric,
@@ -1014,6 +1031,23 @@ class LocalLibrary {
       if (t) info = this.lyricInfo(t);
     }
     return { lrc: info.lrc || '', tlyric: info.tlyric || '', source: info.source || '', track: t ? this.publicTrack(t) : null };
+  }
+
+  /** v2 第二阶段：缓存本地曲目后台测算的近似积分响度（LUFS），不阻塞列表与启动 */
+  setLoudness(uid, lufs) {
+    const t = this._track(uid);
+    if (!t) return null;
+    const n = Number(lufs);
+    if (!Number.isFinite(n) || n > 0 || n < -80) return this.publicTrack(t);
+    const prev = Number(t.loudnessLufs);
+    if (Number.isFinite(prev) && Math.abs(prev - n) < 0.25 && t.loudnessMeasuredAt) return this.publicTrack(t);
+    t.loudnessLufs = Math.round(n * 10) / 10;
+    t.loudnessMeasuredAt = Date.now();
+    t.updatedAt = Date.now();
+    this.saveSoon();
+    const pub = this.publicTrack(t);
+    this._emit('update', pub);
+    return pub;
   }
 
   findTrack(uid) {

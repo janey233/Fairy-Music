@@ -1,5 +1,5 @@
 {
-  "note": "第二阶段拆分前原 registerIpc 的 IPC 通道契约快照（125 handle + 21 on = 146），重构与后续演进不得意外丢失或重复",
+  "note": "IPC 通道契约快照（136 handle + 15 on = 151）；新增通道需同步登记，重构与后续演进不得意外丢失或重复",
   "handleChannels": [
     "app:bootstrap",
     "turn:creds",
@@ -131,7 +131,12 @@
     "widget:control",
     "perf:metrics",
     "resource:get",
-    "perf:relaunch"
+    "perf:relaunch",
+    "stream:fallback",
+    "loudness:get",
+    "loudness:set",
+    "loudness:batchGet",
+    "local:setLoudness"
   ],
   "onChannels": [
     "dl:update",

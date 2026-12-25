@@ -219,6 +219,9 @@ const DEFAULTS = {
     channelLayout: 'auto',
     // v6.6.1：无缝切歌（Apple Music 风格等功率交叉淡化）时长秒数，0 表示关闭，默认 4 秒
     crossfadeSec: 4,
+    // v2 第二阶段：智能响度均衡（默认开启共享输出；独占/原生直通自动旁路）与无缝专辑模式（优先于 Crossfade）
+    loudnessNormalization: true,
+    gaplessEnabled: false,
     motion: 'full',
     // v5.53：全局界面字体（空字符串表示默认系统字体）；桌面歌词默认跟随，可单独覆盖 desktopLyricFont
     uiFont: '',
@@ -406,6 +409,8 @@ function normalizeSettings(raw, base) {
     const numX = (rawX === null || rawX === undefined || rawX === '' || typeof rawX === 'boolean') ? NaN : Number(rawX);
     out.crossfadeSec = [0, 2, 4, 6, 8, 12].includes(numX) ? numX : DEFAULTS.settings.crossfadeSec;
   }
+  out.loudnessNormalization = out.loudnessNormalization !== false;
+  out.gaplessEnabled = !!out.gaplessEnabled;
   if (!['full', 'reduced'].includes(out.motion)) out.motion = 'full';
   if (!['md', 'lg', 'xl'].includes(out.lyricSize)) out.lyricSize = 'md';
   // v5.2：歌词字号改为滑块数值 lyricScale（0.5–1.4，默认 0.9）；旧版三档 lyricSize 自动换算

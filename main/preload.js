@@ -47,6 +47,12 @@ contextBridge.exposeInMainWorld('sona', {
   // v5.36：平台歌曲评论
   getComments: (platform, song, opts) => invoke('song:comments', { platform, song, ...(opts || {}) }),
   resolveStream: (song) => invoke('stream:resolve', song),
+  // v2 第二阶段：播放失败自动换源（同曲置信度评分，仅用于兜底）
+  streamFallback: (song) => invoke('stream:fallback', song),
+  // v2 第二阶段：在线流响度增益缓存（uid + 音质档位）
+  loudnessGet: (uid, tier) => invoke('loudness:get', { uid, tier }),
+  loudnessSet: (payload) => invoke('loudness:set', payload || {}),
+  loudnessBatchGet: (items) => invoke('loudness:batchGet', items || []),
   // v5.82：下一首预解析 + 预缓冲（后台调用，失败不影响播放）
   prefetchStream: (song) => invoke('stream:prefetch', song),
   // v5.73：MV / B 站视频检索与解析
@@ -91,6 +97,7 @@ contextBridge.exposeInMainWorld('sona', {
     remove: (uid) => invoke('local:remove', uid),
     match: (uid, force) => invoke('local:match', uid, !!force),
     matchMissing: () => invoke('local:matchMissing'),
+  setLoudness: (uid, lufs) => invoke('local:setLoudness', uid, lufs),
     openFolder: (uid) => invoke('local:openFolder', uid),
     onProgress: (cb) => on('local:progress', cb),
     onUpdate: (cb) => on('local:update', cb),
