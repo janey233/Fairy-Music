@@ -30,6 +30,9 @@ const RANGE_CHUNK_SIZE = 4 * 1024 * 1024;
 const RANGE_MAX_CONNECTIONS = 6;
 const RANGE_IDLE_TIMEOUT = 45000;
 const SINGLE_IDLE_TIMEOUT = 90000;
+const FETCH_TIMEOUT = 15000;
+const RELEASE_FETCH_TIMEOUT = 9000;
+const FALLBACK_FETCH_TIMEOUT = 6000;
 
 function cmpVer(a, b) {
   const pa = String(a || '0').split(/[.\-+]/).map((x) => parseInt(x, 10) || 0);
@@ -105,14 +108,23 @@ class Updater {
     if (!v) return [];
     if (/^[\w.-]+\/[\w.-]+$/.test(v)) {
       return [
+        `https://github.com/${v}/releases/latest/download/manifest.json`,
         `https://cdn.jsdelivr.net/gh/${v}@main/release/manifest.json`,
         `https://raw.githubusercontent.com/${v}/main/release/manifest.json`,
         `https://raw.githubusercontent.com/${v}/master/release/manifest.json`,
-        `https://github.com/${v}/releases/latest/download/manifest.json`,
       ];
     }
     if (!/^https?:\/\//i.test(v)) return [];
     return [v];
+  }
+
+  /** main 分支兜底源（仅在 GitHub Releases 域不可达时使用） */
+  fallbackFeedCandidates(repo) {
+    return [
+      `https://cdn.jsdelivr.net/gh/${repo}@main/release/manifest.json`,
+      `https://raw.githubusercontent.com/${repo}/main/release/manifest.json`,
+      `https://raw.githubusercontent.com/${repo}/master/release/manifest.json`,
+    ];
   }
 
   info() {
@@ -137,10 +149,10 @@ class Updater {
     return this.info();
   }
 
-  async fetchJson(url, accept) {
+  async fetchJson(url, accept, timeoutMs) {
     const r = await fetch(url, {
       headers: { 'User-Agent': 'FairyMusic-Updater', Accept: accept || 'application/json, */*' },
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(timeoutMs || FETCH_TIMEOUT),
     });
     if (!r.ok) throw new Error(`更新清单读取失败（HTTP ${r.status}）`);
     return r.json();
@@ -148,12 +160,12 @@ class Updater {
 
   /** 通过 GitHub API 读取最新 Release（api.github.com 在 github.com 受限的网络里也能访问） */
   async fetchReleaseViaApi(repo) {
-    const rel = await this.fetchJson(`https://api.github.com/repos/${repo}/releases/latest`, 'application/vnd.github+json');
+    const rel = await this.fetchJson(`https://api.github.com/repos/${repo}/releases/latest`, 'application/vnd.github+json', RELEASE_FETCH_TIMEOUT);
     const assets = Array.isArray(rel.assets) ? rel.assets : [];
     const manifestAsset = assets.find((a) => /^manifest\.json$/i.test(String(a.name || '')));
     let raw = null;
     if (manifestAsset && manifestAsset.url) {
-      try { raw = await this.fetchJson(manifestAsset.url, 'application/octet-stream'); } catch { raw = null; }
+      try { raw = await this.fetchJson(manifestAsset.url, 'application/octet-stream', RELEASE_FETCH_TIMEOUT); } catch { raw = null; }
     }
     const pick = (re) => assets.find((a) => re.test(String(a.name || ''))) || null;
     const setupAsset = pick(/Setup.*x64\.exe$/i) || pick(/Setup.*\.exe$/i) || pick(/\.exe$/i);
@@ -166,14 +178,11 @@ class Updater {
       raw.notes = raw.notes || String(rel.body || '').slice(0, 4000);
       raw.publishedAt = raw.publishedAt || String(rel.published_at || '');
       if (!raw.installerUrl && setupAsset) raw.installerUrl = setupAsset.name;
-      if (!raw.installerSha256 && setupAsset && setupAsset.digest) {
-        raw.installerSha256 = String(setupAsset.digest).replace(/^sha256:/i, '');
-      }
+      // 优先使用 GitHub Release 资产 digest（sha256）作为校验依据
+      if (setupAsset && setupAsset.digest) raw.installerSha256 = String(setupAsset.digest).replace(/^sha256:/i, '');
       if (!raw.installerSize && setupAsset && setupAsset.size) raw.installerSize = setupAsset.size;
       if (!raw.asarUrl && asarAsset) raw.asarUrl = asarAsset.name;
-      if (!raw.asarSha256 && asarAsset && asarAsset.digest) {
-        raw.asarSha256 = String(asarAsset.digest).replace(/^sha256:/i, '');
-      }
+      if (asarAsset && asarAsset.digest) raw.asarSha256 = String(asarAsset.digest).replace(/^sha256:/i, '');
       if (!raw.asarSize && asarAsset && asarAsset.size) raw.asarSize = asarAsset.size;
       norm = this.normalizeManifest(raw, feedUrl);
     } else {
@@ -203,10 +212,103 @@ class Updater {
     if (norm.asarUrl && !/^https?:\/\/api\.github\.com\//i.test(norm.asarUrl)) norm.asarUrl = toApi(norm.asarUrl);
     if (setupAsset && setupAsset.url) norm.installerUrl = setupAsset.url;
     if (asarAsset && asarAsset.url && norm.asarUrl) norm.asarUrl = asarAsset.url;
-    if (!norm.installerSha256 && setupAsset && setupAsset.digest) norm.installerSha256 = String(setupAsset.digest).replace(/^sha256:/i, '').toLowerCase();
-    if (!norm.asarSha256 && asarAsset && asarAsset.digest) norm.asarSha256 = String(asarAsset.digest).replace(/^sha256:/i, '').toLowerCase();
+    if (setupAsset && setupAsset.digest) norm.installerSha256 = String(setupAsset.digest).replace(/^sha256:/i, '').toLowerCase();
+    if (asarAsset && asarAsset.digest) norm.asarSha256 = String(asarAsset.digest).replace(/^sha256:/i, '').toLowerCase();
     norm.viaApi = true;
     return norm;
+  }
+
+  /** 拉取指定版本 Release 资产的 SHA-256 摘要，用于校验 main 分支兜底清单的版本一致性 */
+  async fetchReleaseChecksums(repo, version) {
+    for (const tag of [`v${version}`, String(version)]) {
+      try {
+        const rel = await this.fetchJson(
+          `https://api.github.com/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`,
+          'application/vnd.github+json',
+          RELEASE_FETCH_TIMEOUT
+        );
+        const relVersion = String(rel.tag_name || rel.name || '').replace(/^v/i, '').trim();
+        if (cmpVer(relVersion, version) !== 0) continue;
+        const assets = Array.isArray(rel.assets) ? rel.assets : [];
+        const pick = (re) => assets.find((a) => re.test(String(a.name || ''))) || null;
+        const setupAsset = pick(/Setup.*x64\.exe$/i) || pick(/Setup.*\.exe$/i) || pick(/\.exe$/i);
+        const asarAsset = pick(/\.asar$/i);
+        if (!setupAsset && !asarAsset) continue;
+        return { version: relVersion, installer: setupAsset, asar: asarAsset, source: 'api-tag' };
+      } catch { /* 尝试下一个标签格式或版本化 Release 资产 */ }
+    }
+    const url = `https://github.com/${repo}/releases/download/${encodeURIComponent(`v${version}`)}/manifest.json`;
+    try {
+      const raw = await this.fetchJson(url, null, RELEASE_FETCH_TIMEOUT);
+      const m = this.normalizeManifest(raw, url);
+      if (cmpVer(m.version, version) !== 0) return null;
+      const baseName = (u) => {
+        try { return decodeURIComponent(new URL(u).pathname.split('/').pop() || ''); } catch { return ''; }
+      };
+      const toAsset = (artifactUrl, sha, size) => {
+        if (!artifactUrl) return null;
+        const s = String(sha || '').trim().toLowerCase();
+        if (!/^[0-9a-f]{64}$/.test(s)) return null;
+        return { name: baseName(artifactUrl), digest: `sha256:${s}`, size: Number(size) || 0 };
+      };
+      const installer = toAsset(m.installerUrl, m.installerSha256, m.installerSize);
+      const asar = toAsset(m.asarUrl, m.asarSha256, m.asarSize);
+      if (!installer && !asar) return null;
+      return { version: m.version, installer, asar, source: 'release-manifest' };
+    } catch {
+      return null;
+    }
+  }
+
+  /** 校验 main 分支兜底清单：版本不得低于本地，也不得高于 Release 可下载资产；优先采用 GitHub Asset digest */
+  validateFallbackWithChecksums(remote, checksums) {
+    if (cmpVer(remote.version, checksums.version) > 0) {
+      throw new Error(`兜底更新清单版本 v${remote.version} 高于 GitHub Release 可下载资产版本 v${checksums.version}，已阻止更新`);
+    }
+    if (cmpVer(remote.version, checksums.version) < 0) {
+      throw new Error(`兜底更新清单版本 v${remote.version} 与 GitHub Release 资产版本 v${checksums.version} 不一致，已阻止更新`);
+    }
+    const assetSha = (a) => {
+      const m = String((a && a.digest) || '').match(/^sha256:([0-9a-f]{64})$/i);
+      return m ? m[1].toLowerCase() : '';
+    };
+    const baseName = (u) => {
+      try { return decodeURIComponent(new URL(u).pathname.split('/').pop() || ''); } catch { return ''; }
+    };
+    const checkOne = (label, url, manifestSha, manifestSize, asset) => {
+      if (!url) return '';
+      const mSha = String(manifestSha || '').trim().toLowerCase();
+      const aSha = assetSha(asset);
+      if (mSha && !/^[0-9a-f]{64}$/.test(mSha)) throw new Error(`兜底清单 ${label} SHA-256 格式错误，已阻止更新`);
+      if (!asset || (!mSha && !aSha)) throw new Error(`兜底清单缺少 ${label} 对应的 GitHub Release 资产或 SHA-256，无法确认版本一致性，已阻止更新`);
+      if (mSha && aSha && mSha !== aSha) throw new Error(`兜底清单 ${label} SHA-256 与 GitHub Release 资产 digest 不一致，已阻止更新`);
+      if (asset.name) {
+        const fn = baseName(url);
+        if (fn && fn !== asset.name) throw new Error(`兜底清单 ${label} 文件名与 GitHub Release 资产不一致，已阻止更新`);
+      }
+      if (Number(asset.size) > 0 && Number(manifestSize) > 0 && Number(asset.size) !== Number(manifestSize)) {
+        throw new Error(`兜底清单 ${label} 大小与 GitHub Release 资产不一致，已阻止更新`);
+      }
+      return aSha || mSha;
+    };
+    const installerSha = checkOne('安装包', remote.installerUrl, remote.installerSha256, remote.installerSize, checksums.installer);
+    const asarSha = checkOne('快速更新包', remote.asarUrl, remote.asarSha256, remote.asarSize, checksums.asar);
+    if (!installerSha && !asarSha) throw new Error('兜底清单没有可校验的安装包或快速更新包');
+    if (installerSha) remote.installerSha256 = installerSha;
+    if (asarSha) remote.asarSha256 = asarSha;
+    return remote;
+  }
+
+  async validateFallbackManifest(remote, repo) {
+    if (cmpVer(remote.version, this.appVersion) < 0) {
+      throw new Error(`兜底更新清单版本 v${remote.version} 低于当前版本 v${this.appVersion}，已忽略`);
+    }
+    if (cmpVer(remote.version, this.appVersion) === 0) return remote;
+    const checksums = await this.fetchReleaseChecksums(repo, remote.version);
+    if (!checksums) {
+      throw new Error(`兜底更新清单 v${remote.version} 无法从 GitHub Release 获取对应 SHA-256，已阻止更新以防版本错位`);
+    }
+    return this.validateFallbackWithChecksums(remote, checksums);
   }
 
   normalizeManifest(raw, feedUrl) {
@@ -247,6 +349,7 @@ class Updater {
 
   async check(input) {
     const rawFeed = String(input == null ? this.feedValue() : input).trim();
+    const isRepo = /^[\w.-]+\/[\w.-]+$/.test(rawFeed);
     const feeds = this.feedCandidates(rawFeed);
     if (!feeds.length) {
       return this.setState({ status: 'nofeed', message: '还没有配置更新源：填写清单地址或 GitHub 仓库（owner/repo）', error: '', latest: null, hasUpdate: false }, true);
@@ -259,15 +362,39 @@ class Updater {
       const msg = hasUpdate ? `发现新版本 v${remote.version}` : '当前已是最新版本';
       return this.setState({ status: hasUpdate ? 'available' : 'latest', message: msg, error: '', latest: remote, hasUpdate }, true);
     };
-    if (/^[\w.-]+\/[\w.-]+$/.test(rawFeed)) {
-      try { return applyRemote(await this.fetchReleaseViaApi(rawFeed)); } catch (err) { lastErr = err; }
-    }
-    for (const url of feeds) {
+    if (isRepo) {
+      // 1) GitHub Releases API：可读取 Release 资产 digest（sha256），最可靠
       try {
-        const raw = await this.fetchJson(url);
-        return applyRemote(this.normalizeManifest(raw, url));
-      } catch (err) {
-        lastErr = err;
+        const remote = await this.fetchReleaseViaApi(rawFeed);
+        remote.source = 'api';
+        return applyRemote(remote);
+      } catch (err) { lastErr = err; }
+      // 2) GitHub Releases 直链 manifest：不带 API 配额，但仍在同一个 Release 域
+      const releaseManifestUrl = `https://github.com/${rawFeed}/releases/latest/download/manifest.json`;
+      try {
+        const raw = await this.fetchJson(releaseManifestUrl, null, RELEASE_FETCH_TIMEOUT);
+        const remote = this.normalizeManifest(raw, releaseManifestUrl);
+        remote.source = 'release';
+        return applyRemote(remote);
+      } catch (err) { lastErr = err; }
+      // 3) 仅当 GitHub Releases 域均不可达时，才回退到 jsdelivr / raw 的 main 分支清单（短超时）
+      for (const url of this.fallbackFeedCandidates(rawFeed)) {
+        try {
+          const raw = await this.fetchJson(url, null, FALLBACK_FETCH_TIMEOUT);
+          const remote = this.normalizeManifest(raw, url);
+          remote.source = 'fallback';
+          remote.fallbackUrl = url;
+          return applyRemote(await this.validateFallbackManifest(remote, rawFeed));
+        } catch (err) { lastErr = err; }
+      }
+    } else {
+      for (const url of feeds) {
+        try {
+          const raw = await this.fetchJson(url);
+          return applyRemote(this.normalizeManifest(raw, url));
+        } catch (err) {
+          lastErr = err;
+        }
       }
     }
     const msg = (lastErr && lastErr.message) || '检查更新失败';

@@ -182,13 +182,15 @@ pwsh -File .\android\build-apk.ps1 -VersionName 2.14.0 -VersionCode 25 -JdkBin "
 pwsh -File .\android\native\build-codecs.ps1 -Ndk "$env:TEMP\android_ndk_r27c\android-ndk-r27c"
 ```
 
-可选参数：`-SdkDir`、`-BuildToolsDir`、`-AndroidJar`、`-JdkBin`、`-KeyStore`、`-KeyAlias`、`-KeyStorePass`。
+可选参数：`-SdkDir`、`-BuildToolsDir`、`-AndroidJar`、`-JdkBin`、`-KeyStore`、`-KeyAlias`、`-KeyStorePass`、`-GenerateNewKeystore`。
 
-构建流程：aapt2 compile → aapt2 link → javac（`--release 8`）→ jar → d8 → 写入 `classes.dex` 与 `assets/www/*`（ZIP 条目强制使用正斜杠）→ zipalign → 首次自动生成 keystore → apksigner v1/v2 签名 → 校验并输出到 `dist/android/FairyMusic-Android-v<版本>.apk`。
+构建流程：aapt2 compile → aapt2 link → javac（`--release 8`）→ jar → d8 → 写入 `classes.dex` 与 `assets/www/*`（ZIP 条目强制使用正斜杠）→ zipalign → apksigner v1/v2 签名 → 证书指纹校验并输出到 `dist/android/FairyMusic-Android-v<版本>.apk`。
 
 > 注意：在 Windows 上直接把 `assets` 交给 `aapt2 link -A` 可能生成带反斜杠的 ZIP 条目，导致 WebView 请求 `https://fairy.local/index.html` 返回 404。构建脚本已改为手动写入 `assets/www/...` 并校验条目路径，请勿删除该步骤。
 
-首次构建生成的签名密钥：`android/keystore/fairy-music.keystore`（alias `fairymusic`，默认口令 `fairy-music-android`）。发布前请自行替换为私有密钥并妥善保管；更换密钥后覆盖安装会因签名不一致失败。
+签名口令读取优先级：`-KeyStorePass` 参数 > 环境变量 `FAIRY_KS_PASS` > 本地不入库的 `android/signing.local.json`（字段 `storePassword` / `keyPassword` / `keyAlias`）> 交互式终端安全输入。非交互环境缺少口令会直接报错，不再使用默认密码。`*.keystore`、`*.jks`、`android/keystore/`、`signing.local.json` 已在 `.gitignore` 中忽略，严禁提交。
+
+签名密钥位于 `android/keystore/fairy-music.keystore`（alias `fairymusic`）。若密钥文件不存在，脚本默认报错退出以防止静默生成新密钥造成覆盖安装签名冲突；仅在确认首次创建时才显式传 `-GenerateNewKeystore`。签名后会执行 `apksigner verify --print-certs`，证书 SHA-256 必须与仓库内的 `android/signing-cert.sha256` 完全一致，否则立即删除 APK 并报错退出。
 
 ## 安装与权限
 

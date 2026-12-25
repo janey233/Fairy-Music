@@ -11,3 +11,10 @@ tools/audio-host/bin/FairyTaskbar.exe
 tools/.cache/
 .cache/
 /native/fairy-img-core/target/
+
+# 签名密钥与本地签名配置（绝不入库）
+*.keystore
+*.jks
+android/keystore/
+signing.local.properties
+signing.local.json
