@@ -30,6 +30,65 @@ const mediaVideo = require('./media-video');
 const { ResourceGovernor } = require('./resource-governor');
 const { createThrottledSender } = require('./ipc-throttle');
 const gpuPolicy = require('./gpu-policy');
+const { defaultExportName, writeDiagnosticZip, redactText } = require('./diag-log');
+
+function readRuntimeFingerprint() {
+  try {
+    const base = path.join(process.resourcesPath || '', 'update-base.json');
+    if (fs.existsSync(base)) {
+      const j = JSON.parse(fs.readFileSync(base, 'utf8'));
+      if (j && j.runtimeHash) return String(j.runtimeHash);
+    }
+  } catch { /* ignore */ }
+  try {
+    const rel = path.join(__dirname, '..', 'release', 'manifest.json');
+    if (fs.existsSync(rel)) {
+      const j = JSON.parse(fs.readFileSync(rel, 'utf8'));
+      if (j && j.runtimeHash) return String(j.runtimeHash);
+    }
+  } catch { /* ignore */ }
+  return '';
+}
+
+function collectDiagSummary(ctx, app) {
+  let enabledPlugins = null;
+  try {
+    const list = ctx.plugins && typeof ctx.plugins.list === 'function' ? ctx.plugins.list() : [];
+    enabledPlugins = list.filter((p) => p && p.enabled).length;
+  } catch { /* ignore */ }
+  let theme = '';
+  let themeColor = '';
+  try {
+    const s = (ctx.store && ctx.store.get('settings')) || {};
+    theme = String(s.theme || 'dark') + ' / ' + String(s.themeStyle || 'glass') + (s.themeStyle === 'flat' ? ' / ' + String(s.flatSkin || 'sand') : '');
+    themeColor = String(s.themeColor || '');
+  } catch { /* ignore */ }
+  let cpuModel = '';
+  try { cpuModel = (os.cpus()[0] && os.cpus()[0].model) || ''; } catch { /* ignore */ }
+  return {
+    appVersion: app.getVersion(),
+    platform: process.platform,
+    arch: process.arch,
+    isPackaged: app.isPackaged,
+    osVersion: `${os.type()} ${os.release()} (${os.version ? os.version() : ''})`.trim(),
+    cpuModel,
+    cpuCores: (os.availableParallelism && os.availableParallelism()) || os.cpus().length,
+    totalMem: os.totalmem(),
+    freeMem: os.freemem(),
+    electron: process.versions.electron || '',
+    chrome: process.versions.chrome || '',
+    node: process.versions.node || '',
+    v8: process.versions.v8 || '',
+    runtimeFingerprint: readRuntimeFingerprint(),
+    gpuFallback: !!(ctx.gpuFallbackActive || ctx.bootGpuFallback),
+    gpuReason: (ctx.gpuFallbackActive ? (ctx.gpuFallbackReason || '运行期 GPU 崩溃后降级') : (ctx.bootGpuFallback ? '启动保护期软件渲染' : '')),
+    audioOutputMode: ctx.diagAudioMode || '共享输出 / 未播放（WebAudio 或系统混音器）',
+    enabledPlugins,
+    theme,
+    themeColor: redactText(themeColor),
+    logsDir: ctx.diag && ctx.diag.dir ? ctx.diag.dir : '',
+  };
+}
 
 function registerSystemIpc(ctx) {
   const h = ctx.ipc.h;
@@ -60,6 +119,9 @@ h('update:setFeed', (_e, feed) => {
   });
 h('update:auto', async (_e, feed) => {
     const info = await ctx.updater.autoUpdate(feed);
+    try {
+      if (ctx.diag) ctx.diag.info('update.auto', { status: info && info.state && info.state.status, error: info && info.state && info.state.error, latest: info && info.remote && info.remote.version, version: info && info.version });
+    } catch { /* ignore */ }
     return ctx.ok({ update: info });
   });
 h('update:check', async (_e, feed) => {
@@ -70,6 +132,9 @@ h('update:check', async (_e, feed) => {
       ctx.store.set('settings', normalizeSettings(cur, DEFAULTS.settings));
     }
     const info = await ctx.updater.check();
+    try {
+      if (ctx.diag) ctx.diag.info('update.check', { status: info && info.state && info.state.status, error: info && info.state && info.state.error, latest: info && info.remote && info.remote.version, hasUpdate: !!(info && info.state && info.state.hasUpdate) });
+    } catch { /* ignore */ }
     return ctx.ok({ update: info });
   });
 h('update:apply', () => ctx.ok({ update: ctx.updater.info() }));
@@ -138,6 +203,36 @@ h('open:external', async (_e, url) => {
 h('clipboard:write', (_e, text) => {
     clipboard.writeText(String(text || ''));
     return ctx.ok();
+  });
+// v6.8 诊断日志：渲染层错误/关键事件上报（主进程统一脱敏写盘）
+h('diag:event', (_e, payload = {}) => {
+    try {
+      const ev = String((payload && payload.event) || 'renderer.event').slice(0, 80).replace(/[^a-zA-Z0-9_.:-]/g, '_');
+      const data = payload && payload.data && typeof payload.data === 'object' ? payload.data : {};
+      if (ev === 'audio.mode') ctx.diagAudioMode = String(data.mode || '').slice(0, 120);
+      if (ctx.diag) ctx.diag.info(ev, data);
+      return ctx.ok();
+    } catch (err) {
+      return ctx.ok({ logged: false });
+    }
+  });
+// v6.8 一键导出诊断包（zip：summary.txt + README.txt + logs/）
+h('diag:export', async () => {
+    const now = new Date();
+    let dir = app.getPath('downloads') || app.getPath('documents') || app.getPath('userData');
+    try { fs.mkdirSync(dir, { recursive: true }); } catch { /* ignore */ }
+    const res = await dialog.showSaveDialog(ctx.win, {
+      title: '导出诊断包',
+      defaultPath: path.join(dir, defaultExportName(now)),
+      filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }],
+    });
+    if (res.canceled || !res.filePath) return ctx.ok({ canceled: true });
+    let out = res.filePath;
+    if (!/\.zip$/i.test(out)) out += '.zip';
+    const summary = collectDiagSummary(ctx, app);
+    const r = writeDiagnosticZip(out, ctx.diag, summary, { date: now });
+    try { if (ctx.diag) ctx.diag.info('diag.export', { bytes: r.bytes, entries: r.entries }); } catch { /* ignore */ }
+    return ctx.ok({ canceled: false, path: r.path, bytes: r.bytes });
   });
 h('perf:metrics', async (e) => {
     let memoryMB = 0, rendererMB = 0, mainMB = 0, cpu = 0;

@@ -32,6 +32,46 @@ import * as SharedLoudness from '../../shared/loudness.js';
   const icon = window.icon;
   const api = fairyPlatform.getDesktopBridge();
   const Engine = window.SonaEngine;
+  /* v6.8 诊断日志：渲染层关键事件与错误上报（同一错误 60s 去重、每分钟最多 10 条） */
+  let diagReportTimes = [];
+  const diagLastSig = new Map();
+  function diagEvent(event, data) {
+    try {
+      if (api && api.diag && typeof api.diag.event === 'function') Promise.resolve(api.diag.event(String(event || ''), data || {})).catch(() => {});
+    } catch { /* 诊断失败不影响播放 */ }
+  }
+  function diagReportError(kind, err, extra) {
+    try {
+      const now = Date.now();
+      diagReportTimes = diagReportTimes.filter((t) => now - t < 60000);
+      if (diagReportTimes.length >= 10) return;
+      const e = err && typeof err === 'object' ? err : { message: String(err == null ? '' : err) };
+      const ex = extra && typeof extra === 'object' ? extra : {};
+      const msg = String(e.message || e || '').slice(0, 600);
+      const source = String(ex.source || e.fileName || '').slice(0, 500);
+      const sig = `${kind}|${msg}|${source}|${ex.line || e.lineNumber || 0}`;
+      if (diagLastSig.has(sig) && now - diagLastSig.get(sig) < 60000) return;
+      diagLastSig.set(sig, now);
+      if (diagLastSig.size > 80) {
+        for (const [k, t] of diagLastSig) if (now - t >= 60000) diagLastSig.delete(k);
+      }
+      diagReportTimes.push(now);
+      diagEvent(kind, {
+        message: msg,
+        stack: String((e && e.stack) || '').slice(0, 3000),
+        source,
+        line: Number(ex.line || e.lineNumber || 0) || 0,
+        col: Number(ex.col || e.columnNumber || 0) || 0,
+      });
+    } catch { /* ignore */ }
+  }
+  window.addEventListener('error', (ev) => {
+    if (!ev || (!ev.error && !ev.message)) return;
+    diagReportError('renderer.error', ev.error || { message: ev.message }, { source: ev.filename, line: ev.lineno, col: ev.colno });
+  });
+  window.addEventListener('unhandledrejection', (ev) => {
+    try { diagReportError('renderer.unhandledrejection', ev && ev.reason ? ev.reason : { message: 'Unhandled rejection' }); } catch { /* ignore */ }
+  });
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
@@ -5612,6 +5652,7 @@ import * as SharedLoudness from '../../shared/loudness.js';
     resetLoudnessForTrack();
     const song = resolvePlayable(raw);
     const seq = ++state.loadSeq;
+    diagEvent('playback.start', { platform: song.platform || 'local', uid: song.uid || '', local: !!song.local, index: state.queueIndex, autoplay: !!autoplay });
     state.playbackKernel.loadStartAt = performance.now();
     state.current = song;
     state.currentStream = null;
@@ -5666,6 +5707,7 @@ import * as SharedLoudness from '../../shared/loudness.js';
       }
       state.loading = false;
       state.autoSkip = 0;
+      diagEvent('audio.mode', { mode: '共享输出（WebAudio / 系统混音器）' });
       // v6.7.1：共享输出下若用户选过输出声卡，首次播放前才枚举 Chromium 设备并应用 sink（惰性加载）
       try { if (state.settings.outputDeviceId && !state.exclusiveActive) await ensureSharedSinkReady(); } catch { /* ignore */ }
       if (seq !== state.loadSeq) return;
@@ -6260,6 +6302,10 @@ import * as SharedLoudness from '../../shared/loudness.js';
   function finishLoaded(song, seq) {
     if (seq !== state.loadSeq) return;
     pkRecordStart(song, seq, state.currentStream);
+    diagEvent('playback.ready', {
+      platform: song.platform || 'local', uid: song.uid || '', local: !!song.local, exclusive: !!state.exclusiveActive,
+      costMs: Math.round(performance.now() - (state.playbackKernel.loadStartAt || performance.now())),
+    });
     // v5.60：切歌前先把上一首尚未落盘的收听时长写回
     statsFlush();
     renderCurrent();
@@ -6311,6 +6357,7 @@ import * as SharedLoudness from '../../shared/loudness.js';
       if (state.queueIndex >= 0 && state.queue[state.queueIndex]) state.queue[state.queueIndex] = next;
       else state.current = next;
       toast(`已切换至 ${r.platformName || r.platform || '其他'} 音源`, 'info', null, 2200);
+      diagEvent('playback.fallback', { from: song.platform || '', to: r.platform || '', score: Number(r.score) || 0 });
       await loadCurrent(opts.autoplay !== false, { sourceFallback: true, resumeAt: Number(opts.resumeAt) || 0 });
       return true;
     } catch {
@@ -6320,6 +6367,7 @@ import * as SharedLoudness from '../../shared/loudness.js';
 
   function handlePlayError(song, err, opts, seq) {
     pkRecordError(song, err);
+    diagEvent('playback.error', { platform: (song && song.platform) || '', uid: (song && song.uid) || '', code: (err && err.code) || '', message: (err && err.message) || String(err || '') });
     if (opts && opts.auto && state.autoSkip < 3 && state.queue.length > 1) {
       state.autoSkip++;
       setTimeout(() => {
@@ -22047,6 +22095,27 @@ import * as SharedLoudness from '../../shared/loudness.js';
     });
     const replayOb = $('#setReplayOnboarding');
     if (replayOb) replayOb.addEventListener('click', () => openOnboarding());
+    const exportDiagBtn = $('#aboutExportDiag');
+    if (exportDiagBtn) {
+      exportDiagBtn.addEventListener('click', async () => {
+        if (!api || !api.diag || typeof api.diag.export !== 'function') { toast('当前版本不支持导出诊断包', 'warn'); return; }
+        const oldText = exportDiagBtn.textContent;
+        exportDiagBtn.disabled = true;
+        exportDiagBtn.textContent = '正在导出…';
+        try {
+          const r = await api.diag.export();
+          if (r && r.ok && !r.canceled) {
+            const name = String(r.path || '').split(/[\\/]/).pop() || 'fairy-diag.zip';
+            toast(`诊断包已导出：${name}`, 'ok');
+          }
+        } catch (err) {
+          toast('导出诊断包失败：' + ((err && err.message) || '未知错误'), 'err');
+        } finally {
+          exportDiagBtn.disabled = false;
+          exportDiagBtn.textContent = oldText || '导出诊断包';
+        }
+      });
+    }
     $('#stGoMyMusic').addEventListener('click', () => {
       const lp = loggedPlatforms();
       if (lp.length && !lp.includes(state.myPlatform)) state.myPlatform = lp[0];
@@ -24443,6 +24512,16 @@ import * as SharedLoudness from '../../shared/loudness.js';
             lyricIndex: state.lyricIndex,
             lyricText: state.lyricLines[state.lyricIndex] ? (state.lyricLines[state.lyricIndex].text || '') : '',
           };
+        },
+        playback: {
+          play: () => { if (state.current && !state.isPlaying) togglePlay(); },
+          pause: () => { if (state.current && state.isPlaying) togglePlay(); },
+          toggle: () => togglePlay(),
+          next: () => nextTrack({}),
+          prev: () => prevTrack(),
+        },
+        openExternal: (url) => {
+          try { return Promise.resolve(api.openExternal(url)); } catch { return Promise.resolve({ ok: false }); }
         },
       });
     }

@@ -18,3 +18,5 @@ tools/.cache/
 android/keystore/
 signing.local.properties
 signing.local.json
+
+theme-shots/

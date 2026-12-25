@@ -26,6 +26,30 @@ const CATEGORIES = {
   other: '其他',
 };
 
+/** 插件可选能力白名单（基础 DOM/定时器始终可用且由宿主追踪清理，敏感桥不向插件开放） */
+const PLUGIN_PERMISSIONS = Object.freeze({
+  appearance: '外观增强：注入样式、挂载点、读取当前曲目与主题变量',
+  lyrics: '歌词：读取当前歌词行与订阅歌词事件',
+  playback: '播放控制：播放、暂停、上一首、下一首',
+  storage: '插件独立存储：只读写本插件自己的数据',
+  panel: '设置页自定义面板',
+  theme: '主题：注册 / 注销自定义主题',
+  media: '媒体：搜索 / 解析 MV 与哔哩哔哩视频',
+  external: '外部链接：在系统浏览器打开 http(s) 链接',
+});
+
+function normalizePermissions(raw) {
+  const list = Array.isArray(raw)
+    ? raw
+    : (typeof raw === 'string' ? raw.split(/[\s,，;；]+/) : []);
+  const out = [];
+  for (const item of list) {
+    const key = String(item || '').trim().toLowerCase();
+    if (PLUGIN_PERMISSIONS[key] && !out.includes(key)) out.push(key);
+  }
+  return out;
+}
+
 function safeId(s) {
   return String(s || '')
     .trim()
@@ -57,6 +81,7 @@ function normalizeManifest(m, folderName) {
   const id = safeId(m.id || folderName);
   if (!id) return null;
   const cat = String(m.category || 'other');
+  const hasPermissions = Object.prototype.hasOwnProperty.call(m, 'permissions');
   return {
     id,
     name: String(m.name || id).slice(0, 48),
@@ -69,6 +94,8 @@ function normalizeManifest(m, folderName) {
     icon: String(m.icon || 'sparkle').slice(0, 24),
     defaultEnabled: m.defaultEnabled !== false,
     homepage: String(m.homepage || '').slice(0, 200),
+    permissions: normalizePermissions(m.permissions),
+    compatMode: !hasPermissions,
   };
 }
 
@@ -139,17 +166,29 @@ const TEMPLATE_MANIFEST = {
   style: 'style.css',
   icon: 'sparkle',
   defaultEnabled: false,
+  permissions: ['appearance', 'storage'],
 };
 
 const TEMPLATE_JS = `/* Fairy Music 插件示例
  * define({ onEnable(api), onDisable(api) }) 注册插件生命周期。
- * api 可用能力：
+ * 宿主会自动追踪并兜底清理本插件的定时器、DOM 事件监听、注入样式与挂载节点，
+ * 即使 onDisable 漏写清理也不会残留。
+ *
+ * api 可用能力（按 plugin.json 的 permissions 声明开放）：
  *   api.toast(text, type)                         轻提示（type: 'info' | 'ok' | 'err'）
- *   api.on(event, cb) -> off                      监听事件：'track'（切歌）/'state'（播放暂停）/'lyric'（歌词行切换）/'route'（切换页面）
+ *   api.on(event, cb) -> off                      监听 'track'/'state'/'route'/'lyric'（lyric 需 lyrics 权限）
  *   api.player.get()                              { song, playing, time, duration, route }
- *   api.css(text)                                 注入 / 替换本插件专属样式（停用时自动移除）
- *   api.storage.get(key, def) / set(key, value)   插件独立持久化存储
+ *   api.player.play()/pause()/toggle()/next()/prev()（需 playback 权限）
+ *   api.css(text) / api.mount(html, className)    注入本插件样式 / 挂载节点（需 appearance 权限）
+ *   api.mountPoint('sidebar'|'nowplaying'|'body') 获取宿主允许的挂载点（需 appearance 权限）
+ *   api.themeVars()                               读取当前主题 CSS 变量（需 appearance 权限）
+ *   api.storage.get(key, def) / set(key, value)   插件独立存储（需 storage 权限）
+ *   api.theme.register(def) / onChange(fn)        注册主题 / 订阅换肤（需 theme 权限）
+ *   api.panel({ title, render })                  设置页自定义面板（需 panel 权限）
+ *   api.media.mvSearch()/mvResolve()              MV / B 站检索（需 media 权限）
+ *   api.external.open(url)                        浏览器打开链接（需 external 权限）
  *   api.version                                   应用版本号
+ * 定时器：setTimeout / setInterval / requestAnimationFrame 可直接使用，宿主会按插件登记并在停用时清理。
  */
 define({
   onEnable(api) {
@@ -176,9 +215,14 @@ const TEMPLATE_README = `Fairy Music 插件模板
 ==================
 
 1. 修改 plugin.json 里的 id / name / author / description（id 只能用小写字母、数字、- 和 _）。
-2. 在 index.js 里写 define({ onEnable(api) {...}, onDisable(api) {...} })。
-3. 在 style.css 里写需要追加的样式（可留空，删除 plugin.json 里的 style 字段即可）。
-4. 把整个文件夹压缩成 zip（也可不压缩），在「设置 → 插件 → 安装 zip 插件 / 从文件夹安装」里选择它。
+2. 按插件实际用到的能力填写 plugin.json 的 permissions 数组（逗号分隔），可用值：
+   appearance（外观样式/挂载/读曲目与主题变量）、lyrics（歌词读取）、playback（播放/暂停/上一首/下一首）、
+   storage（插件独立存储）、panel（设置页面板）、theme（自定义主题）、media（MV 检索）、external（打开外部链接）。
+   未声明 permissions 的旧插件会以「兼容模式」加载并给出温和提示，建议尽快补齐。
+3. 在 index.js 里写 define({ onEnable(api) {...}, onDisable(api) {...} })。
+   宿主会自动追踪并清理定时器、事件监听、注入的样式和挂载节点；但仍建议在 onDisable 里主动清理自己创建的资源。
+4. 在 style.css 里写需要追加的样式（可留空，删除 plugin.json 里的 style 字段即可）。
+5. 把整个文件夹压缩成 zip（也可不压缩），在「设置 → 插件 → 安装 zip 插件 / 从文件夹安装」里选择它。
 `;
 
 class PluginManager {
@@ -433,4 +477,4 @@ class PluginManager {
   }
 }
 
-module.exports = { PluginManager, CATEGORIES, extractZip };
+module.exports = { PluginManager, CATEGORIES, extractZip, normalizeManifest, normalizePermissions, PLUGIN_PERMISSIONS, TEMPLATE_MANIFEST, TEMPLATE_JS, TEMPLATE_README };

@@ -1192,7 +1192,18 @@
                     <div class="set-grow">
                       <div class="about-changelog-head">
                         <div class="set-title">更新内容</div>
-                        <span class="about-ver-chip">v6.7.0</span>
+                        <span class="about-ver-chip">v6.8.0</span>
+                      </div>
+                      <ul class="about-changelog">
+                        <li><b>智能响度均衡</b>：设置「音频输出」与歌词页音效面板新增开关，按 ReplayGain 或实时采样平滑均衡到约 -14 LUFS，正增益封顶 +6 dB，独占 / 原生直通自动旁路并提示非位完美处理。</li>
+                        <li><b>无缝专辑模式</b>：新增「无缝播放（专辑模式）」，开启后优先于交叉淡化，曲末前预载下一首并零淡化接力；随机播放、单曲循环、拖动进度、手动切歌会自动取消预缓冲。</li>
+                        <li><b>同曲置信度评分与自动换源</b>：多平台同曲匹配按歌名、多歌手、时长容差与版本修饰词综合评分，用于自动换源与歌词封面候选排序，换源成功以轻提示告知目标音源。</li>
+                        <li><b>插件宿主治理</b>：插件运行时统一追踪并兜底清理定时器、事件监听、样式与挂载节点；按权限白名单开放能力，旧插件以兼容模式加载并提示，异常时只停用自身。</li>
+                        <li><b>诊断包与维护工具</b>：设置 → 关于新增「导出诊断包」，生成脱敏滚动日志与环境概要 zip；新增多主题截图冒烟脚本并精简 README、拆分历史更新至 CHANGELOG.md。</li>
+                      </ul>
+                      <div class="about-changelog-head about-changelog-sub">
+                        <div class="set-title">v6.7.0</div>
+                        <span class="about-ver-chip about-ver-chip-old">v6.7.0</span>
                       </div>
                       <ul class="about-changelog">
                         <li><b>排版回退</b>：卡片式布局整体退回 v6.6.1 的经典排版，首页、各页面与各主题恢复原有样式。</li>
@@ -1326,6 +1337,13 @@
                       <div class="set-desc"><span class="about-repo-url">https://github.com/janey233/Fairy-Music</span></div>
                     </div>
                     <button class="btn btn-sm" type="button" data-act="open-repo" data-icon="external">打开地址</button>
+                  </div>
+                  <div class="set-row about-diag-row">
+                    <div class="set-grow">
+                      <div class="set-title">导出诊断包</div>
+                      <div class="set-desc">生成 zip，包含最近日志、版本、系统与音频输出模式概要；Cookie、token、路径用户名等敏感信息已自动脱敏，反馈问题时可直接附在 Issue 中。</div>
+                    </div>
+                    <button class="btn btn-sm" type="button" id="aboutExportDiag" data-icon="folder">导出诊断包</button>
                   </div>
                 </div>
                 <div class="set-group">

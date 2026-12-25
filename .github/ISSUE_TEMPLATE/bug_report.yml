@@ -1,0 +1,79 @@
+name: 问题反馈（中文）
+description: 反馈 Fairy Music 桌面端或安卓端的播放、界面、性能、插件等问题
+title: "[问题] "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请先确认已使用最新版本，并尽量附上「导出诊断包」生成的 zip，方便快速定位问题。
+        桌面端导出方式：设置 → 关于 → 导出诊断包（诊断包含最近日志、版本、系统与音频输出模式，敏感信息已自动脱敏）。
+  - type: input
+    id: pc-version
+    attributes:
+      label: 电脑端版本号
+      description: 例如 v6.8.0；未使用电脑端可填「未使用」
+      placeholder: v6.8.0
+    validations:
+      required: true
+  - type: input
+    id: android-version
+    attributes:
+      label: 安卓端版本号
+      description: 例如 v2.15.1 (27)；未使用安卓端可填「未使用」
+      placeholder: v2.15.1 (27)
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: 系统版本
+      description: 例如 Windows 11 24H2 / Android 15（平板型号可一并填写）
+      placeholder: Windows 11 24H2 / Android 15
+    validations:
+      required: true
+  - type: dropdown
+    id: exclusive
+    attributes:
+      label: 是否开启独占 / 原生直通
+      options:
+        - 未开启（共享输出）
+        - 已开启 WASAPI 独占 / 原生直通
+        - 不确定
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 问题描述
+      description: 请说明实际发生了什么、期望是什么，以及出现频率（必现还是偶现）
+      placeholder: 描述问题时请尽量包含播放的歌曲、音质档位、当前主题与是否使用插件
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 …
+        2. 点击 …
+        3. 出现 …
+    validations:
+      required: false
+  - type: textarea
+    id: extra
+    attributes:
+      label: 诊断包与其他补充
+      description: 桌面端可在「设置 → 关于 → 导出诊断包」生成 fairy-diag-日期.zip，直接拖到本输入框上传；如有截图或录屏也欢迎附上
+      render: plain text
+    validations:
+      required: false
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已确认诊断包与截图不包含账号密码、Cookie 等隐私信息
+          required: true
+        - label: 我已搜索过现有 Issue，没有重复反馈
+          required: true

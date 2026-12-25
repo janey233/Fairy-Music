@@ -3,7 +3,7 @@ var mvPluginCleanup = null;
 define({
   onEnable(api) {
     var OWNER = 'fairy-mv-video';
-    var media = window.sona && window.sona.media;
+    var media = api.media || (window.sona && window.sona.media);
     if (!media) {
       api.toast('当前版本不支持视频检索', 'error');
       return;
@@ -279,8 +279,11 @@ define({
       layer.querySelector('.fmv-ext').addEventListener('click', function () {
         var cur = state.current;
         var u = cur && cur.url ? String(cur.url) : '';
-        if (/^https?:\/\//i.test(u) && window.sona && typeof window.sona.openExternal === 'function') {
-          try { window.sona.openExternal(u); } catch (e) { /* ignore */ }
+        if (/^https?:\/\//i.test(u)) {
+          try {
+            if (api.external && typeof api.external.open === 'function') api.external.open(u);
+            else if (window.sona && typeof window.sona.openExternal === 'function') window.sona.openExternal(u);
+          } catch (e) { /* ignore */ }
         }
       });
       layer.querySelector('.fmv-results').addEventListener('click', function (e) {

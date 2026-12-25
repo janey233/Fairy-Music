@@ -125,6 +125,8 @@ function installWindowManager(ctx) {
   const rec = gpuPolicy.buildGpuFallbackRecord(details || {}, (details && details.reason) || 'gpu-crash', nowTs);
   ctx.writeGpuFallbackRecord(rec);
   ctx.gpuFallbackActive = true;
+  ctx.gpuFallbackReason = '运行期 GPU 进程异常（' + ((details && details.reason) || sourceEvent || 'crash') + '）';
+  try { if (ctx.diag) ctx.diag.warn('gpu.fallback', { reason: rec.reason, sourceEvent: sourceEvent || '', details: details && details.reason ? details.reason : '' }); } catch { /* ignore */ }
   ctx.armGpuCleanClearTimer();
   // 运行期立即停用重型 SVG 折射滤镜并切到无模糊 perf 视觉，避免 GPU 进程重启后立刻再次崩溃；下次启动若仍在保护期则走软件渲染
   for (const bw of BrowserWindow.getAllWindows()) {

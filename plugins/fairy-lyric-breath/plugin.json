@@ -1,12 +1,16 @@
 {
   "id": "fairy-lyric-breath",
   "name": "歌词呼吸",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Fairy Music",
   "description": "给歌词界面与桌面歌词的当前行加一层轻微的呼吸明暗，播放时起伏，暂停时静止。",
   "category": "lyrics",
   "entry": "index.js",
   "style": "style.css",
   "icon": "wave",
-  "defaultEnabled": false
+  "defaultEnabled": false,
+  "permissions": [
+    "appearance",
+    "lyrics"
+  ]
 }

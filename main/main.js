@@ -30,6 +30,7 @@ const mediaVideo = require('./media-video');
 const { ResourceGovernor } = require('./resource-governor');
 const { createThrottledSender } = require('./ipc-throttle');
 const gpuPolicy = require('./gpu-policy');
+const { initMainDiagnostics, logBootDone, noteUpdateState } = require('./diag-log');
 
 // 主进程共享运行时上下文：所有顶层可变状态与跨模块能力函数统一收敛到 ctx，消除跨模块循环依赖。
 const ctx = Object.create(null);
@@ -51,6 +52,8 @@ ctx.gpuFallbackFilePath = gpuFallbackFilePath;
 try {
   if (process.env.SONA_USER_DATA) app.setPath('userData', path.resolve(process.env.SONA_USER_DATA));
 } catch { /* ignore */ }
+// v6.8 诊断日志：尽早创建，滚动写入 <userData>/logs/fairy.log，并注册不改变进程存活行为的异常捕获
+initMainDiagnostics(ctx, app);
 try {
   let raw = null;
   try { raw = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'sona-db.json'), 'utf8')); } catch { raw = null; }
@@ -368,6 +371,7 @@ async function bootstrap() {
     onWillRestart: () => ctx.quitApp(),
     onState: (info) => {
       try { if (ctx.win && !ctx.win.isDestroyed()) ctx.win.webContents.send('update:state', info); } catch { /* ignore */ }
+      noteUpdateState(ctx, info);
     },
   });
   // v5.71.2：更新完成后清理临时更新助手及其可执行文件（硬链接/副本），释放占用
@@ -403,6 +407,7 @@ async function bootstrap() {
       return;
     }
     if (ctx.audioPosThrottle) ctx.audioPosThrottle.cancel();
+    if (ev.event === 'error' || ev.event === 'exit') { try { if (ctx.diag) ctx.diag.warn('audio.host.' + ev.event, { code: ev.code, message: ev.message || '', detail: ev.detail || '' }); } catch { /* ignore */ } }
     if (ctx.win && !ctx.win.isDestroyed()) { try { ctx.win.webContents.send('audio:host-event', ev); } catch { /* ignore */ } }
   });
 
@@ -491,6 +496,7 @@ async function bootstrap() {
   ctx.downloader.kick();
   ctx.registerDesktopShortcut();
   ctx.setupDevHooks();
+  logBootDone(ctx, app);
 }
 
 // ===== 顶层生命周期与单实例锁（保持原相对执行顺序） =====
@@ -551,9 +557,7 @@ try {
   app.on('child-process-gone', (_e, details) => ctx.handleGpuProcessCrash(details, 'child-process-gone'));
   app.on('gpu-process-crashed', (_e, killed) => ctx.handleGpuProcessCrash({ reason: killed ? 'killed' : 'crashed' }, 'gpu-process-crashed'));
 } catch { /* ignore */ }
-
 if (ctx.bootGpuFallbackRec) ctx.armGpuCleanClearTimer();
-
 app.on('before-quit', () => {
   ctx.appQuitting = true;
   try { require('./img-native').getSharedImgCore().dispose(); } catch { /* ignore */ }
@@ -589,7 +593,6 @@ app.on('before-quit', () => {
   try { ctx.audioHost?.dispose(); } catch { /* ignore */ }
   try { ctx.store?.saveNow(); } catch { /* ignore */ }
 });
-
 app.on('window-all-closed', () => {
   app.quit();
 });

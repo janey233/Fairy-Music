@@ -30,7 +30,7 @@ test('loudness-cache：按 uid|tier 读写，LRU 命中刷新顺序，超限淘�
     assert.ok(cache.get('u1', 'lossless'), '最近访问的 u1 应保留');
     assert.equal(cache.get('u2', 'hires'), null, '最久未用的 u2 应被淘汰');
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 60 });
   }
 });
 
@@ -49,7 +49,7 @@ test('loudness-cache：原子写入后可恢复，.tmp 不残留', () => {
     assert.equal(reloaded.get('netease:100', 'lossless').gainDb, -2.5);
     assert.equal(reloaded.get('qq:200', 'standard').gainDb, 3.25);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 60 });
   }
 });
 
@@ -68,7 +68,7 @@ test('loudness-cache：损坏文件 / 非法条目被忽略，不抛错', () => 
     assert.equal(c2.size, 1);
     assert.equal(c2.get('ok', 'std').gainDb, 2);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 60 });
   }
 });
 
@@ -92,6 +92,6 @@ test('loudness-cache：batchSet / delete / 空文件路径安全', () => {
     assert.equal(memoryOnly.get('m', 't').gainDb, 1);
     assert.equal(memoryOnly.flush(), true);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 60 });
   }
 });

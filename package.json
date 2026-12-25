@@ -1,7 +1,7 @@
 {
   "name": "fairy-music",
   "productName": "Fairy Music",
-  "version": "6.7.0",
+  "version": "6.8.0",
   "description": "玻璃风格的多平台聚合音乐桌面客户端",
   "main": "main/main.js",
   "author": "Fairy",
@@ -15,7 +15,8 @@
     "pack": "node tools/pack-release.mjs --clean",
     "installer": "node tools/pack-release.mjs --clean --installer",
     "hotpatch": "node tools/make-hotpatch.mjs",
-    "publish": "node tools/publish.mjs"
+    "publish": "node tools/publish.mjs",
+    "shots:themes": "node tools/capture-themes.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

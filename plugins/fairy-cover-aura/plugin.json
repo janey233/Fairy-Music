@@ -1,12 +1,15 @@
 {
   "id": "fairy-cover-aura",
   "name": "封面氛围光",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Fairy Music",
   "description": "取当前封面的主色，在窗口左右两侧铺一层很淡的弥散光，随切歌平滑过渡。",
   "category": "appearance",
   "entry": "index.js",
   "style": "style.css",
   "icon": "palette",
-  "defaultEnabled": false
+  "defaultEnabled": false,
+  "permissions": [
+    "appearance"
+  ]
 }

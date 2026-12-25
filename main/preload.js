@@ -241,6 +241,11 @@ contextBridge.exposeInMainWorld('sona', {
     relaunch: () => invoke('perf:relaunch'),
     onGpuFallback: (cb) => on('gpu:fallback', cb),
   },
+  // v6.8：诊断日志与一键导出诊断包
+  diag: {
+    event: (event, data) => invoke('diag:event', { event: String(event || ''), data: data && typeof data === 'object' ? data : {} }),
+    export: () => invoke('diag:export'),
+  },
   // v5.61：智能资源调度状态与内存压力回调
   resource: {
     get: () => invoke('resource:get'),

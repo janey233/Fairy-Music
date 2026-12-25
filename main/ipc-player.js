@@ -75,6 +75,7 @@ h('song:comments', async (_e, { platform, song, page = 1, limit = 20 } = {}) => 
 // v2 第二阶段：播放失败自动换源兜底。使用全局同曲置信度评分器在其它平台候选里严格挑选，
 // 只替换当前播放项，不改变任何平台正常搜索结果的原始排序。
 h('stream:fallback', async (_e, song) => {
+    const t0 = Date.now();
     if (!song || !song.title || song.local || !song.platform) return ctx.ok({ found: false });
     const tm = await lyricMatch.loadTrackMatch();
     if (!tm || typeof tm.pickBestMatch !== 'function') return ctx.ok({ found: false });
@@ -102,11 +103,15 @@ h('stream:fallback', async (_e, song) => {
     };
     // 自动换源宁缺毋滥：默认 78 分，确保同名翻唱 / DJ 变速 / 现场剪辑不会顶替原唱
     const best = tm.pickBestMatch(candidates, target, { minScore: Number(song._fallbackMinScore) || 78 });
-    if (!best || !best.candidate) return ctx.ok({ found: false, tried });
+    if (!best || !best.candidate) {
+      try { if (ctx.diag) ctx.diag.info('stream.fallback', { found: false, from: song.platform, uid: song.uid || '', ms: Date.now() - t0 }); } catch { /* ignore */ }
+      return ctx.ok({ found: false, tried });
+    }
     const c = best.candidate;
     const platform = c._platform;
     const platformName = SOURCE_PLATFORM_NAMES[platform] || platform;
     const nextTried = Array.from(new Set([...exclude, platform]));
+    try { if (ctx.diag) ctx.diag.info('stream.fallback', { found: true, from: song.platform, to: platform, score: best.score, ms: Date.now() - t0 }); } catch { /* ignore */ }
     return ctx.ok({
       found: true,
       score: best.score,
@@ -147,6 +152,7 @@ h('loudness:batchGet', (_e, items) => {
     return ctx.ok({ entries: out });
   });
 h('stream:resolve', async (_e, song) => {
+    const t0 = Date.now();
     if (!song || !song.platform) throw new Error('无效的歌曲信息');
     if (song.local) {
       if (!song.filePath || !fs.existsSync(song.filePath)) {
@@ -161,6 +167,7 @@ h('stream:resolve', async (_e, song) => {
       const nativeOnly = !!nativeLabel;
       const quality = nativeOnly ? `${nativeLabel} · 原生直解` : '本地文件';
       const qualityDetail = nativeOnly ? `${nativeLabel} 原生解码（不经转码）` : '已下载到本地';
+      try { if (ctx.diag) ctx.diag.info('stream.resolve', { ok: true, local: true, ms: Date.now() - t0, nativeOnly }); } catch { /* ignore */ }
       return ctx.ok({ stream: { url, ext: srcExt, quality, qualityTier: 'local', requestedTier: 'local', fallback: false, qualityDetail, nativeOnly, localPath: song.filePath } });
     }
     const p = providers[song.platform];
@@ -168,11 +175,19 @@ h('stream:resolve', async (_e, song) => {
     // v5.82：命中上一首播放期间预解析好的流（已带开头预缓冲），免去二次解析与首段等待
     const prefetched = ctx.takePrefetchedStream(song);
     if (prefetched && prefetched.stream) {
+      try { if (ctx.diag) ctx.diag.info('stream.resolve', { ok: true, prefetched: true, platform: song.platform, uid: song.uid || '', ms: Date.now() - t0 }); } catch { /* ignore */ }
       return ctx.ok({ stream: { ...prefetched.stream, prefetched: true } });
     }
     const quality = ctx.qualityFor(song.platform);
-    const r = await p.resolveUrl(song, { quality, cookie: ctx.accounts.getCookie(song.platform), ...ctx.accountTier(song.platform) });
+    let r;
+    try {
+      r = await p.resolveUrl(song, { quality, cookie: ctx.accounts.getCookie(song.platform), ...ctx.accountTier(song.platform) });
+    } catch (err) {
+      try { if (ctx.diag) ctx.diag.warn('stream.resolve', { ok: false, platform: song.platform, uid: song.uid || '', code: (err && err.code) || '', message: (err && err.message) || String(err), ms: Date.now() - t0 }); } catch { /* ignore */ }
+      throw err;
+    }
     const url = ctx.streamServer.registerStream({ url: r.url, headers: r.headers });
+    try { if (ctx.diag) ctx.diag.info('stream.resolve', { ok: true, platform: song.platform, uid: song.uid || '', qualityTier: r.qualityTier || '', fallback: !!r.fallback, ms: Date.now() - t0 }); } catch { /* ignore */ }
     return ctx.ok({
       stream: {
         url,
@@ -291,24 +306,34 @@ h('audio:opraSearch', async (_e, opts = {}) => {
     }
   });
 h('audio:exclusiveStart', async (_e, opts = {}) => {
+    const t0 = Date.now();
     const rawUrl = String(opts.url || '');
     let filePath = String(opts.filePath || '');
     if (!filePath && rawUrl) {
       try { filePath = ctx.streamServer.resolveFileUrl(rawUrl) || ''; } catch { filePath = ''; }
     }
     if (filePath && !fs.existsSync(filePath)) filePath = '';
-    const info = await ctx.audioHost.start({
-      deviceId: String(opts.deviceId || ''),
-      url: rawUrl,
-      filePath,
-      mode: opts.mode === 'shared' ? 'shared' : 'exclusive',
-      volume: Number(opts.volume),
-      start: Number(opts.start) || 0,
-      paused: !!opts.paused,
-      meta: opts.meta && typeof opts.meta === 'object' ? opts.meta : null,
-      mirrorDeviceId: String(opts.mirrorDeviceId || ''),
-      channels: [2, 4, 6, 8].includes(Number(opts.channels)) ? Number(opts.channels) : 0,
-    });
+    const mode = opts.mode === 'shared' ? 'shared' : 'exclusive';
+    let info;
+    try {
+      info = await ctx.audioHost.start({
+        deviceId: String(opts.deviceId || ''),
+        url: rawUrl,
+        filePath,
+        mode,
+        volume: Number(opts.volume),
+        start: Number(opts.start) || 0,
+        paused: !!opts.paused,
+        meta: opts.meta && typeof opts.meta === 'object' ? opts.meta : null,
+        mirrorDeviceId: String(opts.mirrorDeviceId || ''),
+        channels: [2, 4, 6, 8].includes(Number(opts.channels)) ? Number(opts.channels) : 0,
+      });
+    } catch (err) {
+      try { if (ctx.diag) ctx.diag.warn('audio.exclusiveStart', { ok: false, mode, code: (err && err.code) || '', message: (err && err.message) || String(err), ms: Date.now() - t0 }); } catch { /* ignore */ }
+      throw err;
+    }
+    ctx.diagAudioMode = mode === 'shared' ? '原生解码共享直出（Windows 系统混音器）' : 'WASAPI 独占 / 原生直通';
+    try { if (ctx.diag) ctx.diag.info('audio.exclusiveStart', { ok: true, mode, sampleRate: info && info.sampleRate, bits: info && info.bits, channels: info && info.channels, dsd: !!(info && info.dsd), ms: Date.now() - t0 }); } catch { /* ignore */ }
     return ctx.ok({ info });
   });
 h('audio:exclusiveControl', async (_e, { action, value } = {}) => {
@@ -328,6 +353,7 @@ h('audio:exclusiveControl', async (_e, { action, value } = {}) => {
       }
       case 'stop':
         ctx.audioHost.stop('STOPPED');
+        ctx.diagAudioMode = '已停止（独占 / 原生直通）';
         return ctx.ok();
       default:
         throw new Error('未知的音频控制命令');
