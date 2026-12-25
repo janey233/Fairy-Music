@@ -234,8 +234,14 @@ async function main() {
       await sleep(400);
     }
     await sleep(1400);
-    // 清理可能残留的引导遮罩 / 弹层
-    await cdp.eval(`(() => { const ob = document.getElementById('onboarding'); if (ob && ob.parentNode) ob.parentNode.removeChild(ob); document.body.classList.remove('np-open'); return true; })()`);
+    // 清理可能残留的引导遮罩 / 首次启动称呼弹窗 / 弹层
+    await cdp.eval(`(() => {
+      const ob = document.getElementById('onboarding'); if (ob && ob.parentNode) ob.parentNode.removeChild(ob);
+      const pl = document.getElementById('profileLayer'); if (pl && pl.parentNode) pl.parentNode.removeChild(pl);
+      document.querySelectorAll('.pf-layer').forEach((el) => { if (el && el.parentNode) el.parentNode.removeChild(el); });
+      document.body.classList.remove('np-open');
+      return true;
+    })()`);
 
     const themes = await cdp.eval(`(() => {
       const list = window.FairyThemes.list() || [];
