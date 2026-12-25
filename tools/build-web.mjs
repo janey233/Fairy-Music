@@ -111,7 +111,7 @@ export async function buildDesktopWeb({ root = ROOT, minify = true } = {}) {
   if (!fs.existsSync(powerampPath)) throw new Error('缺少 Poweramp 独立样式：renderer/themes/poweramp.css');
   const powerampOut = await minifyCss(fs.readFileSync(powerampPath, 'utf8'), { minify, sourcefile: 'poweramp.css' });
   const studioCss = {};
-  for (const kind of ['hifi', 'paper', 'vinyl']) {
+  for (const kind of ['hifi', 'paper']) {
     const sp = path.join(rendererDir, 'themes', `${kind}.css`);
     if (!fs.existsSync(sp)) throw new Error(`缺少内置主题样式：renderer/themes/${kind}.css`);
     const out = await minifyCss(fs.readFileSync(sp, 'utf8'), { minify, sourcefile: `${kind}.css` });
@@ -178,7 +178,6 @@ export async function buildWeb({ root = ROOT, target = 'all', write = true, mini
         powerampCss: path.join(outDir, 'themes/poweramp.css'),
         hifiCss: path.join(outDir, 'themes/hifi.css'),
         paperCss: path.join(outDir, 'themes/paper.css'),
-        vinylCss: path.join(outDir, 'themes/vinyl.css'),
         js: path.join(outDir, 'app.js'),
         mapCss: path.join(mapDir, 'bundle.css.map'),
         mapJs: path.join(mapDir, 'app.js.map'),
@@ -192,7 +191,6 @@ export async function buildWeb({ root = ROOT, target = 'all', write = true, mini
       [summary.outputs.desktop.files.powerampCss, d.powerampCss],
       [summary.outputs.desktop.files.hifiCss, d.studioCss.hifi],
       [summary.outputs.desktop.files.paperCss, d.studioCss.paper],
-      [summary.outputs.desktop.files.vinylCss, d.studioCss.vinyl],
       [summary.outputs.desktop.files.js, d.js],
       [summary.outputs.desktop.files.mapCss, d.mapCss],
       [summary.outputs.desktop.files.mapJs, d.mapJs],
@@ -232,8 +230,8 @@ export async function checkWebBuildFresh({ root = ROOT, target = 'all' } = {}) {
   const mismatches = [];
   for (const k of Object.keys(res.outputs)) {
     const entry = res.outputs[k];
-    for (const file of [entry.files.html, entry.files.css, entry.files.js, entry.files.powerampCss, entry.files.hifiCss, entry.files.paperCss, entry.files.vinylCss].filter(Boolean)) {
-      const contentMap = { [entry.files.html]: entry.content.html, [entry.files.css]: entry.content.css, [entry.files.js]: entry.content.js, [entry.files.powerampCss]: entry.content.powerampCss, [entry.files.hifiCss]: entry.content.studioCss && entry.content.studioCss.hifi, [entry.files.paperCss]: entry.content.studioCss && entry.content.studioCss.paper, [entry.files.vinylCss]: entry.content.studioCss && entry.content.studioCss.vinyl };
+    for (const file of [entry.files.html, entry.files.css, entry.files.js, entry.files.powerampCss, entry.files.hifiCss, entry.files.paperCss].filter(Boolean)) {
+      const contentMap = { [entry.files.html]: entry.content.html, [entry.files.css]: entry.content.css, [entry.files.js]: entry.content.js, [entry.files.powerampCss]: entry.content.powerampCss, [entry.files.hifiCss]: entry.content.studioCss && entry.content.studioCss.hifi, [entry.files.paperCss]: entry.content.studioCss && entry.content.studioCss.paper };
       const expected = contentMap[file];
       const normLf = (s) => String(s).replace(/\r\n/g, '\n');
       if (!fs.existsSync(file)) mismatches.push(path.relative(root, file) + ' (missing)');

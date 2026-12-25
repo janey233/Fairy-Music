@@ -35,17 +35,8 @@ function registerLyricsIpc(ctx) {
   const h = ctx.ipc.h;
 h('lyric:annotate', async (_e, { lines, mode } = {}) => {
     const result = await annotator.annotateLines(lines || [], mode || 'off');
-    // v5.37：日文注音用到的 kuromoji 词典约 2.5s 后释放并强制 GC；
-    // 这里等释放完成后回收一次工作集，把分词器占过的物理内存立刻还给系统
-    if (annotator.hadTokenizer && annotator.hadTokenizer()) {
-      clearTimeout(ctx.ipc.annotTrimTimer);
-      ctx.ipc.annotTrimTimer = setTimeout(() => {
-        ctx.ipc.annotTrimTimer = 0;
-        // 只回收主进程自己（分词器内存在这里），不打扰正在滚动的渲染层与播放画面
-        ctx.trimWorkingSets([process.pid]);
-      }, 3300);
-      if (ctx.ipc.annotTrimTimer && typeof ctx.ipc.annotTrimTimer.unref === 'function') ctx.ipc.annotTrimTimer.unref();
-    }
+    // v6.7.1：分词器由 annotate.js 在 worker_threads 内批处理并于闲置 2.5s 自动 terminate 释放，
+    // 不再额外 spawn PowerShell 去换出工作集（假清理，且 PowerShell 自身很占内存）。
     return ctx.ok({ lines: result });
   });
 h('dl:setVisible', (_e, on) => ctx.ok({ visible: ctx.setDesktopLyricVisible(!!on) }));

@@ -26,6 +26,8 @@ class ResourceGovernor extends EventEmitter {
     this.sampleMs = 4000;
     this.cpu = 0;
     this.memMB = 0;
+    this.workingSetMB = 0;
+    this.rendererMB = 0;
     this.cpuLevel = 0;
     this.memLevel = 0;
     this.level = 0;
@@ -33,6 +35,8 @@ class ResourceGovernor extends EventEmitter {
     this._primed = false;
     this.lastPressureAt = 0;
     this.lastTrimAt = 0;
+    this._rendererHighStreak = 0;
+    this._lastSoftPressureAt = 0;
     this.actions = 0;
     this.lastActionAt = 0;
     this.lastStatusAt = 0;
@@ -41,9 +45,16 @@ class ResourceGovernor extends EventEmitter {
     let totalGB = 16;
     try { totalGB = (os.totalmem() || 0) / 1073741824; } catch { /* ignore */ }
     const scale = totalGB <= 8.5 ? 0.84 : totalGB <= 12.5 ? 0.92 : 1;
-    this.memWarn = Math.round(620 * scale);
-    this.memHigh = Math.round(800 * scale);
-    this.memCritical = Math.round(1000 * scale);
+    this.scale = scale;
+    // v6.7.1：内存口径由「工作集」改为「私有内存（Private Bytes / commit）」——工作集可以被系统随时换出，
+    // 私有内存才真实反映应用占用的提交内存，也是任务管理器/系统 OOM 关注的核心指标。
+    // 私有内存正常区间：冷启动约 520–560MB、多轮搜索/歌单约 650–700MB，阈值需高于正常态避免常规使用被降级
+    this.memWarn = Math.round(780 * scale);
+    this.memHigh = Math.round(900 * scale);
+    this.memCritical = Math.round(1100 * scale);
+    // 渲染进程私有内存「中度释放」档：持续 >460MB（正常 150–350MB）才温和清缓存；回差 <400MB 重新武装
+    this.rendererWarn = Math.round(460 * scale);
+    this.rendererCalm = Math.round(400 * scale);
 
     this.limits = this._calcLimits(0);
   }
@@ -157,6 +168,8 @@ class ResourceGovernor extends EventEmitter {
       levelName: LEVEL_NAMES[this.level] || LEVEL_NAMES[0],
       cpu: Math.round(this.cpu * 10) / 10,
       memoryMB: Math.round(this.memMB),
+      workingSetMB: Math.round(this.workingSetMB),
+      rendererMB: Math.round(this.rendererMB),
       cpuLevel: this.cpuLevel,
       memLevel: this.memLevel,
       cores: this.cores,
@@ -165,7 +178,7 @@ class ResourceGovernor extends EventEmitter {
       threads: { v8: this.boot.v8Pool || 0, uv: this.boot.uvPool || 0, raster: this.boot.raster || 0 },
       actions: this.actions,
       lastActionAt: this.lastActionAt,
-      thresholds: { memWarn: this.memWarn, memHigh: this.memHigh, memCritical: this.memCritical },
+      thresholds: { memWarn: this.memWarn, memHigh: this.memHigh, memCritical: this.memCritical, rendererWarn: this.rendererWarn, rendererCalm: this.rendererCalm },
       updatedAt: Date.now(),
     };
   }
@@ -187,33 +200,46 @@ class ResourceGovernor extends EventEmitter {
     if (!this.enabled) return;
     let list = [];
     try { list = this.getMetrics() || []; } catch { list = []; }
-    let memKB = 0;
+    let privKB = 0;
+    let wsKB = 0;
+    let rendererPrivKB = 0;
     let cpuSum = 0;
     let count = 0;
     for (const m of list) {
       if (!m) continue;
       count++;
       const mm = m.memory || {};
-      memKB += Number(mm.workingSetSize || mm.privateBytes || 0) || 0;
+      const priv = Number(mm.privateBytes || mm.workingSetSize || 0) || 0;
+      const ws = Number(mm.workingSetSize || 0) || 0;
+      privKB += priv;
+      wsKB += ws;
+      const isRenderer = m.type === 'Tab' || m.type === 'renderer' || /renderer/i.test(String(m.name || ''));
+      if (isRenderer && priv > rendererPrivKB) rendererPrivKB = priv;
       const c = m.cpu || {};
       cpuSum += Number(c.percentCPUUsage || 0) || 0;
     }
     if (!count) {
-      try { memKB = (process.memoryUsage().rss || 0) / 1024; } catch { memKB = 0; }
+      try { privKB = wsKB = (process.memoryUsage().rss || 0) / 1024; } catch { privKB = wsKB = 0; }
       try {
         const u = process.getCPUUsage ? process.getCPUUsage() : null;
         cpuSum = Number((u && u.percentCPUUsage) || 0) || 0;
       } catch { cpuSum = 0; }
     }
-    const memRaw = Math.max(0, memKB / 1024);
+    const memRaw = Math.max(0, privKB / 1024);
+    const wsRaw = Math.max(0, wsKB / 1024);
+    const rendererRaw = Math.max(0, rendererPrivKB / 1024);
     const cpuRaw = Math.max(0, Math.min(100, cpuSum));
     if (!this._primed) {
       this._primed = true;
       this.memMB = memRaw;
+      this.workingSetMB = wsRaw;
+      this.rendererMB = rendererRaw;
       this.cpu = cpuRaw;
     } else {
       this.cpu = this.cpu * 0.45 + cpuRaw * 0.55;
       this.memMB = this.memMB * 0.5 + memRaw * 0.5;
+      this.workingSetMB = this.workingSetMB * 0.5 + wsRaw * 0.5;
+      this.rendererMB = this.rendererMB * 0.5 + rendererRaw * 0.5;
     }
     const mem = this.memMB;
     const cpu = this.cpu;
@@ -251,8 +277,12 @@ class ResourceGovernor extends EventEmitter {
     const changed = escalated || limitsChanged;
     this._emitState(changed);
 
+    // v6.7.1：渲染进程私有内存持续偏高时，即使整树尚未到承压档也触发一次温和的真实释放
+    if (this.rendererMB >= this.rendererWarn) this._rendererHighStreak++;
+    else if (this.rendererMB < this.rendererCalm) this._rendererHighStreak = 0;
+    const rendererPressure = this._rendererHighStreak >= 2;
+    const now = Date.now();
     if (this.level >= 2) {
-      const now = Date.now();
       if (escalated || now - this.lastPressureAt >= 25000) {
         this.lastPressureAt = now;
         const trim = this.memLevel >= 2 && now - this.lastTrimAt >= 60000;
@@ -261,12 +291,26 @@ class ResourceGovernor extends EventEmitter {
           this.actions++;
           this.lastActionAt = now;
         }
+        this._lastSoftPressureAt = now;
         this.emit('pressure', {
           ...this.getStatus(),
           trim,
+          soft: false,
           reason: escalated ? 'escalate' : 'sustained',
         });
       }
+    } else if (rendererPressure && now - this._lastSoftPressureAt >= 40000) {
+      // 回差：渲染器私有内存回落到 rendererCalm 以下才重新武装；温和档不触发 gc、不清网络缓存
+      this._lastSoftPressureAt = now;
+      this._rendererHighStreak = 0;
+      this.actions++;
+      this.lastActionAt = now;
+      this.emit('pressure', {
+        ...this.getStatus(),
+        trim: false,
+        soft: true,
+        reason: 'renderer',
+      });
     }
   }
 }

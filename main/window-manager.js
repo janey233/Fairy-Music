@@ -182,42 +182,13 @@ function installWindowManager(ctx) {
   return Array.from(set).filter((n) => Number.isInteger(n) && n > 0);
 };
 
-  ctx.ensureTrimScript = function ensureTrimScript() {
-  if (ctx.trimScriptPath) return ctx.trimScriptPath;
-  const fs = require('node:fs');
-  const dir = process.env.TEMP || process.env.TMP || require('node:os').tmpdir();
-  const p = path.join(dir, 'fairy-music-trim.ps1');
-  const lines = [
-    "$ErrorActionPreference = 'SilentlyContinue'",
-    "$sig='[System.Runtime.InteropServices.DllImport(\"kernel32.dll\")] public static extern IntPtr OpenProcess(uint access, bool inherit, int pid); [System.Runtime.InteropServices.DllImport(\"psapi.dll\")] public static extern bool EmptyWorkingSet(IntPtr hProcess); [System.Runtime.InteropServices.DllImport(\"kernel32.dll\")] public static extern bool CloseHandle(IntPtr h);'",
-    'try { Add-Type -MemberDefinition $sig -Name SonaMem -Namespace Sona -ErrorAction Stop } catch { exit 1 }',
-    "$ids = @($args[0] -split ',' | Where-Object { $_ -match '^\\d+$' })",
-    'foreach ($procId in $ids) { $h = [Sona.SonaMem]::OpenProcess(0x500, $false, [int]$procId); if ($h -ne [IntPtr]::Zero) { [Sona.SonaMem]::EmptyWorkingSet($h) | Out-Null; [Sona.SonaMem]::CloseHandle($h) | Out-Null } }',
-  ];
-  fs.writeFileSync(p, lines.join('\r\n'), 'ascii');
-  ctx.trimScriptPath = p;
-  return p;
-};
-
-  ctx.trimWorkingSets = function trimWorkingSets(onlyPids) {
-  if (process.platform !== 'win32') return;
-  const pids = Array.isArray(onlyPids) && onlyPids.length
-    ? onlyPids.filter((n) => Number.isInteger(n) && n > 0)
-    : ctx.appPids();
-  if (!pids.length) return;
-  try {
-    const script = ctx.ensureTrimScript();
-    const psExe = path.join(process.env.SystemRoot || process.env.windir || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    // 两个坑：不能 detached（Windows 上 detached 会让隐藏的 PowerShell 空跑后立刻退出），
-    // 也不能用 -Command 内联脚本（5.1 解析引号出错会静默失败）——必须用 -File 指定脚本文件
-    const child = spawn(psExe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script, pids.join(',')], {
-      windowsHide: true,
-      stdio: 'ignore',
-    });
-    child.on('error', () => {});
-    child.unref();
-  } catch { /* ignore */ }
-};
+  // v6.7.1：彻底移除 PowerShell EmptyWorkingSet「假清理」。
+  // 旧实现每次 spawn 一个 powershell.exe 把页面换出到分页文件，工作集数字好看但私有内存不降，
+  // 切回窗口还要硬盘换页导致卡顿，且 PowerShell 自身消耗大量临时内存与 CPU。
+  // 后台与内存压力改为渲染层真实释放（清隐藏 DOM / 图片引用 / 缓存 / 空闲视频缓冲）。
+  // 保留空壳函数以兼容历史调用点。
+  ctx.ensureTrimScript = function ensureTrimScript() { return ''; };
+  ctx.trimWorkingSets = function trimWorkingSets() { return 0; };
 
   ctx.applyBackgroundThrottle = function applyBackgroundThrottle() {
   ctx.applyMainWindowThrottle();
@@ -230,8 +201,6 @@ function installWindowManager(ctx) {
   ctx.bgTrimTimer2 = 0;
   if (!lowMemory || ctx.togetherActive) return;
   try { if (ctx.accounts && typeof ctx.accounts.trimPlaylistCache === 'function') ctx.accounts.trimPlaylistCache(ctx.trayKeepSettings()); } catch { /* ignore */ }
-  ctx.bgTrimTimer = setTimeout(() => { if (ctx.inBackground && !ctx.togetherActive) ctx.trimWorkingSets(); }, 1400);
-  ctx.bgTrimTimer2 = setTimeout(() => { if (ctx.inBackground && !ctx.togetherActive) ctx.trimWorkingSets(); }, 4200);
 };
 
   ctx.enterBackground = function enterBackground(reason) {

@@ -112,6 +112,46 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     return (bgState.active && bgState.lowMemory) || (resourceState.enabled && resourceState.level >= 2);
   }
 
+  /* v6.7.1：渲染层缓存双重预算（组数 + 总曲目条数），防止少数超大歌单/聚合搜索把整份歌曲对象长期驻留堆内 */
+  const SEARCH_CACHE_MAX_GROUPS = 12;
+  const SEARCH_CACHE_MAX_SONGS = 900;
+  const EXT_CACHE_MAX_GROUPS = 16;
+  const EXT_CACHE_MAX_SONGS = 700;
+  const PL_CACHE_MAX_GROUPS = 6;
+  const PL_CACHE_MAX_SONGS = 4000;
+  const PL_PREVIEW_CACHE_MAX = 30;
+  function cacheSongCount(v) {
+    if (!v) return 0;
+    if (Array.isArray(v)) return v.length;
+    if (Array.isArray(v.songs)) return v.songs.length;
+    if (Array.isArray(v.list)) return v.list.length;
+    if (v.results && typeof v.results === 'object') {
+      let n = 0;
+      for (const k of Object.keys(v.results)) {
+        const r = v.results[k];
+        if (r && Array.isArray(r.list)) n += r.list.length;
+        else if (Array.isArray(r)) n += r.length;
+      }
+      return n;
+    }
+    return 0;
+  }
+  function boundedCacheSet(map, key, value, maxGroups, maxSongs) {
+    if (!map) return;
+    if (map.has(key)) map.delete(key); // 重新插入到队尾，实现 LRU 热度刷新
+    map.set(key, value);
+    if (map.size <= 1) return;
+    let total = 0;
+    for (const v of map.values()) total += cacheSongCount(v);
+    while (map.size > 1 && (map.size > maxGroups || (maxSongs && total > maxSongs))) {
+      const oldest = map.keys().next().value;
+      if (oldest === key) break;
+      const oldVal = map.get(oldest);
+      total -= cacheSongCount(oldVal);
+      map.delete(oldest);
+    }
+  }
+
   /* ------------------------------------------------------------------ 状态 */
   const state = {
     base: '',
@@ -476,9 +516,15 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
   function findTaskFor(uid) {
     return state.tasks.find((t) => t.song && t.song.uid === uid && TASK_ACTIVE.includes(t.status));
   }
+  const SONG_INDEX_MAX = 8000;
   function rememberSongs(list) {
     if (!Array.isArray(list)) return;
-    for (const s of list) if (s && s.uid) state.songIndex.set(s.uid, s);
+    for (const s of list) {
+      if (!s || !s.uid) continue;
+      if (state.songIndex.has(s.uid)) state.songIndex.delete(s.uid); // 刷新 LRU 热度
+      state.songIndex.set(s.uid, s);
+    }
+    while (state.songIndex.size > SONG_INDEX_MAX) state.songIndex.delete(state.songIndex.keys().next().value);
   }
 
   /* v5.30：歌单总时长（归一化后 duration 单位为秒） */
@@ -908,7 +954,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     const p = hexToRgb(c.primary);
     const s = hexToRgb(c.secondary);
     const kindNow = root.dataset.fairyThemeKind || '';
-    const forcedTone = (['poweramp', 'hifi', 'paper', 'vinyl'].includes(kindNow) && root.dataset.fairyThemeTone) ? root.dataset.fairyThemeTone : '';
+    const forcedTone = (['poweramp', 'hifi', 'paper'].includes(kindNow) && root.dataset.fairyThemeTone) ? root.dataset.fairyThemeTone : '';
     const dark = (forcedTone || root.dataset.theme) !== 'light';
     syncGlassTintUi();
     root.style.setProperty('--accent', c.primary);
@@ -924,7 +970,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     // v5.38：主题风格（液态玻璃 / 扁平风皮肤）在主题色之后重新套用
     try { if (window.FairyThemes && window.FairyThemes.reapply) window.FairyThemes.reapply(); } catch (e) {}
     // v5.58：扁平风皮肤自带明暗基调，data-theme 与皮肤基调保持一致（滚动条、原生控件、托盘同步都跟着变）
-    if (['poweramp', 'hifi', 'paper', 'vinyl'].includes(root.dataset.fairyThemeKind) && root.dataset.fairyThemeTone) {
+    if (['poweramp', 'hifi', 'paper'].includes(root.dataset.fairyThemeKind) && root.dataset.fairyThemeTone) {
       root.dataset.theme = root.dataset.fairyThemeTone;
       root.dataset.scheme = root.dataset.fairyThemeTone;
     }
@@ -1096,7 +1142,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
         : '浅色、深色或跟随系统。';
     }
     renderFlatSkinPanel();
-    // v6.6.1：主题切换后同步「歌曲界面封面形状」状态说明（暗夜黑胶会标注固定唱片）
+    // v6.6.1：主题切换后同步「歌曲界面封面形状」状态说明
     if (typeof renderCoverShapeSetting === 'function') renderCoverShapeSetting();
   }
   function changeThemeStyle(id) {
@@ -1137,6 +1183,8 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       dirty = true;
     }
     if (!s.themeStyle) { s.themeStyle = 'glass'; dirty = true; }
+    // v6.7.1：暗夜黑胶主题已移除，旧存档回退到液态玻璃
+    if (s.themeStyle === 'vinyl') { s.themeStyle = 'glass'; dirty = true; }
     // v5.58：扁平风主题是正式主题，无论当前是否激活都先注册，设置里的主题卡片才会显示
     {
       const list = flatSkinList();
@@ -1167,7 +1215,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
         // 切回液态玻璃 / 其它主题：applyTheme 会重新按明暗偏好套用主题色、字体并同步托盘
         applyTheme();
         renderThemeStyles();
-        // v6.6.1：暗夜黑胶主题切换后重算封面形态（切到黑胶强制唱片、切走恢复用户设置）
+        // 主题切换后重算封面形态
         applyCoverShape();
       },
     });
@@ -1834,7 +1882,9 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
   /* ------------------------------------------------------------------ 路由 */
   const TOP_ROUTES = ['home', 'search', 'mymusic', 'downloads', 'library', 'local', 'favorites', 'history', 'stats'];
   /* ------------------------------------------------------------------ v5.82：视图空闲预热（页面切换零等待） */
-  const VIEW_PREWARM_ROUTES = ['downloads', 'library', 'local', 'favorites', 'history', 'settings'];
+  /* v6.7.1：取消隐藏页面空闲预热——实测预热会把下载/已下载/本地/收藏/历史/设置六个隐藏页的
+     约 1300 张封面一次性解码驻留（渲染进程常驻内存从 ~90MB 涨到 ~270MB+），改为首次进入时按需渲染 */
+  const VIEW_PREWARM_ROUTES = [];
   const viewWarmAt = new Map();
   let viewWarmRefreshToken = 0;
   let viewPrewarmStarted = false;
@@ -1870,7 +1920,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
   }
   function pumpPrewarmViews() {
     viewPrewarmTimer = 0;
-    if (document.visibilityState === 'hidden') return; // 后台 / 最小化时不预热，回到前台由 visibilitychange 续上
+    if (document.visibilityState === 'hidden' || bgState.active) return; // 后台 / 最小化时不预热，回到前台再续上（Electron 最小化时 visibilityState 可能仍为 visible）
     const next = VIEW_PREWARM_ROUTES.find((r) => !viewWarmAt.has(r) && state.route !== r);
     if (!next) return;
     try { renderRouteContent(next); } catch { /* ignore */ }
@@ -2807,8 +2857,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
           cur.pending = Math.max(0, (cur.pending || 1) - 1);
           if (cur.pending === 0) {
             cur.loading = false;
-            state.extCache.set(ck, cur.results);
-            if (state.extCache.size > 48) state.extCache.delete(state.extCache.keys().next().value);
+            boundedCacheSet(state.extCache, ck, cur.results, EXT_CACHE_MAX_GROUPS, EXT_CACHE_MAX_SONGS);
           }
           scheduleSearchBodyRender();
         };
@@ -2834,8 +2883,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
         } catch (err) {
           results = { [scope]: { ok: false, list: [], error: (err && err.message) || '搜索失败' } };
         }
-        state.extCache.set(ck, results);
-        if (state.extCache.size > 48) state.extCache.delete(state.extCache.keys().next().value);
+        boundedCacheSet(state.extCache, ck, results, EXT_CACHE_MAX_GROUPS, EXT_CACHE_MAX_SONGS);
         if (seq !== state.searchSeq || state.keyword.trim() !== kw || state.scope !== scope) return;
         if (!state.searchExt || !state.searchExt[slot]) return;
         state.searchExt[slot] = { loading: false, results };
@@ -2929,8 +2977,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
           if (okCount === 0) {
             state.searchError = '各平台暂时都无法连接，请检查网络后重试';
           } else {
-            state.cache.set(key, state.results);
-            if (state.cache.size > 24) state.cache.delete(state.cache.keys().next().value);
+            boundedCacheSet(state.cache, key, state.results, SEARCH_CACHE_MAX_GROUPS, SEARCH_CACHE_MAX_SONGS);
           }
         }
         scheduleSearchBodyRender();
@@ -2969,8 +3016,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       state.results = null;
     } else {
       state.results = result || (scope === 'all' ? {} : []);
-      state.cache.set(key, state.results);
-      if (state.cache.size > 24) state.cache.delete(state.cache.keys().next().value);
+      boundedCacheSet(state.cache, key, state.results, SEARCH_CACHE_MAX_GROUPS, SEARCH_CACHE_MAX_SONGS);
     }
     renderSearchBody();
     if (!error) recordRecentSearch(kw);
@@ -3490,7 +3536,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       const base = state.results.length;
       rememberSongs(list);
       state.results = state.results.concat(fresh);
-      state.cache.set(key, state.results);
+      boundedCacheSet(state.cache, key, state.results, SEARCH_CACHE_MAX_GROUPS, SEARCH_CACHE_MAX_SONGS);
       const songList = $('#searchBody .song-list');
       const resCount = $('#searchBody .res-count');
       if (songList && songList.children.length === base) {
@@ -4989,6 +5035,8 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     }
     if (state.bgApplied === key) return;
     if (!state.npOpen && !force) return;
+    // 后台低内存期间不重新生成全屏预模糊纹理，等回到前台由 restoreAfterBackground 恢复
+    if (bgState.active && bgState.lowMemory && !force) return;
     state.bgApplied = key;
     const cover = U.coverSrc(s, 128);
     const hasArt = !!(s.cover || s.coverFile);
@@ -5611,6 +5659,9 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       }
       state.loading = false;
       state.autoSkip = 0;
+      // v6.7.1：共享输出下若用户选过输出声卡，首次播放前才枚举 Chromium 设备并应用 sink（惰性加载）
+      try { if (state.settings.outputDeviceId && !state.exclusiveActive) await ensureSharedSinkReady(); } catch { /* ignore */ }
+      if (seq !== state.loadSeq) return;
       ensureEngine();
       const startAt = state.resumeAt || 0;
       audio.src = r.stream.url;
@@ -10087,9 +10138,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
   const COVER_SHAPE_LABEL = { square: '方形', circle: '圆形', vinyl: '唱片', bg: '全屏封面', mv: '动态MV' };
   function applyCoverShape() {
     const shape = COVER_SHAPE_LABEL[state.settings.coverShape] ? state.settings.coverShape : 'square';
-    // v6.6.1：暗夜黑胶主题的歌词页固定以「唱片」形态呈现 —— 真实封面落在右下角黑胶上，播放时旋转、带唱臂与沟槽
-    const themeVinyl = document.documentElement.dataset.fairyThemeKind === 'vinyl';
-    const effShape = themeVinyl ? 'vinyl' : shape;
+    const effShape = shape;
     // 动态 MV 沿用方形的版式与收起布局（data-cover-shape="square"），另用 data-cover-mode="mv" 开启 MV 封面层
     document.documentElement.dataset.coverShape = effShape === 'mv' ? 'square' : effShape;
     if (effShape === 'mv') document.documentElement.dataset.coverMode = 'mv';
@@ -10138,7 +10187,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     if (!video) return;
     const mv = state.npMv;
     const isMv = state.settings.coverShape === 'mv';
-    const canPlay = !!(isMv && mv && mv.ready && video.getAttribute('src') && state.npOpen && !document.hidden && state.isPlaying && !state.loading);
+    const canPlay = !!(isMv && mv && mv.ready && video.getAttribute('src') && state.npOpen && !document.hidden && !bgState.active && state.isPlaying && !state.loading);
     if (canPlay) {
       try {
         const pr = video.play();
@@ -10228,8 +10277,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
   function renderCoverShapeSetting() {
     const shape = COVER_SHAPE_LABEL[state.settings.coverShape] ? state.settings.coverShape : 'square';
     const st = $('#setCoverShapeState');
-    // v6.6.1：暗夜黑胶主题下歌词页固定以唱片形态呈现，状态里说明原因，避免误以为选项失效
-    if (st) st.textContent = shape + (document.documentElement.dataset.fairyThemeKind === 'vinyl' ? ' · 黑胶主题固定唱片' : '');
+    if (st) st.textContent = shape;
     $$('#setCoverShape button').forEach((b) => {
       const on = b.dataset.coverShape === shape;
       b.classList.toggle('is-active', on);
@@ -11655,6 +11703,86 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     } catch { /* ignore */ }
   }
 
+  /* v6.7.1：真实内存释放工具 —— 清动态 DOM / 图片引用 / 空闲视频缓冲 / 全屏预模糊层，恢复时按路由重建 */
+  const VIEW_HEAVY_CONTAINERS = ['#homeBody', '#myPlaylists', '#plList', '#favList', '#libList', '#searchBody', '#dlList', '#localList', '#localFolders', '#histList', '#statsBody'];
+  let bgReleasedVideos = [];
+
+  /** 清空动态列表 DOM 并移除隐藏视图内残留 <img> 的 src，释放 Blink 解码位图与布局节点；返回被清空的容器列表 */
+  function clearViewBodies(includeActive) {
+    const cleared = [];
+    const active = document.querySelector('.view.active');
+    for (const sel of VIEW_HEAVY_CONTAINERS) {
+      const el = $(sel);
+      if (!el || !el.childElementCount) continue;
+      if (!includeActive && active && active.contains(el)) continue;
+      el.innerHTML = '';
+      cleared.push(sel);
+    }
+    document.querySelectorAll('.view img').forEach((img) => {
+      if (!includeActive && active && active.contains(img)) return;
+      try {
+        img.removeAttribute('src');
+        img.removeAttribute('srcset');
+      } catch { /* ignore */ }
+    });
+    if (cleared.length) {
+      try { viewWarmAt.clear(); } catch { /* ignore */ }
+    }
+    return cleared;
+  }
+
+  /** 释放空闲视频的媒体缓冲（仅 pause 不会释放解码帧/缓冲，必须移除 src 并 load） */
+  function releaseVideoBuffers(force) {
+    const released = [];
+    try {
+      document.querySelectorAll('video').forEach((v) => {
+        const src = v.getAttribute('src') || '';
+        if (!src && v.readyState === 0) return;
+        // 播放中的歌词 MV 页在任何非后台压力档都不应被打断；仅在进入后台强制释放时走 stopNpMv
+        if (v.id === 'npMvVideo') { if (force) { try { stopNpMv(); } catch { /* ignore */ } } return; }
+        if (!force && !v.paused && !v.ended && !bgState.active) return;
+        released.push({ el: v, src, t: v.currentTime || 0, playing: !v.paused && !v.ended });
+        try { v.pause(); } catch { /* ignore */ }
+        try {
+          v.removeAttribute('src');
+          while (v.firstChild) v.removeChild(v.firstChild);
+          v.load();
+        } catch { /* ignore */ }
+      });
+    } catch { /* ignore */ }
+    return released;
+  }
+
+  function restoreVideoBuffers(list) {
+    for (const it of list || []) {
+      try {
+        const v = it.el;
+        if (!v || !v.isConnected || !it.src) continue;
+        v.src = it.src;
+        v.load();
+        if (it.t > 0) v.currentTime = it.t;
+        if (it.playing) { const pr = v.play(); if (pr && typeof pr.catch === 'function') pr.catch(() => {}); }
+      } catch { /* ignore */ }
+    }
+  }
+
+  /** 释放歌词页全屏预模糊纹理；恢复可见时由 setNpBackdrop 重新异步生成，平滑不闪 */
+  function releasePreblurLayers() {
+    let any = false;
+    [$('#npBgA'), $('#npBgB')].filter(Boolean).forEach((l) => {
+      if (l.style.backgroundImage && l.style.backgroundImage !== 'none') any = true;
+      try {
+        l.style.backgroundImage = 'none';
+        l.classList.remove('is-preblurred', 'is-front');
+      } catch { /* ignore */ }
+    });
+    if (any) {
+      state.bgApplied = '';
+      state.bgKey = '';
+    }
+    return any;
+  }
+
   /** 进入后台时释放渲染层内存：暂停液态玻璃、清空缓存与长列表 DOM、按平台策略释放歌单缓存、清理图片缓存并 GC */
   function releaseBackgroundMemory(keepPlatforms) {
     bgClearedViews = [];
@@ -11671,24 +11799,10 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       if (state.extMeta && state.extMeta.playlist) state.extMeta.playlist.clear();
       if (state.extMeta && state.extMeta.album) state.extMeta.album.clear();
     } catch { /* ignore */ }
-    // 清空长列表 DOM，恢复窗口时按当前页面重建（分块渲染）
-    const wipe = (sel) => {
-      const el = $(sel);
-      if (el && el.childElementCount) {
-        el.innerHTML = '';
-        return true;
-      }
-      return false;
-    };
-    if (wipe('#plList')) bgClearedViews.push('playlist');
-    if (wipe('#favList')) bgClearedViews.push('favorites');
-    if (wipe('#libList')) bgClearedViews.push('library');
-    if (wipe('#searchBody')) bgClearedViews.push('search');
-    const mybox = $('#myPlaylists');
-    if (mybox && mybox.childElementCount > 40) {
-      mybox.innerHTML = '';
-      bgClearedViews.push('mymusic');
-    }
+    // 清空所有视图的动态列表 DOM（含当前页，恢复时按路由重建），释放解码位图与布局节点
+    try { bgClearedViews = clearViewBodies(true); } catch { bgClearedViews = []; }
+    try { bgReleasedVideos = releaseVideoBuffers(true); } catch { bgReleasedVideos = []; }
+    try { releasePreblurLayers(); } catch { /* ignore */ }
     // 各平台「后台保持」：关闭的平台在后台释放缓存，恢复时自动重读
     const keepMap = keepPlatforms && typeof keepPlatforms === 'object' ? keepPlatforms : platformBgMap();
     bgReleasedPlatforms = [];
@@ -11711,18 +11825,14 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       }
     }
     shrinkSongIndex();
-    // 先让字面量 / 闭包失效，再清渲染进程图片缓存并触发 V8 GC；主进程随后回收工作集
+    // 先让字面量 / 闭包失效，再清渲染进程网络缓存并触发一次 V8 GC（V8 堆很大时才会真正回收）
     setTimeout(() => {
       try { if (api.background && typeof api.background.trim === 'function') api.background.trim(); } catch { /* ignore */ }
-      try { if (typeof window.gc === 'function') window.gc(); } catch { /* ignore */ }
       try {
-        const cleared = api.background && typeof api.background.gc === 'function' ? api.background.gc() : false;
-        if (!cleared && typeof window.gc === 'function') window.gc();
+        // 后台释放后 DOM 与图片引用已置空，主动做一次 V8 GC 才能把已解除引用的 Blink 包装对象与解码位图缓存还回系统
+        if (typeof window.gc === 'function') window.gc();
       } catch { /* ignore */ }
     }, 240);
-    setTimeout(() => {
-      try { if (typeof window.gc === 'function') window.gc(); } catch { /* ignore */ }
-    }, 1000);
   }
 
   /** 退出后台后重建当前页面与玻璃滤镜 */
@@ -11734,16 +11844,22 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       if (!isPerfVisualOn() && window.SonaGlass && typeof window.SonaGlass.resume === 'function') window.SonaGlass.resume();
     } catch { /* ignore */ }
     try {
-      if (state.route === 'search') renderSearchBody();
+      if (state.route === 'home') renderHomeView();
+      else if (state.route === 'search') renderSearchBody();
       else if (state.route === 'playlist' && state.playlist) renderPlaylistView();
       else if (state.route === 'mymusic') enterMyMusic();
       else if (state.route === 'favorites') renderFavorites();
       else if (state.route === 'library') renderLibrary();
+      else if (state.route === 'local') renderLocal();
       else if (state.route === 'downloads') renderDownloads();
+      else if (state.route === 'history') renderHistory();
+      else if (state.route === 'stats') renderStats();
       else if (state.route === 'settings') renderSettings();
     } catch (err) {
       console.error('restore view failed', err);
     }
+    try { restoreVideoBuffers(bgReleasedVideos); } catch { /* ignore */ }
+    bgReleasedVideos = [];
     if (bgPendingAccountUpdate) {
       bgPendingAccountUpdate = false;
       try {
@@ -11758,6 +11874,13 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     try { refreshAllRowStates(); } catch { /* ignore */ }
     try { updateFavoriteUI(); pushTrayState(true); } catch { /* ignore */ }
     if (state.npOpen && state.isPlaying && !state.loading) startLyricTick();
+    // 恢复歌词页全屏预模糊底图与动态 MV 封面（后台时已真实释放，恢复可见时异步重建，平滑不闪）
+    if (state.npOpen) {
+      try { setNpBackdrop(state.current, true); } catch { /* ignore */ }
+      try { syncNpMv(true); } catch { /* ignore */ }
+    }
+    // 回到前台后恢复空闲预热的节奏（后台期间被暂停）
+    try { if (viewPrewarmStarted && !viewPrewarmTimer) viewPrewarmTimer = setTimeout(pumpPrewarmViews, 1600); } catch { /* ignore */ }
     try {
       if (!isPerfVisualOn() && window.SonaGlass && typeof window.SonaGlass.refresh === 'function') window.SonaGlass.refresh();
     } catch { /* ignore */ }
@@ -11835,6 +11958,8 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     const now = Date.now();
     if (now - lastResourcePressureAt < 15000) return;
     lastResourcePressureAt = now;
+    // 只释放可重建的搜索 / 扩展 / 预览缓存；不要在前台清理隐藏视图 DOM 或调用 webFrame.clearCache：
+    // 实测前台清缓存会让页面立即重新请求并二次解码封面，GPU 进程私有内存反涨 200MB+，属于负优化。
     try {
       if (state.cache && state.cache.clear) state.cache.clear();
       if (state.extCache && state.extCache.clear) state.extCache.clear();
@@ -11844,13 +11969,6 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       if (state.extMeta && state.extMeta.album) state.extMeta.album.clear();
     } catch { /* ignore */ }
     resourceCleanupCount++;
-    setTimeout(() => {
-      // 只有内存确实偏高（或等级升到紧张）才清 Chromium 内存缓存，避免反复重下封面
-      if (p && p.trim && (Number(p.level) >= 3 || p.reason === 'escalate')) {
-        try { if (api.background && typeof api.background.trim === 'function') api.background.trim(); } catch { /* ignore */ }
-      }
-      try { if (typeof window.gc === 'function') window.gc(); } catch { /* ignore */ }
-    }, 200);
   }
 
   function wireResourceScheduler() {
@@ -13202,6 +13320,17 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     }
   }
 
+  let sharedSinkReadyFor = '';
+  /** 惰性确保共享输出设备就绪：只有实际播放 / 切换设备 / 一起听听众端需要时才枚举 Chromium 输出，避免 VideoCaptureService 常驻 */
+  async function ensureSharedSinkReady() {
+    const want = state.settings.outputDeviceId || '';
+    if (!want) return;
+    if (sharedSinkReadyFor === want && Engine.sinkId) return;
+    if (!state.chromiumSinks || !state.chromiumSinks.length) await loadChromiumSinks();
+    await applySharedSink(false);
+    sharedSinkReadyFor = want;
+  }
+
   /** v5.76：一起听听众端的远端音频 <audio> 输出设备与「设置 → 输出设备」保持一致 */
   async function applyTogetherGuestSink(showToast) {
     const a = state.together.audio;
@@ -13245,6 +13374,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     // 已选设备被拔掉：回到系统默认
     if (state.settings.outputDeviceId && !findDevice(state.settings.outputDeviceId)) {
       state.settings.outputDeviceId = '';
+      sharedSinkReadyFor = '';
       persistSettings({ outputDeviceId: '' });
       applySharedSink(false);
     }
@@ -13548,7 +13678,9 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       }
       toast(`输出设备已切换为${label}`, 'ok', null, 2200);
     } else {
+      sharedSinkReadyFor = '';
       await applySharedSink(true);
+      sharedSinkReadyFor = id;
       // v5.76：听众端远端音频走独立 <audio>，需同步切换它的输出设备
       if (state.together.role === 'guest' || (state.together.role === 'host' && state.together.guestDj)) await applyTogetherGuestSink(true);
       toast(`输出设备已切换为${label}`, 'ok', null, 2200);
@@ -13829,8 +13961,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     const songs = Array.isArray(pl.songs) ? pl.songs : [];
     if (!songs.length) return;
     const key = plCacheKeyOf(pl.platform, pl.id, pl.origin);
-    state.plCache.delete(key);
-    state.plCache.set(key, {
+    boundedCacheSet(state.plCache, key, {
       ts: Date.now(),
       info: {
         name: pl.name || '',
@@ -13843,8 +13974,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       total: pl.total || songs.length,
       more: !!pl.more,
       page: pl.page || 1,
-    });
-    while (state.plCache.size > PL_CACHE_MAX) state.plCache.delete(state.plCache.keys().next().value);
+    }, PL_CACHE_MAX_GROUPS, PL_CACHE_MAX_SONGS);
   }
 
   /** 进入「我的音乐」后，后台静默预热当前平台最常点的几个歌单（我喜欢的音乐 + 最近歌单） */
@@ -13921,8 +14051,10 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     // v5.59.3：本地「我的歌」/ 自建歌单：封面直接取歌曲快照，无需走平台接口
     if (pl.local) return plPreviewCoversFromSongs(pl.songs || [], PL_PREVIEW_KEEP);
     if (!pl.platform || !pl.id) return [];
-    const hit = state.plPreviewCache.get(plPreviewKey(pl.platform, pl.id));
-    if (hit) return hit.covers || [];
+    const pk = plPreviewKey(pl.platform, pl.id);
+    const hit = state.plPreviewCache.get(pk);
+    if (hit && Date.now() - (hit.ts || 0) <= PL_PREVIEW_TTL) return hit.covers || [];
+    if (hit) state.plPreviewCache.delete(pk);
     const snap = state.plCache && state.plCache.get(plCacheKeyOf(pl.platform, pl.id, 'mymusic'));
     if (snap && Array.isArray(snap.songs)) return plPreviewCoversFromSongs(snap.songs, PL_PREVIEW_KEEP);
     return [];
@@ -14028,8 +14160,9 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
         } catch { covers = []; }
         state.plPreviewPending.delete(item.key);
         if (acctOf(item.platform).loggedIn) {
+          if (state.plPreviewCache.has(item.key)) state.plPreviewCache.delete(item.key);
           state.plPreviewCache.set(item.key, { ts: Date.now(), covers });
-          while (state.plPreviewCache.size > 200) state.plPreviewCache.delete(state.plPreviewCache.keys().next().value);
+          while (state.plPreviewCache.size > PL_PREVIEW_CACHE_MAX) state.plPreviewCache.delete(state.plPreviewCache.keys().next().value);
           const sel = `[data-act="pl-open"][data-platform="${CSS.escape(item.platform)}"][data-id="${CSS.escape(String(item.id))}"]`;
           document.querySelectorAll(`#myPlaylists ${sel}`).forEach((card) => applyPlPreview(card, covers, item.platform));
         }
@@ -23959,11 +24092,8 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
         }).catch(() => {});
       } catch { /* ignore */ }
     }, 160);
-    // 2) 已选共享输出设备：枚举 Chromium 音频输出并应用 sink（放到首屏之后）
-    setTimeout(() => {
-      if (!state.settings.outputDeviceId) return;
-      loadChromiumSinks().then(() => applySharedSink(false)).catch(() => {});
-    }, 620);
+    // 2) 已选共享输出设备改为按需加载：启动时不枚举 Chromium 设备（enumerateDevices 会拉起
+    // VideoCaptureService 常驻 ~65MB），只有真正走共享输出播放、切换设备或使用一起听听众端时才惰性初始化
     // 3) 系统音频设备列表：读取 SonaAudio.exe 设备信息（约 1s）并校验已选设备是否仍存在
     setTimeout(() => { try { refreshDevices(); } catch { /* ignore */ } }, 760);
     // 4) v6.0：首屏稳定后读取本机 Peace 调音方案，并按当前输出设备自动匹配（慢启动时进一步后移）

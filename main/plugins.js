@@ -258,6 +258,10 @@ class PluginManager {
     } else if (s.themeStyle === 'flat' && !s.flatSkin) {
       s.flatSkin = 'sand';
       dirty = true;
+    } else if (s.themeStyle === 'vinyl') {
+      // v6.7.1：暗夜黑胶主题已移除，旧存档回退到液态玻璃
+      s.themeStyle = 'glass';
+      dirty = true;
     }
     // 2.6) v5.73：歌词频谱插件转正 —— 旧插件配置迁入正式设置（仅迁一次，随后旧插件目录与数据会被清理）
     const oldSpec = pluginData['fairy-lyrics-spectrum'];

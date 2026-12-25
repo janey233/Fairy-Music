@@ -350,36 +350,3 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra > .np-quality { bor
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-extra > .np-quality:hover { background: var(--pa-accent-soft, rgba(255, 159, 28, 0.16)) !important; color: var(--pa-accent, #ff9f1c) !important; }
 html[data-fairy-theme-kind="poweramp"] .sh-preview { background: rgba(127, 127, 134, 0.10) !important; border-color: var(--pa-border, rgba(255, 255, 255, 0.1)) !important; }
 html[data-fairy-theme-kind="poweramp"] .sh-x { color: var(--pa-text2, #b4b4ba) !important; }
-
-/* v6.7 卡片式布局适配：扁平实色卡片，沿用 Poweramp 的圆角刻度与描边，零投影 */
-html[data-fairy-theme-kind="poweramp"] {
-  --card-r: var(--pa-radius, 14px);
-  --card-r-in: calc(var(--pa-radius, 14px) * 0.72);
-  --card-pad: 22px;
-  --card-gap: 18px;
-  --card-bg: var(--pa-bg2, #1c1c1f);
-  --card-border: var(--pa-border, rgba(127, 127, 134, 0.25));
-  --card-hi: none;
-  --card-shadow: none;
-  --card-sheen: none;
-  --card-glow: 0.2;
-  --card-in-bg: var(--pa-card, #242428);
-  --card-in-border: var(--pa-border, rgba(127, 127, 134, 0.25));
-  --card-in-shadow: none;
-  --card-inset-bg: var(--pa-bg, #151518);
-  --card-inset-border: var(--pa-border, rgba(127, 127, 134, 0.25));
-  --card-chip-bg: var(--pa-card, #242428);
-}
-html[data-fairy-theme-kind="poweramp"] #homeSync .hs-toggle,
-html[data-fairy-theme-kind="poweramp"] #homeSync.is-open { background: var(--card-bg) !important; border: 1px solid var(--card-border) !important; box-shadow: none !important; border-radius: var(--card-r) !important; }
-html[data-fairy-theme-kind="poweramp"] #homeSync:not(.is-open) { background: transparent !important; border-color: transparent !important; border-radius: 0 !important; box-shadow: none !important; }
-html[data-fairy-theme-kind="poweramp"] .home-body .home-sec-ic { background: var(--pa-accent-soft, rgba(255, 159, 28, 0.16)) !important; box-shadow: none !important; color: var(--pa-accent, #ff9f1c) !important; }
-html[data-fairy-theme-kind="poweramp"] .home-body .home-sec-sub { border-radius: calc(var(--pa-radius, 14px) * 0.55); }
-html[data-fairy-theme-kind="poweramp"] :is(#view-home .home-head, .view > .page-head:not(.home-head), .home-body > .home-sec:not(.hg-sec), .home-body > .home-radar-grid > .home-sec, .home-body > .hg-sec, .home-body > .hw-line) {
-  box-shadow: none !important;
-  border: 1px solid var(--card-border) !important;
-  background: var(--card-bg) !important;
-  border-radius: var(--card-r) !important;
-}
-html[data-fairy-theme-kind="poweramp"] .home-body > .home-sec:not(.hg-sec)::before,
-html[data-fairy-theme-kind="poweramp"] .home-body > .home-radar-grid > .home-sec::before { opacity: 0.18; }

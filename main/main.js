@@ -350,13 +350,11 @@ async function bootstrap() {
     ctx.sendToWin('resource:pressure', p);
     try { if (ctx.accounts && ctx.accounts.trimMemoryCaches) ctx.accounts.trimMemoryCaches(p.level || 2); } catch { /* ignore */ }
     try { if (ctx.localLib && ctx.localLib.trimCaches) ctx.localLib.trimCaches(); } catch { /* ignore */ }
-    if (p.trim) {
-      clearTimeout(ctx.governorTrimTimer);
-      ctx.governorTrimTimer = setTimeout(() => {
-        ctx.governorTrimTimer = 0;
-        try { if (!ctx.appQuitting && ctx.governor && ctx.governor.enabled && ctx.governor.level >= 2) ctx.trimWorkingSets(); } catch { /* ignore */ }
-      }, 900);
-    }
+    // v6.7.1：不再用 PowerShell 换出工作集（假清理）；压力档同步收缩主进程图片/缩略图字节缓存，
+    // 渲染层的真实释放（隐藏 DOM、图片引用、空闲视频、缓存）由 resource:pressure 触发。
+    try {
+      if (ctx.streamServer && typeof ctx.streamServer.trimImageCaches === 'function' && (p.trim || Number(p.level) >= 3)) ctx.streamServer.trimImageCaches(true);
+    } catch { /* ignore */ }
   });
 
   ctx.streamServer = new StreamServer();

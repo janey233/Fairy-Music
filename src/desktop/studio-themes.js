@@ -1,12 +1,12 @@
 /* ======================================================================
- * v6.6.0 内置视觉风格包：墨黑声场 Hi-Fi / 奶油纸感杂志 / 暗夜黑胶
+ * v6.6.0 内置视觉风格包：墨黑声场 Hi-Fi / 奶油纸感杂志（v6.7.1 移除暗夜黑胶）
  * - 通过 FairyThemes 注册为正式内置主题，支持色板预览、勾选态与重启持久化；
  * - 对应独立样式 themes/<kind>.css 按需挂载 <link>，切回玻璃/扁平立即卸载；
  * - 同时封装极光液态玻璃 2.0（封面主色/副色采样 + 双光斑交叉淡化）与歌词页空闲淡出。
  * ====================================================================== */
 
 export const STUDIO_STYLESHEET_ID = 'studioThemeStylesheet';
-export const STUDIO_THEME_KINDS = ['hifi', 'paper', 'vinyl'];
+export const STUDIO_THEME_KINDS = ['hifi', 'paper'];
 
 export const STUDIO_THEME_DEFS = [
   {
@@ -33,17 +33,6 @@ export const STUDIO_THEME_DEFS = [
       '--base-solid': '#f3efe6', '--glass-panel': '#fbf8f2', '--glass-stroke': 'rgba(38, 34, 28, 0.11)',
       '--card-2': '#efeae0', '--chip-bg': '#fbf8f2', '--chip-bg-hover': '#fffdf8',
     },
-  },
-  {
-    id: 'vinyl',
-    name: '暗夜黑胶 · 沉浸深色',
-    author: 'Fairy Music',
-    description: '深空灰底、低饱和面板与克制的主题色细线点缀，歌词页黑胶纹理环绕。',
-    kind: 'vinyl',
-    tone: 'dark',
-    builtin: true,
-    swatch: ['#0b0c10', '#171922', '#262936', '#6d5dfc'],
-    vars: { '--base-solid': '#0b0c10', '--glass-panel': '#13151b', '--glass-stroke': 'rgba(255,255,255,0.06)', '--card-2': '#1a1d26' },
   },
 ];
 
