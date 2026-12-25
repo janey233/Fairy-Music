@@ -244,7 +244,8 @@ const args = [
   `--out=${OUT_DIR}`,
   '--overwrite',
   '--icon=assets/icon.ico',
-  '--asar',
+  // kuromoji 整包与其纯 JS 依赖（async/doublearray/zlibjs）解包到 app.asar.unpacked，让独立 Worker 线程里的原生 fs 能直接读取，无需 Electron asar fs 补丁
+  '--asar.unpack=**/node_modules/{kuromoji,doublearray,async,zlibjs}/**',
   '--prune=true',
   '--extra-resource=tools/audio-host/bin',
   '--win32metadata.CompanyName=Fairy Music',

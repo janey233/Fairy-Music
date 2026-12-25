@@ -24,79 +24,138 @@ function getPinyin() {
   return pinyinFn;
 }
 
-let tokenizer = null;
-let building = null;
-let releaseTimer = 0;
+/* v6.5：kuromoji 迁入独立 Worker 线程（词典约 300MB 不进入主进程 V8 堆）
+   - 词典路径指向 app.asar.unpacked（打包时由 pack-release.mjs 的 asar.unpack 解包），Worker 内原生 fs 直接可读
+   - Worker 入口为序列化函数代码（eval: true），不依赖 asar 内脚本路径重定向
+   - 闲置 TOKENIZER_IDLE_MS 且无在途任务时 terminate()，由 OS 立即回收整块词典内存，主进程零强制 GC 停顿 */
+const fs = require('node:fs');
+const { Worker } = require('node:worker_threads');
+
 const TOKENIZER_IDLE_MS = 2500;
+let worker = null;
+let idleTimer = 0;
+let nextJobId = 1;
+const pending = new Map();
 
-let gcRunner = null;
-function forceMainGc() {
-  try {
-    if (typeof global.gc === 'function') {
-      global.gc();
-      return;
-    }
-    if (!gcRunner) {
-      const v8 = require('node:v8');
-      const vm = require('node:vm');
-      v8.setFlagsFromString('--expose_gc');
-      gcRunner = vm.runInNewContext('gc');
-    }
-    if (typeof gcRunner === 'function') gcRunner();
-  } catch { /* ignore */ }
+function kuromojiModuleDir() {
+  const raw = path.join(__dirname, '..', 'node_modules', 'kuromoji');
+  if (raw.includes('app.asar')) {
+    const unpacked = raw.replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked');
+    try { if (fs.existsSync(unpacked)) return unpacked; } catch (_) { /* ignore */ }
+  }
+  return raw;
 }
 
-function releaseTokenizer() {
-  releaseTimer = 0;
-  if (building) return; // 正在构建，等构建完成后的调度再回收
-  if (!tokenizer) return;
-  tokenizer = null;
-  // 词典是大块 TypedArray 外部内存，V8 不一定会立刻回收：主进程强制做一次 GC 把 ~300MB 还给系统
-  forceMainGc();
-}
-
-function scheduleReleaseTokenizer() {
-  if (releaseTimer) clearTimeout(releaseTimer);
-  releaseTimer = setTimeout(releaseTokenizer, TOKENIZER_IDLE_MS);
-  if (releaseTimer && typeof releaseTimer.unref === 'function') releaseTimer.unref();
-}
-
-function getTokenizer() {
-  return new Promise((resolve) => {
-    if (tokenizer) {
-      scheduleReleaseTokenizer();
-      return resolve(tokenizer);
-    }
-    if (building) {
-      building.then((tk) => { scheduleReleaseTokenizer(); resolve(tk); });
-      return;
-    }
-    building = new Promise((res) => {
+function kuromojiWorkerMain() {
+  const wpath = require('node:path');
+  const { parentPort, workerData } = require('node:worker_threads');
+  const { createRequire } = require('node:module');
+  let tkPromise = null;
+  function getTk() {
+    if (tkPromise) return tkPromise;
+    tkPromise = new Promise((resolve, reject) => {
       try {
-        const kuromoji = require('kuromoji');
-        const dicPath = path.join(__dirname, '..', 'node_modules', 'kuromoji', 'dict');
+        const req = createRequire(wpath.join(workerData.moduleDir, 'package.json'));
+        const kuromoji = req('kuromoji');
+        const dicPath = wpath.join(workerData.moduleDir, 'dict');
         kuromoji.builder({ dicPath }).build((err, tk) => {
-          if (err) {
-            console.error('[annotate] kuromoji init failed:', err && err.message ? err.message : err);
-            res(null);
-            return;
-          }
-          tokenizer = tk;
-          res(tk);
+          if (err) { reject(err); return; }
+          resolve(tk);
         });
-      } catch (e) {
-        console.error('[annotate] kuromoji load failed:', e.message);
-        res(null);
-      }
+      } catch (e) { reject(e); }
     });
-    building.then((tk) => {
-      building = null;
-      scheduleReleaseTokenizer();
-      resolve(tk);
+    return tkPromise;
+  }
+  let queue = Promise.resolve();
+  parentPort.on('message', (msg) => {
+    if (!msg || msg.type !== 'tokenize') return;
+    queue = queue.then(async () => {
+      const results = [];
+      try {
+        const tk = await getTk();
+        for (const text of msg.texts) {
+          try {
+            results.push(tk.tokenize(text).map((t) => ({ surface_form: t.surface_form || '', reading: t.reading || '' })));
+          } catch (_) { results.push(null); }
+        }
+        parentPort.postMessage({ id: msg.id, ok: true, results });
+      } catch (err) {
+        parentPort.postMessage({ id: msg.id, ok: false, error: String(err && err.message ? err.message : err) });
+      }
     });
   });
 }
 
+function failJobsOfWorker(w, err) {
+  for (const [id, job] of Array.from(pending.entries())) {
+    if (job.worker !== w) continue;
+    pending.delete(id);
+    job.reject(err || new Error('kuromoji worker terminated'));
+  }
+  if (worker === w) {
+    worker = null;
+    if (idleTimer) { clearTimeout(idleTimer); idleTimer = 0; }
+  }
+}
+
+function scheduleWorkerIdle() {
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    idleTimer = 0;
+    if (pending.size > 0) { scheduleWorkerIdle(); return; }
+    const w = worker;
+    worker = null;
+    if (w) w.terminate().catch(() => {});
+  }, TOKENIZER_IDLE_MS);
+  if (idleTimer && typeof idleTimer.unref === 'function') idleTimer.unref();
+}
+
+function ensureWorker() {
+  if (worker) return worker;
+  const w = new Worker('(' + kuromojiWorkerMain.toString() + ')()', {
+    eval: true,
+    workerData: { moduleDir: kuromojiModuleDir() },
+  });
+  // 默认 unref：不阻止主进程退出；有在途任务时临时 ref，全部完成后恢复 unref
+  w.unref();
+  w.on('message', (msg) => {
+    const job = msg && pending.get(msg.id);
+    if (!job) return;
+    pending.delete(msg.id);
+    if (pending.size === 0) { try { w.unref(); } catch (_) {} }
+    if (msg.ok) job.resolve(msg.results);
+    else job.reject(new Error(msg.error || 'kuromoji tokenize failed'));
+    if (pending.size === 0) scheduleWorkerIdle();
+  });
+  w.on('error', (err) => {
+    console.error('[annotate] kuromoji worker error:', err && err.message ? err.message : err);
+    failJobsOfWorker(w, err instanceof Error ? err : new Error(String(err)));
+  });
+  w.on('exit', (code) => {
+    if (worker === w || Array.from(pending.values()).some((j) => j.worker === w)) {
+      failJobsOfWorker(w, new Error('kuromoji worker exited (code ' + code + ')'));
+    }
+  });
+  worker = w;
+  return w;
+}
+
+function tokenizeJaBatch(texts) {
+  const arr = Array.isArray(texts) ? texts.map((x) => String(x == null ? '' : x)) : [];
+  if (!arr.length) return Promise.resolve([]);
+  const w = ensureWorker();
+  if (idleTimer) { clearTimeout(idleTimer); idleTimer = 0; }
+  return new Promise((resolve, reject) => {
+    const id = nextJobId++;
+    pending.set(id, { resolve, reject, worker: w });
+    try { w.ref(); } catch (_) {}
+    try { w.postMessage({ id, type: 'tokenize', texts: arr }); }
+    catch (e) {
+      pending.delete(id);
+      reject(e);
+    }
+  });
+}
 const KANA_RE = /[\u3040-\u309f\u30a0-\u30ff\u31f0-\u31ff\uff66-\uff9f]/;
 const HAN_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
 
@@ -201,16 +260,8 @@ function zhSegs(text) {
   return segs;
 }
 
-/** 日文分词注音（罗马音）：返回 [{ s: '今日', r: 'kyou' } | { s: 'は' }] */
-async function jaSegs(text) {
-  const tk = await getTokenizer();
-  if (!tk) return null;
-  let toks = [];
-  try {
-    toks = tk.tokenize(text);
-  } catch {
-    return null;
-  }
+/** 将 kuromoji 原始 token 序列格式化为注音分段（纯函数，与原实现规则逐行一致） */
+function jaSegsFromTokens(toks) {
   const segs = [];
   let buf = '';
   const flush = () => {
@@ -219,14 +270,13 @@ async function jaSegs(text) {
       buf = '';
     }
   };
-  for (const t of toks) {
+  for (const t of toks || []) {
     const s = t.surface_form || '';
     if (!s) continue;
     const raw = t.reading || '';
     const orig = kataToHira(s);
     const hasHan = HAN_RE.test(s);
     const r = raw && raw !== '*' ? kanaToRomaji(raw) : '';
-    // 只用 kuromoji 的片假名读音判定「读音是否与写法一致」，避免把假名原样再注一遍
     const readingKana = raw && raw !== '*' ? kataToHira(raw) : '';
     if (hasHan && r && readingKana !== orig) {
       flush();
@@ -240,7 +290,7 @@ async function jaSegs(text) {
 }
 
 /**
- * 为一组歌词行生成注音分段
+ * 为一组歌词行生成注音分段（日文行统一合并为单次 Worker 批请求，避免逐行跨线程往返）
  * @returns {Promise<Array<{segs:Array<{s:string,r?:string}>}|null>>} 与输入等长；null 表示该行无需注音
  */
 let lastHadTokenizer = false;
@@ -249,6 +299,8 @@ async function annotateLines(lines, mode) {
   const out = new Array(arr.length).fill(null);
   lastHadTokenizer = false;
   if (!mode || mode === 'off') return out;
+  const jaIndices = [];
+  const jaTexts = [];
   for (let i = 0; i < arr.length; i++) {
     const text = arr[i];
     if (!text.trim()) continue;
@@ -256,23 +308,38 @@ async function annotateLines(lines, mode) {
     const hasHan = HAN_RE.test(text);
     if (!hasHan) continue;
     if (hasKana) {
-      // 含假名：只有日文模式才注音（日文汉字 → 平假名）
       if (mode === 'ja' || mode === 'both') {
         lastHadTokenizer = true;
-        const segs = await jaSegs(text);
-        if (segs && segs.some((x) => x.r)) out[i] = { segs };
+        jaIndices.push(i);
+        jaTexts.push(text);
       }
     } else {
-      // 纯汉字行：中文模式注拼音；只开日文模式时不注（否则会用日文读音读中文歌词）
       if (mode === 'zh' || mode === 'both') {
         const segs = zhSegs(text);
         if (segs.some((x) => x.r)) out[i] = { segs };
       }
     }
   }
-  // 这一轮注音结束：安排回收 kuromoji 词典（约 2.5s 后释放，期间切歌/重注可直接复用）
-  if (releaseTimer) scheduleReleaseTokenizer();
+  if (jaTexts.length) {
+    try {
+      const tokenBatches = await tokenizeJaBatch(jaTexts);
+      for (let k = 0; k < jaIndices.length; k++) {
+        const toks = tokenBatches[k];
+        if (!toks) continue;
+        const segs = jaSegsFromTokens(toks);
+        if (segs && segs.some((x) => x.r)) out[jaIndices[k]] = { segs };
+      }
+    } catch (e) {
+      console.error('[annotate] kuromoji batch failed:', e && e.message ? e.message : e);
+    }
+  }
+  if (worker && pending.size === 0) scheduleWorkerIdle();
   return out;
 }
 
-module.exports = { annotateLines, getTokenizer, hadTokenizer: () => lastHadTokenizer };
+module.exports = {
+  annotateLines,
+  tokenizeJaBatch,
+  hadTokenizer: () => lastHadTokenizer,
+  _workerState: () => ({ alive: !!worker, pending: pending.size }),
+};

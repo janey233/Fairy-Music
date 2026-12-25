@@ -257,9 +257,11 @@
         const el = this.els[i];
         const wasActive = el.classList.contains('active');
         const d = a < 0 ? 2 : Math.abs(i - a);
-        if (el.dataset.d !== String(d)) {
-          el.dataset.d = String(d);
-          el.style.setProperty('--d', String(Math.min(d, 5)));
+        // 性能优化：--d 按 5 截断，与截断值缓存比较；远距离行不再反复写 dataset 属性与 style，避免触发整树样式重算
+        const cd = d > 5 ? 5 : d;
+        if (el._sgCd !== cd) {
+          el._sgCd = cd;
+          el.style.setProperty('--d', String(cd));
         }
         el.classList.toggle('active', i === a);
         el.classList.toggle('is-past', a >= 0 && i < a);

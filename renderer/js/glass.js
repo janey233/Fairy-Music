@@ -283,6 +283,19 @@
       el.style.setProperty('backdrop-filter', value);
       return;
     }
+    if (!G.svgLensEnabled) {
+      // 渲染减负：常驻与浮层玻璃直接使用 Token 模糊（L1 blur(24px) saturate(140%) / L2 blur(32px) saturate(140%)），
+      // 不挂载实时 SVG 位移折射滤镜，避免背景变化时整面 feDisplacementMap 重采样；边缘高光由静态 inset 描边承载。
+      const value = 'blur(' + geom.blur + 'px) saturate(' + geom.sat + '%)';
+      st.w = w; st.h = h;
+      const tkKey = 'token:' + value;
+      st.key = tkKey;
+      if (el.style.getPropertyValue('backdrop-filter') !== value) {
+        el.style.setProperty('-webkit-backdrop-filter', value);
+        el.style.setProperty('backdrop-filter', value);
+      }
+      return;
+    }
     if (lv === 'balanced') {
       // 均衡档：边缘折射宽度 / 位移与模糊都适当收敛，观感接近完整档但 GPU 负担更低
       geom = {
@@ -509,6 +522,21 @@
     resume,
     setLevel,
     getLevel() { return G.level; },
+    setLens(on) {
+      G.svgLensEnabled = !!on;
+      for (const [el, st] of G.entries.entries()) {
+        st.key = '';
+        if (!G.svgLensEnabled) {
+          // 切回纯 Token 模糊时清理可能残留的位移滤镜引用缓存
+          st.disp = 0;
+        }
+      }
+      scheduleScan();
+      for (const el of Array.from(G.entries.keys())) scheduleBuild(el);
+      if (!G.svgLensEnabled) {
+        for (const key of Array.from(G.filters.keys())) removeFilter(key);
+      }
+    },
     refresh() {
       if (G.suspended) return;
       for (const el of G.entries.keys()) scheduleBuild(el);

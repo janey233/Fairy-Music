@@ -4832,6 +4832,82 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
   /* 播放页背景：两层封面虚化图交叉淡入淡出；没有封面时用按歌名生成的渐变
      v5.28：只在沉浸页打开时才换图——关闭状态下每首歌都替换整屏 56px 模糊层的背景，
      会强制浏览器重新光栅化整张全屏图层（切歌卡顿的主要来源之一），这里先记账、打开时再落地 */
+  // 封面离屏预模糊：小画布三遍箱式模糊近似高斯核，把模糊烘进像素后运行时只做亮度/饱和度微调
+  const preblurCache = new Map();
+  const preblurInflight = new Map();
+  function preblurCoverUrl(url) {
+    if (!url) return Promise.resolve(null);
+    if (preblurCache.has(url)) return Promise.resolve(preblurCache.get(url));
+    if (preblurInflight.has(url)) return preblurInflight.get(url);
+    const p = new Promise((resolve) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        try {
+          const S = 160, K = 24;
+          const nw = img.naturalWidth || img.width, nh = img.naturalHeight || img.height;
+          if (!nw || !nh) { resolve(null); return; }
+          const sw = Math.min(nw, nh), sx = (nw - sw) / 2, sy = (nh - sw) / 2;
+          const small = document.createElement('canvas'); small.width = K; small.height = K;
+          const sc = small.getContext('2d');
+          sc.drawImage(img, sx, sy, sw, sw, 0, 0, K, K);
+          const out = document.createElement('canvas'); out.width = S; out.height = S;
+          const oc = out.getContext('2d');
+          oc.imageSmoothingEnabled = true; oc.imageSmoothingQuality = 'high';
+          oc.drawImage(small, 0, 0, S, S);
+          // 三遍可分离箱式模糊（半径 5，等价 sigma≈4.8px@160，放大到全屏约等于原 blur(56px)）
+          let px = oc.getImageData(0, 0, S, S);
+          for (let pass = 0; pass < 3; pass++) px = boxBlurRGBA(px, S, S, 5);
+          oc.putImageData(px, 0, 0);
+          const dataUrl = out.toDataURL('image/jpeg', 0.84);
+          preblurCache.set(url, dataUrl);
+          while (preblurCache.size > 8) preblurCache.delete(preblurCache.keys().next().value);
+          resolve(dataUrl);
+        } catch (_) {
+          // 跨域未带 CORS 导致 canvas 污染时优雅回退：保持原封面 + CSS 模糊
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = url;
+    }).finally(() => { preblurInflight.delete(url); });
+    preblurInflight.set(url, p);
+    return p;
+  }
+
+  function boxBlurRGBA(src, w, h, r) {
+    const tmp = new Uint8ClampedArray(src.data.length);
+    const dst = new ImageData(w, h);
+    const d = dst.data, sd = src.data;
+    const span = r * 2 + 1, norm = 1 / span;
+    // 水平
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let c = 0; c < 4; c++) {
+        let sum = 0;
+        for (let k = -r; k <= r; k++) sum += sd[(row + Math.min(w - 1, Math.max(0, k))) * 4 + c];
+        for (let x = 0; x < w; x++) {
+          tmp[(row + x) * 4 + c] = sum * norm;
+          const addX = Math.min(w - 1, x + r + 1), remX = Math.max(0, x - r);
+          sum += sd[(row + addX) * 4 + c] - sd[(row + remX) * 4 + c];
+        }
+      }
+    }
+    // 垂直
+    for (let x = 0; x < w; x++) {
+      for (let c = 0; c < 4; c++) {
+        let sum = 0;
+        for (let k = -r; k <= r; k++) sum += tmp[(Math.min(h - 1, Math.max(0, k)) * w + x) * 4 + c];
+        for (let y = 0; y < h; y++) {
+          d[(y * w + x) * 4 + c] = sum * norm;
+          const addY = Math.min(h - 1, y + r + 1), remY = Math.max(0, y - r);
+          sum += tmp[(addY * w + x) * 4 + c] - tmp[(remY * w + x) * 4 + c];
+        }
+      }
+    }
+    return dst;
+  }
+
   function setNpBackdrop(s, force) {
     const layers = [$('#npBgA'), $('#npBgB')].filter(Boolean);
     if (!layers.length) return;
@@ -4854,9 +4930,20 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
     const hasArt = !!(s.cover || s.coverFile);
     const front = layers[state.bgFront % layers.length];
     const next = layers[(state.bgFront + 1) % layers.length];
+    next.dataset.bgTargetKey = key;
+    next.classList.remove('is-preblurred');
     next.style.backgroundImage = hasArt ? `url("${cover}")` : U.gradientFor(s.uid);
     void next.offsetWidth; // 让新图先完成布局，再从透明淡入
     next.classList.add('is-front');
+    if (hasArt) {
+      // 先用原封面平滑交叉淡入，预模糊位图生成后无缝切到零 blur 图层；带目标 key 校验防快速切歌串图
+      preblurCoverUrl(cover).then((dataUrl) => {
+        if (!dataUrl || !next.isConnected) return;
+        if (next.dataset.bgTargetKey !== key || state.bgApplied !== key) return;
+        next.style.backgroundImage = `url("${dataUrl}")`;
+        next.classList.add('is-preblurred');
+      });
+    }
     front.classList.remove('is-front');
     state.bgFront = (state.bgFront + 1) % layers.length;
     // v5.37：交叉淡入淡出结束后释放旧背景层的大尺寸模糊贴图，播放时只保留当前这一张全屏虚化底图
@@ -6547,6 +6634,7 @@ import { initPowerampStylesheetLoader } from './poweramp-theme.js';
         const l = $(id);
         if (!l) continue;
         l.classList.remove('is-front');
+        l.classList.remove('is-preblurred');
         l.style.backgroundImage = 'none';
       }
       state.bgApplied = '';
