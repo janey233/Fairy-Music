@@ -3542,7 +3542,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     try { return await tgIce.inflight; } finally { tgIce.inflight = null; }
   }
   function togetherIceOptions() {
-    return { debug: 0, config: { iceServers: TG_STUN.concat(tgIce.servers || []) } };
+    return { debug: 0, config: { iceServers: TG_STUN.concat(tgIce.servers || []), iceCandidatePoolSize: 4 } };
   }
   // v1.3：低延迟 SDP（10ms Opus 帧 / 关闭 DTX / 带内 FEC）与接收端抖动缓冲调优
   function togetherLowLatencySdp(sdp) {
@@ -4084,6 +4084,8 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     if (!a) return;
     try {
       if (playing) {
+        a.muted = false;
+        a.volume = 1;
         if (a.paused) {
           const pr = a.play();
           if (pr && pr.catch) pr.catch(() => {
@@ -4091,7 +4093,11 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
             updateTogetherLive();
           });
         }
+      } else if (a.srcObject) {
+        // 保持实时流时钟连续流动，仅静音输出，避免 pause/play 循环产生缓冲积压和爆音
+        a.muted = true;
       } else {
+        a.muted = false;
         a.pause();
       }
     } catch (e) { /* ignore */ }
@@ -5015,7 +5021,23 @@ function togetherRandomSig() {
           if (done || !isCur() || together.conn !== c || together.kicked || together.intentionalClose) return;
           together.conn = null;
           stopTogetherPing();
-          if (together.connected) { handleTogetherDrop('与房主的连接已断开，正在重新连接…'); return; }
+          if (together.connected) {
+            const pc = together.call && together.call.peerConnection;
+            const ice = pc && (pc.iceConnectionState || pc.connectionState);
+            if (ice === 'connected' || ice === 'completed') {
+              together.status = '控制信道短暂波动，音乐保持播放…';
+              if (openSheetId === 'sheetTogether') renderTogetherSheet();
+              const closeGen = (Number(together.linkGen) || 0);
+              setTimeout(() => {
+                if (done || !isCur() || together.kicked || together.intentionalClose || together.conn) return;
+                if ((Number(together.linkGen) || 0) !== closeGen) return;
+                handleTogetherDrop('与房主的连接已断开，正在重新连接…');
+              }, 6500);
+              return;
+            }
+            handleTogetherDrop('与房主的连接已断开，正在重新连接…');
+            return;
+          }
           settled = true;
           cleanup();
           if (together.everConnected) scheduleTogetherRetry('与房主的连接中断，正在重试…');
@@ -5174,7 +5196,7 @@ function togetherRandomSig() {
       guestMqttHandlers.decrypt = (wire) => TogetherCore.decryptJsonEnvelope(together.roomKey, wire, mTopic);
       guestMqttHandlers.allowPlain = false;
     }
-    bus = window.TgSignal.openRoom(together.room, guestMqttHandlers, guestMqttOpts);
+    bus = (window.TgSignal.openHybridRoom || window.TgSignal.openRoom)(together.room, guestMqttHandlers, guestMqttOpts);
     together.mqttBus = bus;
     try {
       pc = new RTCPeerConnection(togetherIceOptions().config);
@@ -6138,7 +6160,7 @@ function togetherRandomSig() {
     const oldSec = together.mqttSecureHostBus;
     if (oldSec) { try { oldSec.close(); } catch (e) {} together.mqttSecureHostBus = null; }
     if (!(together.mqttHostPcs instanceof Map)) together.mqttHostPcs = new Map();
-    const bus = window.TgSignal.openRoom(code, {
+    const bus = (window.TgSignal.openHybridRoom || window.TgSignal.openRoom)(code, {
       onReady: () => {
         if (!togetherHostActiveFor(code) || together.mqttHostBus !== bus) return;
         together.mqttHostReady = true;
@@ -6177,7 +6199,7 @@ function togetherRandomSig() {
           togetherHostMqttOnMessage(msg, sig, sbus, code).catch(() => {});
         }
       };
-      const sbus = window.TgSignal.openRoom(code, sHandlers, { topic: sTopic });
+      const sbus = (window.TgSignal.openHybridRoom || window.TgSignal.openRoom)(code, sHandlers, { topic: sTopic });
       together.mqttSecureHostBus = sbus;
     }
   }
@@ -6844,7 +6866,7 @@ function togetherRandomSig() {
     if (!window.TgSignal || typeof window.TgSignal.openMesh !== 'function' || !NF || typeof NF.call !== 'function') return null;
     const PFS = ['netease', 'qq', 'kugou', 'bilibili', 'qishui', 'youtube', 'spotify'];
     identityMgrAndroid = new IdentitySyncManager({
-      openMesh: (topic, handlers) => window.TgSignal.openMesh(topic, handlers),
+      openMesh: (topic, handlers) => (window.TgSignal.openHybridMesh || window.TgSignal.openMesh)(topic, handlers),
       loadIdentity: () => (state.settings && state.settings.identitySync) || null,
       saveIdentity: (st) => { state.settings = Object.assign({}, state.settings, { identitySync: st }); try { saveState(); } catch (e) {} },
       deviceMeta: () => ({ kind: 'android', name: (state.settings.identitySync && state.settings.identitySync.deviceName) || '' }),

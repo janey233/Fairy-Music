@@ -16087,7 +16087,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     try { return await iceTurnState.inflight; } finally { iceTurnState.inflight = null; }
   }
   function iceOptions(policy) {
-    const config = { iceServers: ICE_STUN_SERVERS.concat(iceTurnState.servers || []) };
+    const config = { iceServers: ICE_STUN_SERVERS.concat(iceTurnState.servers || []), iceCandidatePoolSize: 4 };
     if (policy) config.iceTransportPolicy = policy;
     return { debug: 0, config };
   }
@@ -16173,22 +16173,49 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     tune();
     try { call.on('stream', tune); } catch { /* ignore */ }
     setTimeout(tune, 350);
+    const pc = call.peerConnection;
+    if (pc && !pc._tgIceHealBound && typeof pc.addEventListener === 'function') {
+      pc._tgIceHealBound = true;
+      let healTimer = 0, lastRestartAt = 0;
+      pc.addEventListener('iceconnectionstatechange', () => {
+        const st = pc.iceConnectionState;
+        if (st === 'connected' || st === 'completed') {
+          if (healTimer) { clearTimeout(healTimer); healTimer = 0; }
+        } else if (st === 'disconnected' && !healTimer) {
+          healTimer = setTimeout(() => {
+            healTimer = 0;
+            const now = Date.now();
+            if (pc.connectionState === 'closed' || pc.iceConnectionState !== 'disconnected') return;
+            if (now - lastRestartAt < 90000 || typeof pc.restartIce !== 'function') return;
+            lastRestartAt = now;
+            try { pc.restartIce(); } catch { /* ignore */ }
+          }, 4000);
+        }
+      });
+      try { call.on('close', () => { if (healTimer) { clearTimeout(healTimer); healTimer = 0; } }); } catch { /* ignore */ }
+    }
   }
-  // Electron / Chromium 下远端 WebRTC 流经 MediaStreamAudioSourceNode 不会触发接收端解码，
-  // 因此桌面与安卓统一走 <audio> 低延迟直出（实测端到端 65ms 左右），这里只保留统一的启停逻辑。
+  // 保持 <audio> 低延迟直出（避免 Chromium 下 MediaStream 经 WebAudio 解码静默无声或增加缓冲延迟）；
+  // 房主暂停时远端元素持续拉流并用 muted 静音，避免 a.pause() 造成 RTP 缓冲积压与恢复播放时进度漂移。
   function tgSetGuestPlaying(playing) {
     try {
       const a = state.together.audio;
       if (!a) return;
-      if (playing) tgRouteGuestAudio(a);
-      else a.volume = effectiveVolume();
       if (playing) {
+        tgRouteGuestAudio(a);
+        a.muted = false;
+        a.volume = effectiveVolume();
         if (a.paused) { const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); }
-      } else a.pause();
+      } else if (a.srcObject) {
+        a.muted = true;
+      } else {
+        a.muted = false;
+        a.pause();
+      }
     } catch { /* ignore */ }
   }
   function tgPauseGuestAudio() {
-    try { if (state.together.audio) state.together.audio.pause(); } catch { /* ignore */ }
+    try { if (state.together.audio) { state.together.audio.muted = false; state.together.audio.pause(); } } catch { /* ignore */ }
   }
   /* ---------- v5.75：一起听备用信令（公共 MQTT 总线 + 原生 RTCPeerConnection） ---------- */
   function tgConnShim(peerId) {
@@ -16258,9 +16285,9 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
           decrypt: (wire) => TogetherCore.decryptJsonEnvelope(o.cryptoKey, wire, topic),
         });
         if (o.allowPlain === false) h.allowPlain = false;
-        return S.openMesh(topic, h);
+        return (S.openHybridMesh || S.openMesh)(topic, h);
       }
-      return S.openMesh(topic, handlers);
+      return (S.openHybridMesh || S.openMesh)(topic, handlers);
     }
     return S.openRoom(code, handlers, { topic: o.topic });
   }
@@ -16268,26 +16295,16 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
   function tgRouteGuestAudio(el) {
     const a = el || (state.together && state.together.audio);
     if (!a) return;
-    let attached = false;
+    // 若曾接入 Engine WebAudio 图，断开恢复原声直出，保证低延迟和可靠解码发声
     try {
-      if (typeof Engine !== 'undefined' && Engine && typeof Engine.preGain !== 'undefined') {
-        ensureEngine();
-        if (Engine.ctx && Engine.preGain) {
-          let src = _tgEngineSrcNodes.get(a);
-          if (!src) { src = Engine.ctx.createMediaElementSource(a); _tgEngineSrcNodes.set(a, src); }
-          if (!a._inEngineGraph) { src.connect(Engine.preGain); a._inEngineGraph = true; }
-          if (Engine.ctx.state === 'suspended') Engine.ctx.resume().catch(() => {});
-          attached = true;
-        }
+      if (a._inEngineGraph && _tgEngineSrcNodes) {
+        const src = _tgEngineSrcNodes.get(a);
+        if (src) { try { src.disconnect(); } catch { /* ignore */ } }
       }
-    } catch { attached = false; }
-    if (attached) {
-      a.volume = 1;
-      try { Engine.setVolume(Math.max(0, Math.min(1, effectiveVolume()))); } catch { /* ignore */ }
-    } else {
-      a._inEngineGraph = false;
-      a.volume = effectiveVolume();
-    }
+    } catch { /* ignore */ }
+    a._inEngineGraph = false;
+    a.muted = false;
+    a.volume = effectiveVolume();
   }
   function tgDetachRoomAudioFromEngine() {
     try {
@@ -18118,7 +18135,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     if (identityMgr || !api || !api.accounts || !api.librarySync || !window.TgSignal || typeof window.TgSignal.openMesh !== 'function') return;
     const ACCOUNT_PFS = ['netease', 'qq', 'kugou', 'bilibili', 'qishui', 'youtube', 'spotify'];
     identityMgr = new IdentitySyncManager({
-      openMesh: (topic, handlers) => window.TgSignal.openMesh(topic, handlers),
+      openMesh: (topic, handlers) => (window.TgSignal.openHybridMesh || window.TgSignal.openMesh)(topic, handlers),
       loadIdentity: () => (state.settings && state.settings.identitySync) || null,
       saveIdentity: (st) => {
         state.settings = { ...(state.settings || {}), identitySync: st };
@@ -18624,6 +18641,8 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     T.attempt = (Number(T.attempt) || 0) + 1;
     clearTimeout(T.attemptTimeout);
     T.attemptTimeout = 0;
+    T._ctrlEpoch = (Number(T._ctrlEpoch) || 0) + 1;
+    T.ctrlRecovering = false;
     const bus = T.mqttBus;
     T.mqttBus = null;
     if (bus) {
@@ -19857,34 +19876,76 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     deadline = setTimeout(() => {
       if (T.connected) return;
       fail(isReconnect ? '直连线路超时，正在切换备用线路…' : '直连线路未通，正在切换备用线路…');
-    }, 6500);
+    }, 4800);
     peer.on('open', () => {
       if (!isCur() || settled || done || T.peer !== peer) return;
       try {
-        conn = peer.connect(hostId, { reliable: true });
-        T.conn = conn;
-        conn.on('open', () => {
-          if (!isCur() || settled || done || T.conn !== conn) return;
-          // v5.93：数据通道已打开后不再让 6.5 秒切换计时器误判线路超时
-          clearTimeout(deadline);
-          deadline = 0;
-          try { conn.send(tgGuestHelloPayload(T)); } catch { /* ignore */ }
-          T.status = isReconnect && T.everConnected ? '已连接信令，正在恢复同步…' : '已连接信令，等待房主同步…';
+        const attachControl = (c, isRecovery) => {
+          conn = c;
+          T.conn = c;
+          c.on('open', () => {
+            if (!isCur() || done || T.conn !== c || T.kicked || T.intentionalClose) return;
+            // v5.93：数据通道已打开后不再让 6.5 秒切换计时器误判线路超时
+            clearTimeout(deadline);
+            deadline = 0;
+            T._ctrlEpoch = (Number(T._ctrlEpoch) || 0) + 1;
+            T.ctrlRecovering = false;
+            try { c.send(tgGuestHelloPayload(T)); } catch { /* ignore */ }
+            if (isRecovery) {
+              T.status = '';
+              tgStartGuestPing(seq, T.linkGen);
+            } else {
+              T.status = isReconnect && T.everConnected ? '已连接信令，正在恢复同步…' : '已连接信令，等待房主同步…';
+              tgStartGuestPing(seq, T.linkGen);
+            }
+            updateTogetherChrome();
+            renderTogetherModal();
+          });
+          c.on('data', (msg) => {
+            if (!isCur() || done || T.conn !== c) return;
+            tgGuestOnData(msg, c);
+          });
+          c.on('close', () => {
+            if (!isCur() || done || T.conn !== c || T.kicked || T.intentionalClose) return;
+            T.conn = null;
+            if (T.connected) {
+              markSettled();
+              const pc = T.call && T.call.peerConnection;
+              const ice = pc && (pc.iceConnectionState || pc.connectionState);
+              if ((ice === 'connected' || ice === 'completed') && !T.hostOffline) {
+                startCtrlRecovery();
+              } else tgGuestDrop('与房主的连接已断开，正在重新连接…');
+            } else fail('直连线路中断，正在切换备用线路…');
+          });
+          c.on('error', () => {});
+        };
+        const startCtrlRecovery = () => {
+          if (T.ctrlRecovering) return;
+          T.ctrlRecovering = true;
+          T._ctrlEpoch = (Number(T._ctrlEpoch) || 0) + 1;
+          const myEpoch = T._ctrlEpoch;
+          const linkGen = T.linkGen;
+          T.status = '控制信道短暂波动，音乐保持播放并恢复信令…';
+          T.statusType = '';
           updateTogetherChrome();
           renderTogetherModal();
-          tgStartGuestPing(seq, T.linkGen);
-        });
-        conn.on('data', (msg) => {
-          if (!isCur() || done || T.conn !== conn) return;
-          tgGuestOnData(msg, conn);
-        });
-        conn.on('close', () => {
-          if (!isCur() || done || T.conn !== conn || T.kicked || T.intentionalClose) return;
-          T.conn = null;
-          if (T.connected) { markSettled(); tgGuestDrop('与房主的连接已断开，正在重新连接…'); }
-          else fail('直连线路中断，正在切换备用线路…');
-        });
-        conn.on('error', () => {});
+          const tryAgain = (step) => {
+            if (!isCur() || T._ctrlEpoch !== myEpoch || T.linkGen !== linkGen || T.kicked || T.intentionalClose || !T.ctrlRecovering) return;
+            const pc = T.call && T.call.peerConnection;
+            const ice = pc && (pc.iceConnectionState || pc.connectionState);
+            if (!T.call || (ice !== 'connected' && ice !== 'completed') || step >= 4) {
+              T.ctrlRecovering = false;
+              tgGuestDrop('与房主的连接已断开，正在重新连接…');
+              return;
+            }
+            try {
+              if (T.peer && T.peer.open && !T.peer.destroyed) attachControl(T.peer.connect(hostId, { reliable: true }), true);
+            } catch { /* ignore */ }
+            setTimeout(() => tryAgain(step + 1), [900, 1800, 3000, 4000][step] || 4000);
+          };
+          setTimeout(() => tryAgain(0), 500);
+        };
+        attachControl(peer.connect(hostId, { reliable: true }), false);
         const stream = tgEnsureGuestOutStream();
         if (stream) {
           call = peer.call(hostId, stream, { sdpTransform: tgLowLatencySdp });
