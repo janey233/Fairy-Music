@@ -217,6 +217,8 @@ const DEFAULTS = {
     mirrorDeviceId: '',
     // v5.50：声道布局（auto 自动 / stereo 2.0 / quad 4.0 / surround51 5.1 / surround71 7.1）
     channelLayout: 'auto',
+    // v6.6.1：无缝切歌（Apple Music 风格等功率交叉淡化）时长秒数，0 表示关闭，默认 4 秒
+    crossfadeSec: 4,
     motion: 'full',
     // v5.53：全局界面字体（空字符串表示默认系统字体）；桌面歌词默认跟随，可单独覆盖 desktopLyricFont
     uiFont: '',
@@ -398,6 +400,12 @@ function normalizeSettings(raw, base) {
   out.weMirror = out.weMirror !== false;
   if (typeof out.mirrorDeviceId !== 'string') out.mirrorDeviceId = '';
   if (!['auto', 'stereo', 'quad', 'surround51', 'surround71'].includes(out.channelLayout)) out.channelLayout = 'auto';
+  // v6.6.1：无缝切歌时长（0/2/4/6/8/12 秒，默认 4；null/空串/布尔等非法值回落默认）
+  {
+    const rawX = out.crossfadeSec;
+    const numX = (rawX === null || rawX === undefined || rawX === '' || typeof rawX === 'boolean') ? NaN : Number(rawX);
+    out.crossfadeSec = [0, 2, 4, 6, 8, 12].includes(numX) ? numX : DEFAULTS.settings.crossfadeSec;
+  }
   if (!['full', 'reduced'].includes(out.motion)) out.motion = 'full';
   if (!['md', 'lg', 'xl'].includes(out.lyricSize)) out.lyricSize = 'md';
   // v5.2：歌词字号改为滑块数值 lyricScale（0.5–1.4，默认 0.9）；旧版三档 lyricSize 自动换算

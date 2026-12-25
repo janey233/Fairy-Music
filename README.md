@@ -2,12 +2,23 @@
 
 Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音乐播放器：Windows 桌面端基于 Electron，Android 手机端基于原生 Java + WebView。把网易云音乐、QQ 音乐、酷狗音乐、哔哩哔哩、汽水音乐等平台的音乐、歌单与搜索结果聚合到一个播放器中，同时支持本地音乐与母带原生解码、沉浸歌词、频谱、一起听、听歌统计、设备监听与耳机调音、跨端音乐库同步和插件扩展。
 
-当前版本：**桌面端 v6.6.0 · 安卓端 v2.16.0**。电脑端与安卓安装包合并发布在同一个 [GitHub Release](https://github.com/janey233/Fairy-Music/releases)，项目代码以 [MIT License](LICENSE) 开源（第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
+当前版本：**桌面端 v6.6.1 · 安卓端 v2.16.1**。电脑端与安卓安装包合并发布在同一个 [GitHub Release](https://github.com/janey233/Fairy-Music/releases)，项目代码以 [MIT License](LICENSE) 开源（第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
 
 > 仅供个人学习、技术研究与体验；音乐版权归各平台与版权方所有，账号凭证只保存在本机。
 
 ![首页](docs/screenshots/v652-home.png)
 ![沉浸歌词与频谱](docs/screenshots/v652-lyrics.png)
+
+## v6.6.1 更新
+
+- **无缝切歌**：新增 Apple Music 风格双 Deck 等功率交叉淡化切歌，设置「音频输出」可选关闭或 2/4/6/8/12 秒，默认 4 秒，曲末提前静默预载下一首并平滑淡入淡出。
+- **奶油纸感主题修复**：歌词页右侧音量滑块改为与纸感主题一致的奶油胶囊外壳、暖墨图标与主题色圆珠滑块，移除错位的白色方框。
+- **暗夜黑胶主题修复**：歌词页移除纯 CSS 空唱片装饰，改为右下角真实专辑封面旋转黑胶布局，带精致沟槽、固定盘面高光与唱臂，侧栏展开时自动让位。
+- **任务栏预览防闪烁**：任务栏辅助程序改用 DWM 隐身（Cloak）隐藏系统缩略图预览与提示条，不再反复隐藏重显导致迷你控制组件被顶开或闪烁。
+
+| 奶油纸感歌词页（新音量滑块） | 暗夜黑胶歌词页（封面旋转黑胶） |
+| --- | --- |
+| ![奶油纸感歌词页](docs/screenshots/v661-paper-lyrics.png) | ![暗夜黑胶歌词页](docs/screenshots/v661-vinyl-lyrics.png) |
 
 ## v6.6.0 更新
 

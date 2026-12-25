@@ -217,6 +217,8 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       mirrorDeviceId: '',
       // v5.50：声道布局（auto 自动 / stereo 2.0 / quad 4.0 / surround51 5.1 / surround71 7.1）
       channelLayout: 'auto',
+      // v6.6.1：无缝切歌时长（0=关闭，默认 4 秒等功率交叉淡化）
+      crossfadeSec: 4,
       motion: 'full',
       // v5.53：全局界面字体（空字符串 = 默认系统字体）；桌面歌词默认跟随，可单独覆盖
       uiFont: '',
@@ -386,9 +388,18 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     pairing: { role: '', code: '', peer: null, conn: null, timer: 0, tick: 0, status: '', type: '', platform: '', busy: false },
   };
 
-  const audio = new Audio();
-  audio.preload = 'auto';
-  audio.crossOrigin = 'anonymous';
+  /* v6.6.1：双 Deck 播放 —— 两个 <audio> 共用同一音效链，用于 Apple Music 风格的无缝交叉淡化切歌 */
+  function makeAudioDeck() {
+    const a = new Audio();
+    a.preload = 'auto';
+    a.crossOrigin = 'anonymous';
+    return a;
+  }
+  const audioDecks = [makeAudioDeck(), makeAudioDeck()];
+  let audioIdx = 0;
+  let audio = audioDecks[0];
+  function otherAudioDeck() { return audioDecks[audioIdx === 0 ? 1 : 0]; }
+  function deckIndexOf(deck) { return audioDecks[0] === deck ? 0 : (audioDecks[1] === deck ? 1 : -1); }
   const mqDark = window.matchMedia('(prefers-color-scheme: dark)');
 
   /* v6.3：纯 UI 轮询统一调度器（所有任务共享一个底层定时器；窗口隐藏/暂停时自动跳过非关键 UI 轮询）。
@@ -662,7 +673,11 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
   function ensureEngine() {
     try {
       const ok = Engine.ensure(audio);
-      if (ok) Engine.resume();
+      if (ok) {
+        // v6.6.1：把另一块 deck 也接入音频图（默认 0 增益静默预载），无缝切歌才能交叉淡化
+        try { Engine.ensureDeck(otherAudioDeck(), false); } catch { /* ignore */ }
+        Engine.resume();
+      }
       return ok;
     } catch {
       return false;
@@ -1081,6 +1096,8 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
         : '浅色、深色或跟随系统。';
     }
     renderFlatSkinPanel();
+    // v6.6.1：主题切换后同步「歌曲界面封面形状」状态说明（暗夜黑胶会标注固定唱片）
+    if (typeof renderCoverShapeSetting === 'function') renderCoverShapeSetting();
   }
   function changeThemeStyle(id) {
     const FT = window.FairyThemes;
@@ -1143,12 +1160,15 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
           if (sk) document.documentElement.dataset.flatSkin = sk.id;
           applyAccentColors();
           renderThemeStyles();
+          applyCoverShape();
           return;
         }
         delete document.documentElement.dataset.flatSkin;
         // 切回液态玻璃 / 其它主题：applyTheme 会重新按明暗偏好套用主题色、字体并同步托盘
         applyTheme();
         renderThemeStyles();
+        // v6.6.1：暗夜黑胶主题切换后重算封面形态（切到黑胶强制唱片、切走恢复用户设置）
+        applyCoverShape();
       },
     });
     FT.__configured = true;
@@ -5242,11 +5262,20 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
 
   /* ----- 独占输出（WASAPI） ----- */
   function stopSharedAudio() {
+    cancelCrossfade({ silent: true });
     try {
       audio.pause();
       audio.removeAttribute('src');
       audio.load();
     } catch { /* ignore */ }
+    // v6.6.1：双 deck 都停干净并复位增益
+    try {
+      const other = otherAudioDeck();
+      other.pause();
+      other.removeAttribute('src');
+      other.load();
+    } catch { /* ignore */ }
+    try { Engine.setDeckGain(audio, 1); Engine.setDeckGain(otherAudioDeck(), 0); } catch { /* ignore */ }
   }
 
   function exclusiveErrorText(err) {
@@ -5525,6 +5554,8 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       stopPlayback();
       return;
     }
+    // v6.6.1：手动切歌 / 重载时取消进行中的无缝切歌（恢复旧 deck 增益并释放预载 deck）
+    cancelCrossfade({ silent: true });
     const song = resolvePlayable(raw);
     const seq = ++state.loadSeq;
     state.playbackKernel.loadStartAt = performance.now();
@@ -5761,6 +5792,163 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     clearTimeout(nextPrefetchTimer);
     nextPrefetchTimer = 0;
     nextPrefetchSeq++;
+  }
+
+  /* ------------------------------------------------------------------ v6.6.1：Apple Music 风格无缝切歌（双 Deck 预载 + 等功率交叉淡化）
+     流程：曲末倒计时进入淡化窗口 → 另一块 deck 以 0 增益静默加载下一首 → 剩余时间 ≤ 淡化时长时同时播放，
+     WebAudio 用 sin/cos 等功率曲线交换两块 deck 的增益 → 淡化结束把活动 deck / 状态 / 歌词一次性切到新曲。 */
+  const CROSSFADE_STEPS = [0, 2, 4, 6, 8, 12];
+  const XF = { armed: false, active: false, started: false, token: 0, incoming: null, nextIdx: -1, nextSong: null, nextStream: null, dur: 0, timer: 0, endedAt: 0 };
+  function crossfadeSeconds() {
+    const v = Number(state.settings.crossfadeSec);
+    return CROSSFADE_STEPS.includes(v) ? v : 4;
+  }
+  /** 当前场景是否允许交叉淡化，返回淡化秒数（0 表示退回普通硬切 / 预加载接力） */
+  function crossfadeAllowed() {
+    const sec = crossfadeSeconds();
+    if (sec <= 0) return 0;
+    if (state.exclusiveActive || state.settings.exclusive) return 0;
+    if (state.together && state.together.role) return 0;
+    if (!Engine.ctx || Engine.ctx.state === 'closed' || !Engine.decks || Engine.decks.size < 2) return 0;
+    if (!state.currentStream || state.currentStream.nativeOnly) return 0;
+    return sec;
+  }
+  function crossfadeNextPlan() {
+    if (!state.queue.length) return null;
+    if (state.repeat === 'one' || state.shuffle) return null;
+    const plan = SharedQueue.resolveNextTrackIndex(state.queue.length, state.queueIndex, state.shuffle, state.repeat, () => randomOtherIndex(state.queueIndex, state.queue.length));
+    if (!plan || plan.endOfQueue) return null;
+    return plan.index;
+  }
+  function cancelCrossfade() {
+    XF.token++;
+    if (XF.timer) { clearTimeout(XF.timer); XF.timer = 0; }
+    const inc = XF.incoming;
+    XF.armed = false; XF.active = false; XF.started = false; XF.incoming = null; XF.nextIdx = -1; XF.nextSong = null; XF.nextStream = null; XF.dur = 0;
+    if (inc && inc !== audio) {
+      try { inc.pause(); inc.removeAttribute('src'); inc.load(); } catch { /* ignore */ }
+      try { Engine.setDeckGain(inc, 0); } catch { /* ignore */ }
+    }
+    try { Engine.setDeckGain(audio, 1); } catch { /* ignore */ }
+  }
+  function armCrossfade(durSec) {
+    const idx = crossfadeNextPlan();
+    if (idx == null) return;
+    const raw = state.queue[idx];
+    if (!raw) return;
+    const song = resolvePlayable(raw);
+    if (!song || !song.uid) return;
+    const inc = otherAudioDeck();
+    if (!inc || inc === audio) return;
+    const token = ++XF.token;
+    XF.armed = true; XF.active = false; XF.started = false; XF.incoming = inc; XF.nextIdx = idx; XF.nextSong = song; XF.nextStream = null; XF.dur = durSec;
+    try { inc.pause(); inc.removeAttribute('src'); inc.load(); } catch { /* ignore */ }
+    try { Engine.setDeckGain(inc, 0); } catch { /* ignore */ }
+    const seq = state.loadSeq;
+    const fail = () => { if (XF.token === token) cancelCrossfade(); };
+    api.resolveStream(song).then((r) => {
+      if (XF.token !== token || seq !== state.loadSeq || !state.isPlaying) return;
+      if (!r || !r.ok || !r.stream || !r.stream.url || r.stream.nativeOnly) { fail(); return; }
+      if (state.currentStream && r.stream.url === state.currentStream.url) { fail(); return; }
+      XF.nextStream = r.stream;
+      inc.addEventListener('error', fail, { once: true });
+      inc.preload = 'auto';
+      inc.src = r.stream.url;
+      inc.load();
+    }).catch(fail);
+  }
+  /** 由活动 deck 的 timeupdate 驱动：进入倒计时窗口时预载下一首，时间到点触发交叉淡化 */
+  function driveCrossfade(deck, dur) {
+    if (deck !== audio || !state.isPlaying || state.loading || state.seeking) return;
+    if (!Number.isFinite(dur) || dur <= 0) return;
+    const remain = dur - (deck.currentTime || 0);
+    if (!remain) return;
+    if (!XF.armed && !XF.active) {
+      if (XF.endedAt && Date.now() - XF.endedAt < 1200) return;
+      const sec = crossfadeAllowed();
+      if (sec > 0 && remain > 0.5 && remain <= sec + 0.9) armCrossfade(sec);
+      return;
+    }
+    if (XF.armed && !XF.active) {
+      if (!Number.isFinite(remain) || remain > XF.dur + 2.6) { cancelCrossfade(); return; }
+      if (XF.nextStream && remain <= XF.dur + 0.05) beginCrossfade(deck, remain);
+    }
+  }
+  function beginCrossfade(deck, remain) {
+    if (!XF.armed || XF.active || !XF.incoming || !XF.nextStream) return;
+    const inc = XF.incoming;
+    const fadeDur = Math.max(0.25, Math.min(XF.dur, remain - 0.02));
+    XF.armed = false; XF.active = true; XF.started = false;
+    const token = XF.token;
+    try { inc.currentTime = 0; } catch { /* ignore */ }
+    let p = null;
+    try { p = inc.play(); } catch { cancelCrossfade(); return; }
+    Promise.resolve(p).then(() => {
+      if (XF.token !== token || !XF.active) return;
+      Engine.resume();
+      const ok = Engine.crossfade(deck, inc, fadeDur);
+      if (!ok) { cancelCrossfade(); return; }
+      XF.started = true;
+      if (XF.timer) clearTimeout(XF.timer);
+      XF.timer = setTimeout(() => { XF.timer = 0; finalizeCrossfade(); }, fadeDur * 1000 + 30);
+    }).catch(() => { if (XF.token === token) cancelCrossfade(); });
+  }
+  /** 淡化结束（或旧曲提前 ended）：把活动 deck、播放状态、歌词与统计一次性切到新曲，不重新加载音频 */
+  function finalizeCrossfade() {
+    if (!XF.active || !XF.incoming) return;
+    const inc = XF.incoming;
+    const prev = audio;
+    const nextIdx = XF.nextIdx;
+    const nextSong = XF.nextSong;
+    const nextStream = XF.nextStream;
+    const started = XF.started;
+    if (XF.timer) { clearTimeout(XF.timer); XF.timer = 0; }
+    XF.armed = false; XF.active = false; XF.started = false; XF.incoming = null; XF.nextIdx = -1; XF.nextSong = null; XF.nextStream = null; XF.dur = 0;
+    // 新曲还没真正出声：放弃淡化，退回普通曲末切歌，避免静音
+    if (!started || !nextSong || !nextStream || inc.paused || inc.readyState < 2) {
+      try { Engine.setDeckGain(prev, 1); Engine.setDeckGain(inc, 0); } catch { /* ignore */ }
+      try { inc.pause(); inc.removeAttribute('src'); inc.load(); } catch { /* ignore */ }
+      XF.endedAt = Date.now();
+      state.isPlaying = false;
+      statsMarkComplete();
+      nextTrack({ auto: true });
+      return;
+    }
+    const idx = deckIndexOf(inc);
+    if (idx >= 0) audioIdx = idx;
+    audio = inc;
+    try { Engine.setDeckGain(audio, 1); } catch { /* ignore */ }
+    try { prev.pause(); prev.removeAttribute('src'); prev.load(); } catch { /* ignore */ }
+    try { Engine.setDeckGain(prev, 0); } catch { /* ignore */ }
+    // 收尾上一首统计并写入历史（与 nextTrack 手动切歌一致）
+    XF.endedAt = Date.now();
+    statsMarkComplete();
+    if (state.current && state.queue[state.queueIndex] && String(state.current.uid) !== String(state.queue[state.queueIndex].uid || '')) pkHistoryPush(state.current.uid);
+    const seq = ++state.loadSeq;
+    state.queueIndex = nextIdx;
+    state.autoSkip = 0;
+    state.current = nextSong;
+    state.currentStream = nextStream;
+    state.loading = false;
+    state.isPlaying = true;
+    state.wantPlay = true;
+    state.seeking = false;
+    state.duration = Number(nextSong.duration) || (Number.isFinite(inc.duration) ? inc.duration : 0);
+    state.currentTime = inc.currentTime || 0;
+    state.resumeAt = 0;
+    state.recoveredFor = '';
+    state.lyricLines = [];
+    state.lyricSegs = [];
+    state.rubyKey = '';
+    state.lyricIndex = -1;
+    state.lyricView.setMessage('正在播放', '歌词加载中…');
+    pushDesktopLyric(true);
+    updateFavoriteUI();
+    renderCurrent();
+    renderQueuePanel();
+    updatePlayUI();
+    loadLyric(nextSong, seq);
+    finishLoaded(nextSong, seq);
   }
 
   function finishLoaded(song, seq) {
@@ -6213,69 +6401,77 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
 
   /* ----- 音乐事件 ----- */
   function bindAudio() {
-    audio.addEventListener('playing', () => {
-      if (state.exclusiveActive) return;
-      state.isPlaying = true;
-      state.loading = false;
-      state.recovering = false;
-      state.wantPlay = true;
-      updatePlayUI();
-      renderSettingsOutput();
-      if (state.together.role === 'guest' && state.together.selfDj) tgGuestDjSendState('play');
-      else if (state.together.role === 'host' && !state.together.guestDj) tgBroadcastSoon();
-    });
-    audio.addEventListener('pause', () => {
-      if (state.recovering || state.exclusiveActive) return;
-      state.isPlaying = false;
-      statsFlush();
-      updatePlayUI();
-      if (state.together.role === 'guest' && state.together.selfDj && !state.loading && state.currentStream) tgGuestDjSendState('pause');
-      else if (state.together.role === 'host' && !state.together.guestDj && !state.loading) tgBroadcastSoon();
-    });
-    audio.addEventListener('timeupdate', () => {
-      if (state.exclusiveActive || state.seeking) return;
-      state.currentTime = audio.currentTime || 0;
-      if (Number.isFinite(audio.duration) && audio.duration > 0 && Math.abs(audio.duration - state.duration) > 0.8) {
-        state.duration = audio.duration;
-      }
-      statsTick(state.currentTime, !audio.paused && !audio.ended);
-      updateProgressUI();
-      updateLyric();
-    });
-    audio.addEventListener('loadedmetadata', () => {
-      if (state.exclusiveActive) return;
-      if (Number.isFinite(audio.duration) && audio.duration > 0) {
-        state.duration = audio.duration;
-        updateProgressUI();
-        if (state.together.role === 'host' && !state.together.guestDj) tgBroadcastSoon();
-      }
-    });
-    audio.addEventListener('ended', () => {
-      if (state.exclusiveActive) return;
-      state.isPlaying = false;
-      statsMarkComplete();
-      nextTrack({ auto: true });
-    });
-    audio.addEventListener('error', () => {
-      if (state.exclusiveActive) return;
-      handleAudioError();
-    });
-    // v6.0：共享输出卡顿自愈 —— 等待数据超过 6 秒时轻量续推一次，并记录指标供「后台与性能」展示
-    let stallTimer = 0;
-    audio.addEventListener('waiting', () => {
-      if (state.exclusiveActive || state.together.role === 'guest') return;
-      clearTimeout(stallTimer);
-      const K = state.playbackKernel;
-      K.stalls = (Number(K.stalls) || 0) + 1;
-      const seq = state.loadSeq;
-      stallTimer = setTimeout(() => {
-        if (seq !== state.loadSeq || state.loading || !state.currentStream || audio.ended) return;
-        if (audio.readyState < 3 && !audio.paused) {
-          try { audio.play().catch(() => {}); K.stallRecovered = (Number(K.stallRecovered) || 0) + 1; } catch { /* ignore */ }
+    // v6.6.1：双 deck 共用一套监听；非活动 deck（预载 / 淡化中的下一首）的事件一律忽略
+    for (const deck of audioDecks) {
+      deck.addEventListener('playing', () => {
+        if (deck !== audio || state.exclusiveActive) return;
+        state.isPlaying = true;
+        state.loading = false;
+        state.recovering = false;
+        state.wantPlay = true;
+        updatePlayUI();
+        renderSettingsOutput();
+        if (state.together.role === 'guest' && state.together.selfDj) tgGuestDjSendState('play');
+        else if (state.together.role === 'host' && !state.together.guestDj) tgBroadcastSoon();
+      });
+      deck.addEventListener('pause', () => {
+        if (deck !== audio || state.recovering || state.exclusiveActive) return;
+        state.isPlaying = false;
+        statsFlush();
+        updatePlayUI();
+        if (state.together.role === 'guest' && state.together.selfDj && !state.loading && state.currentStream) tgGuestDjSendState('pause');
+        else if (state.together.role === 'host' && !state.together.guestDj && !state.loading) tgBroadcastSoon();
+      });
+      deck.addEventListener('timeupdate', () => {
+        if (deck !== audio || state.exclusiveActive || state.seeking) return;
+        state.currentTime = deck.currentTime || 0;
+        if (Number.isFinite(deck.duration) && deck.duration > 0 && Math.abs(deck.duration - state.duration) > 0.8) {
+          state.duration = deck.duration;
         }
-      }, 6000);
-    });
-    audio.addEventListener('playing', () => { clearTimeout(stallTimer); });
+        statsTick(state.currentTime, !deck.paused && !deck.ended);
+        updateProgressUI();
+        updateLyric();
+        // v6.6.1：曲末淡化窗口检测（预载 → 触发交叉淡化）
+        try { driveCrossfade(deck, deck.duration); } catch { /* ignore */ }
+      });
+      deck.addEventListener('loadedmetadata', () => {
+        if (deck !== audio || state.exclusiveActive) return;
+        if (Number.isFinite(deck.duration) && deck.duration > 0) {
+          state.duration = deck.duration;
+          updateProgressUI();
+          if (state.together.role === 'host' && !state.together.guestDj) tgBroadcastSoon();
+        }
+      });
+      deck.addEventListener('ended', () => {
+        if (deck !== audio || state.exclusiveActive) return;
+        // v6.6.1：交叉淡化进行中旧曲先播完 —— 直接收尾交给下一首（新曲已在淡入），不中断声音
+        if (XF.active) { finalizeCrossfade(); return; }
+        cancelCrossfade();
+        state.isPlaying = false;
+        statsMarkComplete();
+        nextTrack({ auto: true });
+      });
+      deck.addEventListener('error', () => {
+        if (deck !== audio || state.exclusiveActive) return;
+        handleAudioError();
+      });
+      // v6.0：共享输出卡顿自愈 —— 等待数据超过 6 秒时轻量续推一次，并记录指标供「后台与性能」展示
+      let stallTimer = 0;
+      deck.addEventListener('waiting', () => {
+        if (deck !== audio || state.exclusiveActive || state.together.role === 'guest') return;
+        clearTimeout(stallTimer);
+        const K = state.playbackKernel;
+        K.stalls = (Number(K.stalls) || 0) + 1;
+        const seq = state.loadSeq;
+        stallTimer = setTimeout(() => {
+          if (seq !== state.loadSeq || state.loading || !state.currentStream || deck.ended) return;
+          if (deck.readyState < 3 && !deck.paused) {
+            try { deck.play().catch(() => {}); K.stallRecovered = (Number(K.stallRecovered) || 0) + 1; } catch { /* ignore */ }
+          }
+        }, 6000);
+      });
+      deck.addEventListener('playing', () => { clearTimeout(stallTimer); });
+    }
     // v5.60：隐藏到后台 / 关闭窗口前落盘当前收听时长
     window.addEventListener('pagehide', () => statsFlush());
     window.addEventListener('beforeunload', () => statsFlush());
@@ -9891,9 +10087,12 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
   const COVER_SHAPE_LABEL = { square: '方形', circle: '圆形', vinyl: '唱片', bg: '全屏封面', mv: '动态MV' };
   function applyCoverShape() {
     const shape = COVER_SHAPE_LABEL[state.settings.coverShape] ? state.settings.coverShape : 'square';
+    // v6.6.1：暗夜黑胶主题的歌词页固定以「唱片」形态呈现 —— 真实封面落在右下角黑胶上，播放时旋转、带唱臂与沟槽
+    const themeVinyl = document.documentElement.dataset.fairyThemeKind === 'vinyl';
+    const effShape = themeVinyl ? 'vinyl' : shape;
     // 动态 MV 沿用方形的版式与收起布局（data-cover-shape="square"），另用 data-cover-mode="mv" 开启 MV 封面层
-    document.documentElement.dataset.coverShape = shape === 'mv' ? 'square' : shape;
-    if (shape === 'mv') document.documentElement.dataset.coverMode = 'mv';
+    document.documentElement.dataset.coverShape = effShape === 'mv' ? 'square' : effShape;
+    if (effShape === 'mv') document.documentElement.dataset.coverMode = 'mv';
     else document.documentElement.removeAttribute('data-cover-mode');
     if (window.FairySpectrum) {
       try { window.FairySpectrum.refresh(); } catch { /* ignore */ }
@@ -10029,7 +10228,8 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
   function renderCoverShapeSetting() {
     const shape = COVER_SHAPE_LABEL[state.settings.coverShape] ? state.settings.coverShape : 'square';
     const st = $('#setCoverShapeState');
-    if (st) st.textContent = COVER_SHAPE_LABEL[shape];
+    // v6.6.1：暗夜黑胶主题下歌词页固定以唱片形态呈现，状态里说明原因，避免误以为选项失效
+    if (st) st.textContent = shape + (document.documentElement.dataset.fairyThemeKind === 'vinyl' ? ' · 黑胶主题固定唱片' : '');
     $$('#setCoverShape button').forEach((b) => {
       const on = b.dataset.coverShape === shape;
       b.classList.toggle('is-active', on);
@@ -13066,6 +13266,8 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
   }
 
   function renderSettingsOutput() {
+    // v6.6.1：无缝切歌分段控件不依赖均衡器 / 设备列表，先同步，避免音频图尚未建立时界面不刷新
+    renderCrossfadeSetting();
     if (!state.eqBuilt) return;
     const inRoom = !!state.together.role;
     const sel = selectedDevice();
@@ -13268,6 +13470,41 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     } else {
       toast(`声道布局已设为 ${def.label}`, 'ok', null, 2200);
     }
+  }
+
+  /** v6.6.1：同步设置页「无缝切歌」分段控件（不依赖均衡器 / 设备列表） */
+  function renderCrossfadeSetting() {
+    const inRoom = !!(state.together && state.together.role);
+    const xfSec = crossfadeSeconds();
+    const xfSeg = $('#setCrossfade');
+    if (xfSeg) {
+      xfSeg.querySelectorAll('button[data-crossfade]').forEach((b) => {
+        const on = Number(b.dataset.crossfade) === xfSec;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-checked', String(on));
+      });
+    }
+    const xfState = $('#setCrossfadeState');
+    if (xfState) xfState.textContent = xfSec > 0 ? `${xfSec} 秒` : '关闭';
+    const xfDesc = $('#setCrossfadeDesc');
+    if (xfDesc) {
+      if (inRoom) xfDesc.textContent = '一起听期间保持严格同步，切歌不做交叉淡化；退出房间后自动恢复。';
+      else if (state.settings.exclusive) xfDesc.textContent = '独占 / 原生直出时不做交叉淡化，改用下一首预解析快速衔接。';
+      else xfDesc.textContent = '曲末提前淡入下一首并等功率交叉淡化（Apple Music 风格）；单曲循环与随机播放不淡化。';
+    }
+  }
+
+  /** v6.6.1：设置无缝切歌时长（0 关闭 / 2·4·6·8·12 秒） */
+  async function setCrossfadeSec(v) {
+    const n = Number(v);
+    if (!CROSSFADE_STEPS.includes(n)) return;
+    if (crossfadeSeconds() === n) { renderSettingsOutput(); return; }
+    state.settings.crossfadeSec = n;
+    if (!n) cancelCrossfade();
+    renderSettingsOutput();
+    await persistSettings({ crossfadeSec: n });
+    renderSettingsOutput();
+    toast(n > 0 ? `无缝切歌已设为 ${n} 秒交叉淡化` : '已关闭无缝切歌（曲末直接切换）', 'ok', null, 2000);
   }
 
   function openDeviceMenu(anchor) {
@@ -22774,6 +23011,14 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       setChLayoutEl.addEventListener('click', (e) => {
         const b = e.target.closest('button[data-ch]');
         if (b) setChannelLayout(b.dataset.ch);
+      });
+    }
+    // v6.6.1：无缝切歌时长
+    const setCrossfadeEl = $('#setCrossfade');
+    if (setCrossfadeEl) {
+      setCrossfadeEl.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-crossfade]');
+        if (b) setCrossfadeSec(b.dataset.crossfade);
       });
     }
     $('#setExclusive').addEventListener('click', () => toggleExclusive(!state.settings.exclusive));

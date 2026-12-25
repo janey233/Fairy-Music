@@ -42,6 +42,13 @@ namespace FairyTaskbar
         [DllImport("user32.dll")]
         static extern bool IsWindowVisible(IntPtr h);
         [DllImport("user32.dll")]
+        static extern bool IsWindow(IntPtr h);
+        // v6.6.1：DWM 隐身（cloak）—— 让系统预览窗口对合成器「隐形」，explorer 仍认为它处于显示状态，
+        // 不会反复重播显示动画 / 反复重显，从根源消除 ShowWindow 隐藏 ↔ 系统重显造成的闪烁与“顶开”迷你面板
+        [DllImport("dwmapi.dll")]
+        static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
+        const int DWMWA_CLOAK = 13;
+        [DllImport("user32.dll")]
         static extern bool ShowWindow(IntPtr h, int cmd);
         [DllImport("user32.dll")]
         static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -101,6 +108,10 @@ namespace FairyTaskbar
         // Win11 新任务栏的悬停缩略图是 explorer 的 XAML 浮出层窗口（Xaml_WindowedPopupClass「主机弹出窗口」）。
         // 记录悬停开始时就已经可见的 XAML 浮出层（例如用户先打开的右键菜单），只隐藏悬停期间新冒出来的预览层。
         static HashSet<IntPtr> xamlPreexisting = new HashSet<IntPtr>();
+        // v6.6.1：当前被 DWM cloak（隐身）的预览/提示窗口集合；离开按钮或窗口被系统自行隐藏后解除隐身
+        static HashSet<IntPtr> cloaked = new HashSet<IntPtr>();
+        static long lastCloakCleanup = 0;
+        static long leftOverAt = 0;
         static bool wasOver = false;
         static long overLeaveSince = 0; // v6.5.2：离开任务栏按钮的消抖起点，防止预览浮层遮挡探测点导致 over 抖动重弹面板
         static uint trayPid = 0;
@@ -356,6 +367,84 @@ namespace FairyTaskbar
             return c == "TaskListThumbnailWnd" || c == "TaskListThumbnailWndEx";
         }
 
+        static bool SetCloak(IntPtr h, bool on)
+        {
+            if (h == IntPtr.Zero) return false;
+            try
+            {
+                int v = on ? 1 : 0;
+                return DwmSetWindowAttribute(h, DWMWA_CLOAK, ref v, sizeof(int)) == 0;
+            }
+            catch { return false; }
+        }
+
+        // v6.6.1：隐藏单个系统浮窗 —— 优先 DWM cloak（无闪烁、可逆、系统无感知），失败再回退 ShowWindow(SW_HIDE)
+        static void HideWindowNow(IntPtr h, bool xaml)
+        {
+            if (h == IntPtr.Zero) return;
+            if (SetCloak(h, true))
+            {
+                if (cloaked.Add(h))
+                {
+                    hidTotal++;
+                    if (xaml) xamlHidTotal++;
+                }
+                return;
+            }
+            if (ShowWindow(h, SW_HIDE))
+            {
+                hidTotal++;
+                if (xaml) xamlHidTotal++;
+            }
+        }
+
+        static void UncloakAll()
+        {
+            if (cloaked.Count == 0) return;
+            foreach (IntPtr h in cloaked)
+            {
+                try { if (IsWindow(h)) SetCloak(h, false); } catch { }
+            }
+            cloaked.Clear();
+        }
+
+        // 周期维护 cloak 集合：窗口销毁 / 被系统自行隐藏后立即解除隐身并移出；
+        // 离开按钮 350ms 后、或刚刚在任务栏点过鼠标（右键菜单等可能复用同一个 XAML 宿主窗口）时全部解除，避免误伤其它浮层
+        static void MaintainCloak()
+        {
+            if (cloaked.Count == 0) return;
+            long now = Environment.TickCount;
+            long since = unchecked(now - lastCloakCleanup);
+            if (since >= 0 && since < 90) return;
+            lastCloakCleanup = now;
+            if (TaskbarClickRecent())
+            {
+                UncloakAll();
+                return;
+            }
+            if (!wasOver && leftOverAt != 0)
+            {
+                long left = unchecked(now - leftOverAt);
+                if (left < 0 || left >= 350)
+                {
+                    UncloakAll();
+                    leftOverAt = 0;
+                    return;
+                }
+            }
+            List<IntPtr> drop = null;
+            foreach (IntPtr h in cloaked)
+            {
+                bool dead = h == IntPtr.Zero || !IsWindow(h);
+                bool hidden = !dead && !IsWindowVisible(h);
+                if (!dead && !hidden) continue;
+                if (!dead) SetCloak(h, false);
+                if (drop == null) drop = new List<IntPtr>();
+                drop.Add(h);
+            }
+            if (drop != null) foreach (IntPtr h in drop) cloaked.Remove(h);
+        }
+
         // 悬停开始时记录已经存在的 explorer XAML 浮出层（例如用户先打开的右键菜单），只隐藏之后冒出来的预览层
         static void SnapshotXamlFlyouts()
         {
@@ -386,11 +475,8 @@ namespace FairyTaskbar
                     if (!IsXamlFlyoutClass(c)) return true;
                     if (!IsExplorerXamlFlyout(h, c)) return true;
                     if (xamlPreexisting.Contains(h)) return true;
-                    if (ShowWindow(h, SW_HIDE))
-                    {
-                        xamlHidTotal++;
-                        hidTotal++;
-                    }
+                    if (cloaked.Contains(h)) return true;
+                    HideWindowNow(h, true);
                     return true;
                 }, IntPtr.Zero);
             }
@@ -413,7 +499,7 @@ namespace FairyTaskbar
                     string c = ClassOf(h);
                     if (IsLegacyPreviewClass(c))
                     {
-                        if (ShowWindow(h, SW_HIDE)) hidTotal++;
+                        if (!cloaked.Contains(h)) HideWindowNow(h, false);
                     }
                 }
             }
@@ -434,7 +520,7 @@ namespace FairyTaskbar
                         RECT r;
                         if (GetWindowRect(h, out r))
                         {
-                            if (ShowWindow(h, SW_HIDE)) hidTotal++;
+                            if (!cloaked.Contains(h)) HideWindowNow(h, false);
                         }
                     }
                     return true;
@@ -456,7 +542,7 @@ namespace FairyTaskbar
                         if (ClassOf(h) != "tooltips_class32") return true;
                         uint pid;
                         if (GetWindowThreadProcessId(h, out pid) == 0 || pid != trayPid) return true;
-                        if (ShowWindow(h, SW_HIDE)) hidTotal++;
+                        if (!cloaked.Contains(h)) HideWindowNow(h, false);
                         return true;
                     }, IntPtr.Zero);
                 }
@@ -477,16 +563,12 @@ namespace FairyTaskbar
         {
             if (IsLegacyPreviewClass(c))
             {
-                if (ShowWindow(hwnd, SW_HIDE)) hidTotal++;
+                if (!cloaked.Contains(hwnd)) HideWindowNow(hwnd, false);
                 return;
             }
             if (IsXamlFlyoutClass(c) && IsExplorerXamlFlyout(hwnd, c) && !xamlPreexisting.Contains(hwnd) && !TaskbarClickRecent())
             {
-                if (ShowWindow(hwnd, SW_HIDE))
-                {
-                    xamlHidTotal++;
-                    hidTotal++;
-                }
+                if (!cloaked.Contains(hwnd)) HideWindowNow(hwnd, true);
                 return;
             }
             // v5.90：任务栏悬停约 1 秒后出现的系统提示条也会盖在迷你面板上，一并拦截
@@ -495,7 +577,7 @@ namespace FairyTaskbar
                 uint pid;
                 if (trayPid != 0 && GetWindowThreadProcessId(hwnd, out pid) != 0 && pid == trayPid)
                 {
-                    if (ShowWindow(hwnd, SW_HIDE)) hidTotal++;
+                    if (!cloaked.Contains(hwnd)) HideWindowNow(hwnd, false);
                 }
             }
         }
@@ -591,7 +673,8 @@ namespace FairyTaskbar
             }
             string line = "{\"ev\":\"state\",\"over\":" + (over ? "true" : "false") + ",\"hasRect\":" + (hasRect ? "true" : "false") + rectPart +
                 ",\"hidden\":" + hidTotal.ToString(CultureInfo.InvariantCulture) +
-                ",\"xh\":" + xamlHidTotal.ToString(CultureInfo.InvariantCulture) + "}";
+                ",\"xh\":" + xamlHidTotal.ToString(CultureInfo.InvariantCulture) +
+                ",\"ck\":" + cloaked.Count.ToString(CultureInfo.InvariantCulture) + "}";
             try { Console.Out.WriteLine(line); Console.Out.Flush(); } catch { }
         }
 
@@ -782,8 +865,18 @@ namespace FairyTaskbar
                     }
                     if (!over)
                     {
-                        if (wasOver) xamlPreexisting.Clear();
+                        if (wasOver)
+                        {
+                            xamlPreexisting.Clear();
+                            leftOverAt = Environment.TickCount;
+                        }
                     }
+                    else
+                    {
+                        leftOverAt = 0;
+                    }
+                    // v6.6.1：无论是否悬停都维护 cloak 集合（窗口被系统收起后立即解除隐身）
+                    MaintainCloak();
                     wasOver = over;
                     long now = Environment.TickCount;
                     if (first || over != lastOver || now - lastEmit > 3000)

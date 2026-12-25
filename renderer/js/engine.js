@@ -110,7 +110,7 @@
 
     /** 首次播放前调用：建立音频图（同一 <audio> 只能绑定一次 MediaElementSource） */
     ensure(el) {
-      if (Engine.ctx) return true;
+      if (Engine.ctx) { if (el) Engine.ensureDeck(el); return true; }
       if (Engine.failed) return false;
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) {
@@ -130,6 +130,9 @@
           ctx = new AC({ latencyHint: 'interactive' });
         }
         src = ctx.createMediaElementSource(el);
+        // v6.6.1：每个 <audio> deck 先经过自己的 voice 增益（交叉淡化用），再汇入同一音效链
+        const voice = ctx.createGain();
+        voice.gain.value = 1;
         const pre = ctx.createGain();
 
         const filters = BANDS.map((freq, i) => {
@@ -214,7 +217,8 @@
         analyser.smoothingTimeConstant = 0.82;
 
         // 串联主链路
-        src.connect(pre);
+        src.connect(voice);
+        voice.connect(pre);
         let node = pre;
         for (const f of filters) { node.connect(f); node = f; }
         node.connect(subShelf);
@@ -249,6 +253,8 @@
 
         Engine.ctx = ctx;
         Engine.src = src;
+        Engine.decks = new Map();
+        Engine.decks.set(el, voice);
         Engine.preGain = pre;
         Engine.filters = filters;
         Engine.subShelf = subShelf;
@@ -297,6 +303,72 @@
           }
         } catch { /* ignore */ }
         return false;
+      }
+    },
+
+    /** v6.6.1：把第二个 <audio> 接入同一音效链（无缝切歌用）；live=false 时以 0 增益静默预载 */
+    ensureDeck(el, live = false) {
+      if (!Engine.ctx || !el) return false;
+      if (!Engine.decks) Engine.decks = new Map();
+      if (Engine.decks.has(el)) return true;
+      try {
+        const src = Engine.ctx.createMediaElementSource(el);
+        const g = Engine.ctx.createGain();
+        g.gain.value = live ? 1 : 0;
+        src.connect(g);
+        g.connect(Engine.preGain);
+        if (Engine.streamDest) { try { src.connect(Engine.streamDest); } catch { /* ignore */ } }
+        Engine.decks.set(el, g);
+        try {
+          el.addEventListener('play', () => {
+            if (Engine.ctx && Engine.ctx.state === 'suspended') Engine.ctx.resume().catch(() => {});
+          });
+        } catch { /* ignore */ }
+        return true;
+      } catch {
+        return false;
+      }
+    },
+
+    /** v6.6.1：等功率交叉淡化（Apple Music 风格）—— 旧曲 cos 淡出、新曲 sin 淡入，响度全程不塌陷 */
+    crossfade(fromEl, toEl, dur) {
+      if (!Engine.ctx || !Engine.decks || !fromEl || !toEl || fromEl === toEl) return false;
+      const gFrom = Engine.decks.get(fromEl), gTo = Engine.decks.get(toEl);
+      if (!gFrom || !gTo) return false;
+      const d = Math.max(0.08, Number(dur) || 0);
+      const t = Engine.ctx.currentTime;
+      const N = 64;
+      const up = new Float32Array(N), down = new Float32Array(N);
+      for (let i = 0; i < N; i++) {
+        const p = i / (N - 1);
+        up[i] = Math.sin(p * Math.PI / 2);
+        down[i] = Math.cos(p * Math.PI / 2);
+      }
+      const schedule = (param, curve, target) => {
+        try {
+          param.cancelScheduledValues(t);
+          param.setValueCurveAtTime(curve, t, d);
+        } catch {
+          try { param.cancelScheduledValues(t); param.linearRampToValueAtTime(target, t + d); } catch { /* ignore */ }
+        }
+      };
+      schedule(gTo.gain, up, 1);
+      schedule(gFrom.gain, down, 0);
+      return true;
+    },
+
+    /** 立即把某个 deck 的 voice 增益归位（取消淡化 / 收尾 / 停止播放时调用） */
+    setDeckGain(el, v) {
+      if (!Engine.ctx || !Engine.decks) return;
+      const g = Engine.decks.get(el);
+      if (!g) return;
+      const val = Math.max(0, Math.min(1, Number(v) || 0));
+      try {
+        const t = Engine.ctx.currentTime;
+        g.gain.cancelScheduledValues(t);
+        g.gain.setValueAtTime(val, t);
+      } catch {
+        try { g.gain.value = val; } catch { /* ignore */ }
       }
     },
 

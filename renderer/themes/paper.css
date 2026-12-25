@@ -111,7 +111,37 @@ html[data-fairy-theme-kind="paper"] #nowplaying :is(#npWin button, #npCollapse, 
 html[data-fairy-theme-kind="paper"] #nowplaying :is(#npWin button:hover, #npCollapse:hover) { background: rgba(38, 34, 28, 0.07) !important; }
 html[data-fairy-theme-kind="paper"] #nowplaying #npWin button.win-close:hover { background: #d93838 !important; color: #fff !important; }
 html[data-fairy-theme-kind="paper"] #nowplaying .range,
-html[data-fairy-theme-kind="paper"] #nowplaying .range-light { --fill: var(--accent) !important; --track: rgba(38, 34, 28, 0.16) !important; }
-html[data-fairy-theme-kind="paper"] #nowplaying :is(.np-dock, .np-vol-dock, .np-floating-dock) { background: rgba(251, 248, 242, 0.94) !important; box-shadow: 0 4px 16px rgba(60, 45, 20, 0.12) !important; border: 1px solid var(--paper-line) !important; }
+html[data-fairy-theme-kind="paper"] #nowplaying .range-light { --fill: var(--accent) !important; --track: rgba(38, 34, 28, 0.14) !important; }
+/* v6.6.1 歌词页右侧「播放列表 + 音量」胶囊：纸感只作用在外层 .np-side-dock，内层 .np-vol-dock 保持透明，不再出现错位白框 */
+html[data-fairy-theme-kind="paper"] #nowplaying .np-side-dock {
+  background: linear-gradient(180deg, #fdfbf7 0%, #f6f1e8 100%) !important;
+  border: 1px solid rgba(38, 34, 28, 0.13) !important;
+  box-shadow: 0 16px 34px rgba(60, 45, 20, 0.13), 0 3px 8px rgba(60, 45, 20, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
+}
+html[data-fairy-theme-kind="paper"] #nowplaying .np-side-dock .np-side-float { color: rgba(38, 34, 28, 0.66) !important; }
+html[data-fairy-theme-kind="paper"] #nowplaying .np-side-dock .np-side-float:hover { background: rgba(38, 34, 28, 0.06) !important; color: var(--paper-ink) !important; }
+html[data-fairy-theme-kind="paper"] #nowplaying .np-side-dock .np-side-float.is-on { background: rgba(var(--accent-rgb), 0.13) !important; color: var(--accent) !important; box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.26) !important; }
+html[data-fairy-theme-kind="paper"] #nowplaying .np-side-dock .np-side-float svg { filter: none !important; }
+html[data-fairy-theme-kind="paper"] #nowplaying .np-side-dock .np-vol-dock {
+  background: transparent !important; border: none !important; box-shadow: none !important; color: rgba(38, 34, 28, 0.74) !important;
+}
+html[data-fairy-theme-kind="paper"] #nowplaying .np-side-dock .np-vol-dock::before { background: linear-gradient(90deg, rgba(38, 34, 28, 0), rgba(38, 34, 28, 0.18), rgba(38, 34, 28, 0)) !important; }
+html[data-fairy-theme-kind="paper"] #nowplaying .np-side-dock .np-vol-btn { background: transparent !important; color: rgba(38, 34, 28, 0.72) !important; }
+html[data-fairy-theme-kind="paper"] #nowplaying .np-side-dock .np-vol-btn:hover { background: rgba(38, 34, 28, 0.07) !important; color: var(--paper-ink) !important; }
+html[data-fairy-theme-kind="paper"] #nowplaying .np-side-dock .np-vol-btn svg { filter: none !important; }
+/* 纸感竖向音量滑块：暖灰细轨 + 主题色填充 + 奶油圆珠手柄（带主题色细环） */
+html[data-fairy-theme-kind="paper"] #nowplaying .np-side-dock .np-vol-range { --fill: var(--accent) !important; --track: rgba(38, 34, 28, 0.14) !important; }
+html[data-fairy-theme-kind="paper"] #nowplaying .np-side-dock .np-vol-range::-webkit-slider-runnable-track {
+  height: 5px; border-radius: 999px;
+  background: linear-gradient(to right, var(--accent) 0%, var(--accent) var(--p, 0%), rgba(38, 34, 28, 0.14) var(--p, 0%), rgba(38, 34, 28, 0.14) 100%);
+  box-shadow: inset 0 1px 1px rgba(60, 45, 20, 0.12);
+}
+html[data-fairy-theme-kind="paper"] #nowplaying .np-side-dock .np-vol-range::-webkit-slider-thumb {
+  width: 14px; height: 14px; margin-top: -4.5px; border-radius: 50%; opacity: 1;
+  background: radial-gradient(circle at 34% 30%, #ffffff 0%, #fdf8ee 55%, #efe3cd 100%);
+  box-shadow: 0 0 0 2.5px var(--accent), 0 2px 6px rgba(60, 45, 20, 0.3) !important;
+  transition: transform var(--motion-base) var(--ease-spring);
+}
+html[data-fairy-theme-kind="paper"] #nowplaying .np-side-dock .np-vol-range:active::-webkit-slider-thumb { transform: scale(1.12); }
 html[data-fairy-theme-kind="paper"] #nowplaying .np-device-name, html[data-fairy-theme-kind="paper"] #nowplaying .np-device-src { color: var(--paper-ink) !important; }
 html[data-fairy-theme-kind="paper"] #nowplaying :is(.np-top, .np-progress) { border-color: var(--paper-line); }

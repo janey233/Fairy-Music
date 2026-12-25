@@ -741,6 +741,23 @@
                   </div>
                   <div class="set-note" id="outNote">—</div>
                                   </div>
+                <!-- v6.6.1：Apple Music 风格无缝切歌（交叉淡化） -->
+                <div class="set-group set-group-crossfade">
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">无缝切歌 <span class="set-state" id="setCrossfadeState">4 秒</span></div>
+                      <div class="set-desc" id="setCrossfadeDesc">曲末提前淡入下一首并等功率交叉淡化；单曲循环与随机播放不淡化。</div>
+                    </div>
+                  </div>
+                  <div class="segmented crossfade-seg" id="setCrossfade" role="radiogroup" aria-label="无缝切歌时长">
+                    <button type="button" data-crossfade="0" title="曲末直接硬切">关闭</button>
+                    <button type="button" data-crossfade="2">2 秒</button>
+                    <button type="button" data-crossfade="4">4 秒</button>
+                    <button type="button" data-crossfade="6">6 秒</button>
+                    <button type="button" data-crossfade="8">8 秒</button>
+                    <button type="button" data-crossfade="12">12 秒</button>
+                  </div>
+                </div>
                 <div class="set-group">
                   <div class="set-label">壁纸引擎联动（Wallpaper Engine）</div>
                   <div class="set-row">
@@ -1155,7 +1172,17 @@
                     <div class="set-grow">
                       <div class="about-changelog-head">
                         <div class="set-title">更新内容</div>
-                        <span class="about-ver-chip">v6.6.0</span>
+                        <span class="about-ver-chip">v6.6.1</span>
+                      </div>
+                      <ul class="about-changelog">
+                        <li><b>无缝切歌</b>：设置「音频输出」新增无缝切歌选项，双 Deck 等功率交叉淡化，曲末自动提前淡入下一首，可选关闭或 2/4/6/8/12 秒。</li>
+                        <li><b>奶油纸感主题</b>：歌词页右侧音量滑块重做为纸感奶油胶囊与主题色圆珠滑块，去除错位的白色方框。</li>
+                        <li><b>暗夜黑胶主题</b>：歌词页右下角改为真实封面旋转黑胶唱片，带沟槽纹理、固定盘面高光与唱臂，侧栏展开自动隐藏。</li>
+                        <li><b>任务栏组件防闪烁</b>：预览与提示窗口改用 DWM 隐身方式隐藏，不再反复隐藏重显导致迷你控制组件被顶开或闪烁。</li>
+                      </ul>
+                      <div class="about-changelog-head about-changelog-sub">
+                        <div class="set-title">v6.6.0</div>
+                        <span class="about-ver-chip about-ver-chip-old">v6.6.0</span>
                       </div>
                       <ul class="about-changelog">
                         <li>新增墨黑声场 Hi-Fi 硬件台、奶油纸感杂志编辑风与暗夜黑胶三套内置主题，并升级为极光液态玻璃 2.0。</li>
