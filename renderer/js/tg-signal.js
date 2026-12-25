@@ -289,6 +289,7 @@
       let json;
       try { json = JSON.stringify(obj); } catch { return false; }
       if (obj.mid) rememberSeen(obj.mid);
+      if (typeof handlers.onOutgoingWire === 'function') { try { handlers.onOutgoingWire(obj, destTopic); } catch { /* ignore */ } }
       let any = false;
       for (const b of buses) { try { if (b.publishTo(destTopic, json)) any = true; } catch { /* ignore */ } }
       return any;
@@ -316,6 +317,7 @@
       topic,
       publish(obj) { return sendObj(topic, obj); },
       publishTo(destTopic, obj) { return sendObj(destTopic, obj); },
+      inject(msg) { try { accept(msg); } catch { /* ignore */ } },
       close() {
         if (closed) return;
         closed = true;
@@ -327,9 +329,226 @@
     };
   }
 
+  // Trystero 式无服务器 P2P Topic Mesh（PeerJS DataChannel 传输层）：
+  // 主题哈希派生确定性 Hub Peer ID，先到先得当选 Hub，其余成员星型连入并由 Hub 洪泛转发；
+  // Hub 掉线自动重选收敛。与 openMesh 组合成 openHybridMesh，wire 复用同一加密信封并共享 mid 去重。
+  const PEER_MESH_STUN = [
+    { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun.miwifi.com:3478' }
+  ];
+  function peerMeshHash24(str) {
+    let h1 = 2166136261 >>> 0, h2 = 2246822519 >>> 0, h3 = 3266489917 >>> 0;
+    const s = String(str || '');
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
+      h2 = Math.imul(h2 ^ c, 2246822519) >>> 0;
+      h3 = Math.imul(h3 ^ (c + i), 3266489917) >>> 0;
+    }
+    return (h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0') + h3.toString(16).padStart(8, '0')).slice(0, 24);
+  }
+  function isWireLike(m) {
+    return m && typeof m === 'object' && (m.enc === 1 || typeof m.mid === 'string' || typeof m.kind === 'string');
+  }
+  function createPeerMesh(topic, opts) {
+    const hubId = 'fmp-' + peerMeshHash24(topic);
+    const onLocalWire = opts && opts.onLocalWire;
+    const peerOpts = { debug: 0, config: { iceServers: PEER_MESH_STUN, iceCandidatePoolSize: 4 } };
+    let closed = false, peer = null, role = 'none', hubConn = null;
+    let downstream = new Map(), timers = new Set(), readyCbs = [], generation = 0;
+    const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); if (!closed) fn(); }, ms); timers.add(t); return t; };
+    const notifyReady = () => { readyCbs.splice(0).forEach((fn) => { try { fn(); } catch { /* ignore */ } }); };
+    const dropPeer = (p) => {
+      if (!p) return;
+      p._fmMeshDropped = true;
+      if (peer === p) peer = null;
+      try { p.destroy(); } catch { /* ignore */ }
+    };
+    const closeConnSafe = (c) => { if (!c) return; c._fmMeshClosed = true; try { c.close(); } catch { /* ignore */ } };
+    const clearLinks = () => {
+      for (const c of downstream.values()) closeConnSafe(c);
+      downstream.clear();
+      if (hubConn) { closeConnSafe(hubConn); hubConn = null; }
+    };
+    const sendLocalOut = (wire) => {
+      if (closed || !wire) return;
+      if (role === 'hub') {
+        for (const c of downstream.values()) {
+          if (c && c.open) { try { c.send(wire); } catch { /* ignore */ } }
+        }
+      } else if (hubConn && hubConn.open) {
+        try { hubConn.send(wire); } catch { /* ignore */ }
+      }
+    };
+    const becomeHub = (p, gen) => {
+      role = 'hub';
+      p.on('connection', (conn) => {
+        if (closed || gen !== generation || !conn) return;
+        const key = conn.peer || '';
+        conn.on('open', () => {
+          if (closed || conn._fmMeshClosed || gen !== generation) return;
+          const k = conn.peer || key;
+          const prev = downstream.get(k);
+          if (prev && prev !== conn) closeConnSafe(prev);
+          downstream.set(k, conn);
+        });
+        conn.on('data', (wire) => {
+          if (closed || gen !== generation || !isWireLike(wire)) return;
+          try { if (onLocalWire) onLocalWire(wire); } catch { /* ignore */ }
+          for (const c of downstream.values()) {
+            if (c !== conn && c && c.open) { try { c.send(wire); } catch { /* ignore */ } }
+          }
+        });
+        conn.on('close', () => {
+          for (const [k, c] of downstream.entries()) if (c === conn) downstream.delete(k);
+        });
+        conn.on('error', () => {});
+      });
+      p.on('disconnected', () => { if (!closed && gen === generation && peer === p) { try { p.reconnect(); } catch { /* ignore */ } } });
+      p.on('close', () => { if (!closed && !p._fmMeshDropped && gen === generation && peer === p) scheduleElect(600 + Math.floor(Math.random() * 1200)); });
+      notifyReady();
+    };
+    const connectHub = (p, gen) => {
+      if (closed || gen !== generation || role !== 'member' || !p.open || hubConn) return;
+      const c = p.connect(hubId, { reliable: true, serialization: 'json' });
+      hubConn = c;
+      c.on('open', () => { if (closed || gen !== generation || hubConn !== c) return; notifyReady(); });
+      c.on('data', (wire) => { if (closed || gen !== generation || !isWireLike(wire)) return; try { if (onLocalWire) onLocalWire(wire); } catch { /* ignore */ } });
+      c.on('close', () => {
+        if (closed || c._fmMeshClosed || gen !== generation || hubConn !== c) return;
+        hubConn = null;
+        later(() => {
+          if (closed || gen !== generation) return;
+          if (peer && peer.open && role === 'member') connectHub(peer, gen);
+          else if (role === 'member') scheduleElect(400);
+        }, 900);
+      });
+      c.on('error', () => {});
+    };
+    const startMember = (gen, initialDelay) => {
+      later(() => {
+        if (closed || gen !== generation) return;
+        let p = null;
+        try { p = new window.Peer(undefined, peerOpts); } catch { scheduleElect(1500); return; }
+        peer = p;
+        let opened = false;
+        p.on('open', () => {
+          if (closed || gen !== generation || peer !== p) return;
+          opened = true;
+          role = 'member';
+          connectHub(p, gen);
+        });
+        p.on('disconnected', () => { if (!closed && gen === generation && peer === p) { try { p.reconnect(); } catch { /* ignore */ } } });
+        p.on('close', () => { if (!closed && !p._fmMeshDropped && gen === generation && peer === p) scheduleElect(800 + Math.floor(Math.random() * 1200)); });
+        p.on('error', (err) => {
+          if (closed || gen !== generation || peer !== p) return;
+          const type = err && err.type;
+          if (type === 'peer-unavailable' && opened) {
+            scheduleElect(300 + Math.floor(Math.random() * 1200));
+          } else if (!opened && (type === 'network' || type === 'server-error' || type === 'socket-error' || type === 'socket-closed')) {
+            scheduleElect(1500 + Math.floor(Math.random() * 1500));
+          }
+        });
+      }, initialDelay || 0);
+    };
+    const scheduleElect = (delay) => {
+      if (closed) return;
+      generation++;
+      const gen = generation;
+      for (const t of timers) clearTimeout(t);
+      timers.clear();
+      clearLinks();
+      dropPeer(peer);
+      later(() => {
+        if (closed || gen !== generation) return;
+        let p = null;
+        try { p = new window.Peer(hubId, peerOpts); } catch { startMember(gen, 200); return; }
+        peer = p;
+        role = 'candidate';
+        let settled = false;
+        p.on('open', () => {
+          if (closed || gen !== generation || peer !== p || settled) return;
+          settled = true;
+          becomeHub(p, gen);
+        });
+        p.on('disconnected', () => { if (!closed && gen === generation && peer === p) { try { p.reconnect(); } catch { /* ignore */ } } });
+        p.on('close', () => { if (!closed && !p._fmMeshDropped && gen === generation && peer === p) scheduleElect(800 + Math.floor(Math.random() * 1000)); });
+        p.on('error', (err) => {
+          if (closed || gen !== generation || peer !== p || settled) return;
+          const type = err && err.type;
+          if (type === 'unavailable-id') {
+            settled = true;
+            clearLinks();
+            dropPeer(p);
+            startMember(gen, 100);
+          } else {
+            settled = true;
+            scheduleElect(1500 + Math.floor(Math.random() * 1200));
+          }
+        });
+        later(() => {
+          if (closed || gen !== generation || role !== 'candidate' || settled) return;
+          settled = true;
+          scheduleElect(500);
+        }, 12000);
+      }, delay);
+    };
+    scheduleElect(60 + Math.floor(Math.random() * 120));
+    return {
+      send(wire) { sendLocalOut(wire); },
+      onReady(fn) { if (typeof fn === 'function') readyCbs.push(fn); },
+      close() {
+        closed = true;
+        generation++;
+        for (const t of timers) clearTimeout(t);
+        timers.clear();
+        clearLinks();
+        dropPeer(peer);
+      },
+      get ready() { return role === 'hub' ? !!(peer && peer.open) : !!(hubConn && hubConn.open); },
+      get role() { return role; }
+    };
+  }
+
+  function openHybridMesh(topic, handlers) {
+    handlers = handlers || {};
+    let pMesh = null, closed = false;
+    const fireReady = () => { try { if (handlers.onReady) handlers.onReady(); } catch { /* ignore */ } };
+    const mqtt = openMesh(topic, Object.assign({}, handlers, {
+      onOutgoingWire: (wire, destTopic) => {
+        if (closed || !pMesh || !wire) return;
+        if (!destTopic || destTopic === topic) pMesh.send(wire);
+      }
+    }));
+    try {
+      pMesh = createPeerMesh(topic, {
+        onLocalWire: (wire) => { if (!closed && mqtt && mqtt.inject) mqtt.inject(wire); }
+      });
+      pMesh.onReady(() => { if (!closed) fireReady(); });
+    } catch { /* P2P 不可用时退回纯 MQTT */ }
+    return {
+      topic,
+      publish(obj) { return mqtt.publish(obj); },
+      publishTo(destTopic, obj) {
+        if (destTopic && destTopic !== topic && mqtt.publishTo) return mqtt.publishTo(destTopic, obj);
+        return mqtt.publish(obj);
+      },
+      close() {
+        closed = true;
+        if (pMesh) { try { pMesh.close(); } catch { /* ignore */ } }
+        try { mqtt.close(); } catch { /* ignore */ }
+      },
+      get ready() { return mqtt.ready || !!(pMesh && pMesh.ready); },
+      get count() { return mqtt.count + (pMesh && pMesh.ready ? 1 : 0); }
+    };
+  }
+
   window.TgSignal = {
     openRoom(room, handlers, opts) { return openMesh((opts && opts.topic) || roomTopic(room), handlers); },
+    openHybridRoom(room, handlers, opts) { return openHybridMesh((opts && opts.topic) || roomTopic(room), handlers); },
     openMesh,
+    openHybridMesh,
     openPresence(id, handlers) { return openMesh(presenceTopic(id), handlers); },
     roomTopic,
     presenceTopic,
