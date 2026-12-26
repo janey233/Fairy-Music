@@ -78,7 +78,7 @@ function genSilentWav(seconds = 1, sampleRate = 8000) {
   return buf;
 }
 
-function seedUserData(userData) {
+export function seedUserData(userData) {
   fs.mkdirSync(userData, { recursive: true });
   const audioDir = path.join(userData, 'audit-audio');
   const lyricsDir = path.join(userData, 'local-lyrics');
@@ -734,17 +734,19 @@ function compareTags(before, after) {
 }
 
 /* ---------------------------------------------------------------------- main */
-const opts = parseArgs(process.argv.slice(2));
-if (opts.help) {
-  printHelp();
-  process.exit(0);
-}
-if (opts.compare) {
-  if (opts.compare.length < 2) {
-    console.error('用法：node tools/layout-audit.mjs --compare <before> <after>');
-    process.exit(2);
+if (import.meta.main) {
+  const opts = parseArgs(process.argv.slice(2));
+  if (opts.help) {
+    printHelp();
+    process.exit(0);
   }
-  try { compareTags(opts.compare[0], opts.compare[1]); } catch (err) { console.error(err.message); process.exit(1); }
-  process.exit(0);
+  if (opts.compare) {
+    if (opts.compare.length < 2) {
+      console.error('用法：node tools/layout-audit.mjs --compare <before> <after>');
+      process.exit(2);
+    }
+    try { compareTags(opts.compare[0], opts.compare[1]); } catch (err) { console.error(err.message); process.exit(1); }
+    process.exit(0);
+  }
+  runAudit(opts).catch((err) => { console.error('[audit] failed:', err && err.stack || err); process.exit(1); });
 }
-runAudit(opts).catch((err) => { console.error('[audit] failed:', err && err.stack || err); process.exit(1); });

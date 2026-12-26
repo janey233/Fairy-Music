@@ -18,6 +18,7 @@ import * as TogetherCore from '../../shared/together-core.js';
 import * as IdentityCore from '../../shared/identity-core.js';
 import { IdentitySyncManager } from '../../shared/identity-sync.js';
 import * as SharedLoudness from '../../shared/loudness.js';
+import { createNpFocusBarController } from './focus-bar.js';
 
 /* ==========================================================================
    Fairy Music — 渲染进程主逻辑
@@ -30,6 +31,7 @@ import * as SharedLoudness from '../../shared/loudness.js';
 
   const U = window.Util;
   const icon = window.icon;
+  let npFocusBarCtrl = null;
   const api = fairyPlatform.getDesktopBridge();
   const Engine = window.SonaEngine;
   /* v6.8 诊断日志：渲染层关键事件与错误上报（同一错误 60s 去重、每分钟最多 10 条） */
@@ -4742,6 +4744,7 @@ import * as SharedLoudness from '../../shared/loudness.js';
     const dur = $('#npWaveDur');
     if (cur) cur.textContent = U.fmtTime(t);
     if (dur) dur.textContent = d > 0 ? U.fmtTime(d) : '0:00';
+    if (npFocusBarCtrl) npFocusBarCtrl.updateProgress(p, t, d);
   }
   /* v5.19：按实际可用空间摆放波浪线旁的悬浮控制胶囊——默认竖排在波浪线左侧（不压歌词、远离封面）；
      若左侧会被歌词栏占用，则改为横置在波浪线下方；下方超出窗口时再翻到波浪线上方 */
@@ -24326,6 +24329,27 @@ import * as SharedLoudness from '../../shared/loudness.js';
     wireResourceScheduler();
     applyCoverShape();
     applyNpFocusLayout(state.settings.npFocusLayout || 'classic', { silent: true });
+    npFocusBarCtrl = createNpFocusBarController({
+      rootEl: $('#nowplaying'),
+      getSettings: () => state.settings,
+      saveSettings: (patch) => { Object.assign(state.settings, patch); persistSettings(patch); },
+      getDuration: () => state.duration || 0,
+      getCurrentTime: () => state.currentTime || 0,
+      getVolume: () => effectiveVolume(),
+      setVolume: (v) => setVolume(v),
+      persistVolume: () => persistSettings({ volume: state.settings.volume }),
+      seekTo: (sec) => { seekTo(sec); updateProgressUI(); },
+      fmtTime: (sec) => U.fmtTime(sec),
+      scheduleRealign: () => {
+        const run = () => {
+          try { if (state.lyricView && state.npOpen) state.lyricView.realign(); } catch { /* ignore */ }
+          try { updateProgressUI(); schedulePlaceWaveHud(); } catch { /* ignore */ }
+        };
+        requestAnimationFrame(run);
+        setTimeout(run, 360);
+      },
+    });
+    window.NpFocusBar = npFocusBarCtrl;
     wireNpLayoutHover();
     wireSidebarExpand();
     syncBrandUser();

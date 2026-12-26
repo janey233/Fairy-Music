@@ -145,3 +145,22 @@ html[data-fairy-theme-kind="paper"] #nowplaying .np-side-dock .np-vol-range::-we
 html[data-fairy-theme-kind="paper"] #nowplaying .np-side-dock .np-vol-range:active::-webkit-slider-thumb { transform: scale(1.12); }
 html[data-fairy-theme-kind="paper"] #nowplaying .np-device-name, html[data-fairy-theme-kind="paper"] #nowplaying .np-device-src { color: var(--paper-ink) !important; }
 html[data-fairy-theme-kind="paper"] #nowplaying :is(.np-top, .np-progress) { border-color: var(--paper-line); }
+
+/* 收起布局多形态播放栏：奶油纸感杂志皮肤 */
+html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus #npFocusBar.np-fb:not([data-style="wave"]):not([hidden]) {
+  --fb-bg: rgba(247, 242, 232, 0.96);
+  --fb-bg-menu: #f7f2e8;
+  --fb-fg: #2b2722;
+  --fb-fg-2: rgba(43, 39, 34, 0.66);
+  --fb-border: rgba(43, 39, 34, 0.14);
+  --fb-hl: var(--accent, #b5563a);
+  --fb-track-bg: rgba(43, 39, 34, 0.16);
+}
+html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-shell { box-shadow: 0 10px 26px rgba(30, 22, 12, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.7); }
+html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-s-play > button { background: #2b2722 !important; color: #f7f2e8 !important; box-shadow: none !important; }
+html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-s-play > button svg { color: #f7f2e8 !important; }
+html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-rail-fill { background: var(--fb-hl); }
+html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-rail-dot { background: var(--fb-hl); box-shadow: 0 1px 4px rgba(30, 22, 12, 0.25); }
+html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-menu-item.is-active { background: rgba(var(--accent-rgb, 181, 86, 58), 0.14); }
+html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-menu-item:hover { background: rgba(43, 39, 34, 0.08); }
+html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-slot > button:hover { background: rgba(43, 39, 34, 0.09) !important; color: #2b2722 !important; }

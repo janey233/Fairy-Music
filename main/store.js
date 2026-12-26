@@ -290,6 +290,8 @@ const DEFAULTS = {
     // v5.59：歌曲界面封面形状（square / circle / vinyl / bg）与收起布局
     coverShape: 'square',
     npFocusLayout: 'classic',
+    // 收起布局播放栏形态：capsule 流光胶囊 / horizon 发丝地平线 / cover-ring 封面圆环 / pod 袖珍液柱轨 / island 圆角码头坞 / wave 经典波浪
+    npFocusBarStyle: 'capsule',
     // v5.73：歌词频谱（内置）开关 / 形态 / 透明度 / 高度 / 收起界面显示
     lyricsSpec: true,
     lyricsSpecMode: 'bottom',
@@ -554,6 +556,7 @@ function normalizeSettings(raw, base) {
       out.lyricsSpecHeight = Number.isFinite(ht) ? Math.max(0.5, Math.min(1.8, ht)) : 1;
     }
     if (!['classic', 'left', 'axis', 'corner', 'side'].includes(out.npFocusLayout)) out.npFocusLayout = 'classic';
+    if (!['capsule', 'horizon', 'cover-ring', 'pod', 'island', 'wave'].includes(out.npFocusBarStyle)) out.npFocusBarStyle = 'capsule';
     if (typeof out.superPerf !== 'boolean') out.superPerf = out.superPerf === true;
   if (typeof out.reduceMotion !== 'boolean') out.reduceMotion = out.reduceMotion === true;
     if (typeof out.smartResource !== 'boolean') out.smartResource = out.smartResource !== false;
