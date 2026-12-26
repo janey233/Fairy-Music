@@ -989,3 +989,7 @@ body > svg.ink-defs, body > svg.lg-defs, body > svg.sg-defs { position: absolute
 #sidebar, #topbar, #playerbar { backdrop-filter: var(--glass-l1-blur); -webkit-backdrop-filter: var(--glass-l1-blur); }
 #menuLayer.open .popmenu, .queue-panel.open, #nowplaying .np-queue.open, #nowplaying .np-tools-panel.open, .np-lt.open .np-lt-panel, #nowplaying .np-more-menu.open, .search-suggest:not([hidden]), .font-pick-pop:not([hidden]) { backdrop-filter: var(--glass-l2-blur); -webkit-backdrop-filter: var(--glass-l2-blur); }
 #accountLayer.open .acct-dialog, #dlPickLayer.open .dlp-dialog, #songInfoLayer.open .si-dialog, #cmtLayer.open .cmt-dialog, #togetherLayer.open .tg-dialog, #lpLayer.open .tg-dialog, #shareLayer.open .sh-dialog, #profileLayer .pf-dialog { backdrop-filter: var(--glass-l2-blur); -webkit-backdrop-filter: var(--glass-l2-blur); }
+
+
+/* ===== 沉浸式顶栏：关闭顶栏玻璃模糊，透出页面底色 ===== */
+#topbar { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }

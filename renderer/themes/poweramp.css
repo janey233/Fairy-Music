@@ -56,7 +56,7 @@ html[data-fairy-theme-kind="poweramp"] .nav-item:hover { background: rgba(127, 1
 html[data-fairy-theme-kind="poweramp"] .nav-item.active { background: var(--pa-accent-soft) !important; color: var(--pa-accent) !important; font-weight: 750; }
 html[data-fairy-theme-kind="poweramp"] .nav-item.active .nav-ic, html[data-fairy-theme-kind="poweramp"] .nav-item.active svg { color: var(--pa-accent) !important; }
 html[data-fairy-theme-kind="poweramp"] .nav-badge { background: var(--pa-accent) !important; color: var(--pa-on-accent) !important; border-radius: 4px !important; }
-html[data-fairy-theme-kind="poweramp"] #topbar { background: transparent !important; border-bottom: 1px solid rgba(127, 127, 134, 0.12); }
+html[data-fairy-theme-kind="poweramp"] #topbar { background: transparent !important; border-bottom: 0; box-shadow: none !important; }
 html[data-fairy-theme-kind="poweramp"] #topbar-title { color: var(--pa-text2) !important; font-weight: 650; letter-spacing: 0.04em; }
 html[data-fairy-theme-kind="poweramp"] #win-controls button:hover, html[data-fairy-theme-kind="poweramp"] .np-win button:hover { background: rgba(127, 127, 134, 0.18) !important; border-radius: 6px !important; }
 html[data-fairy-theme-kind="poweramp"] #win-controls .win-close:hover, html[data-fairy-theme-kind="poweramp"] .np-win .win-close:hover { background: #e5484d !important; color: #fff !important; }

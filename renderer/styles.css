@@ -27,6 +27,12 @@
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 24px;
+  /* 控件高度阶梯（整数且落在 4px 网格；同一行控件必须等高并用 --ctrl-icon 对齐方形图标钮） */
+  --ctrl-h-xs: 24px;
+  --ctrl-h-sm: 28px;
+  --ctrl-h-md: 32px;
+  --ctrl-h-lg: 36px;
+  --ctrl-icon: 32px;
   --sidebar-w: 232px; --player-h: 88px; --topbar-h: 50px; --accent: #fa2d48; --accent-2: #ff5f73; --accent-rgb: 250, 45, 72; --accent-2-rgb: 255, 95, 115; --accent-deep: #c9142c; --accent-glow: rgba(250, 35, 59, 0.42); --green: #34c759; --red: #ff453a; --font: "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Segoe UI Variable Text", "Segoe UI", sans-serif; --ease-spring: cubic-bezier(0.32, 0.72, 0, 1); --ease-out: cubic-bezier(0.22, 0.75, 0.25, 1); --blur: 30px; --sat: 185%; --radius-xl: 26px; --radius-lg: 20px; --radius-md: 14px; --radius-sm: 10px; }
 html[data-theme="dark"] { --base: rgba(9, 9, 15, 0.5); --base-solid: #0b0b11; --text: #f5f5f7; --text-2: rgba(235, 235, 245, 0.66); --text-3: rgba(235, 235, 245, 0.4); --sep: rgba(255, 255, 255, 0.075); --accent-soft: rgba(var(--accent-rgb), 0.17); --amb-opacity: 0.9; --amb-1: rgba(255, 66, 104, 0.52); --amb-2: rgba(124, 92, 255, 0.48); --amb-3: rgba(255, 136, 72, 0.36); --amb-4: rgba(46, 132, 255, 0.4); --amb-glow: rgba(255, 255, 255, 0.07); --scroll-thumb: rgba(255, 255, 255, 0.18); --toast-text: #f5f5f7; --range-fill: rgba(255, 255, 255, 0.92); --range-track: rgba(255, 255, 255, 0.2); --switch-off: rgba(255, 255, 255, 0.17); --well: rgba(0, 0, 0, 0.18); --neg-color: #58a6ff; --tag-amber: #ffb020; color-scheme: dark; }
 html[data-theme="light"] { --base: rgba(244, 244, 250, 0.46); --base-solid: #eceef4; --text: #1d1d1f; --text-2: rgba(29, 29, 31, 0.64); --text-3: rgba(29, 29, 31, 0.4); --sep: rgba(0, 0, 0, 0.07); --hover: rgba(0, 0, 0, 0.045); --active: rgba(0, 0, 0, 0.08); --accent-soft: rgba(var(--accent-rgb), 0.11); --amb-opacity: 0.92; --amb-1: rgba(255, 128, 158, 0.55); --amb-2: rgba(156, 138, 255, 0.45); --amb-3: rgba(255, 192, 128, 0.52); --amb-4: rgba(116, 188, 255, 0.52); --amb-glow: rgba(255, 255, 255, 0.55); --shadow-1: 0 1px 2px rgba(46, 46, 80, 0.06), 0 10px 30px rgba(60, 60, 100, 0.11); --shadow-lg: 0 28px 80px rgba(46, 46, 90, 0.2), 0 4px 16px rgba(46, 46, 90, 0.1); --scroll-thumb: rgba(0, 0, 0, 0.18); --toast-text: #1d1d1f; --range-fill: rgba(29, 29, 31, 0.82); --range-track: rgba(0, 0, 0, 0.14); --seg-active: rgba(255, 255, 255, 0.95); --switch-off: rgba(120, 120, 128, 0.3); --well: rgba(0, 0, 0, 0.045); --neg-color: #0a7cff; --tag-amber: #d97706; color-scheme: light; }
@@ -779,3 +785,17 @@ html[data-theme="light"] .sh-preview { background: rgba(255, 255, 255, 0.62); bo
 html[data-theme="light"] .peace-select, body[data-theme="light"] .peace-select { background: rgba(0, 0, 0, 0.04); border-color: rgba(0, 0, 0, 0.14); }
 html[data-theme="light"] .peace-search, body[data-theme="light"] .peace-search { background: rgba(0, 0, 0, 0.04); border-color: rgba(0, 0, 0, 0.15); }
 html[data-theme="light"] .peace-result:hover, body[data-theme="light"] .peace-result:hover { background: rgba(0, 0, 0, 0.035); }
+
+/* ===== 排版阶段三：控件高度阶梯与公共对齐（全局，主题不得改成圆角胶囊） ===== */
+.btn { height: var(--ctrl-h-md); padding: 0 var(--space-4); gap: var(--space-2); justify-content: center; line-height: 1; }
+.btn svg { width: 16px; height: 16px; flex: none; }
+.btn-sm { height: var(--ctrl-h-sm); padding: 0 var(--space-3); gap: var(--space-1); }
+.switch { width: 48px; height: var(--ctrl-h-sm); border-radius: 14px; }
+.switch-knob { top: 2px; left: 2px; width: 24px; height: 24px; }
+.switch.on .switch-knob { transform: translateX(20px); }
+.switch:active .switch-knob { width: 27px; }
+.switch.on:active .switch-knob { transform: translateX(17px); }
+.select-btn { height: var(--ctrl-h-md); padding: 0 var(--space-3); border-radius: 16px; }
+.segmented { align-items: center; }
+.segmented button, .focus-layout-seg button { display: inline-flex; align-items: center; justify-content: center; line-height: 1; padding-inline: var(--space-3); }
+.brand-user-av { font-size: var(--fs-11); line-height: 1; }

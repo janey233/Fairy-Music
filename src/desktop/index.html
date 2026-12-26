@@ -126,7 +126,7 @@
               <div class="searchfield" id="searchField">
                 <span class="sf-icon" data-icon="search"></span>
                 <input id="searchInput" type="text" placeholder="搜索歌曲、歌手、歌单、专辑" autocomplete="off" spellcheck="false" maxlength="80" role="combobox" aria-autocomplete="list" aria-controls="searchSuggest" aria-expanded="false">
-                <button id="searchClear" class="sf-clear" title="清空" hidden data-icon="x"></button>
+                <span class="sf-clear-slot"><button id="searchClear" class="sf-clear" title="清空" hidden data-icon="x"></button></span>
               </div>
               <div class="search-suggest" id="searchSuggest" role="listbox" aria-label="搜索联想" hidden></div>
             </div>
@@ -1192,9 +1192,20 @@
                     <div class="set-grow">
                       <div class="about-changelog-head">
                         <div class="set-title">更新内容</div>
-                        <span class="about-ver-chip">v6.8.0</span>
+                        <span class="about-ver-chip">v6.9.0</span>
                       </div>
                       <ul class="about-changelog">
+                        <li><b>排版 Token</b>：全局统一 9 级整数 UI 字号阶梯与配对行高，主窗口与独立窗口字号全部收敛为字体变量，中文界面字号不低于 11px。</li>
+                        <li><b>控件排版精修</b>：统一控件 24/28/32/36px 高度阶梯，精修设置面板、弹窗菜单、播放栏、侧边栏、歌曲列表、播放队列、歌词工具条与独立小窗口的对齐与间距。</li>
+                        <li><b>沉浸式顶栏</b>：主窗口顶部标题栏与窗口控制按钮透明融入各主题页面背景，不再单独分割。</li>
+                        <li><b>等宽数字对齐</b>：播放时间、时长、倒计时与参数数值改用等宽数字，避免数字变化引起文字左右抖动。</li>
+                        <li><b>多主题排版体检</b>：新增可复现的多主题排版体检脚本与前后对比，覆盖玻璃、扁平、墨黑声场与奶油纸感四套主题并修复对齐问题。</li>
+                      </ul>
+                      <div class="about-changelog-head about-changelog-sub">
+                        <div class="set-title">v6.8.0</div>
+                        <span class="about-ver-chip about-ver-chip-old">v6.8.0</span>
+                      </div>
+<ul class="about-changelog">
                         <li><b>智能响度均衡</b>：设置「音频输出」与歌词页音效面板新增开关，按 ReplayGain 或实时采样平滑均衡到约 -14 LUFS，正增益封顶 +6 dB，独占 / 原生直通自动旁路并提示非位完美处理。</li>
                         <li><b>无缝专辑模式</b>：新增「无缝播放（专辑模式）」，开启后优先于交叉淡化，曲末前预载下一首并零淡化接力；随机播放、单曲循环、拖动进度、手动切歌会自动取消预缓冲。</li>
                         <li><b>同曲置信度评分与自动换源</b>：多平台同曲匹配按歌名、多歌手、时长容差与版本修饰词综合评分，用于自动换源与歌词封面候选排序，换源成功以轻提示告知目标音源。</li>
@@ -1404,7 +1415,7 @@
           <div class="pb-title" id="pbTitle">搜索一首歌开始吧</div>
           <div class="pb-artist" id="pbArtist">Fairy Music</div>
         </div>
-        <button class="pb-icon-btn pb-heart" id="pbHeart" title="短按收藏（黄心）· 双击平台喜欢（红心）· 长按两者都有（绿心）" aria-label="短按收藏，双击平台喜欢，长按两者都有" data-icon="heart"></button>
+        <span class="pb-heart-slot"><button class="pb-icon-btn pb-heart" id="pbHeart" title="短按收藏（黄心）· 双击平台喜欢（红心）· 长按两者都有（绿心）" aria-label="短按收藏，双击平台喜欢，长按两者都有" data-icon="heart"></button></span>
       </div>
 
       <div class="pb-center">
@@ -1423,14 +1434,16 @@
       </div>
 
       <div class="pb-right">
-        <button class="pb-device" id="pbDevice" type="button" hidden title="当前输出设备"><span class="pb-device-ic" id="pbDeviceIc"></span><span class="pb-device-name" id="pbDeviceName"></span></button>
-        <span class="pb-exclusive" id="pbExclusive" hidden></span>
-        <button class="pb-quality" id="pbQuality" hidden title="点击切换音质"></button>
+        <div class="pb-badges">
+          <button class="pb-device" id="pbDevice" type="button" hidden title="当前输出设备"><span class="pb-device-ic" id="pbDeviceIc"></span><span class="pb-device-name" id="pbDeviceName"></span></button>
+          <span class="pb-exclusive" id="pbExclusive" hidden></span>
+          <button class="pb-quality" id="pbQuality" hidden title="点击切换音质"></button>
+        </div>
         <button class="pb-icon-btn" id="pbDeskLyric" title="桌面歌词" data-icon="desktop-lyrics"></button>
         <button class="pb-icon-btn" id="pbWidgetBtn" title="桌面悬浮小组件" aria-pressed="false" data-icon="widget"></button>
         <button class="pb-icon-btn" id="pbQueueBtn" title="播放队列" data-icon="queue"></button>
         <button class="pb-icon-btn" id="pbVolBtn" title="静音" data-icon="volume"></button>
-        <input type="range" class="range pb-volume" id="pbVolume" min="0" max="100" value="85" aria-label="音量">
+        <span class="pb-volume-slot"><input type="range" class="range pb-volume" id="pbVolume" min="0" max="100" value="85" aria-label="音量"></span>
       </div>
     </footer>
   </div>

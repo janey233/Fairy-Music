@@ -338,3 +338,22 @@ html[data-motion="reduced"] #setFxDeck .fx-deck-top { transition-duration: 0.01s
 .perf-kernel-row .set-state { color: hsl(var(--np-c3)); }
 .about-changelog-row { align-items: flex-start; }
 .about-changelog-row .set-grow { width: 100%; min-width: 0; }
+
+/* ===== 排版阶段三：设置面板控件等高、右列中线对齐与间距节奏 ===== */
+.set-group { padding: var(--space-1) var(--space-5); }
+.set-label { padding: var(--space-4) 0 var(--space-1); }
+.set-row { padding: var(--space-4) 0; gap: var(--space-5); align-items: center; }
+.set-note { padding: var(--space-3) 0 var(--space-4); }
+.set-row > .set-grow { flex: 1 1 auto; min-width: 0; }
+.set-row > .segmented, .set-row > .switch, .set-row > .btn, .set-row > .select-btn, .set-row > .font-pick, .set-row > .gf-ctl, .set-row > input, .set-row > select, .set-row > .seg { flex: none; }
+.set-row > .segmented { height: var(--ctrl-h-md); padding: 2px; align-items: center; }
+.set-row .segmented button { height: var(--ctrl-h-sm); padding: 0 var(--space-3); min-width: 0; }
+.set-row .select-btn { height: var(--ctrl-h-md); padding: 0 var(--space-3); }
+.set-row .btn, .st-card-head .btn, .color-save-head .btn, .gf-ctl .btn, .font-pick-btn { height: var(--ctrl-h-md); padding: 0 var(--space-3); }
+.set-row .btn-sm, .gf-ctl .btn-sm { height: var(--ctrl-h-md); padding: 0 var(--space-3); }
+.st-card-head { gap: var(--space-4); }
+.st-card-head .btn { border-radius: 16px; }
+#view-settings .btn, #view-settings .btn-sm { padding-top: 0; padding-bottom: 0; }
+#view-settings .st-panel-head { padding: var(--space-1) var(--space-1) var(--space-3); }
+#view-settings .set-title, #view-settings .set-desc { text-align: left; }
+.set-group-cover-shape .set-row { gap: var(--space-4); }

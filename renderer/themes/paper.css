@@ -38,7 +38,7 @@ html[data-fairy-theme-kind="paper"] :is(#sidebar, #topbar, #playerbar) {
   color: var(--paper-ink) !important;
 }
 html[data-fairy-theme-kind="paper"] #sidebar { border-right: 1px solid var(--paper-line); }
-html[data-fairy-theme-kind="paper"] #topbar { border-bottom: 1px solid var(--paper-line); background: rgba(243, 239, 230, 0.96) !important; }
+html[data-fairy-theme-kind="paper"] #topbar { border-bottom: 0; background: transparent !important; }
 html[data-fairy-theme-kind="paper"] #playerbar {
   border-top: 1px solid rgba(38, 34, 28, 0.14);
   background: #f8f5ee !important;

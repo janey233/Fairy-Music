@@ -432,3 +432,26 @@ html[data-fairy-theme-kind="poweramp"] .ctl.play:hover:not(:disabled) {
 }
 html[data-fairy-theme-kind="poweramp"] .ctl.play:active:not(:disabled) { box-shadow: none; }
 html[data-fairy-theme-kind="poweramp"] .fav.is-on { color: var(--like-color, var(--pa-accent, #ff9f1c)); }
+/* ===== 排版阶段三：控件尺寸阶梯与托盘迷你面板对齐 ===== */
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --ctrl-h-xs: 24px;
+  --ctrl-h-sm: 28px;
+  --ctrl-h-md: 32px;
+  --ctrl-h-lg: 36px;
+  --ctrl-icon: 32px;
+}
+.panel-close { width: var(--ctrl-h-sm); height: var(--ctrl-h-sm); padding: 0; display: inline-grid; place-items: center; line-height: 1; }
+.meta { margin-top: var(--space-2); }
+.title { line-height: 1.35; }
+.artist { line-height: 1.35; }
+.fav { width: var(--ctrl-h-sm); height: var(--ctrl-h-sm); margin-top: calc(var(--ctrl-h-sm) / -2); padding: 0; display: grid; place-items: center; }
+.controls { gap: var(--space-3); height: var(--ctrl-h-lg); margin-top: var(--space-2); }
+.ctl { width: var(--ctrl-h-sm); height: var(--ctrl-h-sm); padding: 0; display: inline-grid; place-items: center; line-height: 1; }
+.ctl svg { width: 18px; height: 18px; }
+.ctl.play { width: var(--ctrl-h-lg); height: var(--ctrl-h-lg); }
+.play-ico, .play-ico svg { width: 20px; height: 20px; }

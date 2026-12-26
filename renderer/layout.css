@@ -192,3 +192,23 @@ html[data-resource="strained"] #ambient i, html[data-resource="critical"] #ambie
 .res-streaming-tip .search-live-note { margin-left: 0; font-size: var(--fs-12); }
 .search-stream-enter { animation: v564-stream-enter var(--motion-slow) cubic-bezier(0.22, 1, 0.36, 1) both; }
 .view.active .page-head { animation: fm-v610-head-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* ===== 排版阶段三：侧栏/顶栏/搜索/列表/卡片 控件与间距节奏 ===== */
+.searchfield { gap: var(--space-3); padding: 0 var(--space-4); }
+.search-hero .searchfield, .home-search .searchfield { padding: 0 var(--space-4); gap: var(--space-3); }
+.sf-clear-slot { display: flex; align-items: center; justify-content: center; flex: none; }
+.nav-item { gap: var(--space-3); }
+.nav-ic { width: 20px; height: 20px; }
+.nav-ic svg { width: 18px; height: 18px; }
+#sidebar .nav-item { padding: 0; }
+#sidebar.side-open .nav-item, #sidebar.nav-editing .nav-item { gap: var(--space-2); padding: 0 var(--space-3); }
+.scopes { gap: var(--space-2); }
+.scopes button { height: var(--ctrl-h-md); padding: 0 var(--space-4); border-radius: 16px; }
+.search-types button { height: var(--ctrl-h-md); padding: 0 var(--space-3); }
+.segmented button { height: var(--ctrl-h-sm); }
+.win-controls button { width: var(--ctrl-icon); height: var(--ctrl-h-sm); border-radius: 8px; }
+.song-row { column-gap: var(--space-3); }
+.row-actions { pointer-events: none; }
+.song-row:hover .row-actions, .row-actions:has(.act-on), .row-actions:has(.act-done), .row-actions:has(.act-task) { pointer-events: auto; }
+.pl-card-name, .pl-card-meta { padding-inline: 0; text-align: left; }
+.pl-grid { gap: var(--space-5) var(--space-4); }

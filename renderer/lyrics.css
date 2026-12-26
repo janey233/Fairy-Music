@@ -860,3 +860,22 @@ html[data-motion="reduced"] #nowplaying .lyric-line.active::after { animation: n
 @media (prefers-reduced-motion: reduce) {
 .view.active .page-head, .st-panel.active .set-group, #tgBody > .tg-block, .lyric-line, #nowplaying .lyric-line.active .trans, #nowplaying .lyric-line.active::after { animation: none !important; }
 }
+
+/* ===== 排版阶段三：歌词页工具条/控制坞与播放队列对齐（歌词正文行距与 --lyr-scale 不动） ===== */
+.np-top .np-collapse, .np-lt-fab, .np-restore, .np-dock-btn { width: var(--ctrl-h-lg); height: var(--ctrl-h-lg); min-width: var(--ctrl-h-lg); padding: 0; display: inline-grid; place-items: center; line-height: 1; }
+.np-top-center { height: var(--ctrl-h-lg); padding: 0 var(--space-4); line-height: 1; }
+.np-restore { top: var(--space-5); right: var(--space-5); }
+#nowplaying .np-dock-btn { width: var(--ctrl-h-lg); height: var(--ctrl-h-lg); }
+#nowplaying .np-extra { align-items: center; gap: var(--space-2); }
+#nowplaying .np-extra > button { width: var(--ctrl-icon); height: var(--ctrl-icon); min-height: var(--ctrl-icon); padding: 0; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; line-height: 1; flex: none; }
+#nowplaying .np-extra > button.np-quality { width: auto; height: var(--ctrl-icon); min-height: var(--ctrl-icon); padding: 0 var(--space-3); border-radius: 999px; }
+#nowplaying .np-extra > .np-source { height: var(--ctrl-icon); min-height: var(--ctrl-icon); }
+#nowplaying .np-side-tools .np-side-row { gap: var(--space-3); min-height: var(--ctrl-h-md); align-items: center; }
+#nowplaying .np-side-tools .np-side-row .np-step-ctl { grid-template-columns: var(--ctrl-h-sm) minmax(0, 1fr) var(--ctrl-h-sm); gap: var(--space-1); }
+#nowplaying .np-side-tools .np-num-wrap { height: var(--ctrl-h-sm); }
+#nowplaying .np-side-tools .np-step-btn { width: var(--ctrl-h-sm); height: var(--ctrl-h-sm); padding: 0; display: inline-grid; place-items: center; }
+#nowplaying .np-side-tools .np-side-toggle { height: var(--ctrl-h-sm); min-height: var(--ctrl-h-sm); padding: 0 var(--space-3); display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); line-height: 1; }
+.qp-head { align-items: center; gap: var(--space-2); padding: var(--space-4) var(--space-3) var(--space-3) var(--space-4); }
+.qp-title, .qp-count { line-height: 1.2; }
+.qp-close, #qpClose { width: var(--ctrl-h-sm); height: var(--ctrl-h-sm); min-width: var(--ctrl-h-sm); padding: 0; display: inline-grid; place-items: center; line-height: 1; }
+.qp-head .qp-count { margin-left: auto; }

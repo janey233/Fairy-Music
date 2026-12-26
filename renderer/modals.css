@@ -785,3 +785,23 @@ body.theme-light .tg-chat-bubble { color: rgba(20, 22, 30, 0.88); background: rg
 body.theme-light .tg-chat-input { color: rgba(20, 22, 30, 0.9); border-color: rgba(20, 22, 30, 0.14); background: rgba(20, 22, 30, 0.04); }
 body.theme-light .tg-chat-input::placeholder { color: rgba(20, 22, 30, 0.38); }
 body.theme-light .tg-chat-empty { color: rgba(20, 22, 30, 0.46); }
+
+/* ===== 排版阶段三：弹窗标题/关闭、底部按钮组与菜单三栏对齐 ===== */
+.acct-head, .dlp-head, .tg-head, .pf-head, .sh-head, .si-head, .cmt-head { align-items: center; }
+.dlp-close, .si-x, .cmt-x, .acct-close, .tg-x, .pf-close, .sh-x { width: var(--ctrl-icon) !important; height: var(--ctrl-icon) !important; min-width: var(--ctrl-icon); padding: 0 !important; display: inline-grid !important; place-items: center !important; line-height: 1; }
+.dlp-close svg, .si-x svg, .cmt-x svg, .acct-close svg, .tg-x svg, .pf-close svg, .sh-x svg { width: 16px !important; height: 16px !important; }
+.tg-btn { height: var(--ctrl-h-md); min-height: var(--ctrl-h-md); padding: 0 var(--space-4); display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
+.dlp-dialog .dlp-btn, .tg-dialog .tg-btn, .acct-dialog .tg-btn, .pf-dialog .tg-btn { min-height: var(--ctrl-h-md) !important; height: var(--ctrl-h-md); }
+.pf-foot .tg-btn, .sh-foot .btn, .pf-foot .btn { height: var(--ctrl-h-md); min-height: var(--ctrl-h-md); padding: 0 var(--space-4); }
+.tg-invite-act .tg-btn, .tg-dj-bar .tg-btn { height: var(--ctrl-h-md); min-height: var(--ctrl-h-md); }
+.tg-foot, .dlp-foot, .pf-foot, .sh-foot, .acct-foot { align-items: center; gap: var(--space-3); }
+.form-row > label, .form-group > label, .field-label { margin-bottom: var(--space-2); }
+.menu-item { height: var(--ctrl-h-md); gap: var(--space-2); padding-inline: var(--space-3); line-height: 1.2; }
+.menu-item svg, .menu-item .ic { width: 16px; height: 16px; flex: none; }
+.menu-item .menu-meta, .menu-item .menu-kbd, .menu-item kbd, .menu-item .pm-key { margin-left: auto; flex: none; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.font-pick-btn { height: var(--ctrl-h-md); padding: 0 var(--space-3); gap: var(--space-2); }
+.font-pick-search { height: var(--ctrl-h-md); padding: 0 var(--space-3); }
+.font-pick-pop { padding: var(--space-3); }
+
+/* 一起听输入行：输入框与同行按钮统一到 lg 控件高度 */
+.tg-input-row .tg-code-input, .tg-input-row .tg-btn { height: var(--ctrl-h-lg); min-height: var(--ctrl-h-lg); box-sizing: border-box; line-height: 1.2; }

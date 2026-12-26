@@ -571,3 +571,30 @@ body[data-form="square"] .resize-grip { right: 5px; bottom: 5px; }
   body[data-form="mid"] .bottom { gap: 6px; }
   body[data-form="mid"] .controls { gap: 2px; }
 }
+/* ===== 排版阶段三：控件尺寸阶梯与悬浮小组件对齐 ===== */
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --ctrl-h-xs: 24px;
+  --ctrl-h-sm: 28px;
+  --ctrl-h-md: 32px;
+  --ctrl-h-lg: 36px;
+  --ctrl-icon: 32px;
+}
+.card { padding: var(--space-3) var(--space-4) var(--space-2); gap: var(--space-2); }
+.info { margin-left: var(--space-3); }
+.acts { gap: var(--space-1); margin-left: var(--space-2); }
+.ico, .ico.close { width: var(--ctrl-h-sm); height: var(--ctrl-h-sm); flex: none; display: inline-grid; place-items: center; padding: 0; line-height: 1; }
+.ico svg { width: 16px; height: 16px; }
+.timebar { gap: var(--space-2); align-items: center; }
+.bottom { gap: var(--space-2); align-items: center; }
+.controls { gap: var(--space-1); align-items: center; }
+.ctl { width: var(--ctrl-h-sm); height: var(--ctrl-h-sm); padding: 0; display: inline-grid; place-items: center; line-height: 1; }
+.ctl svg { width: 17px; height: 17px; }
+.ctl.play { width: var(--ctrl-h-md); height: var(--ctrl-h-md); }
+.vol { gap: var(--space-2); align-items: center; }
+.vol-btn { width: var(--ctrl-h-sm); height: var(--ctrl-h-sm); display: inline-grid; place-items: center; padding: 0; line-height: 1; }
+.range { height: var(--ctrl-h-xs); margin: 0; }

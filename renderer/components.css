@@ -604,3 +604,12 @@ html[data-resource="critical"] #ambient .amb-grain { display: none !important; }
 .song-row { content-visibility: auto; contain-intrinsic-size: auto 56px; }
 .qp-item { content-visibility: auto; contain-intrinsic-size: auto 50px; }
 .dl-item { content-visibility: auto; contain-intrinsic-size: auto 116px; }
+
+/* ===== 排版阶段三：组件控件高度与图标/文字中线对齐 ===== */
+.brand-user-av { font-size: var(--fs-11); line-height: 1; }
+.cover-shape-seg button { height: var(--ctrl-h-sm); padding: 0 var(--space-3); display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
+.focus-layout-seg button { height: var(--ctrl-h-md); padding: 0 var(--space-3); display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
+.color-save-head { gap: var(--space-2) var(--space-3); }
+.color-save-head .btn { height: var(--ctrl-h-md); padding: 0 var(--space-3); }
+.out-channel-seg button { padding: 0 var(--space-3); }
+.about-learn-ic { width: 28px; height: 28px; border-radius: 8px; }

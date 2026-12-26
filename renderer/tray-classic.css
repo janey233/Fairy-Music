@@ -457,3 +457,17 @@ html[data-fairy-theme-kind="poweramp"] .ctl.play:hover:not(:disabled) {
 html[data-fairy-theme-kind="poweramp"] .ctl.play:active:not(:disabled) { box-shadow: none; }
 html[data-fairy-theme-kind="poweramp"] .foot { border-top-color: var(--pa-border, #3a332a); }
 html[data-fairy-theme-kind="poweramp"] .fav.is-on { color: var(--like-color, var(--pa-accent, #ff9f1c)); }
+
+/* ===== 排版阶段三：控件尺寸阶梯（经典迷你播放器布局保持原样） ===== */
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --ctrl-h-xs: 24px;
+  --ctrl-h-sm: 28px;
+  --ctrl-h-md: 32px;
+  --ctrl-h-lg: 36px;
+  --ctrl-icon: 32px;
+}

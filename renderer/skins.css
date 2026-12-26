@@ -96,9 +96,9 @@ html.bg-lowmem, html.bg-lowmem *, html.bg-lowmem *::before, html.bg-lowmem *::af
 
 #shareLayer:not(.open) .sh-dialog { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 
-html.perf-mode[data-theme="dark"] :is(#sidebar, #topbar, #playerbar, #menuLayer.open .popmenu, .queue-panel.open, #nowplaying .np-queue.open, #nowplaying .np-tools-panel.open, .np-lt.open .np-lt-panel, #nowplaying .np-more-menu.open, .search-suggest:not([hidden]), .font-pick-pop:not([hidden]), #accountLayer.open .acct-dialog, #dlPickLayer.open .dlp-dialog, #songInfoLayer.open .si-dialog, #cmtLayer.open .cmt-dialog, #togetherLayer.open .tg-dialog, #lpLayer.open .tg-dialog, #shareLayer.open .sh-dialog, #profileLayer .pf-dialog) { background-color: rgba(18, 19, 24, 0.96) !important; }
+html.perf-mode[data-theme="dark"] :is(#sidebar, #playerbar, #menuLayer.open .popmenu, .queue-panel.open, #nowplaying .np-queue.open, #nowplaying .np-tools-panel.open, .np-lt.open .np-lt-panel, #nowplaying .np-more-menu.open, .search-suggest:not([hidden]), .font-pick-pop:not([hidden]), #accountLayer.open .acct-dialog, #dlPickLayer.open .dlp-dialog, #songInfoLayer.open .si-dialog, #cmtLayer.open .cmt-dialog, #togetherLayer.open .tg-dialog, #lpLayer.open .tg-dialog, #shareLayer.open .sh-dialog, #profileLayer .pf-dialog) { background-color: rgba(18, 19, 24, 0.96) !important; }
 
-html.perf-mode[data-theme="light"] :is(#sidebar, #topbar, #playerbar, #menuLayer.open .popmenu, .queue-panel.open, #nowplaying .np-queue.open, #nowplaying .np-tools-panel.open, .np-lt.open .np-lt-panel, #nowplaying .np-more-menu.open, .search-suggest:not([hidden]), .font-pick-pop:not([hidden]), #accountLayer.open .acct-dialog, #dlPickLayer.open .dlp-dialog, #songInfoLayer.open .si-dialog, #cmtLayer.open .cmt-dialog, #togetherLayer.open .tg-dialog, #lpLayer.open .tg-dialog, #shareLayer.open .sh-dialog, #profileLayer .pf-dialog) { background-color: rgba(247, 248, 251, 0.97) !important; }
+html.perf-mode[data-theme="light"] :is(#sidebar, #playerbar, #menuLayer.open .popmenu, .queue-panel.open, #nowplaying .np-queue.open, #nowplaying .np-tools-panel.open, .np-lt.open .np-lt-panel, #nowplaying .np-more-menu.open, .search-suggest:not([hidden]), .font-pick-pop:not([hidden]), #accountLayer.open .acct-dialog, #dlPickLayer.open .dlp-dialog, #songInfoLayer.open .si-dialog, #cmtLayer.open .cmt-dialog, #togetherLayer.open .tg-dialog, #lpLayer.open .tg-dialog, #shareLayer.open .sh-dialog, #profileLayer .pf-dialog) { background-color: rgba(247, 248, 251, 0.97) !important; }
 
 html.win-anim-paused *, html.win-anim-paused *::before, html.win-anim-paused *::after { animation-play-state: paused !important; }
 
@@ -156,7 +156,7 @@ html[data-theme="light"] {
 }
 
 /* L1 结构玻璃：底色 + 内高光描边，禁止外发光 */
-html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) #sidebar, html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) #topbar, html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) #playerbar {
+html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) #sidebar, html:not([data-fairy-theme-kind="poweramp"]):not([data-theme-style="flat"]) #playerbar {
   background: var(--glass-bg);
   background-color: var(--glass-bg) !important;
   border-color: var(--glass-stroke);
@@ -561,3 +561,7 @@ html[data-motion="reduced"] #nowplaying.fm-np-idle :is(.np-controls, .np-progres
 html[data-motion="reduced"] #nowplaying :is(.np-controls, .np-progress, .np-dock) { opacity: 1 !important; transition: none !important; }
 html[data-motion="reduced"] .modal-mask:not([hidden]), html[data-motion="reduced"] .modal.open { animation: none !important; }
 html[data-motion="reduced"] .lyric-line { transition: none !important; }
+
+
+/* ===== 沉浸式顶栏：窗口控制条融入页面，不再单独分割 ===== */
+html #topbar { background: transparent !important; background-color: transparent !important; border: 0 !important; box-shadow: none !important; }

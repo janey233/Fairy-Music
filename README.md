@@ -10,7 +10,7 @@ Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音�
 
 **下载：** [**Releases 最新版直达（Windows 安装包 + Android APK 同一页面发布）**](https://github.com/janey233/Fairy-Music/releases/latest)
 
-当前版本：**桌面端 v6.8.0 · 安卓端 v2.17.0**。电脑端与安卓安装包合并发布在同一个 [GitHub Release](https://github.com/janey233/Fairy-Music/releases)，项目代码以 [MIT License](LICENSE) 开源（第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
+当前版本：**桌面端 v6.9.0 · 安卓端 v2.18.0**。电脑端与安卓安装包合并发布在同一个 [GitHub Release](https://github.com/janey233/Fairy-Music/releases)，项目代码以 [MIT License](LICENSE) 开源（第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
 
 > 仅供个人学习、技术研究与体验；音乐版权归各平台与版权方所有，账号凭证只保存在本机。
 
@@ -27,13 +27,13 @@ Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音�
 | 外观主题 | 4 套按需加载的正式主题（液态玻璃、扁平风、墨黑声场 Hi-Fi、奶油纸感）+ 自定义主题色 | 通常 1～2 套浅色 / 深色界面 |
 | 跨端能力 | 桌面端 + 安卓端同源发布，支持网盘同步文件夹、跨设备备份导入与一起听 P2P 房间 | 跨端同步与一起听较少同时提供 |
 
-## 最近更新（v6.8.0）
+## 最近更新（v6.9.0）
 
-- **智能响度均衡**：新增可选响度均衡（目标约 -14 LUFS，正增益封顶 +6 dB，320ms 平滑过渡）；本地曲库优先读 ReplayGain、无标签曲目后台采样测算，在线曲目起播后 15～20 秒采样并写入 LRU 缓存；独占 / 原生直通自动旁路并提示非位完美处理。
-- **无缝专辑模式（Gapless）**：新增「无缝播放（专辑模式）」设置，开启后优先于 Crossfade，曲末前最多 25 秒预载下一首并零淡化接力；随机播放、单曲循环、拖动进度、手动切歌会自动取消预缓冲，独占 / 原生直通只做下一首预解析并如实标注。
-- **同曲置信度评分与自动换源**：新增多平台同曲置信度评分器（歌名归一化、多歌手乱序、时长容差、版本修饰词识别、专辑加分），接入歌词封面候选排序与播放失败自动换源；换源成功轻提示「已切换至 XX 音源」，不改变平台正常搜索结果排序。
-- **插件宿主治理**：插件运行时统一追踪并兜底清理定时器、DOM 事件监听、注入样式与挂载节点；按权限白名单开放能力，未声明权限的旧插件以兼容模式加载并提示；插件异常只停用自身并 Toast 提示。
-- **诊断包与维护工具**：新增滚动诊断日志与「设置 → 关于 → 导出诊断包」（自动脱敏，生成 zip 附到 Issue），新增多主题截图冒烟脚本 `npm run shots:themes`，README 精简并拆分历史更新至 [CHANGELOG.md](CHANGELOG.md)。
+- **排版 Token**：全局统一 9 级整数 UI 字号阶梯与配对行高，主窗口与独立窗口字号全部收敛为字体变量，中文界面字号不低于 11px。
+- **控件排版精修**：统一控件 24/28/32/36px 高度阶梯，精修设置面板、弹窗菜单、播放栏、侧边栏、歌曲列表、播放队列、歌词工具条与独立小窗口的对齐与间距。
+- **沉浸式顶栏**：主窗口顶部标题栏与窗口控制按钮透明融入各主题页面背景，不再单独分割。
+- **等宽数字对齐**：播放时间、时长、倒计时与参数数值改用等宽数字，避免数字变化引起文字左右抖动。
+- **多主题排版体检**：新增可复现的多主题排版体检脚本与前后对比，覆盖玻璃、扁平、墨黑声场与奶油纸感四套主题并修复对齐问题。
 
 完整历史版本更新说明见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -98,7 +98,7 @@ Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音�
 
 - **Windows 10 / 11 x64**：从 [Releases](https://github.com/janey233/Fairy-Music/releases/latest) 下载 `Fairy-Music-Setup-<版本>-x64.exe`。无需管理员权限，安装器内可选择安装磁盘、自定义文件夹、桌面快捷方式与安装后立即启动；升级安装会保留歌单、主题、插件与本地资料。应用内「设置 → 关于 → 检查并更新」支持一键下载并静默覆盖安装。
 - **Windows SmartScreen 提示**：开源版本没有购买商业代码签名证书，首次运行安装器时 Windows 可能弹出「Windows 已保护你的电脑」蓝色提示。请点击提示中的「更多信息」，再点击「仍要运行」即可继续安装；安装包来自本仓库 GitHub Releases，源码与构建脚本均公开可查。
-- **Android 8.0+**：在同一 Release 中下载 `FairyMusic-Android-v2.17.0.apk`。
+- **Android 8.0+**：在同一 Release 中下载 `FairyMusic-Android-v2.18.0.apk`。
 - **更新历史**：完整版本说明见 [Releases](https://github.com/janey233/Fairy-Music/releases) 与 [CHANGELOG.md](CHANGELOG.md)，构建产物对应的更新说明保存在 `release/notes/`。
 
 ## 本地开发
@@ -120,7 +120,7 @@ npm run installer         # 打包并生成独立安装器到 dist/installer/
 ```powershell
 $env:JAVA_HOME = "<JDK17 目录>"
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-pwsh -File .\android\build-apk.ps1 -VersionName 2.17.0 -VersionCode 32 -JdkBin "$env:JAVA_HOME\bin"
+pwsh -File .\android\build-apk.ps1 -VersionName 2.18.0 -VersionCode 33 -JdkBin "$env:JAVA_HOME\bin"
 ```
 
 详见 [android/README.md](android/README.md)。
