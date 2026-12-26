@@ -16,7 +16,8 @@
     "installer": "node tools/pack-release.mjs --clean --installer",
     "hotpatch": "node tools/make-hotpatch.mjs",
     "publish": "node tools/publish.mjs",
-    "shots:themes": "node tools/capture-themes.mjs"
+    "shots:themes": "node tools/capture-themes.mjs",
+    "audit:layout": "node tools/layout-audit.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
