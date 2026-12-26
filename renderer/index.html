@@ -1416,6 +1416,7 @@
           <div class="pb-artist" id="pbArtist">Fairy Music</div>
         </div>
         <span class="pb-heart-slot"><button class="pb-icon-btn pb-heart" id="pbHeart" title="短按收藏（黄心）· 双击平台喜欢（红心）· 长按两者都有（绿心）" aria-label="短按收藏，双击平台喜欢，长按两者都有" data-icon="heart"></button></span>
+        <span class="pb-device-slot"><button class="pb-icon-btn pb-device" id="pbDevice" type="button" hidden title="当前输出设备" aria-label="输出设备与独占直通控制"><span class="pb-device-ic" id="pbDeviceIc"></span><span class="pb-device-name" id="pbDeviceName"></span></button></span>
       </div>
 
       <div class="pb-center">
@@ -1435,7 +1436,6 @@
 
       <div class="pb-right">
         <div class="pb-badges">
-          <button class="pb-device" id="pbDevice" type="button" hidden title="当前输出设备"><span class="pb-device-ic" id="pbDeviceIc"></span><span class="pb-device-name" id="pbDeviceName"></span></button>
           <span class="pb-exclusive" id="pbExclusive" hidden></span>
           <button class="pb-quality" id="pbQuality" hidden title="点击切换音质"></button>
         </div>
@@ -1566,10 +1566,10 @@
             <h2 id="npTitle">—</h2>
             <div id="npArtist" class="np-artist">—</div>
             <div id="npAlbum" class="np-album"></div>
-            <!-- v5.46：独占直通状态移至歌曲信息下方；开启时主题色，未开启时灰色 -->
-            <span class="np-exclusive" id="npExclusive" hidden></span>
+            <!-- v5.46：独占直通状态移至歌曲信息下方；开启时主题色，未开启时灰色（v6.9.8 改为可点击切换的按钮） -->
+            <button type="button" class="np-exclusive" id="npExclusive" hidden title="点击切换独占直通"></button>
             <button class="np-together-chip" id="npTogetherChip" type="button" hidden title="一起听房间"></button>
-            <div class="np-device" id="npDevice" hidden><span class="np-device-ic" id="npDeviceIc"></span><span class="np-device-name" id="npDeviceName"></span><span class="np-device-src" id="npDeviceSrc"></span></div>
+            <button type="button" class="np-device" id="npDevice" hidden title="点击切换输出设备"><span class="np-device-ic" id="npDeviceIc"></span><span class="np-device-name" id="npDeviceName"></span><span class="np-device-src" id="npDeviceSrc"></span></button>
           </div>
           <div class="np-progress">
             <input type="range" class="range range-light" id="npSeek" min="0" max="1000" value="0" aria-label="播放进度">

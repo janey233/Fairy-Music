@@ -373,9 +373,21 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus #npFocusBar 
 html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-tdur,
 html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-meta-artist { color: var(--pa-text2) !important; }
 html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-meta-title { color: var(--pa-text) !important; }
-html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-menu-item,
-html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-menu-item:hover { background: transparent; color: var(--pa-text); border-radius: 4px; }
-html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-menu-item.is-active { background: var(--pa-accent-soft, rgba(255, 159, 28, 0.16)); }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus .np-fb-style-menu {
+  --fb-bg-menu: var(--pa-card, #1e1e22);
+  --fb-fg: var(--pa-text, #f2f2f4);
+  --fb-fg-2: var(--pa-text2, #b4b4ba);
+  --fb-border: var(--pa-border, rgba(255, 255, 255, 0.14));
+  --fb-hl: var(--pa-accent, #ff9f1c);
+  background: var(--pa-card, #1e1e22);
+  border: 1px solid var(--pa-border, rgba(255, 255, 255, 0.14));
+  border-radius: max(4px, calc(var(--pa-radius, 12px) * 0.5));
+  box-shadow: none;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus .np-fb-menu-item,
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus .np-fb-menu-item:hover { background: transparent; color: var(--pa-text); border-radius: 4px; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus .np-fb-menu-item.is-active { background: var(--pa-accent-soft, rgba(255, 159, 28, 0.16)); }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus #npFbWaveBtn.np-fb-wave-btn { background: var(--pa-card, #1e1e22); color: var(--pa-text, #f2f2f4); border-color: var(--pa-border, rgba(255, 255, 255, 0.14)); border-radius: max(4px, calc(var(--pa-radius, 12px) * 0.5)); box-shadow: none; }
 html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-s-heart > .np-hud-heart.is-on,
 html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-s-heart > .np-hud-heart.is-platform { color: var(--like-color, var(--pa-accent)) !important; }
 html[data-fairy-theme-kind="poweramp"] .np-fb-ring-fill { stroke: var(--pa-accent); }

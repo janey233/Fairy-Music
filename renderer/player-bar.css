@@ -219,6 +219,17 @@ html[data-motion="reduced"] .qp-grip, html[data-motion="reduced"] .qp-vote { tra
 #playerbar .pb-badges { display: flex; align-items: center; gap: 6px; flex: none; min-width: 0; }
 #playerbar .pb-device, #playerbar .pb-quality, #playerbar .pb-exclusive { height: var(--ctrl-h-xs); box-sizing: border-box; line-height: 1; padding: 0 var(--space-2); }
 #playerbar .pb-device { display: inline-flex; align-items: center; gap: 6px; }
+
+/* v6.9.8：设备管理改为与 #pbHeart 同款圆形图标钮，移到左侧紧贴爱心形成配对控制，独占状态在按钮上直接体现 */
+#playerbar .pb-device-slot { position: relative; display: flex; align-items: center; justify-content: center; flex: none; margin-left: calc(-1 * var(--space-2, 8px)); }
+#playerbar #pbDevice.pb-device { position: relative; width: var(--ctrl-icon); height: var(--ctrl-icon); min-width: var(--ctrl-icon); max-width: var(--ctrl-icon); padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-2); display: inline-grid; place-items: center; gap: 0; font-size: 0; line-height: 1; cursor: pointer; }
+#playerbar #pbDevice.pb-device[hidden] { display: none !important; }
+#playerbar #pbDevice.pb-device:hover { background: var(--hover); color: var(--text); border-color: transparent; transform: none; }
+#playerbar #pbDevice.pb-device .pb-device-ic { width: 18px; height: 18px; display: inline-grid; place-items: center; }
+#playerbar #pbDevice.pb-device .pb-device-ic svg { width: 18px; height: 18px; }
+#playerbar #pbDevice.pb-device .pb-device-name { display: none !important; }
+#playerbar #pbDevice.pb-device.excl { color: var(--accent, #fa2d48); background: rgba(var(--accent-rgb, 250, 45, 72), 0.13); }
+#playerbar #pbDevice.pb-device.excl::after { content: ""; position: absolute; right: 4px; bottom: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent, #fa2d48); box-shadow: 0 0 0 1.5px var(--bg-card, #1b1d24); }
 #playerbar .pb-right { align-items: center; }
 #playerbar .pb-volume-slot { display: flex; align-items: center; flex: none; }
 #playerbar .pb-volume { height: var(--ctrl-h-md); margin: 0; }

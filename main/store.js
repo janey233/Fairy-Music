@@ -290,7 +290,7 @@ const DEFAULTS = {
     // v5.59：歌曲界面封面形状（square / circle / vinyl / bg）与收起布局
     coverShape: 'square',
     npFocusLayout: 'classic',
-    // 收起布局播放栏形态：capsule 流光胶囊 / horizon 发丝地平线 / cover-ring 封面圆环 / pod 袖珍液柱轨 / island 圆角码头坞 / wave 经典波浪
+    // 收起布局播放栏形态：capsule 流光胶囊 / horizon 发丝地平线 / cover-ring 封面圆环 / bottle 水瓶液体 / pod 袖珍液柱轨 / island 圆角码头坞 / wave 经典波浪
     npFocusBarStyle: 'capsule',
     // v5.73：歌词频谱（内置）开关 / 形态 / 透明度 / 高度 / 收起界面显示
     lyricsSpec: true,
@@ -318,7 +318,69 @@ const DEFAULTS = {
   library: [],
   downloads: [],
   accounts: {},
+  // v6.9.8：跨重启 / 重装保留的上次播放会话（队列 + 当前索引 + 精确进度），持久化在 userData/sona-db.json
+  playbackSession: null,
 };
+
+/**
+ * 清洗播放会话：只保留歌曲基础原始类型字段（uid / filePath / songmid 等标识完整保留，剥离流地址对象与大块嵌套），
+ * 限制队列上限 600 首（超限时保留当前歌曲所在窗口），尾曲最后 2 秒自动归零避免卡在片尾无法起播。
+ */
+function normalizePlaybackSession(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const cleanStr = (v, max) => String(v).slice(0, max);
+  const cleanItem = (it) => {
+    if (!it || typeof it !== 'object') return null;
+    const out = {};
+    let count = 0;
+    for (const [k, v] of Object.entries(it)) {
+      if (count >= 48) break;
+      if (!k || k.startsWith('__')) continue;
+      if (typeof v === 'string') {
+        const maxLen = /cover|filePath|path|url/i.test(k) ? 2048 : 320;
+        out[k] = cleanStr(v, maxLen);
+        count++;
+      } else if (typeof v === 'number' && Number.isFinite(v)) {
+        out[k] = v;
+        count++;
+      } else if (typeof v === 'boolean') {
+        out[k] = v;
+        count++;
+      }
+    }
+    const idVal = out.uid || out.id || out.songmid || out.mid;
+    return idVal ? out : null;
+  };
+  const srcArr = Array.isArray(raw.queue) ? raw.queue : [];
+  const cleaned = srcArr.map(cleanItem).filter(Boolean);
+  const savedAt = Number.isFinite(Number(raw.savedAt)) && Number(raw.savedAt) > 0 ? Number(raw.savedAt) : Date.now();
+  const repeat = ['off', 'all', 'one'].includes(raw.repeat) ? raw.repeat : 'off';
+  const shuffle = raw.shuffle === true;
+  if (!cleaned.length) {
+    return { queue: [], queueIndex: -1, position: 0, duration: 0, repeat, shuffle, cleared: true, savedAt };
+  }
+  let queue = cleaned;
+  let queueIndex = Math.max(0, Math.min(cleaned.length - 1, Math.round(Number(raw.queueIndex) || 0)));
+  const MAX_Q = 600;
+  if (cleaned.length > MAX_Q) {
+    const start = Math.max(0, Math.min(cleaned.length - MAX_Q, queueIndex - Math.floor(MAX_Q / 2)));
+    queue = cleaned.slice(start, start + MAX_Q);
+    queueIndex -= start;
+  }
+  const duration = Number.isFinite(Number(raw.duration)) && Number(raw.duration) >= 0 ? Number(raw.duration) : (Number(queue[queueIndex].duration) || 0);
+  let position = Number(raw.position);
+  if (!Number.isFinite(position) || position < 0) position = 0;
+  position = Math.round(position * 1000) / 1000;
+  if (duration > 10 && position >= duration - 2) position = 0;
+  let queueSrc = null;
+  if (raw.queueSrc && typeof raw.queueSrc === 'object') {
+    queueSrc = {};
+    for (const k of ['type', 'id', 'name', 'platform']) {
+      if (typeof raw.queueSrc[k] === 'string') queueSrc[k] = raw.queueSrc[k].slice(0, 160);
+    }
+  }
+  return { queue, queueIndex, position, duration, repeat, shuffle, queueSrc, savedAt };
+}
 
 /** 把分平台音质设置归一成 { netease, qq, kugou, bilibili }；非法值回落到 fallback（auto / same） */
 function defaultPeaceSettings() {
@@ -556,7 +618,7 @@ function normalizeSettings(raw, base) {
       out.lyricsSpecHeight = Number.isFinite(ht) ? Math.max(0.5, Math.min(1.8, ht)) : 1;
     }
     if (!['classic', 'left', 'axis', 'corner', 'side'].includes(out.npFocusLayout)) out.npFocusLayout = 'classic';
-    if (!['capsule', 'horizon', 'cover-ring', 'pod', 'island', 'wave'].includes(out.npFocusBarStyle)) out.npFocusBarStyle = 'capsule';
+    if (!['capsule', 'horizon', 'cover-ring', 'bottle', 'pod', 'island', 'wave'].includes(out.npFocusBarStyle)) out.npFocusBarStyle = 'capsule';
     if (typeof out.superPerf !== 'boolean') out.superPerf = out.superPerf === true;
   if (typeof out.reduceMotion !== 'boolean') out.reduceMotion = out.reduceMotion === true;
     if (typeof out.smartResource !== 'boolean') out.smartResource = out.smartResource !== false;
@@ -617,6 +679,7 @@ class Store {
       localPlaylists: normalizeLocalPlaylists(raw.localPlaylists),
       stats: normalizeStats(raw.stats),
       accounts: raw.accounts && typeof raw.accounts === 'object' ? raw.accounts : {},
+      playbackSession: normalizePlaybackSession(raw.playbackSession),
     };
   }
 
@@ -680,4 +743,4 @@ class Store {
   }
 }
 
-module.exports = { Store, normalizeSettings, normalizeStats, DEFAULTS, normalizeQualityMap, NAV_ITEM_KEYS, normalizeLocalPlaylists };
+module.exports = { Store, normalizeSettings, normalizeStats, normalizePlaybackSession, DEFAULTS, normalizeQualityMap, NAV_ITEM_KEYS, normalizeLocalPlaylists };

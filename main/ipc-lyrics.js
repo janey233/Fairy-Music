@@ -235,12 +235,72 @@ h('dl:fit', (_e, box = {}) => {
     ctx.setLyricBounds({ x: nx, y: ny, width: w, height: hh });
     return ctx.ok({ w, h: hh, x: nx, y: ny });
   });
+/* v6.9.8：自由位置拖动改由主进程 screen.getCursorScreenPoint() 16ms 轮询驱动。
+   旧方案依赖渲染层 pointermove 的 e.screenY 与 lyricHot 门控，向上拖动时指针一旦越过窗口顶缘或触发鼠标穿透/热区延迟，
+   事件流就中断导致拖不动。主进程直接读系统光标坐标，不受窗口移动、透明穿透和事件节流影响，可一路平滑拖到屏幕上方。 */
+let dlDragPollTimer = null;
+function stopLyricDragPoll() {
+  if (dlDragPollTimer) { clearInterval(dlDragPollTimer); dlDragPollTimer = null; }
+}
+
+ipcMain.on('dl:dragStart', (e) => {
+  if (!ctx.lyricWin || ctx.lyricWin.isDestroyed() || ctx.lyricLocked || e.sender !== ctx.lyricWin.webContents) return;
+  stopLyricDragPoll();
+  try {
+    const b = ctx.lyricWin.getBounds();
+    const c = screen.getCursorScreenPoint();
+    ctx.lyricHot = true;
+    ctx.refreshLyricIgnore();
+    ctx.lyricDragging = true;
+    ctx.lyricDragState = { sx: c.x, sy: c.y, bx: b.x, by: b.y, lastX: b.x, lastY: b.y, moved: false, startedAt: Date.now() };
+    dlDragPollTimer = setInterval(stepLyricDragPoll, 16);
+    if (dlDragPollTimer && typeof dlDragPollTimer.unref === 'function') dlDragPollTimer.unref();
+  } catch { /* ignore */ }
+});
+
+function stepLyricDragPoll() {
+  const st = ctx.lyricDragState;
+  if (!ctx.lyricDragging || !st || ctx.lyricLocked || !ctx.lyricWin || ctx.lyricWin.isDestroyed() || !ctx.lyricWin.isVisible() || Date.now() - st.startedAt > 60000) {
+    if (ctx.lyricDragState) {
+      try {
+        if (ctx.lyricWin && !ctx.lyricWin.isDestroyed()) {
+          const [fx, fy] = ctx.lyricWin.getPosition();
+          const fs = ctx.store.get('settings');
+          fs.desktopLyricPlacement = 'custom';
+          fs.desktopLyricPos = { x: fx, y: fy };
+          ctx.store.set('settings', fs);
+        }
+      } catch { /* ignore */ }
+    }
+    stopLyricDragPoll();
+    ctx.lyricDragState = null;
+    ctx.lyricDragging = false;
+    return;
+  }
+  try {
+    const p = screen.getCursorScreenPoint();
+    const u = typeof ctx.unionWorkArea === 'function' ? ctx.unionWorkArea() : screen.getPrimaryDisplay().workArea;
+    const b = ctx.lyricWin.getBounds();
+    let nx = Math.round(st.bx + (p.x - st.sx));
+    let ny = Math.round(st.by + (p.y - st.sy));
+    // 至少保留 80px 横向宽度与 32px 顶部高度在屏幕工作区内可抓回，纵向可贴到工作区最顶端
+    nx = Math.min(Math.max(nx, u.x - b.width + 80), u.x + u.width - 80);
+    ny = Math.min(Math.max(ny, u.y), u.y + u.height - 32);
+    if (Math.abs(nx - st.bx) > 3 || Math.abs(ny - st.by) > 3) st.moved = true;
+    if (nx !== st.lastX || ny !== st.lastY) {
+      st.lastX = nx;
+      st.lastY = ny;
+      ctx.lyricWin.setPosition(nx, ny, false);
+    }
+  } catch { /* ignore */ }
+}
+
 ipcMain.on('dl:move', (_e, pos = {}) => {
-    if (!ctx.lyricWin || ctx.lyricWin.isDestroyed() || ctx.lyricLocked || !ctx.lyricHot) return;
+    if (!ctx.lyricWin || ctx.lyricWin.isDestroyed() || ctx.lyricLocked || (!ctx.lyricHot && !ctx.lyricDragging)) return;
     const b = ctx.lyricWin.getBounds();
     const u = ctx.unionWorkArea();
-    const nx = Math.round(Math.min(Math.max(Number(pos.x) || 0, u.x - b.width + 70), u.x + u.width - 70));
-    const ny = Math.round(Math.min(Math.max(Number(pos.y) || 0, u.y - 10), u.y + u.height - 36));
+    const nx = Math.round(Math.min(Math.max(Number(pos.x) || 0, u.x - b.width + 80), u.x + u.width - 80));
+    const ny = Math.round(Math.min(Math.max(Number(pos.y) || 0, u.y), u.y + u.height - 32));
     ctx.lyricDragging = true;
     try { ctx.lyricWin.setPosition(nx, ny, false); } catch { /* ignore */ }
     // 一旦手动拖动即进入「自由位置」，不再被预设锚点拉回
@@ -253,7 +313,9 @@ ipcMain.on('dl:move', (_e, pos = {}) => {
     }
   });
 ipcMain.on('dl:moveEnd', () => {
-    if (!ctx.lyricDragging) return;
+    if (!ctx.lyricDragging && !ctx.lyricDragState) return;
+    stopLyricDragPoll();
+    ctx.lyricDragState = null;
     ctx.lyricDragging = false;
     try {
       if (ctx.lyricWin && !ctx.lyricWin.isDestroyed()) {
@@ -262,9 +324,10 @@ ipcMain.on('dl:moveEnd', () => {
         s.desktopLyricPlacement = 'custom';
         s.desktopLyricPos = { x, y };
         ctx.store.set('settings', s);
+        if (typeof ctx.store.saveNow === 'function') ctx.store.saveNow();
       }
     } catch { /* ignore */ }
-    ctx.saveDesktopPos();
+    try { if (typeof ctx.pushLyricAux === 'function') ctx.pushLyricAux(); } catch { /* ignore */ }
   });
 ipcMain.on('dl:action', (_e, action, data) => {
     if (!ctx.lyricWin || ctx.lyricWin.isDestroyed()) return;

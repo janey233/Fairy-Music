@@ -141,6 +141,12 @@ contextBridge.exposeInMainWorld('sona', {
     statsReset: () => invoke('db:statsReset'),
   },
 
+  // v6.9.8：上次播放会话记忆（重启 / 重装后恢复歌曲与进度）
+  session: {
+    save: (payload, opts) => invoke('session:save', payload, opts || {}),
+    saveSync: (payload) => ipcRenderer.send('session:saveSync', payload || null),
+  },
+
   // v5.71：一键更新（同时推送下载/安装状态）
   update: {
     info: () => invoke('update:info'),
@@ -314,6 +320,7 @@ contextBridge.exposeInMainWorld('sona', {
     unlockHot: (on) => ipcRenderer.send('dl:unlockHot', !!on),
     fit: (w, h) => invoke('dl:fit', { w, h }),
     move: (x, y) => ipcRenderer.send('dl:move', { x, y }),
+    dragStart: () => ipcRenderer.send('dl:dragStart'),
     moveEnd: () => ipcRenderer.send('dl:moveEnd'),
     onUpdate: (cb) => on('desktop:update', cb),
     onProgress: (cb) => on('desktop:progress', cb),

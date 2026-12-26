@@ -443,15 +443,20 @@
   /* ------------------------------------------------------------------ 按住歌词文字拖动窗口 */
   let drag = null;
   lines.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || S.locked || !S.hot) return;
+    if (e.button !== 0 || S.locked) return;
     drag = { id: e.pointerId, sx: e.screenX, sy: e.screenY, wx: window.screenX, wy: window.screenY };
     S.dragging = true;
+    setHot(true, true);
     dl.classList.add('is-dragging');
     try { lines.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     e.preventDefault();
+    // v6.9.8：主进程按系统光标 16ms 轮询驱动位移，指针移出窗口顶缘也不会断流，可平滑拖到屏幕上方
+    try { api && api.dragStart && api.dragStart(); } catch { /* ignore */ }
   });
   lines.addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.id) return;
+    // 已接入主进程光标轮询时不再发旧式 dl:move，避免双坐标源打架；旧桥接无 dragStart 时才走这里兜底
+    if (api && api.dragStart) return;
     const nx = drag.wx + (e.screenX - drag.sx);
     const ny = drag.wy + (e.screenY - drag.sy);
     try { api && api.move && api.move(Math.round(nx), Math.round(ny)); } catch { /* ignore */ }
@@ -465,10 +470,12 @@
     try { lines.releasePointerCapture(id); } catch { /* ignore */ }
     try { api && api.moveEnd && api.moveEnd(); } catch { /* ignore */ }
     if (e && typeof e.clientX === 'number') scheduleHot(hitTest(e.clientX, e.clientY));
+    if (!S.fixed) setTimeout(() => { try { scheduleFit(); } catch { /* ignore */ } }, 120);
   }
   lines.addEventListener('pointerup', endDrag);
   lines.addEventListener('pointercancel', endDrag);
   lines.addEventListener('lostpointercapture', endDrag);
+  window.addEventListener('blur', () => endDrag(null));
 
   /* ------------------------------------------------------------------ 主进程状态 / 歌词渲染 */
   function applyAux(aux) {

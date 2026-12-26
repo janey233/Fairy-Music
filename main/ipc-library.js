@@ -8,7 +8,7 @@ const fsp = require('node:fs/promises');
 const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { StreamServer } = require('./stream-server');
-const { Store, normalizeSettings, normalizeStats, DEFAULTS, normalizeLocalPlaylists } = require('./store');
+const { Store, normalizeSettings, normalizeStats, normalizePlaybackSession, DEFAULTS, normalizeLocalPlaylists } = require('./store');
 const { DownloadManager } = require('./downloader');
 const { providers } = require('./providers');
 const { AudioHost } = require('./audio-host');
@@ -96,7 +96,26 @@ h('db:get', () => ctx.ok({
     recent: ctx.store.get('recent') || [],
     history: ctx.store.get('history') || [],
     stats: normalizeStats(ctx.store.get('stats')),
+    playbackSession: ctx.store.get('playbackSession') || null,
   }));
+  // v6.9.8：跨重启 / 重装记忆上次播放队列与进度。存于 userData/sona-db.json（安装与卸载程序均不清理该目录）。
+  h('session:save', (_e, payload, opts) => {
+    try {
+      const clean = normalizePlaybackSession(payload);
+      ctx.store.set('playbackSession', clean);
+      if (opts && opts.immediate && ctx.store && typeof ctx.store.saveNow === 'function') ctx.store.saveNow();
+      return ctx.ok({ saved: true, position: clean ? clean.position : 0 });
+    } catch (err) {
+      return ctx.ok({ saved: false, error: String((err && err.message) || err) });
+    }
+  });
+  ipcMain.on('session:saveSync', (_e, payload) => {
+    try {
+      const clean = normalizePlaybackSession(payload);
+      ctx.store.set('playbackSession', clean);
+      if (ctx.store && typeof ctx.store.saveNow === 'function') ctx.store.saveNow();
+    } catch { /* 忽略退出阶段的写盘异常 */ }
+  });
 h('db:statsGet', () => {
     const stats = normalizeStats(ctx.store.get('stats'));
     return ctx.ok({ stats });

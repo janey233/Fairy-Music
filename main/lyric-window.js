@@ -382,6 +382,8 @@ function installLyricWindow(ctx) {
     }, 15000);
     if (ctx.lyricDisposeTimer && typeof ctx.lyricDisposeTimer.unref === 'function') ctx.lyricDisposeTimer.unref();
   }
+  // 立即落盘：防止刚关掉桌面歌词就退出或被安装器重启，250ms 防抖尚未写入导致重启后误恢复
+  try { if (typeof ctx.store.saveNow === 'function') ctx.store.saveNow(); } catch { /* ignore */ }
   ctx.pushLyricAux();
   ctx.refreshTrayMenu();
   return !!on;

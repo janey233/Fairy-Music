@@ -4948,7 +4948,7 @@ import { createNpFocusBarController } from './focus-bar.js';
       np.textContent = nativeShared ? '原生解码' : '独占直通';
       np.classList.toggle('is-on', armed || nativeShared);
       np.classList.toggle('is-live', active);
-      np.title = titleOf();
+      np.title = `${titleOf()}\n点击切换独占直通`;
       np.setAttribute('aria-label', nativeShared
         ? '原生解码直出（本地母带格式）'
         : (armed ? (active ? '独占直通已开启（正在独占输出）' : '独占直通已开启，等待播放') : '独占直通未开启'));
@@ -5695,7 +5695,7 @@ import { createNpFocusBarController } from './focus-bar.js';
         const outcome = await startExclusive(seq, r.stream, autoplay, hostMode);
         if (seq !== state.loadSeq) return;
         if (outcome === 'ok') {
-          finishLoaded(song, seq);
+          finishLoaded(song, seq, opts);
           return;
         }
         if (outcome === 'native-failed') {
@@ -5734,7 +5734,7 @@ import { createNpFocusBarController } from './focus-bar.js';
       renderCurrent();
       // v2 第二阶段：共享输出应用智能响度均衡（ReplayGain / 缓存 / 15~20s 采样估算）
       syncLoudnessForCurrent(song, r.stream, seq).catch(() => {});
-      finishLoaded(song, seq);
+      finishLoaded(song, seq, opts);
     } catch (err) {
       if (seq !== state.loadSeq) return;
       state.loading = false;
@@ -6302,7 +6302,7 @@ import { createNpFocusBarController } from './focus-bar.js';
     finishLoaded(nextSong, seq);
   }
 
-  function finishLoaded(song, seq) {
+  function finishLoaded(song, seq, opts = {}) {
     if (seq !== state.loadSeq) return;
     pkRecordStart(song, seq, state.currentStream);
     diagEvent('playback.ready', {
@@ -6313,20 +6313,24 @@ import { createNpFocusBarController } from './focus-bar.js';
     statsFlush();
     renderCurrent();
     renderSettingsOutput();
-    api.db.recentAdd(cleanSong(song)).then((res) => {
-      if (res && res.ok) state.recent = res.recent || [];
-    }).catch(() => {});
-    // v5.36：写入历史听歌（带来源歌单 / 每日推荐等），供「历史听歌」按来源筛选
-    try {
-      const src = state.queueSrc || inferPlaySrc();
-      const at = Date.now();
-      api.db.historyAdd({ song: cleanSong(song), src, at }).then((res) => {
-        if (res && res.ok) {
-          state.history = res.history || [];
-          if (state.route === 'history' && !bgState.active) renderHistory();
-        }
+    // 启动恢复上次播放但未真正起播时不计入最近播放与历史听歌，避免污染记录
+    if (!opts.fromSessionRestore) {
+      api.db.recentAdd(cleanSong(song)).then((res) => {
+        if (res && res.ok) state.recent = res.recent || [];
       }).catch(() => {});
-    } catch { /* ignore */ }
+      // v5.36：写入历史听歌（带来源歌单 / 每日推荐等），供「历史听歌」按来源筛选
+      try {
+        const src = state.queueSrc || inferPlaySrc();
+        const at = Date.now();
+        api.db.historyAdd({ song: cleanSong(song), src, at }).then((res) => {
+          if (res && res.ok) {
+            state.history = res.history || [];
+            if (state.route === 'history' && !bgState.active) renderHistory();
+          }
+        }).catch(() => {});
+      } catch { /* ignore */ }
+    }
+    schedulePlaybackSessionSave();
     // v5.82：起播稳定后预解析 + 预缓冲下一首（流 + 封面），切歌时直接吃预缓冲秒开
     scheduleNextPrefetch();
     // v5.91：听众自己当 DJ 放歌时，起播/切歌后把最新歌曲和进度同步给房主
@@ -6500,6 +6504,7 @@ import { createNpFocusBarController } from './focus-bar.js';
       updateLyric(true);
       api.audio.exclusiveControl('seek', t).catch(() => {});
       if (state.together.role === 'host') tgBroadcastSoon();
+      schedulePlaybackSessionSave();
       return;
     }
     try { audio.currentTime = t; } catch { /* ignore */ }
@@ -6508,6 +6513,131 @@ import { createNpFocusBarController } from './focus-bar.js';
     updateLyric(true);
     if (state.together.role === 'host') tgBroadcastSoon();
     else if (state.together.role === 'guest' && state.together.selfDj) tgGuestDjSendState('seek');
+    schedulePlaybackSessionSave();
+  }
+
+  /* ==================== v6.9.8：上次播放会话记忆（跨重启 / 覆盖安装 / 卸载重装恢复歌曲与精确进度） ==================== */
+  let bootPlaybackSession = null;
+  let sessionSaveTimer = 0;
+  let sessionRestoring = false;
+  let sessionBootDone = false;
+  let sessionPersistWired = false;
+  let lastSavedSessionKey = '';
+
+  function slimSessionSong(it) {
+    if (!it || typeof it !== 'object') return null;
+    const o = {};
+    let n = 0;
+    for (const [k, v] of Object.entries(it)) {
+      if (n >= 44 || !k || k.startsWith('__')) continue;
+      if (typeof v === 'string') { o[k] = v.slice(0, /cover|filePath|path|url/i.test(k) ? 2048 : 320); n++; }
+      else if (typeof v === 'number' && Number.isFinite(v)) { o[k] = v; n++; }
+      else if (typeof v === 'boolean') { o[k] = v; n++; }
+    }
+    return (o.uid || o.id || o.songmid || o.mid) ? o : null;
+  }
+
+  function buildPlaybackSessionSnapshot() {
+    const cur = state.current;
+    const rawQueue = Array.isArray(state.queue) ? state.queue : [];
+    const repeat = state.repeat || 'off';
+    const shuffle = !!state.shuffle;
+    if (!cur || !rawQueue.length || state.queueIndex < 0 || state.queueIndex >= rawQueue.length) {
+      return { v: 1, queue: [], queueIndex: -1, position: 0, duration: 0, repeat, shuffle, cleared: true, savedAt: Date.now() };
+    }
+    const pos = Math.max(0, Number(currentPos() || state.currentTime || 0));
+    const dur = Number(state.duration || cur.duration || 0);
+    const queue = rawQueue.map(slimSessionSong).filter(Boolean);
+    if (!queue.length) return { v: 1, queue: [], queueIndex: -1, position: 0, duration: 0, repeat, shuffle, cleared: true, savedAt: Date.now() };
+    let list = queue;
+    let qi = Math.max(0, Math.min(list.length - 1, state.queueIndex));
+    if (list.length > 600) {
+      const start = Math.max(0, Math.min(list.length - 600, qi - 300));
+      list = list.slice(start, start + 600);
+      qi -= start;
+    }
+    return {
+      v: 1,
+      queue: list,
+      queueIndex: qi,
+      position: Math.round(pos * 1000) / 1000,
+      duration: dur,
+      repeat,
+      shuffle,
+      queueSrc: state.queueSrc ? { type: state.queueSrc.type, id: state.queueSrc.id, name: state.queueSrc.name, platform: state.queueSrc.platform } : null,
+      wasPlaying: !!(state.isPlaying || state.wantPlay),
+      savedAt: Date.now(),
+    };
+  }
+
+  function savePlaybackSessionNow(immediate = false) {
+    if (!sessionBootDone || sessionRestoring) return;
+    // 一起听期间队列由房主同步，避免把临时合唱队列覆盖掉用户自己的本地会话记忆
+    if (state.together && state.together.role) return;
+    if (!api.session || (!api.session.save && !api.session.saveSync)) return;
+    const snap = buildPlaybackSessionSnapshot();
+    const key = `${snap.queueIndex}:${Math.floor(snap.position / 3)}:${snap.queue.length}:${snap.wasPlaying ? 1 : 0}:${snap.cleared ? 1 : 0}`;
+    if (!immediate && key === lastSavedSessionKey) return;
+    lastSavedSessionKey = key;
+    if (immediate && api.session.saveSync) {
+      try { api.session.saveSync(snap); return; } catch { /* fallback async */ }
+    }
+    try { Promise.resolve(api.session.save(snap, { immediate: !!immediate })).catch(() => {}); } catch { /* ignore */ }
+  }
+
+  function schedulePlaybackSessionSave() {
+    if (!sessionBootDone || sessionRestoring) return;
+    clearTimeout(sessionSaveTimer);
+    sessionSaveTimer = setTimeout(() => savePlaybackSessionNow(false), 900);
+  }
+
+  async function restorePlaybackSessionOnBoot(session) {
+    if (sessionBootDone) return false;
+    sessionBootDone = true;
+    try {
+      if (state.current || (state.together && state.together.role)) return false;
+      if (!session || session.cleared || !Array.isArray(session.queue) || !session.queue.length) return false;
+      const idx = Math.max(0, Math.min(session.queue.length - 1, Math.round(Number(session.queueIndex) || 0)));
+      const target = session.queue[idx];
+      if (!target) return false;
+      const pos = Math.max(0, Number(session.position) || 0);
+      sessionRestoring = true;
+      state.queue = session.queue.slice();
+      state.queueIndex = idx;
+      if (['off', 'all', 'one'].includes(session.repeat)) state.repeat = session.repeat;
+      state.shuffle = session.shuffle === true;
+      if (session.queueSrc) state.queueSrc = session.queueSrc;
+      updateModeButtons();
+      renderQueuePanel();
+      // 恢复到上次听到的精确位置并保持暂停（点播放即从该进度续播，避免一启动突然外放）
+      await loadCurrent(false, { resumeAt: pos, fromSessionRestore: true });
+      await new Promise((r) => setTimeout(r, 650));
+      updateProgressUI();
+      updateLyric(true);
+      const ok = !!(state.current && (!target.uid || String(state.current.uid) === String(target.uid)));
+      sessionRestoring = false;
+      if (ok) {
+        lastSavedSessionKey = '';
+        savePlaybackSessionNow(true);
+        toast(`已回到上次播放：${state.current.title || '上次歌曲'}（${fmtTime(pos)}）`, 'info', null, 3200);
+      }
+      return ok;
+    } catch { return false; }
+    finally {
+      sessionRestoring = false;
+    }
+  }
+
+  function startPlaybackSessionPersistence() {
+    if (sessionPersistWired) return;
+    sessionPersistWired = true;
+    setInterval(() => { if (state.current) savePlaybackSessionNow(false); }, 4000);
+    try { audio.addEventListener('pause', () => savePlaybackSessionNow(true)); } catch { /* ignore */ }
+    window.addEventListener('pagehide', () => savePlaybackSessionNow(true));
+    window.addEventListener('beforeunload', () => savePlaybackSessionNow(true));
+    document.addEventListener('visibilitychange', () => { if (document.hidden) savePlaybackSessionNow(true); });
+    // 延后一拍执行，让首屏路由渲染先稳定，避免与启动其他任务抢占主线程
+    setTimeout(() => { restorePlaybackSessionOnBoot(bootPlaybackSession).catch(() => {}); }, 260);
   }
 
   function randomOtherIndex(cur, len) {
@@ -13525,9 +13655,10 @@ import { createNpFocusBarController } from './focus-bar.js';
         if (nm) nm.textContent = dev.name;
         const pic = $('#pbDeviceIc');
         if (pic && pic.dataset.ic !== ic) { pic.dataset.ic = ic; pic.innerHTML = icon(ic); }
-        const src = sel ? '手动指定' : '系统默认';
-        pb.title = `当前输出设备：${dev.name}\n${src} · ${mode}${dev.kind ? ` · ${deviceKindLabel(dev)}` : ''}\n点击切换输出设备`;
-        pb.classList.toggle('excl', !!state.settings.exclusive && !state.together.role);
+      const src = sel ? '手动指定' : '系统默认';
+      pb.title = `当前输出设备：${dev.name}\n${src} · ${mode}${dev.kind ? ` · ${deviceKindLabel(dev)}` : ''}\n点击切换输出设备或开关独占直通`;
+      pb.setAttribute('aria-label', `输出设备：${dev.name}，${mode}，点击切换`);
+      pb.classList.toggle('excl', !!state.settings.exclusive && !state.together.role);
       }
     }
     const np = $('#npDevice');
@@ -13994,12 +14125,42 @@ import { createNpFocusBarController } from './focus-bar.js';
     toast(n > 0 ? `无缝切歌已设为 ${n} 秒交叉淡化` : '已关闭无缝切歌（曲末直接切换）', 'ok', null, 2000);
   }
 
+  /** 将弹出菜单精确放在锚点按钮正上方居中（空间不足时翻到下方），避免遮挡刚点击的设备胶囊/图标钮 */
+  function openMenuAboveAnchor(anchor, items) {
+    if (!anchor || !anchor.getBoundingClientRect) return;
+    const rect = anchor.getBoundingClientRect();
+    openMenu(rect.left, rect.top, items);
+    const menu = document.querySelector('#menuLayer .popmenu');
+    if (!menu) return;
+    const mw = menu.offsetWidth || 280;
+    const mh = menu.offsetHeight || 300;
+    let top = Math.round(rect.top - mh - 8);
+    if (top < 8) top = Math.round(rect.bottom + 8);
+    const left = Math.round(Math.max(8, Math.min(window.innerWidth - mw - 8, rect.left + rect.width / 2 - mw / 2)));
+    menu.classList.toggle('is-up', top < rect.top);
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+  }
+
   function openDeviceMenu(anchor) {
     const btn = anchor || $('#setDeviceBtn');
     if (!btn) return;
     const rect = btn.getBoundingClientRect();
+    if (!state.devicesLoaded && typeof refreshDevices === 'function') { try { refreshDevices(); } catch { /* ignore */ } }
     const selId = state.settings.outputDeviceId || '';
-    const items = [{ icon: 'speaker', label: '系统默认（跟随 Windows）', checked: !selId, fn: () => changeOutputDevice('') }];
+    const inTogether = !!state.together.role;
+    const exclOn = !!state.settings.exclusive && !inTogether;
+    const items = [
+      {
+        icon: 'headset',
+        label: exclOn ? '关闭独占直通（改回共享输出）' : '开启独占直通（WASAPI 直驱声卡）',
+        meta: inTogether ? '一起听期间统一共享输出' : (exclOn ? '当前已开启' : ''),
+        checked: exclOn,
+        fn: () => { try { toggleExclusive(!state.settings.exclusive); } catch { /* ignore */ } },
+      },
+      { sep: true },
+      { icon: 'speaker', label: '系统默认（跟随 Windows）', checked: !selId, fn: () => changeOutputDevice('') },
+    ];
     if (state.devices.length) items.push({ sep: true });
     for (const d of state.devices) {
       const tags = [];
@@ -14007,13 +14168,13 @@ import { createNpFocusBarController } from './focus-bar.js';
       if (d.kind === 'usb') tags.push('USB');
       else if (d.kind === 'bluetooth') tags.push('蓝牙');
       const meta = [fmtRate(d.sampleRate), tags.join(' ')].filter(Boolean).join(' · ');
-      items.push({ icon: 'speaker', label: d.name, meta, checked: selId === d.id, fn: () => changeOutputDevice(d.id) });
+      items.push({ icon: d.kind === 'bluetooth' ? 'headset' : 'speaker', label: d.name, meta, checked: selId === d.id, fn: () => changeOutputDevice(d.id) });
     }
     if (!state.devices.length) {
       items.push({ sep: true });
       items.push({ icon: 'info', label: state.devicesError || '未发现可用的输出设备', fn: () => {} });
     }
-    if (anchor && anchor.id === 'pbDevice') openMenu(rect.right - 330, rect.top - 10, items);
+    if (anchor && (anchor.id === 'pbDevice' || anchor.id === 'npDevice' || anchor.closest('#playerbar'))) openMenuAboveAnchor(btn, items);
     else openMenu(rect.right - 330, rect.bottom + 6, items);
   }
 
@@ -23514,9 +23675,14 @@ import { createNpFocusBarController } from './focus-bar.js';
 
     // 音频输出
     $('#setDeviceBtn').addEventListener('click', () => openDeviceMenu());
-    // v6.0：点击播放栏输出设备胶囊可直接切换设备
+    // v6.0 / v6.9.8：点击主播放栏左侧设备图标钮弹出设备切换与独占开关菜单
     const pbDevBtn = $('#pbDevice');
     if (pbDevBtn) pbDevBtn.addEventListener('click', (e) => { e.stopPropagation(); openDeviceMenu(pbDevBtn); });
+    // 歌词页设备管理控件：点击 #npDevice 切换输出设备，点击 #npExclusive 切换独占直通
+    const npDevBtn = $('#npDevice');
+    if (npDevBtn) npDevBtn.addEventListener('click', (e) => { e.stopPropagation(); openDeviceMenu(npDevBtn); });
+    const npExclBtn = $('#npExclusive');
+    if (npExclBtn) npExclBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleExclusive(!state.settings.exclusive); });
     const setChLayoutEl = $('#setChannelLayout');
     if (setChLayoutEl) {
       setChLayoutEl.addEventListener('click', (e) => {
@@ -24290,6 +24456,7 @@ import { createNpFocusBarController } from './focus-bar.js';
         state.favorites = db.favorites || [];
         state.localPlaylists = Array.isArray(db.localPlaylists) ? db.localPlaylists : [];
         state.recent = db.recent || [];
+        bootPlaybackSession = db.playbackSession || null;
         state.history = Array.isArray(db.history) ? db.history : [];
         state.stats = db.stats && typeof db.stats === 'object' ? db.stats : state.stats;
       }
@@ -24335,6 +24502,7 @@ import { createNpFocusBarController } from './focus-bar.js';
       saveSettings: (patch) => { Object.assign(state.settings, patch); persistSettings(patch); },
       getDuration: () => state.duration || 0,
       getCurrentTime: () => state.currentTime || 0,
+      getPlaying: () => !!(state.isPlaying && !state.loading),
       getVolume: () => effectiveVolume(),
       setVolume: (v) => setVolume(v),
       persistVolume: () => persistSettings({ volume: state.settings.volume }),
@@ -24484,6 +24652,7 @@ import { createNpFocusBarController } from './focus-bar.js';
     refreshAllRowStates();
     // v5.72：首屏界面已按保存主题渲染完成，通知主进程可以显示窗口（避免先露出空白或错误的主题）
     try { if (api.appReady) api.appReady(); } catch { /* ignore */ }
+    startPlaybackSessionPersistence();
     startLibrarySyncAuto();
     setTimeout(() => { if (!document.hidden) runLibrarySync(false); }, 3200);
 

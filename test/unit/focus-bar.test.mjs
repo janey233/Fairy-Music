@@ -7,18 +7,51 @@ import {
   clampRatio,
   ratioToSeconds,
   rectRingSeekRatio,
+  bottleRatioFromClientY,
+  buildSineWavePaths,
   formatTimeText,
 } from '../../src/desktop/focus-bar.js';
 
 const require = createRequire(import.meta.url);
 const { normalizeSettings, DEFAULTS } = require('../../main/store.js');
 
-test('收起播放栏样式清单包含 6 套形态且元数据完整', () => {
-  assert.deepEqual(NP_FOCUS_BAR_STYLES, ['capsule', 'horizon', 'cover-ring', 'pod', 'island', 'wave']);
+test('收起播放栏样式清单包含 7 套形态且元数据完整', () => {
+  assert.deepEqual(NP_FOCUS_BAR_STYLES, ['capsule', 'horizon', 'cover-ring', 'bottle', 'pod', 'island', 'wave']);
   for (const key of NP_FOCUS_BAR_STYLES) {
     assert.ok(NP_FOCUS_BAR_META[key], `缺少样式元数据：${key}`);
     assert.ok(NP_FOCUS_BAR_META[key].label && NP_FOCUS_BAR_META[key].desc);
   }
+});
+
+test('封面水瓶水位比例映射：越靠上水位越高，越界与非法尺寸收敛到 0..1', () => {
+  assert.equal(bottleRatioFromClientY(300, 100, 200), 0);
+  assert.equal(bottleRatioFromClientY(100, 100, 200), 1);
+  assert.equal(bottleRatioFromClientY(150, 100, 200), 0.75);
+  assert.equal(bottleRatioFromClientY(-500, 100, 200), 1);
+  assert.equal(bottleRatioFromClientY(150, 100, 0), 0);
+  assert.equal(bottleRatioFromClientY(NaN, 100, 200), 0);
+});
+
+test('正弦水波三次贝塞尔生成器：周期闭合无缝、振幅可调、非法值安全收敛', () => {
+  for (const wavelength of [120, 80, 60]) {
+    const { fillD, lineD } = buildSineWavePaths({ amplitude: 7.4, phase: 0, wavelength, viewWidth: 480, baseY: 16, bottomY: 32 });
+    assert.ok(fillD.startsWith('M0 16C'), `起点应为基线贝塞尔：${fillD.slice(0, 30)}`);
+    assert.ok(fillD.endsWith('L480 32L0 32Z'));
+    assert.ok(!/NaN|Infinity/.test(fillD + lineD));
+    const segs = (lineD.match(/C/g) || []).length;
+    assert.equal(segs, Math.round(480 / (wavelength / 4)));
+    const nums = lineD.match(/-?\d+(\.\d+)?/g).map(Number);
+    let minY = Infinity, maxY = -Infinity;
+    for (let i = 1; i < nums.length; i += 2) { minY = Math.min(minY, nums[i]); maxY = Math.max(maxY, nums[i]); }
+    // 终点 y 与起点 y 一致（整数波长周期闭合，配合 translateX(-50%) 半宽也是整数倍波长）
+    const endY = nums[nums.length - 1];
+    assert.ok(Math.abs(endY - 16) < 0.02, `波长 ${wavelength} 右端点应回到基线：${endY}`);
+    assert.ok(minY < 11 && maxY > 21, `浪幅应接近设定 7.4：min=${minY} max=${maxY}`);
+  }
+  const flat = buildSineWavePaths({ amplitude: 0, phase: 1.2, wavelength: 80, viewWidth: 480 });
+  assert.ok(flat.lineD.includes('M0 16C'));
+  const nums = flat.lineD.match(/-?\d+(\.\d+)?/g).map(Number);
+  for (let i = 1; i < nums.length; i += 2) assert.ok(Math.abs(nums[i] - 16) < 1e-9, '零振幅应为纯平直线');
 });
 
 test('clampRatio 与 ratioToSeconds 对边界、NaN 与非法时长做安全收敛', () => {

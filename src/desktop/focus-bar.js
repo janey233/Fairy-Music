@@ -1,11 +1,11 @@
 /* ==========================================================================
  * Fairy Music — 歌词页收起布局（np-focus）多形态播放栏
- * 6 套可切换方案：流光胶囊 / 发丝地平线 / 封面圆环 / 袖珍液柱轨 / 圆角码头坞 / 经典波浪（旧版）
+ * 7 套可切换方案：流光胶囊 / 发丝地平线 / 封面圆环 / 封面水瓶 / 袖珍液柱轨 / 圆角码头坞 / 经典波浪（旧版）
  * 核心原则：切歌、播放、爱心、循环、音量、恢复界面全部复用原 DOM 节点（原位记录 + 移入槽位 + 退出还原），
  * 不重新绑定底层播放函数，不改变节点 id 与内部事件，退出收起或切回经典波浪时 100% 原样还原。
  * ========================================================================== */
 
-export const NP_FOCUS_BAR_STYLES = Object.freeze(['capsule', 'horizon', 'cover-ring', 'pod', 'island', 'wave']);
+export const NP_FOCUS_BAR_STYLES = Object.freeze(['capsule', 'horizon', 'cover-ring', 'bottle', 'pod', 'island', 'wave']);
 
 export const NP_FOCUS_BAR_META = Object.freeze({
   capsule: {
@@ -25,6 +25,12 @@ export const NP_FOCUS_BAR_META = Object.freeze({
     fullName: '封面圆环控制',
     desc: '封面外圈圆环就是进度条，点击圆环可直接跳转播放进度',
     icon: 'disc',
+  },
+  bottle: {
+    label: '封面水瓶',
+    fullName: '封面液体水瓶',
+    desc: '液体随进度在封面里不断上升，点击或上下拖动封面水位即可跳进度，控制栏放在封面外',
+    icon: 'bottle',
   },
   pod: {
     label: '袖珍液柱轨',
@@ -57,6 +63,58 @@ export function ratioToSeconds(ratio, duration) {
   if (!Number.isFinite(d) || d <= 0) return 0;
   return clampRatio(ratio) * d;
 }
+
+/** 封面水瓶：由光标相对封面顶部的纵向位置换算水位比例（越靠上水位越高） */
+export function bottleRatioFromClientY(clientY, coverTop, coverHeight) {
+  const h = Number(coverHeight);
+  const y = Number(clientY);
+  const t = Number(coverTop);
+  if (!Number.isFinite(h) || h <= 0 || !Number.isFinite(y) || !Number.isFinite(t)) return 0;
+  return clampRatio(1 - (y - t) / h);
+}
+
+/**
+ * 正弦水波路径生成（标准 cubic Hermite 精确导数匹配转三次贝塞尔，4 段每波长）：
+ * 建模思路参考 BSD-3-Clause ecomfe/echarts-liquidfill（Baidu Inc.，https://github.com/ecomfe/echarts-liquidfill）
+ * 的 wavelength/phase/amplitude 参数化水波；这里按 Hermite 插值恒等式 P1=P0+d/3, P2=P3-m1/3 独立实现，
+ * 波峰/波谷圆润光滑，且 amp/phase 连续可插值，左右端点严格周期闭合。
+ */
+export function buildSineWavePaths({ amplitude = 7.2, phase = 0, wavelength = 80, viewWidth = 480, baseY = 16, bottomY = 32 } = {}) {
+  const L = Math.max(8, Number(wavelength) || 80);
+  const W = Math.max(L * 2, Number(viewWidth) || 480);
+  const amp = Math.max(0, Number(amplitude) || 0);
+  const ph = Number(phase) || 0;
+  const base = Number(baseY) || 0;
+  const k = (Math.PI * 2) / L;
+  const count = Math.max(4, Math.round(W / (L / 4)));
+  const sx = W / count; // 精确整除 W，保证相邻 C 段首尾相接
+  const f2 = (n) => Math.round(n * 100) / 100;
+  const yAt = (x) => base - amp * Math.sin(ph + k * x);
+  const dyAt = (x) => -amp * k * Math.cos(ph + k * x); // dy/dx
+  let lineD = '';
+  for (let i = 0; i < count; i++) {
+    const x0 = i * sx;
+    const x1 = i === count - 1 ? W : (i + 1) * sx;
+    const y0 = yAt(x0);
+    const y1 = yAt(x1);
+    const c1x = x0 + sx / 3;
+    const c1y = y0 + (dyAt(x0) * sx) / 3;
+    const c2x = x1 - sx / 3;
+    const c2y = y1 - (dyAt(x1) * sx) / 3;
+    if (i === 0) lineD += `M${f2(x0)} ${f2(y0)}`;
+    lineD += `C${f2(c1x)} ${f2(c1y)} ${f2(c2x)} ${f2(c2y)} ${f2(x1)} ${f2(y1)}`;
+  }
+  const fillD = `${lineD}L${f2(W)} ${f2(bottomY)}L0 ${f2(bottomY)}Z`;
+  return { fillD, lineD };
+}
+
+/* 3 层不同屏幕波长（viewBox 宽 480，半宽 240 均为各自波长整数倍，保证 translateX(-50%) 循环无缝）
+ * 7.3s / 11.9s / 5.3s 互质级周期让波峰干涉图样长时间不重复；层深配色由浅浪沫到主色水体递进 */
+const BOTTLE_WAVE_LAYERS = [
+  { cls: 'np-fb-bw-back', wavelength: 120, phase: 1.35, ampScale: 0.78, dur: 11.9 }, // 长涌浅浪沫层（慢速、最大波长）
+  { cls: 'np-fb-bw-mid', wavelength: 80, phase: 2.7, ampScale: 0.92, dur: 7.3 },      // 中层过渡浪（中速、中波长）
+  { cls: 'np-fb-bw-front', wavelength: 60, phase: 0, ampScale: 1.0, dur: 5.3, glint: true }, // 前景主浪（快、细高光描边与 liquid 主体同色无缝衔接）
+];
 
 /**
  * 与 SVG <rect> 的 stroke-dasharray 起点对齐的周长比例计算：
@@ -148,6 +206,9 @@ export function createNpFocusBarController(bridge) {
   let tdurEl = null;
   let styleBtn = null;
   let styleMenu = null;
+  let waveSwitch = null;
+  let waveMenu = null;
+  let openMenuEl = null;
   let volWrap = null;
   let volRange = null;
   let metaTitle = null;
@@ -161,6 +222,18 @@ export function createNpFocusBarController(bridge) {
   let ringRO = null;
   let ringSettleTimer = 0;
   let ringDrag = null;
+  let bottleLayer = null;
+  let bottleWater = null;
+  let bottleHit = null;
+  let bottleRO = null;
+  let bottleSettleTimer = 0;
+  let bottleFrameTimer = 0;
+  let bottleDrag = null;
+  let bottleWaveItems = [];
+  let bottleAmp = 2.6;
+  let bottleAmpRaf = 0;
+  let bottleAmpAfterImpulse = false;
+  let bottlePlayObserver = null;
 
   const savedNodes = []; // { key, el, parent, nextSibling }
   let moveRecords = []; // 当次移入时的还原点（与 savedNodes 同步记录）
@@ -218,12 +291,7 @@ export function createNpFocusBarController(bridge) {
     const iconFn = typeof window.icon === 'function' ? window.icon : () => '';
     styleBtn.innerHTML = iconFn('palette') || iconFn('sliders') || iconFn('settings');
 
-    styleMenu = document.createElement('div');
-    styleMenu.className = 'np-fb-style-menu';
-    styleMenu.setAttribute('role', 'menu');
-    styleMenu.setAttribute('aria-label', '收起播放栏样式');
-    styleMenu.hidden = true;
-    styleMenu.innerHTML = `<div class="np-fb-menu-head">收起播放栏样式</div>` + NP_FOCUS_BAR_STYLES.map((k) => {
+    const buildMenuHtml = () => `<div class="np-fb-menu-head">收起播放栏样式</div>` + NP_FOCUS_BAR_STYLES.map((k) => {
       const m = NP_FOCUS_BAR_META[k];
       return `<button type="button" class="np-fb-menu-item" role="menuitemradio" aria-checked="false" data-bar-style="${k}">
         <span class="np-fb-menu-ic">${iconFn(m.icon)}</span>
@@ -231,9 +299,72 @@ export function createNpFocusBarController(bridge) {
         <span class="np-fb-menu-check">${iconFn('check')}</span>
       </button>`;
     }).join('');
+
+    styleMenu = document.createElement('div');
+    styleMenu.className = 'np-fb-style-menu';
+    styleMenu.setAttribute('role', 'menu');
+    styleMenu.setAttribute('aria-label', '收起播放栏样式');
+    styleMenu.hidden = true;
+    styleMenu.innerHTML = buildMenuHtml();
     barEl.appendChild(styleMenu);
 
     rootEl.appendChild(barEl);
+
+    /* 经典波浪外置切换入口：wave 模式下原 8 个按钮原位保留，单独给一枚常驻可见的样式胶囊 + 菜单，
+       不再藏在隐藏的 #npFocusBar 或悬停才显示的 #npWaveHud 里，彻底根治「切到经典波浪就切不走」。 */
+    waveSwitch = document.createElement('button');
+    waveSwitch.type = 'button';
+    waveSwitch.id = 'npFbWaveBtn';
+    waveSwitch.className = 'np-fb-wave-btn';
+    waveSwitch.setAttribute('aria-haspopup', 'true');
+    waveSwitch.setAttribute('aria-expanded', 'false');
+    waveSwitch.setAttribute('aria-label', '切换收起播放栏样式');
+    waveSwitch.title = '当前为经典波浪，点击切换其他收起播放栏样式';
+    waveSwitch.innerHTML = `${iconFn('palette') || iconFn('sliders') || iconFn('settings')}<span>经典波浪 · 换样式</span>`;
+    waveSwitch.hidden = true;
+    rootEl.appendChild(waveSwitch);
+
+    waveMenu = document.createElement('div');
+    waveMenu.id = 'npFbWaveMenu';
+    waveMenu.className = 'np-fb-style-menu np-fb-wave-menu';
+    waveMenu.setAttribute('role', 'menu');
+    waveMenu.setAttribute('aria-label', '收起播放栏样式');
+    waveMenu.hidden = true;
+    waveMenu.innerHTML = buildMenuHtml();
+    rootEl.appendChild(waveMenu);
+
+    /* 封面水瓶液体层：插入 #npArt 内部随封面圆角裁切，水位纯 transform: translate3d 驱动 */
+    bottleLayer = document.createElement('div');
+    bottleLayer.className = 'np-fb-bottle-layer';
+    bottleLayer.hidden = true;
+    bottleLayer.innerHTML = `
+      <div class="np-fb-bottle-water" aria-hidden="true">
+        <div class="np-fb-bottle-slosh">
+          <div class="np-fb-bottle-body">
+            <i class="np-fb-bub np-fb-bub-1"></i>
+            <i class="np-fb-bub np-fb-bub-2"></i>
+            <i class="np-fb-bub np-fb-bub-3"></i>
+            <i class="np-fb-bub np-fb-bub-4"></i>
+            <i class="np-fb-bub np-fb-bub-5"></i>
+            <i class="np-fb-bub np-fb-bub-6"></i>
+            <i class="np-fb-bub np-fb-bub-7"></i>
+            <i class="np-fb-bub np-fb-bub-8"></i>
+          </div>
+          <div class="np-fb-bottle-depth"></div>
+          <div class="np-fb-bottle-sheen"></div>
+          <svg class="np-fb-bottle-wave np-fb-bw-back" viewBox="0 0 480 32" preserveAspectRatio="none"><path/></svg>
+          <svg class="np-fb-bottle-wave np-fb-bw-mid" viewBox="0 0 480 32" preserveAspectRatio="none"><path/></svg>
+          <svg class="np-fb-bottle-wave np-fb-bw-front" viewBox="0 0 480 32" preserveAspectRatio="none"><path/></svg>
+          <svg class="np-fb-bottle-wave np-fb-bw-glint" viewBox="0 0 480 32" preserveAspectRatio="none">
+            <path vector-effect="non-scaling-stroke" fill="none" d=""/>
+          </svg>
+        </div>
+      </div>
+      <div class="np-fb-bottle-hit" role="slider" tabindex="0" aria-label="封面水位播放进度" aria-valuemin="0" aria-valuemax="1000" aria-valuenow="0" title="点击或上下拖动水位调整播放进度"></div>
+    `;
+    bottleWater = bottleLayer.querySelector('.np-fb-bottle-water');
+    bottleHit = bottleLayer.querySelector('.np-fb-bottle-hit');
+    initBottleWaveSurfaces();
 
     seekEl = $('.np-fb-seek', barEl);
     railEl = $('.np-fb-rail', barEl);
@@ -267,6 +398,7 @@ export function createNpFocusBarController(bridge) {
     ringLayer.appendChild(ringSvg);
     ringLayer.hidden = true;
     bindRingEvents();
+    bindBottleEvents();
 
     bindEvents();
   }
@@ -398,6 +530,7 @@ export function createNpFocusBarController(bridge) {
   }
 
   function isCoverVisibleNow() {
+    if (document.documentElement.dataset.coverShape === 'bg') return false;
     const art = document.getElementById('npArt');
     if (!art || !art.isConnected) return false;
     // clientWidth/clientHeight 取布局尺寸，不受进入收起态 FLIP scale 变换影响
@@ -497,6 +630,179 @@ export function createNpFocusBarController(bridge) {
     }
   }
 
+  /* ---------------- 封面水瓶（液体上升 + 封面外控制栏） ---------------- */
+  function ratioFromBottleEvent(e) {
+    if (!bottleLayer) return 0;
+    const host = bottleLayer.parentElement || bottleLayer;
+    const r = host.getBoundingClientRect();
+    return bottleRatioFromClientY(e.clientY, r.top, r.height);
+  }
+
+  function applyBottleRatio(r) {
+    const ratio = clampRatio(r);
+    if (bottleLayer) bottleLayer.style.setProperty('--bp', `${(ratio * 100).toFixed(2)}%`);
+    if (bottleHit) {
+      const d = bridge.getDuration ? Number(bridge.getDuration()) || 0 : 0;
+      bottleHit.setAttribute('aria-valuenow', String(Math.round(ratio * 1000)));
+      bottleHit.setAttribute('aria-valuetext', `${fmt(ratio * d)} / ${d > 0 ? fmt(d) : '0:00'}`);
+    }
+  }
+
+  function bindBottleEvents() {
+    if (!bottleHit || !bottleLayer) return;
+    bottleHit.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const d = bridge.getDuration ? Number(bridge.getDuration()) || 0 : 0;
+      if (d <= 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      bottleDrag = { pointerId: e.pointerId, ratio: ratioFromBottleEvent(e) };
+      try { bottleHit.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      bottleHit.classList.add('is-dragging');
+      applyBottleRatio(bottleDrag.ratio);
+      pokeIdle();
+    });
+    bottleHit.addEventListener('pointermove', (e) => {
+      if (!bottleDrag || e.pointerId !== bottleDrag.pointerId) return;
+      bottleDrag.ratio = ratioFromBottleEvent(e);
+      applyBottleRatio(bottleDrag.ratio);
+      const d = bridge.getDuration ? Number(bridge.getDuration()) || 0 : 0;
+      if (tcurEl) tcurEl.textContent = fmt(bottleDrag.ratio * d);
+    });
+    const finishBottle = (e, commit) => {
+      if (!bottleDrag || e.pointerId !== bottleDrag.pointerId) return;
+      const ratio = ratioFromBottleEvent(e);
+      const d = bridge.getDuration ? Number(bridge.getDuration()) || 0 : 0;
+      bottleDrag = null;
+      bottleHit.classList.remove('is-dragging');
+      try { bottleHit.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+      if (commit && d > 0 && bridge.seekTo) {
+        bridge.seekTo(ratioToSeconds(ratio, d));
+        currentRatio = ratio;
+      }
+      drawProgress(commit ? ratio : currentRatio, true);
+      if (commit) triggerBottleSlosh(true);
+      pokeIdle();
+    };
+    bottleHit.addEventListener('pointerup', (e) => finishBottle(e, true));
+    bottleHit.addEventListener('pointercancel', (e) => finishBottle(e, false));
+    // 拦截封面自身 click / dblclick，避免拖水位或点水位时弹出封面大图查看器
+    bottleHit.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); });
+    bottleHit.addEventListener('dblclick', (e) => { e.stopPropagation(); e.preventDefault(); });
+    bottleHit.addEventListener('keydown', (e) => {
+      const d = bridge.getDuration ? Number(bridge.getDuration()) || 0 : 0;
+      if (d <= 0) return;
+      let sec = null;
+      const cur = bridge.getCurrentTime ? Number(bridge.getCurrentTime()) || 0 : currentRatio * d;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') sec = Math.max(0, cur - 5);
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') sec = Math.min(d, cur + 5);
+      else if (e.key === 'Home') sec = 0;
+      else if (e.key === 'End') sec = d;
+      if (sec !== null) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (bridge.seekTo) bridge.seekTo(sec);
+        triggerBottleSlosh(true);
+      }
+    });
+  }
+
+  /** 封面外控制栏跟随定位：正常放在封面正下方 14px（用 top/left 视口坐标避开祖先 transform）；封面不可见时由 CSS 回退底部居中 */
+  function syncBottleDockPosition() {
+    if (!barEl || styleKey !== 'bottle' || !active) return;
+    const wrap = document.getElementById('npArt');
+    const visible = wrap && isCoverVisibleNow() && barEl.dataset.bottleFallback !== '1';
+    barEl.dataset.bottleFallback = visible ? '0' : '1';
+    if (!visible) {
+      barEl.style.left = '';
+      barEl.style.top = '';
+      barEl.style.bottom = '';
+      return;
+    }
+    const r = wrap.getBoundingClientRect();
+    const bw = barEl.offsetWidth || 360;
+    const bh = barEl.offsetHeight || 52;
+    const halfW = bw / 2;
+    const cx = Math.max(14 + halfW, Math.min(window.innerWidth - 14 - halfW, r.left + r.width / 2));
+    let topY = r.bottom + 14;
+    if (topY + bh > window.innerHeight - 12) topY = Math.max(12, window.innerHeight - bh - 14);
+    barEl.style.left = `${Math.round(cx)}px`;
+    barEl.style.top = `${Math.round(topY)}px`;
+    barEl.style.bottom = 'auto';
+  }
+
+  function scheduleBottleFollow() {
+    clearTimeout(bottleSettleTimer);
+    clearInterval(bottleFrameTimer);
+    let ticks = 0;
+    syncBottleDockPosition();
+    // 封面展开/换位 FLIP 过渡期间每 40ms 轻量跟位一次，过渡结束即彻底停止定时器（无长期后台轮询）
+    bottleFrameTimer = setInterval(() => {
+      ticks++;
+      syncBottleDockPosition();
+      if (ticks >= 18) clearInterval(bottleFrameTimer);
+    }, 40);
+    if (bottleFrameTimer && typeof bottleFrameTimer.unref === 'function') bottleFrameTimer.unref();
+    bottleSettleTimer = setTimeout(() => { if (active && styleKey === 'bottle') syncBottleDockPosition(); }, 760);
+  }
+
+  function syncBottleVisibility() {
+    const shouldShow = active && styleKey === 'bottle';
+    if (!bottleLayer) return;
+    if (shouldShow) {
+      const wrap = document.getElementById('npArt');
+      if (wrap && bottleLayer.parentNode !== wrap) wrap.appendChild(bottleLayer);
+      const visible = !!(wrap && isCoverVisibleNow());
+      bottleLayer.hidden = !visible;
+      if (barEl) barEl.dataset.bottleFallback = visible ? '0' : '1';
+      if (wrap) wrap.dataset.bottle = visible ? '1' : '0';
+      drawProgress(bottleDrag ? bottleDrag.ratio : currentRatio, true);
+      if (visible) {
+        scheduleBottleFollow();
+        if (!bottleAmpAfterImpulse && Math.abs(bottleAmp - currentTargetBottleAmp()) > 0.4) {
+          tweenBottleAmp(currentTargetBottleAmp(), 620);
+        }
+        if (!bottleRO && typeof ResizeObserver !== 'undefined') {
+          bottleRO = new ResizeObserver(() => { if (active && styleKey === 'bottle') scheduleBottleFollow(); });
+          if (wrap) bottleRO.observe(wrap);
+        }
+      } else {
+        if (barEl) { barEl.style.left = ''; barEl.style.top = ''; barEl.style.bottom = ''; }
+        if (bottleRO) { bottleRO.disconnect(); bottleRO = null; }
+        clearInterval(bottleFrameTimer);
+        bottleSettleTimer = setTimeout(() => {
+          if (active && styleKey === 'bottle' && isCoverVisibleNow()) syncBottleVisibility();
+        }, 480);
+      }
+    } else {
+      clearTimeout(bottleSettleTimer);
+      clearInterval(bottleFrameTimer);
+      if (bottleAmpRaf) { cancelAnimationFrame(bottleAmpRaf); bottleAmpRaf = 0; }
+      bottleAmpAfterImpulse = false;
+      bottleLayer.hidden = true;
+      if (barEl) {
+        barEl.dataset.bottleFallback = '0';
+        barEl.style.left = '';
+        barEl.style.top = '';
+        barEl.style.bottom = '';
+      }
+      const wrap = document.getElementById('npArt');
+      if (wrap && wrap.dataset.bottle === '1') wrap.dataset.bottle = '0';
+      if (bottleRO) { bottleRO.disconnect(); bottleRO = null; }
+    }
+  }
+
+  function syncWaveSwitch() {
+    if (!waveSwitch) return;
+    const show = isFocusOpen() && styleKey === 'wave';
+    waveSwitch.hidden = !show;
+    if (!show && waveMenu) {
+      waveMenu.hidden = true;
+      waveSwitch.setAttribute('aria-expanded', 'false');
+      if (openMenuEl === waveMenu) openMenuEl = null;
+    }
+  }
+
   /* ---------------- 进度与信息渲染 ---------------- */
   function fmt(sec) {
     if (bridge.fmtTime) {
@@ -522,12 +828,128 @@ export function createNpFocusBarController(bridge) {
     if (ringFillRect && ringLayer && !ringLayer.hidden && !ringDrag) {
       ringFillRect.style.strokeDashoffset = (100 - r * 100).toFixed(3);
     }
+    if (bottleLayer && !bottleLayer.hidden && !bottleDrag) applyBottleRatio(r);
+  }
+
+  let bottleSloshTimer = 0;
+  let lastBottleSloshAt = 0;
+  /* ==========================================================================
+     v6.9.8 GitHub 开源灵感仿真水波：
+     - 播放/暂停活跃度沉降（running vs settled）：概念参考 MIT 许可 fibril-motion（Fibril contributors）
+       的材料参数过渡（https://github.com/pradeepxkapoor/fibril-motion）——播放时活跃涌浪、暂停时退潮微澜；
+     - 平时横移交给 CSS GPU 关键帧，仅播放状态切换/点跳松手冲量时做短暂 path d 属性插值，插值完立即停 rAF。
+     ========================================================================== */
+  function currentTargetBottleAmp() {
+    let playing = false;
+    try {
+      playing = typeof bridge.getPlaying === 'function' ? !!bridge.getPlaying() : false;
+    } catch { playing = false; }
+    return playing ? 7.4 : 2.4;
+  }
+
+  function bottleCalmInstant() {
+    try {
+      return document.documentElement.dataset.motion === 'reduced'
+        || document.documentElement.dataset.perf === 'super'
+        || !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch { return false; }
+  }
+
+  function applyBottleAmpPaths() {
+    for (const it of bottleWaveItems) {
+      const d = buildSineWavePaths({
+        amplitude: bottleAmp * it.ampScale,
+        phase: it.phase,
+        wavelength: it.wavelength,
+        viewWidth: 480,
+        baseY: 16,
+        bottomY: 32,
+      });
+      if (it.fillPath) it.fillPath.setAttribute('d', d.fillD);
+      if (it.glintPath) it.glintPath.setAttribute('d', d.lineD);
+    }
+  }
+
+  function tweenBottleAmp(target, durMs) {
+    const to = Math.max(0.4, Number(target) || 2.4);
+    if (bottleAmpRaf) { cancelAnimationFrame(bottleAmpRaf); bottleAmpRaf = 0; }
+    if (bottleCalmInstant() || !bottleWaveItems.length || !(durMs > 0)) {
+      bottleAmp = to;
+      applyBottleAmpPaths();
+      bottleAmpAfterImpulse = false;
+      return;
+    }
+    const from = bottleAmp;
+    const dur = durMs;
+    const t0 = performance.now();
+    const step = (now) => {
+      bottleAmpRaf = 0;
+      if (!active || styleKey !== 'bottle' || !bottleLayer || bottleLayer.hidden) return;
+      const p = Math.min(1, (now - t0) / dur);
+      const e = 1 - Math.pow(1 - p, 3);
+      bottleAmp = from + (to - from) * e;
+      applyBottleAmpPaths();
+      if (p < 1) {
+        bottleAmpRaf = requestAnimationFrame(step);
+      } else if (bottleAmpAfterImpulse) {
+        bottleAmpAfterImpulse = false;
+        tweenBottleAmp(currentTargetBottleAmp(), 880);
+      }
+    };
+    bottleAmpRaf = requestAnimationFrame(step);
+  }
+
+  function kickBottleAmp(strong) {
+    if (!active || styleKey !== 'bottle') return;
+    bottleAmpAfterImpulse = true;
+    tweenBottleAmp(currentTargetBottleAmp() + (strong ? 5.4 : 2.6), strong ? 180 : 250);
+  }
+
+  function initBottleWaveSurfaces() {
+    bottleWaveItems = BOTTLE_WAVE_LAYERS.map((cfg) => {
+      const svg = bottleLayer.querySelector('.' + cfg.cls);
+      const fillPath = svg ? svg.querySelector('path') : null;
+      const glintSvg = cfg.glint ? bottleLayer.querySelector('.np-fb-bw-glint') : null;
+      const glintPath = glintSvg ? glintSvg.querySelector('path') : null;
+      return { ...cfg, fillPath, glintPath };
+    });
+    bottleAmp = currentTargetBottleAmp();
+    applyBottleAmpPaths();
+    /* 只监听主播放键 data-key 一个属性，播放/暂停切换时触发一次潮起潮落过渡，无常驻轮询 */
+    try {
+      const pbPlayBtn = document.getElementById('pbPlay');
+      if (pbPlayBtn && typeof MutationObserver !== 'undefined' && !bottlePlayObserver) {
+        bottlePlayObserver = new MutationObserver(() => {
+          if (!active || styleKey !== 'bottle') return;
+          tweenBottleAmp(currentTargetBottleAmp(), 680);
+        });
+        bottlePlayObserver.observe(pbPlayBtn, { attributes: true, attributeFilter: ['data-key'] });
+      }
+    } catch { /* ignore */ }
+  }
+
+  function triggerBottleSlosh(strong) {
+    if (!bottleLayer || styleKey !== 'bottle' || !active) return;
+    const now = Date.now();
+    if (!strong && now - lastBottleSloshAt < 1400) return;
+    lastBottleSloshAt = now;
+    kickBottleAmp(!!strong);
+    bottleLayer.classList.remove('is-sloshing', 'is-sloshing-soft');
+    void bottleLayer.offsetWidth;
+    bottleLayer.classList.add(strong ? 'is-sloshing' : 'is-sloshing-soft');
+    clearTimeout(bottleSloshTimer);
+    bottleSloshTimer = setTimeout(() => {
+      bottleSloshTimer = 0;
+      if (bottleLayer) bottleLayer.classList.remove('is-sloshing', 'is-sloshing-soft');
+    }, 1050);
   }
 
   function updateProgress(p, t, d) {
     const ratio = clampRatio((Number(p) || 0) / 1000);
+    // 外部大跨度跳转（非拖动过程中）触发一次柔和液面晃动反馈
+    if (styleKey === 'bottle' && !bottleDrag && Math.abs(ratio - currentRatio) > 0.045) triggerBottleSlosh(false);
     currentRatio = ratio;
-    if (!active || styleKey === 'wave' || seekDrag || ringDrag) return;
+    if (!active || styleKey === 'wave' || seekDrag || ringDrag || bottleDrag) return;
     drawProgress(ratio);
     void t;
     syncMeta(false);
@@ -557,8 +979,9 @@ export function createNpFocusBarController(bridge) {
 
   /* ---------------- 样式切换与激活 ---------------- */
   function syncStyleMenuUi() {
-    if (styleMenu) {
-      styleMenu.querySelectorAll('[data-bar-style]').forEach((b) => {
+    for (const menu of [styleMenu, waveMenu]) {
+      if (!menu) continue;
+      menu.querySelectorAll('[data-bar-style]').forEach((b) => {
         const on = b.dataset.barStyle === styleKey;
         b.classList.toggle('is-active', on);
         b.setAttribute('aria-checked', String(on));
@@ -579,27 +1002,29 @@ export function createNpFocusBarController(bridge) {
 
   function applyVisualStyle() {
     if (!barEl) return;
-    styleMenu.hidden = true;
-    styleBtn.setAttribute('aria-expanded', 'false');
+    closeMenus();
     if (!isFocusOpen()) active = false;
     rootEl.dataset.npBar = styleKey;
     barEl.dataset.style = styleKey;
 
-    // 硬保护：不在收起态或选择经典波浪时，绝不搬移按钮、绝不显示新栏
+    // 硬保护：不在收起态或选择经典波浪时，绝不搬移按钮、绝不显示新栏；经典波浪改由外置切换胶囊负责可切出
     if (!active || !isFocusOpen() || styleKey === 'wave') {
-      active = false;
+      if (!isFocusOpen()) active = false;
       clearTimeout(idleTimer);
       restoreSlots();
       syncRingVisibility();
+      syncBottleVisibility();
       barEl.classList.remove('np-fb-idle');
       barEl.hidden = true;
     } else {
       barEl.hidden = false;
       mountSlots();
       syncRingVisibility();
+      syncBottleVisibility();
       drawProgress(currentRatio, true);
       syncVolumeUi();
     }
+    syncWaveSwitch();
     syncStyleMenuUi();
     if (bridge.scheduleRealign) bridge.scheduleRealign();
   }
@@ -624,6 +1049,7 @@ export function createNpFocusBarController(bridge) {
       restoreSlots();
       barEl.hidden = true;
       syncRingVisibility();
+      syncBottleVisibility();
     }
     if (want === active) {
       // 非激活状态但样式设置外部变化时仅同步菜单选中态
@@ -636,6 +1062,7 @@ export function createNpFocusBarController(bridge) {
           syncStyleMenuUi();
         }
       }
+      syncWaveSwitch();
       return;
     }
     active = want;
@@ -645,12 +1072,14 @@ export function createNpFocusBarController(bridge) {
       pokeIdle();
     } else {
       clearTimeout(idleTimer);
-      closeMenu();
+      closeMenus();
       restoreSlots();
       syncRingVisibility();
+      syncBottleVisibility();
       barEl.classList.remove('np-fb-idle');
       rootEl.dataset.npBar = styleKey;
       barEl.hidden = true;
+      syncWaveSwitch();
       if (bridge.scheduleRealign) bridge.scheduleRealign();
     }
   }
@@ -663,7 +1092,7 @@ export function createNpFocusBarController(bridge) {
     if (!active || styleKey === 'wave') return;
     idleTimer = setTimeout(() => {
       if (!active) return;
-      if (barEl.matches(':hover') || barEl.contains(document.activeElement) || !styleMenu.hidden || seekDrag || ringSeekDrag) {
+      if (barEl.matches(':hover') || barEl.contains(document.activeElement) || (styleMenu && !styleMenu.hidden) || (waveMenu && !waveMenu.hidden) || seekDrag || ringDrag || bottleDrag) {
         pokeIdle();
         return;
       }
@@ -671,18 +1100,24 @@ export function createNpFocusBarController(bridge) {
     }, 3200);
   }
 
-  /* ---------------- 样式菜单 ---------------- */
-  function openMenu() {
-    styleMenu.hidden = false;
-    styleBtn.setAttribute('aria-expanded', 'true');
+  /* ---------------- 样式菜单（收起栏内菜单 + 经典波浪外置菜单共用一套逻辑） ---------------- */
+  function openMenu(targetMenu, btnEl) {
+    const m = targetMenu || styleMenu;
+    const b = btnEl || styleBtn;
+    if (!m || !b) return;
+    closeMenus();
+    m.hidden = false;
+    openMenuEl = m;
+    b.setAttribute('aria-expanded', 'true');
     pokeIdle();
     if (!menuEscHandler) {
       menuEscHandler = (e) => {
         if (e.key === 'Escape') {
           e.stopPropagation();
           e.preventDefault();
-          closeMenu();
-          styleBtn.focus({ preventScroll: true });
+          closeMenus();
+          const focusTarget = m === waveMenu ? waveSwitch : styleBtn;
+          try { if (focusTarget) focusTarget.focus({ preventScroll: true }); } catch { /* ignore */ }
         }
       };
       window.addEventListener('keydown', menuEscHandler, true);
@@ -690,10 +1125,12 @@ export function createNpFocusBarController(bridge) {
     document.addEventListener('pointerdown', onDocPointerDown, true);
   }
 
-  function closeMenu() {
-    if (!styleMenu || styleMenu.hidden) return;
-    styleMenu.hidden = true;
-    styleBtn.setAttribute('aria-expanded', 'false');
+  function closeMenus() {
+    if (styleMenu) styleMenu.hidden = true;
+    if (waveMenu) waveMenu.hidden = true;
+    if (styleBtn) styleBtn.setAttribute('aria-expanded', 'false');
+    if (waveSwitch) waveSwitch.setAttribute('aria-expanded', 'false');
+    openMenuEl = null;
     if (menuEscHandler) {
       window.removeEventListener('keydown', menuEscHandler, true);
       menuEscHandler = null;
@@ -701,9 +1138,15 @@ export function createNpFocusBarController(bridge) {
     document.removeEventListener('pointerdown', onDocPointerDown, true);
   }
 
+  // 兼容内部旧命名
+  const closeMenu = closeMenus;
+
   function onDocPointerDown(e) {
-    if (!styleMenu || styleMenu.hidden) return;
-    if (!barEl.contains(e.target)) closeMenu();
+    if (!openMenuEl) return;
+    if (openMenuEl.contains(e.target)) return;
+    if (styleBtn && styleBtn.contains(e.target)) return;
+    if (waveSwitch && waveSwitch.contains(e.target)) return;
+    closeMenus();
   }
 
   /* ---------------- 事件绑定 ---------------- */
@@ -769,18 +1212,25 @@ export function createNpFocusBarController(bridge) {
       }
     });
 
-    // 样式菜单
-    styleBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (styleMenu.hidden) openMenu(); else closeMenu();
-    });
-    styleMenu.addEventListener('click', (e) => {
-      const b = e.target && e.target.closest ? e.target.closest('[data-bar-style]') : null;
-      if (!b) return;
-      e.stopPropagation();
-      setStyle(b.dataset.barStyle, { persist: true });
-      closeMenu();
-    });
+    // 样式菜单（收起栏内 + 经典波浪外置两套按钮与菜单）
+    const bindMenuPair = (btn, menu) => {
+      if (!btn || !menu) return;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (menu.hidden) openMenu(menu, btn); else closeMenus();
+      });
+      menu.addEventListener('click', (e) => {
+        const b = e.target && e.target.closest ? e.target.closest('[data-bar-style]') : null;
+        if (!b) return;
+        e.stopPropagation();
+        e.preventDefault();
+        setStyle(b.dataset.barStyle, { persist: true });
+        closeMenus();
+      });
+    };
+    bindMenuPair(styleBtn, styleMenu);
+    bindMenuPair(waveSwitch, waveMenu);
 
     // 音量浮条
     if (volWrap && volRange) {
@@ -809,12 +1259,26 @@ export function createNpFocusBarController(bridge) {
       if (e.target === barEl || e.target === shellEl) e.stopPropagation();
     });
 
-    // 监听 np-focus 开关、布局与封面形态变化
-    const mo = new MutationObserver(() => syncActiveFromDom());
-    mo.observe(rootEl, { attributes: true, attributeFilter: ['class', 'data-focus-layout', 'data-cover-shape'] });
+    // 监听 np-focus 开关与布局变化（data-cover-shape 挂在 <html> 上，额外观察 documentElement；不监听 data-np-bar 防止写属性自触发循环）
+    let lastLayoutAttr = rootEl.dataset.focusLayout || '';
+    const mo = new MutationObserver(() => {
+      const lay = rootEl.dataset.focusLayout || '';
+      const layoutChanged = lay !== lastLayoutAttr;
+      lastLayoutAttr = lay;
+      syncActiveFromDom();
+      // 布局变化时同步一次当前样式挂载状态（例如 classic 切 corner 后重算封面外控制栏位置）
+      if (layoutChanged && active && (styleKey === 'cover-ring' || styleKey === 'bottle')) applyVisualStyle();
+    });
+    mo.observe(rootEl, { attributes: true, attributeFilter: ['class', 'data-focus-layout'] });
+    const moHtml = new MutationObserver(() => {
+      if (active && styleKey === 'cover-ring') syncRingVisibility();
+      if (active && styleKey === 'bottle') syncBottleVisibility();
+    });
+    moHtml.observe(document.documentElement, { attributes: true, attributeFilter: ['data-cover-shape'] });
 
     window.addEventListener('resize', () => {
       if (active && styleKey === 'cover-ring') updateRingGeometry();
+      if (active && styleKey === 'bottle') syncBottleDockPosition();
     }, { passive: true });
   }
 
@@ -831,6 +1295,7 @@ export function createNpFocusBarController(bridge) {
     applyVisualStyle();
   } else {
     barEl.hidden = true;
+    syncWaveSwitch();
   }
 
   return {
