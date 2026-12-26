@@ -77,7 +77,7 @@ html[data-fairy-theme-kind="hifi"] .pb-progress:hover .range::-webkit-slider-thu
 /* 硬件数码管时间显示 */
 html[data-fairy-theme-kind="hifi"] :is(#pbCur, #pbDur) {
   font-family: Consolas, "SF Mono", Menlo, monospace;
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: #c9cdd6;
   background: #0d0e11;
   padding: 2px 6px;

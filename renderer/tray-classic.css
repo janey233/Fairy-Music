@@ -1,5 +1,15 @@
 /* Sona Music v5.26 托盘迷你播放器面板：独立无边框窗口，沿用主界面的无色玻璃质感与手绘线条图标 */
 :root {
+  --fs-10: 10px;
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-20: 20px;
+  --fs-24: 24px;
+  --fs-28: 28px;
+  --fs-32: 32px;
   /* v5.35：深色面板去掉发灰的浅灰底与白色柔光，改成干净的乌墨底 + 细亮边 */
   --card-a: rgba(25, 25, 29, 0.975);
   --card-b: rgba(12, 12, 15, 0.985);
@@ -192,7 +202,7 @@ html[data-theme="light"] .cover {
   padding-top: 1px;
 }
 .title {
-  font-size: 15.5px;
+  font-size: var(--fs-16);
   font-weight: 650;
   letter-spacing: 0.01em;
   line-height: 21px;
@@ -202,7 +212,7 @@ html[data-theme="light"] .cover {
 }
 .artist {
   margin-top: 4px;
-  font-size: 12.5px;
+  font-size: var(--fs-12);
   font-weight: 450;
   line-height: 17px;
   color: var(--text-2);
@@ -371,7 +381,7 @@ html[data-fairy-theme-kind="poweramp"] .progress i {
   padding: 0 7px;
   border-radius: 8px;
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: var(--fs-11);
   font-weight: 500;
   letter-spacing: 0.02em;
   transition: color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard);

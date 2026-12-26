@@ -121,31 +121,16 @@ html.win-anim-paused *, html.win-anim-paused *::before, html.win-anim-paused *::
   --glass-shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.24), 0 2px 8px rgba(0, 0, 0, 0.12);
   --modal-mask: rgba(0, 0, 0, 0.28);
 
-  /* 4px 间距网格 */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 24px;
-
-  /* 圆角档位 */
+  /* 间距与 9 级字号阶梯已统一迁移到 styles.css :root，主题不再覆写 --fs-* 数值 */
+  --fw-400: 400;
+  --fw-500: 500;
+  --fw-600: 600;
   --r-sm: 8px;
   --r-md: 12px;
   --r-lg: 16px;
   --r-dialog: 18px;
   --r-xl: 20px;
   --r-pill: 999px;
-
-  /* 字号与字重阶梯 */
-  --fs-12: 12px;
-  --fs-13: 13px;
-  --fs-14: 14px;
-  --fs-16: 16px;
-  --fs-20: 20px;
-  --fs-28: 28px;
-  --fw-400: 400;
-  --fw-500: 500;
-  --fw-600: 600;
 
   /* 主题色强调位（选中项淡色底）与滚动条 */
   --accent-selected-bg: color-mix(in srgb, var(--accent) 12%, transparent);

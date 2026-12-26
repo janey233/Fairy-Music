@@ -1,6 +1,18 @@
 /* Sona Music — 桌面歌词悬浮窗（透明无边框窗口，内部 HTML 绘制）
    v5.4：窗口尺寸由脚本按歌词文字实际大小拟合（.dl-lines 宽高 + 控制条薄条），
          命中判断也按歌词文字本身的矩形来做，文字以外全部鼠标穿透 */
+:root {
+  --fs-10: 10px;
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-20: 20px;
+  --fs-24: 24px;
+  --fs-28: 28px;
+  --fs-32: 32px;
+}
 * {
   box-sizing: border-box;
   margin: 0;
@@ -414,7 +426,7 @@ body {
 }
 .dl-bar button.dl-tx {
   width: 34px;
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 800;
   letter-spacing: 0.02em;
 }

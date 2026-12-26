@@ -106,8 +106,8 @@ html[data-fairy-theme-kind="poweramp"] .st-nav-item .st-nav-ic { width: 36px !im
 html[data-fairy-theme-kind="poweramp"] .st-nav-item:is(.is-active, .active, [aria-selected="true"]) .st-nav-ic { background: var(--pa-accent) !important; border-color: var(--pa-accent) !important; color: var(--pa-on-accent) !important; }
 html[data-fairy-theme-kind="poweramp"] .st-nav-item .st-nav-ic svg, html[data-fairy-theme-kind="poweramp"] .st-nav-item .st-nav-ic .ic { width: 18px !important; height: 18px !important; color: inherit !important; filter: none !important; }
 html[data-fairy-theme-kind="poweramp"] .st-nav-item .st-nav-tx { display: flex !important; flex-direction: column !important; justify-content: center !important; gap: 3px !important; min-width: 0 !important; margin: 0 !important; text-align: left !important; }
-html[data-fairy-theme-kind="poweramp"] .st-nav-item .st-nav-tx b { font-size: 13.5px !important; line-height: 1.3 !important; color: var(--pa-text) !important; }
-html[data-fairy-theme-kind="poweramp"] .st-nav-item .st-nav-tx i, html[data-fairy-theme-kind="poweramp"] .st-nav-item .st-nav-tx small { font-size: 11px !important; line-height: 1.35 !important; color: var(--pa-text2) !important; }
+html[data-fairy-theme-kind="poweramp"] .st-nav-item .st-nav-tx b { font-size: var(--fs-14) !important; line-height: 1.3 !important; color: var(--pa-text) !important; }
+html[data-fairy-theme-kind="poweramp"] .st-nav-item .st-nav-tx i, html[data-fairy-theme-kind="poweramp"] .st-nav-item .st-nav-tx small { font-size: var(--fs-11) !important; line-height: 1.35 !important; color: var(--pa-text2) !important; }
 html[data-fairy-theme-kind="poweramp"] .pb-title { color: var(--pa-text) !important; font-weight: 700; }
 html[data-fairy-theme-kind="poweramp"] .pb-artist { color: var(--pa-text2) !important; font-weight: 400; }
 html[data-fairy-theme-kind="poweramp"] .pb-cover { border-radius: calc(var(--pa-radius) * 0.55) !important; }
@@ -232,14 +232,14 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying .np-tools-tab.active { color:
 html[data-fairy-theme-kind="poweramp"] :is(#nowplaying .np-fx-body, .set-fx-deck) { scrollbar-color: var(--pa-border) transparent; }
 html[data-fairy-theme-kind="poweramp"] :is(#nowplaying .np-fx-body, .set-fx-deck) ::-webkit-scrollbar-thumb { background: var(--pa-border); }
 html[data-fairy-theme-kind="poweramp"] #view-settings .st-panel-head { padding: 7px 14px 9px !important; margin-bottom: 10px !important; }
-html[data-fairy-theme-kind="poweramp"] #view-settings .st-panel-head h2 { font-size: 17px !important; }
+html[data-fairy-theme-kind="poweramp"] #view-settings .st-panel-head h2 { font-size: var(--fs-16) !important; }
 html[data-fairy-theme-kind="poweramp"] #view-settings .st-nav { padding: 2px 0 !important; gap: 2px !important; }
 html[data-fairy-theme-kind="poweramp"] #view-settings .st-nav-item { padding: 6px 9px !important; min-height: 0 !important; gap: 9px !important; border-radius: 11px !important; }
 html[data-fairy-theme-kind="poweramp"] #view-settings .st-nav-item .st-nav-ic { width: 27px !important; height: 27px !important; border-radius: 8px !important; }
 html[data-fairy-theme-kind="poweramp"] #view-settings .st-nav-item .st-nav-ic svg, html[data-fairy-theme-kind="poweramp"] #view-settings .st-nav-item .st-nav-ic .ic { width: 15px !important; height: 15px !important; }
 html[data-fairy-theme-kind="poweramp"] #view-settings .st-nav-item .st-nav-tx { gap: 1px !important; }
-html[data-fairy-theme-kind="poweramp"] #view-settings .st-nav-item .st-nav-tx b { font-size: 13px !important; }
-html[data-fairy-theme-kind="poweramp"] #view-settings .st-nav-item .st-nav-tx i { font-size: 10.5px !important; }
+html[data-fairy-theme-kind="poweramp"] #view-settings .st-nav-item .st-nav-tx b { font-size: var(--fs-13) !important; }
+html[data-fairy-theme-kind="poweramp"] #view-settings .st-nav-item .st-nav-tx i { font-size: var(--fs-11) !important; }
 html[data-fairy-theme-kind="poweramp"] #view-settings .st-panel .set-group { padding: 2px 16px !important; border-radius: 16px !important; }
 html[data-fairy-theme-kind="poweramp"] #view-settings .set-row { padding-top: 9px !important; padding-bottom: 9px !important; }
 html[data-fairy-theme-kind="poweramp"] #view-settings .set-label { padding-top: 9px !important; }

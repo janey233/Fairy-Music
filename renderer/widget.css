@@ -1,5 +1,15 @@
 /* Fairy Music v5.68 桌面悬浮小组件：无边框自绘拖动、弹性动画、可调大小、播放时间与进度 */
 :root {
+  --fs-10: 10px;
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-20: 20px;
+  --fs-24: 24px;
+  --fs-28: 28px;
+  --fs-32: 32px;
   --card-a: rgba(24, 24, 28, 0.92);
   --card-b: rgba(12, 12, 15, 0.94);
   --card-line: rgba(255, 255, 255, 0.11);
@@ -141,8 +151,8 @@ html[data-theme="light"] .card::before {
 .cover img.is-loaded + .cover-ph { display: none; }
 
 .info { flex: 1 1 auto; min-width: 0; margin-left: 11px; display: flex; flex-direction: column; gap: 2px; }
-.title { font-size: 14px; font-weight: 700; letter-spacing: .1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.artist { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.title { font-size: var(--fs-14); font-weight: 700; letter-spacing: .1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.artist { font-size: var(--fs-12); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .acts { flex: 0 0 auto; display: flex; align-items: center; gap: 3px; margin-left: 6px; }
 .ico {
   width: 28px; height: 28px; border-radius: 50%;
@@ -168,7 +178,7 @@ html[data-theme="light"] .card::before {
   gap: 7px;
   min-width: 0;
   padding: 0 2px;
-  font-size: 10.5px;
+  font-size: var(--fs-11);
   font-weight: 600;
   letter-spacing: .2px;
   color: var(--text-2);
@@ -265,7 +275,7 @@ html[data-theme="light"] .ctl.play { color: #fff; }
   transition: transform var(--motion-base) var(--ease-standard);
 }
 .range:hover::-webkit-slider-thumb { transform: scale(1.15); }
-.vol-val { flex: 0 0 auto; width: 32px; text-align: right; font-size: 11px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.vol-val { flex: 0 0 auto; width: 32px; text-align: right; font-size: var(--fs-11); font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
 
 /* 缩放手柄：贴卡片右下角，不额外占位 */
 .resize-grip {
@@ -302,8 +312,8 @@ body[data-form="min"] .acts,
 body[data-form="min"] .row.bottom,
 body[data-form="min"] .prog { display: none; }
 body[data-form="min"] .info { margin-left: 0; flex: 1 1 auto; }
-body[data-form="min"] .title { font-size: 13.5px; }
-body[data-form="min"] .timebar { flex: 0 0 auto; padding: 0; gap: 0; font-size: 11.5px; }
+body[data-form="min"] .title { font-size: var(--fs-13); }
+body[data-form="min"] .timebar { flex: 0 0 auto; padding: 0; gap: 0; font-size: var(--fs-11); }
 body[data-form="min"] .t-cur { min-width: 0; text-align: left; }
 body[data-form="min"] .t-cur::after { content: " / "; color: var(--text-2); font-weight: 500; }
 body[data-form="min"] .t-dur { min-width: 0; }
@@ -312,9 +322,9 @@ body[data-form="min"] .resize-grip { width: 15px; height: 15px; padding: 2px; ri
 /* 大号：更大封面与留白 */
 body[data-form="large"] .card { padding: 14px 17px 12px; gap: 10px; }
 body[data-form="large"] .cover { width: 58px; height: 58px; border-radius: 16px; }
-body[data-form="large"] .title { font-size: 16px; }
-body[data-form="large"] .artist { font-size: 12.5px; }
-body[data-form="large"] .timebar { font-size: 11.5px; }
+body[data-form="large"] .title { font-size: var(--fs-16); }
+body[data-form="large"] .artist { font-size: var(--fs-12); }
+body[data-form="large"] .timebar { font-size: var(--fs-11); }
 
 /* ======================================================================
  * v5.58：扁平风主题同步（含导入的 Poweramp 皮肤）
@@ -532,8 +542,8 @@ body[data-form="square"] .row.main .info {
   max-width: 100%;
   gap: 1px;
 }
-body[data-form="square"] .title { font-size: 14.5px; max-width: 100%; }
-body[data-form="square"] .artist { font-size: 11.5px; max-width: 100%; }
+body[data-form="square"] .title { font-size: var(--fs-14); max-width: 100%; }
+body[data-form="square"] .artist { font-size: var(--fs-11); max-width: 100%; }
 body[data-form="square"] .acts,
 body[data-form="square"] .row.bottom { display: none !important; }
 body[data-form="square"] .timebar {
@@ -550,9 +560,9 @@ body[data-form="square"] .resize-grip { right: 5px; bottom: 5px; }
   body[data-form="mid"] .card { padding: 5px 9px 4px; gap: 2px; }
   body[data-form="mid"] .cover { width: 36px; height: 36px; border-radius: 10px; }
   body[data-form="mid"] .info { margin-left: 8px; }
-  body[data-form="mid"] .title { font-size: 13px; }
-  body[data-form="mid"] .artist { font-size: 10.5px; }
-  body[data-form="mid"] .timebar { font-size: 10px; gap: 5px; }
+  body[data-form="mid"] .title { font-size: var(--fs-13); }
+  body[data-form="mid"] .artist { font-size: var(--fs-11); }
+  body[data-form="mid"] .timebar { font-size: var(--fs-10); gap: 5px; }
   body[data-form="mid"] .ctl { width: 26px; height: 26px; }
   body[data-form="mid"] .ctl.play { width: 30px; height: 30px; }
   body[data-form="mid"] .ctl svg { width: 15px; height: 15px; }

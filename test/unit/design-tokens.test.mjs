@@ -8,22 +8,58 @@ import { DESKTOP_CSS_ORDER } from '../../tools/build-web.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-test('Design Token：:root 集中定义 L1/L2/L0 材质、4px 间距、圆角、字号字重、时长与缓动', () => {
+test('Design Token：全局 :root 集中定义 9 级字号阶梯、配对行高、4px 间距与材质/圆角/字重 Token', () => {
+  const styles = read('renderer/styles.css');
   const skins = read('renderer/skins.css');
   const motion = read('renderer/motion.css');
+  for (const v of ['--fs-10: 10px;', '--fs-11: 11px;', '--fs-12: 12px;', '--fs-13: 13px;', '--fs-14: 14px;',
+    '--fs-16: 16px;', '--fs-20: 20px;', '--fs-24: 24px;', '--fs-28: 28px;', '--fs-32: 32px;',
+    '--lh-10:', '--lh-11:', '--lh-12:', '--lh-13:', '--lh-14:', '--lh-16:', '--lh-20:', '--lh-24:', '--lh-28:', '--lh-32:',
+    '--space-1: 4px;', '--space-2: 8px;', '--space-3: 12px;', '--space-4: 16px;', '--space-5: 24px;']) {
+    assert.ok(styles.includes(v), `styles.css 缺少全局 Token: ${v}`);
+  }
   for (const v of ['--glass-bg', '--glass-l1-blur: blur(24px) saturate(140%)', '--glass-l2-blur: blur(32px) saturate(140%)',
     '--glass-l0-bg', '--modal-mask: rgba(0, 0, 0, 0.28)', '--accent-selected-bg: color-mix(in srgb, var(--accent) 12%, transparent)',
-    '--space-1: 4px', '--space-2: 8px', '--space-3: 12px', '--space-4: 16px', '--space-5: 24px',
     '--r-sm: 8px', '--r-md: 12px', '--r-lg: 16px', '--r-xl: 20px', '--r-pill: 999px',
-    '--fs-12: 12px', '--fs-13: 13px', '--fs-14: 14px', '--fs-16: 16px', '--fs-20: 20px', '--fs-28: 28px',
     '--fw-400: 400', '--fw-500: 500', '--fw-600: 600', '--song-row-h: 56px']) {
     assert.ok(skins.includes(v), `skins.css 缺少 Token: ${v}`);
   }
   assert.ok(skins.includes('--r-dialog: 18px'));
+  assert.equal(/--fs-\d+\s*:/.test(skins), false, 'skins.css 不得重复或覆写 --fs-* 阶梯');
+  for (const theme of ['poweramp.css', 'hifi.css', 'paper.css']) {
+    assert.equal(/--fs-\d+\s*:/.test(read('renderer/themes/' + theme)), false, `${theme} 不得覆写 --fs-* 阶梯`);
+  }
+  for (const standalone of ['widget.css', 'tray-panel.css', 'tray-classic.css']) {
+    const css = read('renderer/' + standalone);
+    assert.ok(css.includes('--fs-10: 10px;') && css.includes('--fs-28: 28px;'), `${standalone} 缺少统一 --fs-* 变量`);
+  }
   assert.ok(motion.includes('--dur-hover: 140ms') && motion.includes('--dur-pop: 220ms') && motion.includes('--dur-page: 300ms'));
   assert.ok(motion.includes('--ease-standard: cubic-bezier(0.22, 1, 0.36, 1)'));
   // L2 深浅色不透明度区间 0.78～0.86
   assert.ok(skins.includes('rgba(28, 29, 36, 0.84)') && skins.includes('rgba(247, 248, 252, 0.86)'));
+});
+
+test('UI 字号收敛：主窗口/主题/独立窗口 CSS 不再直接写像素字号，仅允许 Token 与歌词 clamp/em', () => {
+  const files = [
+    ...DESKTOP_CSS_ORDER.map((f) => 'renderer/' + f),
+    'renderer/themes/poweramp.css', 'renderer/themes/hifi.css', 'renderer/themes/paper.css',
+  ];
+  for (const rel of files) {
+    if (rel === 'renderer/desktop-lyrics.css') continue;
+    const css = read(rel);
+    const decls = [...css.matchAll(/font-size\s*:\s*([^;{}]+)/g)].map((m) => m[1].trim());
+    for (const val of decls) {
+      const ok = /^var\(--fs-\d+\)(\s*!important)?$/.test(val) || /^0\b/.test(val) || /^(clamp|calc)\(/.test(val) || /^[\d.]+em$/.test(val);
+      assert.ok(ok, `${rel} 存在未 Token 化的 font-size: ${val}`);
+    }
+  }
+  for (const standalone of ['widget.css', 'tray-panel.css', 'tray-classic.css']) {
+    const css = read('renderer/' + standalone);
+    for (const m of css.matchAll(/font-size\s*:\s*([^;{}]+)/g)) {
+      const val = m[1].trim();
+      assert.ok(/^var\(--fs-\d+\)(\s*!important)?$/.test(val) || /^0\b/.test(val) || /^[\d.]+em$/.test(val), `${standalone} 存在未 Token 化的 font-size: ${val}`);
+    }
+  }
 });
 
 test('模糊预算与性能守卫：模糊值只在 glass.css 白名单规则以 Token 引用，skins.css 不新增 backdrop-filter', () => {
