@@ -61,7 +61,7 @@ test('build-web：package.json / pack-release / build-apk.ps1 均已接入自动
   const pkgLock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
   const issSrc = fs.readFileSync(path.join(ROOT, 'installer/FairyMusic.iss'), 'utf8');
   const issVer = (issSrc.match(/#define AppVersion "([^"]+)"/) || [])[1];
-  assert.equal(pkg.version, '6.9.8');
+  assert.equal(pkg.version, '6.9.9');
   assert.equal(pkgLock.version, pkg.version, 'package-lock.json 顶层版本须与 package.json 同步');
   assert.equal(pkgLock.packages[''].version, pkg.version, 'package-lock.json packages[""] 版本须与 package.json 同步');
   assert.equal(issVer, pkg.version, 'Inno 安装脚本 AppVersion 须与 package.json 同步');
@@ -88,3 +88,4 @@ test('构建产物已跟踪的 dist-web 与 renderer/index.html 关系一致', a
   assert.ok(res.outputs.desktop.files.js.endsWith(path.join('dist-web', 'app.js')));
   assert.ok(res.outputs.android.files.js.endsWith(path.join('assets', 'www', 'app.js')));
 });
+

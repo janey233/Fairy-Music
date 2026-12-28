@@ -36,7 +36,7 @@ function registerAccountIpc(ctx) {
 h('turn:creds', async (_e, opts = {}) => {
     try {
       const data = await ctx.getTurnCreds(!!(opts && opts.force));
-      return ctx.ok({ iceServers: data.iceServers, expiresAt: (data.at || Date.now()) + 45 * 60 * 1000 });
+      return ctx.ok({ iceServers: data.iceServers, expiresAt: (data.at || Date.now()) + 4 * 60 * 1000 });
     } catch (err) {
       return ctx.ok({ iceServers: [], error: String((err && err.message) || '获取中继服务失败') });
     }

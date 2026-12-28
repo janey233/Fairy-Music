@@ -6,9 +6,10 @@
 (function () {
   if (window.TgSignal) return;
   const BROKERS = [
-    { url: 'wss://broker.emqx.io:8084/mqtt', timeout: 6500 },
-    { url: 'wss://broker.hivemq.com:8884/mqtt', timeout: 3500 },
-    { url: 'wss://mqtt.eclipseprojects.io/mqtt', timeout: 3500 },
+    { url: 'wss://broker.emqx.io:8084/mqtt', timeout: 4500 },
+    { url: 'wss://test.mosquitto.org:8081/mqtt', timeout: 4500 },
+    { url: 'wss://broker.hivemq.com:8884/mqtt', timeout: 2500 },
+    { url: 'wss://mqtt.eclipseprojects.io/mqtt', timeout: 2500 },
   ];
   const TOPIC_PREFIX = 'fairymusic/listen/v2/';
   const PRESENCE_PREFIX = 'fairymusic/presence/v1/';

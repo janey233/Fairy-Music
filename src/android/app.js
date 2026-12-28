@@ -17,7 +17,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
 
 'use strict';
 /* ==========================================================================
-   Fairy Music Android 2.18.8
+   Fairy Music Android 2.18.9
    以桌面端 v5.77.0 为模板的移动端单页应用（竖屏手机 + 横屏模式自适应）
    原生桥：统一经 shared/platform.js 适配层封装（HTTP / 本地音乐 / 播放服务 / 系统栏）
    ========================================================================== */
@@ -128,7 +128,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
   let deviceState = { tablet: false, landscape: false, layout: 'portrait', sdk: 0, model: '', navMode: 'three', navModeCode: 0, gestureNav: false, insetTop: 0, insetBottom: 0, insetLeft: 0, insetRight: 0, imeBottom: 0 };
   let inputMode = 'mouse';
 
-  const APP_VERSION = '2.18.8';
+  const APP_VERSION = '2.18.9';
   const DESKTOP_VERSION = '5.80.0';
   const GITHUB_REPO = 'janey233/Fairy-Music';
   const RELEASE_API = 'https://api.github.com/repos/' + GITHUB_REPO + '/releases/latest';
@@ -2502,7 +2502,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       '<div class="about-grid">' +
         '<div><span>应用版本</span><b>v' + APP_VERSION + '</b></div>' +
         '<div><span>桌面模板</span><b>v' + DESKTOP_VERSION + '</b></div>' +
-        '<div><span>当前版本号</span><b>2.18.8 (35)</b></div>' +
+        '<div><span>当前版本号</span><b>2.18.9 (36)</b></div>' +
         '<div><span>开源仓库</span><b>janey233/Fairy-Music</b></div>' +
       '</div>' +
       '<p class="profile-note">' + icon('info', 14) + '<span>本版本新增：首页栏目自定义与播放倍速，并参考主流手机音乐软件重新打磨排版与视觉。</span></p>';
@@ -3525,8 +3525,11 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
   const TG_DEFAULT_SETTINGS = { allowMemberControl: true, autoPauseOnMemberChange: false, shareQueue: true, allowGuestSongs: false, roomLocked: false };
   const tgIce = { servers: [], at: 0, inflight: null };
   async function ensureTogetherIce(force = false) {
-    const TTL = 40 * 60 * 1000;
-    if (!force && tgIce.servers.length && Date.now() - tgIce.at < TTL) return true;
+    // Cloudflare TURN 临时凭据约 5 分钟有效，缓存 4 分钟；force 仅在 20 秒内复用，其余情况重新获取
+    const TTL = 4 * 60 * 1000;
+    const SOFT = 20 * 1000;
+    const age = tgIce.at ? Date.now() - tgIce.at : Infinity;
+    if (tgIce.servers.length && age < TTL && (!force || age < SOFT)) return true;
     if (tgIce.inflight) return tgIce.inflight;
     tgIce.inflight = (async () => {
       try {
@@ -4909,7 +4912,7 @@ function togetherRandomSig() {
     together.status = isReconnect ? (together.status || '正在重新连接房主…') : '正在连接房主…';
     together.statusType = '';
     const isCur = () => together.role === 'guest' && together.seq === seq && together.attempt === attempt;
-    let order = together.prefTransport === 'mqtt' ? ['mqtt', 'peerjs'] : ['peerjs', 'mqtt'];
+    let order = together.prefTransport === 'peerjs' ? ['peerjs', 'mqtt'] : ['mqtt', 'peerjs'];
     const hasPeer = typeof window.Peer === 'function';
     const hasMqtt = !!(window.TgSignal && typeof window.TgSignal.openRoom === 'function');
     order = order.filter((k) => (k === 'peerjs' ? hasPeer : hasMqtt));
@@ -5139,8 +5142,8 @@ function togetherRandomSig() {
       if (done || settled) return;
       settled = true;
       cleanup();
-      onFail(isReconnect ? '备用线路超时，正在重试…' : '备用线路未通，请确认网络后重试');
-    }, 13500);
+      onFail(isReconnect ? '备用线路超时，正在重试…' : '备用线路未通，正在切换主通道…');
+    }, isReconnect ? 12000 : 8000);
     const guestMqttOpts = together.roomKey ? { topic: TogetherCore.secureRoomTopic(together.room, together.roomKey) } : undefined;
     const guestMqttHandlers = {
       onMessage: (msg) => {
@@ -5345,7 +5348,7 @@ function togetherRandomSig() {
     renderTogetherSheet();
     updateTogetherSubtitles();
     try {
-      await ensureTogetherIce().catch(() => {});
+      await ensureTogetherIce(true).catch(() => {});
       if (together.seq !== seq || together.role !== 'guest' || !together.joining) return;
       together.status = '正在连接房主…';
       connectTogetherGuest(seq, false);
@@ -6559,7 +6562,7 @@ function togetherRandomSig() {
     if (openSheetId === 'sheetTogether') renderTogetherSheet();
     updateTogetherSubtitles();
     try {
-      await ensureTogetherIce().catch(() => {});
+      await ensureTogetherIce(true).catch(() => {});
       await togetherPrepareCapture(180000);
       const code = togetherRandomCode(6);
       together.role = 'host';

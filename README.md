@@ -10,7 +10,7 @@ Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音�
 
 **下载：** [**Releases 最新版直达（Windows 安装包 + Android APK 同一页面发布）**](https://github.com/janey233/Fairy-Music/releases/latest)
 
-当前版本：**桌面端 v6.9.8 · 安卓端 v2.18.8**。电脑端与安卓安装包合并发布在同一个 [GitHub Release](https://github.com/janey233/Fairy-Music/releases)，项目代码以 [MIT License](LICENSE) 开源（第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
+当前版本：**桌面端 v6.9.9 · 安卓端 v2.18.9**。电脑端与安卓安装包合并发布在同一个 [GitHub Release](https://github.com/janey233/Fairy-Music/releases)，项目代码以 [MIT License](LICENSE) 开源（第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
 
 > 仅供个人学习、技术研究与体验；音乐版权归各平台与版权方所有，账号凭证只保存在本机。
 
@@ -27,16 +27,13 @@ Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音�
 | 外观主题 | 4 套按需加载的正式主题（液态玻璃、扁平风、墨黑声场 Hi-Fi、奶油纸感）+ 自定义主题色 | 通常 1～2 套浅色 / 深色界面 |
 | 跨端能力 | 桌面端 + 安卓端同源发布，支持网盘同步文件夹、跨设备备份导入与一起听 P2P 房间 | 跨端同步与一起听较少同时提供 |
 
-## 最近更新（v6.9.0）
+## 最近更新（v6.9.9）
 
-- **排版 Token**：全局统一 9 级整数 UI 字号阶梯与配对行高，主窗口与独立窗口字号全部收敛为字体变量，中文界面字号不低于 11px。
-- **控件排版精修**：统一控件 24/28/32/36px 高度阶梯，精修设置面板、弹窗菜单、播放栏、侧边栏、歌曲列表、播放队列、歌词工具条与独立小窗口的对齐与间距。
-- **沉浸式顶栏**：主窗口顶部标题栏与窗口控制按钮透明融入各主题页面背景，不再单独分割。
-- **等宽数字对齐**：播放时间、时长、倒计时与参数数值改用等宽数字，避免数字变化引起文字左右抖动。
-- **多主题排版体检**：新增可复现的多主题排版体检脚本与前后对比，覆盖玻璃、扁平、墨黑声场与奶油纸感四套主题并修复对齐问题。
-
-完整历史版本更新说明见 [CHANGELOG.md](CHANGELOG.md)。
-
+- 修复 Cloudflare TURN 凭据约 5 分钟过期后一起听中继失败的问题，缓存缩短到 4 分钟并在新建或加入房间前刷新。
+- 一起听访客默认优先使用更稳定的 MQTT 信令并新增可用公共节点，连接失败时更快切换备用线路。
+- 修复浅色与奶油纸感主题下一起听投票、链路、聊天组件过曝或文字看不清的问题。
+- 修复一起听底部跨设备身份面板定时重建导致的闪烁、焦点丢失与未保存输入被覆盖。
+- 补充源码运行常见问题说明，增加 Node.js 22 要求与国内镜像、Linux 无界面运行指引。
 ## 界面预览
 
 | 玻璃主题 · 首页 | 扁平风 Poweramp · 首页 |
@@ -98,7 +95,7 @@ Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音�
 
 - **Windows 10 / 11 x64**：从 [Releases](https://github.com/janey233/Fairy-Music/releases/latest) 下载 `Fairy-Music-Setup-<版本>-x64.exe`。无需管理员权限，安装器内可选择安装磁盘、自定义文件夹、桌面快捷方式与安装后立即启动；升级安装会保留歌单、主题、插件与本地资料。应用内「设置 → 关于 → 检查并更新」支持一键下载并静默覆盖安装。
 - **Windows SmartScreen 提示**：开源版本没有购买商业代码签名证书，首次运行安装器时 Windows 可能弹出「Windows 已保护你的电脑」蓝色提示。请点击提示中的「更多信息」，再点击「仍要运行」即可继续安装；安装包来自本仓库 GitHub Releases，源码与构建脚本均公开可查。
-- **Android 8.0+**：在同一 Release 中下载 `FairyMusic-Android-v2.18.8.apk`。
+- **Android 8.0+**：在同一 Release 中下载 `FairyMusic-Android-v2.18.9.apk`。
 - **更新历史**：完整版本说明见 [Releases](https://github.com/janey233/Fairy-Music/releases) 与 [CHANGELOG.md](CHANGELOG.md)，构建产物对应的更新说明保存在 `release/notes/`。
 
 ## 本地开发
@@ -120,10 +117,23 @@ npm run installer         # 打包并生成独立安装器到 dist/installer/
 ```powershell
 $env:JAVA_HOME = "<JDK17 目录>"
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-pwsh -File .\android\build-apk.ps1 -VersionName 2.18.8 -VersionCode 35 -JdkBin "$env:JAVA_HOME\bin"
+pwsh -File .\android\build-apk.ps1 -VersionName 2.18.9 -VersionCode 36 -JdkBin "$env:JAVA_HOME\bin"
 ```
 
 详见 [android/README.md](android/README.md)。
+
+### 源码运行常见问题
+
+- **Node 版本**：请使用 Node.js 22 LTS；`node -v` 低于 22 可能在安装依赖或构建时失败。
+- **依赖安装超时**：`package-lock.json` 默认指向国内 npmmirror 源。若所在网络访问 npmmirror 较慢，可先执行 `npm config set registry https://registry.npmjs.org/`，或临时删除 `node_modules` 后重新 `npm ci`。
+- **Electron 下载失败**：Electron 二进制默认从 GitHub 下载，国内网络可先设置镜像再安装：
+  ```powershell
+  $env:ELECTRON_MIRROR = "https://npmmirror.com/mirrors/electron/"
+  npm ci
+  ```
+- **运行前先构建前端**：仓库已提交构建产物，直接 `npm start` 也会自动执行 `prestart` 构建；若修改了 `src/`、`shared/` 或样式文件后页面没变化，请手动执行 `npm run build:web`。
+- **Linux / 无桌面环境**：`npm start` 需要图形显示服务；无显示器的服务器请使用 `xvfb-run -a npm start`，并确认已安装 Electron 所需的 GTK / NSS / ALSA 等系统库。也可以用 `npm run test:unit` 和 `node tools/build-web.mjs --check` 在无界面环境验证源码。
+- **一起听连不上**：确认双方时间同步、系统防火墙允许 Fairy Music 访问网络；弱网或对称 NAT 环境会自动使用 Cloudflare TURN 中继，若中继不可用请更换网络后重试。
 
 ## 目录结构
 
@@ -154,3 +164,4 @@ docs/            文档与截图
 ## 开源许可
 
 本仓库代码基于 [MIT License](LICENSE) 开源，欢迎学习与二次开发。第三方开源组件与许可文本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+

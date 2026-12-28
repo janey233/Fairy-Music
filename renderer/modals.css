@@ -761,7 +761,7 @@ html[data-motion="reduced"] #shareLayer .sh-dialog { transition: none; transform
 .tg-link-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tg-link-sync { margin-left: auto; flex: 0 0 auto; padding: 3px 8px; border-radius: 7px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06); color: rgba(255, 255, 255, 0.78); font: inherit; font-size: var(--fs-11); cursor: pointer; transition: background-color 0.2s ease, color 0.2s ease; }
 .tg-link-sync:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
-body.theme-light .tg-link-row, body.theme-light .tg-vote { color: rgba(20, 22, 30, 0.72); border-color: rgba(20, 22, 30, 0.12); background: rgba(20, 22, 30, 0.05); }
+html[data-theme="light"] .tg-link-row, html[data-theme="light"] .tg-vote { color: rgba(20, 22, 30, 0.72); border-color: rgba(20, 22, 30, 0.12); background: rgba(20, 22, 30, 0.05); }
 html[data-motion="reduced"] .btn, html[data-motion="reduced"] .tg-btn { transition: none !important; }
 .tg-chat-list { max-height: 188px; min-height: 68px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 9px; padding: 8px 5px 4px 2px; scrollbar-width: thin; }
 .tg-chat-empty { padding: 20px 8px; text-align: center; font-size: var(--fs-12); color: rgba(255, 255, 255, 0.42); }
@@ -778,13 +778,13 @@ html[data-motion="reduced"] .btn, html[data-motion="reduced"] .tg-btn { transiti
 .tg-chat-input:focus { border-color: color-mix(in srgb, hsl(var(--np-c3)) 62%, transparent); background: rgba(255, 255, 255, 0.09); }
 .tg-chat-input::placeholder { color: rgba(255, 255, 255, 0.36); }
 .tg-chat-send { flex: 0 0 auto; height: 36px; padding: 0 15px; border-radius: 11px; font-size: var(--fs-12); }
-body.theme-light .tg-chat-meta { color: rgba(20, 22, 30, 0.5); }
-body.theme-light .tg-chat-meta b { color: rgba(20, 22, 30, 0.82); }
-body.theme-light .tg-chat-role { background: rgba(20, 22, 30, 0.07); }
-body.theme-light .tg-chat-bubble { color: rgba(20, 22, 30, 0.88); background: rgba(20, 22, 30, 0.055); border-color: rgba(20, 22, 30, 0.08); }
-body.theme-light .tg-chat-input { color: rgba(20, 22, 30, 0.9); border-color: rgba(20, 22, 30, 0.14); background: rgba(20, 22, 30, 0.04); }
-body.theme-light .tg-chat-input::placeholder { color: rgba(20, 22, 30, 0.38); }
-body.theme-light .tg-chat-empty { color: rgba(20, 22, 30, 0.46); }
+html[data-theme="light"] .tg-chat-meta { color: rgba(20, 22, 30, 0.5); }
+html[data-theme="light"] .tg-chat-meta b { color: rgba(20, 22, 30, 0.82); }
+html[data-theme="light"] .tg-chat-role { background: rgba(20, 22, 30, 0.07); }
+html[data-theme="light"] .tg-chat-bubble { color: rgba(20, 22, 30, 0.88); background: rgba(20, 22, 30, 0.055); border-color: rgba(20, 22, 30, 0.08); }
+html[data-theme="light"] .tg-chat-input { color: rgba(20, 22, 30, 0.9); border-color: rgba(20, 22, 30, 0.14); background: rgba(20, 22, 30, 0.04); }
+html[data-theme="light"] .tg-chat-input::placeholder { color: rgba(20, 22, 30, 0.38); }
+html[data-theme="light"] .tg-chat-empty { color: rgba(20, 22, 30, 0.46); }
 
 /* ===== 排版阶段三：弹窗标题/关闭、底部按钮组与菜单三栏对齐 ===== */
 .acct-head, .dlp-head, .tg-head, .pf-head, .sh-head, .si-head, .cmt-head { align-items: center; }
@@ -805,3 +805,39 @@ body.theme-light .tg-chat-empty { color: rgba(20, 22, 30, 0.46); }
 
 /* 一起听输入行：输入框与同行按钮统一到 lg 控件高度 */
 .tg-input-row .tg-code-input, .tg-input-row .tg-btn { height: var(--ctrl-h-lg); min-height: var(--ctrl-h-lg); box-sizing: border-box; line-height: 1.2; }
+
+/* ===== v6.9.9：一起听浅色主题防过曝 & 底部身份面板防闪烁 ===== */
+#tgIdentityBlock { animation: none !important; }
+html[data-theme="light"] .tg-vote { color: var(--text-2); border-color: color-mix(in srgb, var(--text) 14%, transparent); background: color-mix(in srgb, var(--text) 5%, transparent); }
+html[data-theme="light"] .tg-vote:hover { color: var(--text); background: color-mix(in srgb, var(--text) 11%, transparent); }
+html[data-theme="light"] .tg-vote.is-on { color: var(--text); background: color-mix(in srgb, var(--accent) 18%, var(--fm-modal-bg, #fff)); border-color: color-mix(in srgb, var(--accent) 52%, transparent); }
+html[data-theme="light"] .tg-vote.is-on .ic { color: var(--accent); }
+html[data-theme="light"] .tg-link-row { color: var(--text-2); border-color: color-mix(in srgb, var(--text) 11%, transparent); background: color-mix(in srgb, var(--text) 4.5%, transparent); }
+html[data-theme="light"] .tg-link-bars i { background: color-mix(in srgb, var(--text) 18%, transparent); }
+html[data-theme="light"] .tg-link-sync { color: var(--text-2); border-color: color-mix(in srgb, var(--text) 15%, transparent); background: color-mix(in srgb, var(--text) 5%, transparent); }
+html[data-theme="light"] .tg-link-sync:hover { color: var(--text); background: color-mix(in srgb, var(--text) 11%, transparent); }
+html[data-theme="light"] .tg-chat-msg.me .tg-chat-bubble { color: var(--text); background: color-mix(in srgb, var(--accent) 16%, var(--fm-modal-soft, #f2f3f7)); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+html[data-theme="light"] .tg-chat-msg.me .tg-chat-role { color: var(--text); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+html[data-theme="light"] .tg-chat-send { color: #fff; }
+html[data-theme="light"] .tg-dj-bar { background: color-mix(in srgb, var(--accent) 9%, transparent); border-color: color-mix(in srgb, var(--accent) 22%, transparent); }
+html[data-theme="light"] .tg-chat-meta { color: color-mix(in srgb, var(--text) 52%, transparent); }
+html[data-theme="light"] .tg-chat-meta b { color: color-mix(in srgb, var(--text) 82%, transparent); }
+html[data-theme="light"] .tg-chat-role { background: color-mix(in srgb, var(--text) 7%, transparent); }
+html[data-theme="light"] .tg-chat-bubble { color: color-mix(in srgb, var(--text) 90%, transparent); background: color-mix(in srgb, var(--text) 5%, transparent); border-color: color-mix(in srgb, var(--text) 9%, transparent); }
+html[data-theme="light"] .tg-chat-input { color: var(--text); border-color: color-mix(in srgb, var(--text) 15%, transparent); background: color-mix(in srgb, var(--text) 4%, transparent); }
+html[data-theme="light"] .tg-chat-input:focus { background: color-mix(in srgb, var(--text) 6%, transparent); }
+html[data-theme="light"] .tg-chat-input::placeholder { color: color-mix(in srgb, var(--text) 40%, transparent); }
+html[data-theme="light"] .tg-chat-empty { color: color-mix(in srgb, var(--text) 48%, transparent); }
+html[data-fairy-theme-tone="light"] .tg-vote { color: var(--text-2); border-color: color-mix(in srgb, var(--text) 14%, transparent); background: color-mix(in srgb, var(--text) 5%, transparent); }
+html[data-fairy-theme-tone="light"] .tg-vote:hover { color: var(--text); background: color-mix(in srgb, var(--text) 11%, transparent); }
+html[data-fairy-theme-tone="light"] .tg-vote.is-on { color: var(--text); background: color-mix(in srgb, var(--accent) 18%, var(--fm-modal-bg, #fff)); border-color: color-mix(in srgb, var(--accent) 52%, transparent); }
+html[data-fairy-theme-tone="light"] .tg-link-row { color: var(--text-2); border-color: color-mix(in srgb, var(--text) 11%, transparent); background: color-mix(in srgb, var(--text) 4.5%, transparent); }
+html[data-fairy-theme-tone="light"] .tg-link-sync { color: var(--text-2); border-color: color-mix(in srgb, var(--text) 15%, transparent); background: color-mix(in srgb, var(--text) 5%, transparent); }
+html[data-fairy-theme-tone="light"] .tg-link-sync:hover { color: var(--text); background: color-mix(in srgb, var(--text) 11%, transparent); }
+html[data-fairy-theme-tone="light"] .tg-chat-meta { color: color-mix(in srgb, var(--text) 52%, transparent); }
+html[data-fairy-theme-tone="light"] .tg-chat-meta b { color: color-mix(in srgb, var(--text) 82%, transparent); }
+html[data-fairy-theme-tone="light"] .tg-chat-bubble { color: color-mix(in srgb, var(--text) 90%, transparent); background: color-mix(in srgb, var(--text) 5%, transparent); border-color: color-mix(in srgb, var(--text) 9%, transparent); }
+html[data-fairy-theme-tone="light"] .tg-chat-msg.me .tg-chat-bubble { color: var(--text); background: color-mix(in srgb, var(--accent) 16%, var(--fm-modal-soft, #f2f3f7)); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+html[data-fairy-theme-tone="light"] .tg-chat-input { color: var(--text); border-color: color-mix(in srgb, var(--text) 15%, transparent); background: color-mix(in srgb, var(--text) 4%, transparent); }
+html[data-fairy-theme-tone="light"] .tg-chat-input::placeholder { color: color-mix(in srgb, var(--text) 40%, transparent); }
+html[data-fairy-theme-tone="light"] .tg-chat-empty { color: color-mix(in srgb, var(--text) 48%, transparent); }

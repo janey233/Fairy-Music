@@ -16966,8 +16966,10 @@ import { createNpFocusBarController } from './focus-bar.js';
   ];
   const iceTurnState = { servers: [], at: 0, inflight: null };
   async function ensureIceServers(force = false) {
-    const TTL = 40 * 60 * 1000;
-    const SOFT = 20 * 60 * 1000; // 21 分钟内拿到的凭据直接复用（force 也不例外），避免加入房间前卡在凭据请求上
+    // Cloudflare TURN 临时凭据实际约 5 分钟有效（过期后分配报 400）。
+    // 渲染层缓存压到 4 分钟，force=true 时 20 秒后也强制刷新，保证每次新建/加入房间都拿到新凭据。
+    const TTL = 4 * 60 * 1000;
+    const SOFT = 20 * 1000;
     const age = iceTurnState.at ? Date.now() - iceTurnState.at : Infinity;
     if (iceTurnState.servers.length && age < TTL && (!force || age < SOFT)) return true;
     if (iceTurnState.inflight) return iceTurnState.inflight;
@@ -19019,10 +19021,23 @@ import { createNpFocusBarController } from './focus-bar.js';
       <div class="tg-hint" id="tgIdSyncLast" style="margin-top:6px;font-size:11px">${st.lastSyncAt ? '上次同步：' + new Date(st.lastSyncAt).toLocaleTimeString() : '同步经端到端加密传输，Broker 无法读取账号与歌单内容'}</div>
     </div>`;
   }
+  function tgBindIdentityDirty(block) {
+    if (!block) return;
+    for (const id of ['tgDeviceNameInput', 'tgPairCodeInput']) {
+      const inp = block.querySelector('#' + id);
+      if (!inp || inp._fmDirtyBound) continue;
+      inp._fmDirtyBound = true;
+      inp.addEventListener('input', () => { inp.dataset.fmDirty = '1'; });
+    }
+  }
   function mountIdentitySyncPanel(bodyEl) {
     const el = bodyEl || $('#tgBody');
     if (!el || $('#tgIdentityBlock')) return;
-    el.insertAdjacentHTML('beforeend', tgIdentitySyncPanelHTML());
+    const html = tgIdentitySyncPanelHTML();
+    if (!html) return;
+    el.insertAdjacentHTML('beforeend', html);
+    const block = el.querySelector('#tgIdentityBlock');
+    if (block) { block._fmHtml = html; tgBindIdentityDirty(block); }
     try { hydrateIcons(el); } catch { /* ignore */ }
   }
   setInterval(() => {
@@ -19030,11 +19045,31 @@ import { createNpFocusBarController } from './focus-bar.js';
     if (!block || !identityMgr || !isTogetherModalOpen()) return;
     const ae = document.activeElement;
     if (ae && block.contains(ae) && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
+    // v6.9.9：只有内容真正变化才替换 DOM，避免每 2.5 秒整块重建导致闪烁、焦点丢失
     const html = tgIdentitySyncPanelHTML();
+    if (!html || block._fmHtml === html) return;
+    const dirtyValue = (id) => {
+      const old = block.querySelector('#' + id);
+      return old && old.dataset && old.dataset.fmDirty === '1' ? old.value : null;
+    };
+    const nameDraft = dirtyValue('tgDeviceNameInput');
+    const pairDraft = dirtyValue('tgPairCodeInput');
     const tmp = document.createElement('div');
     tmp.innerHTML = html;
-    block.replaceWith(tmp.firstElementChild);
-    try { hydrateIcons($('#tgIdentityBlock')); } catch { /* ignore */ }
+    const next = tmp.firstElementChild;
+    if (!next) return;
+    next._fmHtml = html;
+    tgBindIdentityDirty(next);
+    if (nameDraft !== null) {
+      const n = next.querySelector('#tgDeviceNameInput');
+      if (n) { n.value = nameDraft; n.dataset.fmDirty = '1'; }
+    }
+    if (pairDraft !== null) {
+      const p = next.querySelector('#tgPairCodeInput');
+      if (p) { p.value = pairDraft; p.dataset.fmDirty = '1'; }
+    }
+    block.replaceWith(next);
+    try { hydrateIcons(next); } catch { /* ignore */ }
   }, 2500);
   function initIdentitySyncOnDesktop() {
     if (identityMgr || !api || !api.accounts || !api.librarySync || !window.TgSignal || typeof window.TgSignal.openMesh !== 'function') return;
@@ -20006,7 +20041,7 @@ import { createNpFocusBarController } from './focus-bar.js';
     T.statusType = '';
     renderTogetherModal();
     try {
-      await ensureIceServers().catch(() => {});
+      await ensureIceServers(true).catch(() => {});
       if (!T.busy) return;
       // 独占直通下无法捕获 WebAudio 引擎输出：自动切回共享输出（保留当前歌曲与进度）
       // v5.76：记住进入房间前的独占设置，退出房间后恢复
@@ -20665,7 +20700,8 @@ import { createNpFocusBarController } from './focus-bar.js';
     T.status = isReconnect ? (T.status || '正在重新连接房主…') : '正在连接房主…';
     T.statusType = '';
     const isCur = () => state.together === T && T.role === 'guest' && T.gen === seq && T.attempt === attempt;
-    let order = T.prefTransport === 'mqtt' ? ['mqtt', 'peerjs'] : ['peerjs', 'mqtt'];
+    // v6.9.9：MQTT 公共 Broker 信令握手稳定且快于 PeerJS 公共服务器；默认优先备用信令线路，PeerJS 作为备用
+    let order = T.prefTransport === 'peerjs' ? ['peerjs', 'mqtt'] : ['mqtt', 'peerjs'];
     order = order.filter((k) => (k === 'peerjs' ? typeof window.Peer === 'function' : !!window.TgSignal));
     let idx = 0, finished = false, cleanup = null, lastFail = '';
     const finishFail = (msg) => {
@@ -20950,10 +20986,11 @@ import { createNpFocusBarController } from './focus-bar.js';
       onFail(msg);
     };
     T.mqttGuestSig = sig;
+    // 首次连接等待 8 秒没有房主应答就切换 PeerJS，避免坏 Broker 卡住 20 秒
     deadline = setTimeout(() => {
       if (T.connected) return;
-      fail(isReconnect ? '备用线路超时，正在重试…' : '备用线路未通，请确认网络后重试');
-    }, 20000);
+      fail(isReconnect ? '备用线路超时，正在重试…' : '备用线路未通，正在切换主通道…');
+    }, isReconnect ? 12000 : 8000);
     bus = tgOpenRoomSignal(T.room, {
       onReady: () => {
         // 首条 Broker 就绪时也立即补发一次 offer / ICE，不完全依赖连接前的排队

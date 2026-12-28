@@ -6,7 +6,7 @@
 ; ============================================================
 
 #ifndef AppVersion
-  #define AppVersion "6.9.8"
+  #define AppVersion "6.9.9"
 #endif
 #ifndef ProjectRoot
   #define ProjectRoot ".."
@@ -113,3 +113,4 @@ function ShouldAutoStart(): Boolean;
 begin
   Result := ExpandConstant('{param:AUTOSTART|0}') = '1';
 end;
+

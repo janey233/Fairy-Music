@@ -146,8 +146,11 @@ function installSharedHelpers(ctx) {
 };
 
   ctx.getTurnCreds = function getTurnCreds(force = false) {
-  const TTL = 45 * 60 * 1000;
-  const SOFT = 20 * 60 * 1000; // 凭据 20 分钟内视为新鲜，即使强制刷新也直接复用，避免临界时刻卡在网络上
+  // Cloudflare 临时 TURN 凭据实际有效期约 5 分钟；超过后 TURN 分配会返回 400 Bad Request。
+  // 缓存上限压到 4 分钟，并在每次发起新连接（force=true）时于 20 秒后强制重新获取，
+  // 避免长时间停留后首次一起听必然中继失败。
+  const TTL = 4 * 60 * 1000;
+  const SOFT = 20 * 1000;
   const age = ctx.turnCredsCache.data ? Date.now() - ctx.turnCredsCache.at : Infinity;
   if (ctx.turnCredsCache.data && age < TTL && (!force || age < SOFT)) return Promise.resolve(ctx.turnCredsCache.data);
   if (ctx.turnCredsCache.inflight) return ctx.turnCredsCache.inflight;
