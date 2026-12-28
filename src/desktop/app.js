@@ -16937,12 +16937,12 @@ import { createNpFocusBarController } from './focus-bar.js';
 /* ================================================================== v5.71：一起听（多人房间 / 借鉴 NeriPlayer） */
   const TG_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const TG_MAX_GUESTS = 12;
-  const TG_WATCHDOG_PAUSE_MS = 9000;
-  const TG_WATCHDOG_DROP_MS = 18000;
-  const TG_RECONNECT_MAX = 10;
+  const TG_WATCHDOG_PAUSE_MS = 15000;
+  const TG_WATCHDOG_DROP_MS = 32000;
+  const TG_RECONNECT_MAX = 40;
   // v5.94：借鉴 NeriPlayer 的听众自检 / 请求确认 / 成员保活机制
   const TG_GUEST_SEEN_TIMEOUT_MS = 14000;
-  const TG_AUDIO_STALL_MS = 7000;
+  const TG_AUDIO_STALL_MS = 15000;
   const TG_CMD_RETRY_MS = 1800;
   const TG_CMD_TTL_MS = 8500;
   function tgRandomCode(n = 6) {
@@ -16958,11 +16958,11 @@ import { createNpFocusBarController } from './focus-bar.js';
   }
   /* v5.69：跨网络连接需要 TURN 中继。旧版只配置了 STUN，对称 NAT / 不同运营商之间无法直连；
      这里由主进程向 Cloudflare 获取临时 TURN 凭据（覆盖 UDP / TCP / TLS），缓存 40 分钟。 */
+  // 实测这三个 STUN 在 300ms 内返回公网 srflx 映射；miwifi / qq 部分运营商下无 srflx 且拖慢 ICE 收集至 8 秒+
   const ICE_STUN_SERVERS = [
+    { urls: 'stun:stun.chat.bilibili.com:3478' },
     { urls: 'stun:stun.cloudflare.com:3478' },
     { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun.miwifi.com:3478' },
-    { urls: 'stun:stun.chat.bilibili.com:3478' },
   ];
   const iceTurnState = { servers: [], at: 0, inflight: null };
   async function ensureIceServers(force = false) {
@@ -16993,8 +16993,21 @@ import { createNpFocusBarController } from './focus-bar.js';
     })();
     try { return await iceTurnState.inflight; } finally { iceTurnState.inflight = null; }
   }
+  function expandTurnIceServers(list) {
+    const out = [];
+    for (const item of list || []) {
+      if (!item || !item.urls) continue;
+      const urls = Array.isArray(item.urls) ? item.urls : [item.urls];
+      for (const u of urls) {
+        if (!/^turns?:/i.test(String(u))) continue;
+        if (item.username && item.credential) out.push({ urls: String(u), username: item.username, credential: item.credential });
+      }
+    }
+    return out;
+  }
   function iceOptions(policy) {
-    const config = { iceServers: ICE_STUN_SERVERS.concat(iceTurnState.servers || []), iceCandidatePoolSize: 4 };
+    const turnEntries = expandTurnIceServers(iceTurnState.servers);
+    const config = { iceServers: ICE_STUN_SERVERS.concat(turnEntries.length ? turnEntries : (iceTurnState.servers || [])), iceCandidatePoolSize: 4 };
     if (policy) config.iceTransportPolicy = policy;
     return { debug: 0, config };
   }
@@ -17280,17 +17293,83 @@ import { createNpFocusBarController } from './focus-bar.js';
     const sendTo = (to, kind, extra) => {
       try { bus.publish(Object.assign({ v: 1, room: code, from: 'h', to, kind }, extra || {})); } catch { /* ignore */ }
     };
+    const sendCandsBatched = (to, list) => {
+      const arr = (list || []).filter((c) => c && c.candidate);
+      for (let i = 0; i < arr.length; i += 8) {
+        const chunk = arr.slice(i, i + 8);
+        sendTo(to, 'ice', { candidate: chunk[0], candidates: chunk });
+      }
+    };
     const resendSession = (sess, to) => {
       if (!sess || sess.closed) return;
-      if (sess.answerSdp) sendTo(to, 'answer', { sdp: sess.answerSdp });
-      for (const c of sess.cands || []) sendTo(to, 'ice', { candidate: c });
+      if (sess.answerSdp) sendTo(to, 'answer', { sdp: sess.answerSdp, candidates: sess.cands.slice(0, 64) });
+      if (!sess.initialIceSent) {
+        sess.initialIceSent = true;
+        for (const c of sess.cands) sendTo(to, 'ice', { candidate: c });
+      } else {
+        sendCandsBatched(to, sess.cands);
+      }
+    };
+    const pushCandidates = (sess, rawList, onlyQueue) => {
+      if (!sess || !Array.isArray(rawList)) return;
+      for (const c of rawList) {
+        if (!c || !c.candidate) continue;
+        const key = String(c.candidate);
+        if (sess.seenIce.has(key)) continue;
+        if (sess.seenIce.size > 400) continue;
+        sess.seenIce.add(key);
+        if (onlyQueue || !sess.remoteSet) {
+          if (sess.pending.length < 120) sess.pending.push(c);
+        } else {
+          try { sess.pc.addIceCandidate(c).catch(() => {}); } catch { /* ignore */ }
+        }
+      }
+    };
+    const msgCandidates = (m) => {
+      if (Array.isArray(m && m.candidates) && m.candidates.length) return m.candidates;
+      return m && m.candidate ? [m.candidate] : [];
+    };
+    const applyHostAnswer = async (sess, msgObj, fromTopic) => {
+      if (sess.closed) return;
+      sess.negChain = sess.negChain.then(async () => {
+        if (sess.closed || !sess.pc) return;
+        try {
+          pushCandidates(sess, msgCandidates(msgObj), true);
+          sess.offerSdp = msgObj.sdp;
+          await sess.pc.setRemoteDescription({ type: 'offer', sdp: msgObj.sdp });
+          sess.remoteSdp = msgObj.sdp;
+          sess.remoteSet = true;
+          const queued = sess.pending.splice(0);
+          for (const c of queued) { try { await sess.pc.addIceCandidate(c); } catch { /* ignore */ } }
+          const answer = await sess.pc.createAnswer();
+          await sess.pc.setLocalDescription({ type: 'answer', sdp: tgLowLatencySdp(answer.sdp) });
+          if (sess.closed || !sess.pc.localDescription) return;
+          sess.answerSdp = sess.pc.localDescription.sdp;
+          sess.initialIceSent = false;
+          resendSession(sess, fromTopic);
+        } catch { /* ignore */ }
+      });
+      return sess.negChain;
     };
     if (msg.kind === 'bye') { tgHostMqttDrop(T, sig); return; }
     if (msg.kind === 'ice') {
+      const list = msgCandidates(msg);
+      if (!list.length) return;
       const s = T.mqttHostPcs.get(sig);
-      if (!s || s.closed || !msg.candidate) return;
-      if (!s.remoteSet) { if (s.pending.length < 80) s.pending.push(msg.candidate); return; }
-      try { await s.pc.addIceCandidate(msg.candidate); } catch { /* ignore */ }
+      if (!s || s.closed) {
+        // 早到的 ICE 先于 offer 到达时缓存 25 秒，不再直接丢弃
+        if (!T.mqttOrphanIce) T.mqttOrphanIce = new Map();
+        const now = Date.now();
+        for (const [k, v] of T.mqttOrphanIce) if (now - v.at > 25000) T.mqttOrphanIce.delete(k);
+        if (T.mqttOrphanIce.size < 60 || T.mqttOrphanIce.has(sig)) {
+          let rec = T.mqttOrphanIce.get(sig);
+          if (!rec) { rec = { at: now, list: [] }; T.mqttOrphanIce.set(sig, rec); }
+          rec.at = now;
+          for (const c of list) if (c && c.candidate && rec.list.length < 80) rec.list.push(c);
+        }
+        return;
+      }
+      pushCandidates(s, list);
       return;
     }
     if (msg.kind !== 'offer' || typeof msg.sdp !== 'string' || !msg.sdp) return;
@@ -17300,10 +17379,16 @@ import { createNpFocusBarController } from './focus-bar.js';
     }
     const old = T.mqttHostPcs.get(sig);
     if (old && !old.closed) {
-      // 听众没收到 answer / ICE 时会重发 offer（多 Broker 并发时也会收到同一份 offer 的副本）：
-      // 复用现有会话并重发应答，不重复协商、不拆已建立的连接
-      if (old.offerSdp === msg.sdp || old.remoteSdp === msg.sdp || (msg.sdp && old.remoteSdp === msg.sdp) || old.remoteSet) { resendSession(old, msg.from); return; }
-      tgHostMqttDrop(T, sig);
+      clearTimeout(old.failTimer);
+      old.failTimer = 0;
+      // 重复重发同一份 offer：复用现有会话重发应答；ICE restart（新 SDP）原地重协商，不断开 DataChannel
+      if (old.remoteSdp === msg.sdp || old.offerSdp === msg.sdp) {
+        pushCandidates(old, msg.candidates || []);
+        resendSession(old, msg.from);
+      } else {
+        await applyHostAnswer(old, msg, msg.from);
+      }
+      return;
     }
     const peerId = 'mqtt-' + sig;
     if (T.guests.size >= TG_MAX_GUESTS) {
@@ -17312,29 +17397,40 @@ import { createNpFocusBarController } from './focus-bar.js';
     }
     let pc = null;
     try { pc = new RTCPeerConnection(iceOptions().config); } catch { return; }
-    // v5.93：备用线路也启用低延迟抖动缓冲与音乐码率调优（之前只有 PeerJS 主线路设置了）
     try { tgTunePeerConnection(pc); } catch { /* ignore */ }
-    const sess = { sig, peerId, pc, conn: null, pending: [], remoteSet: false, remoteSdp: msg.sdp || '', offerSdp: msg.sdp || '', answerSdp: '', cands: [], closed: false, deadline: 0, remoteStream: null };
+    const sess = { sig, peerId, pc, conn: null, pending: [], remoteSet: false, remoteSdp: '', offerSdp: msg.sdp || '', answerSdp: '', cands: [], sentSet: new Set(), seenIce: new Set(), initialIceSent: false, closed: false, deadline: 0, failTimer: 0, everConnected: false, negChain: Promise.resolve(), remoteStream: null };
     T.mqttHostPcs.set(sig, sess);
+    if (T.mqttOrphanIce && T.mqttOrphanIce.has(sig)) {
+      const rec = T.mqttOrphanIce.get(sig);
+      T.mqttOrphanIce.delete(sig);
+      if (Date.now() - rec.at < 25000 && Array.isArray(rec.list)) sess.pending.push(...rec.list);
+    }
     const endSess = () => {
       if (sess.closed) return;
       sess.closed = true;
       clearTimeout(sess.deadline);
       sess.deadline = 0;
+      clearTimeout(sess.failTimer);
+      sess.failTimer = 0;
       if (T.mqttHostPcs.get(sig) === sess) T.mqttHostPcs.delete(sig);
       try { pc.onicecandidate = null; pc.ondatachannel = null; pc.onconnectionstatechange = null; pc.close(); } catch { /* ignore */ }
       if (sess.conn) { try { sess.conn.close(); } catch { /* ignore */ } }
       if (T.guests.get(peerId)) tgRemoveGuest(peerId, { silent: false });
     };
-    // 半途而废的听众不会发 bye：18 秒内没连上就回收会话与音频轨，避免泄漏
+    // 跨运营商 TURN TCP/TLS 分配 + ICE 检查普遍需要 6–25 秒，回收窗口放宽到 42 秒
     sess.deadline = setTimeout(() => {
       if (sess.closed) return;
       if (pc.connectionState !== 'connected') endSess();
-    }, 18000);
+    }, 42000);
     pc.onicecandidate = (e) => {
       if (!e.candidate || sess.closed) return;
       const c = e.candidate.toJSON ? e.candidate.toJSON() : { candidate: e.candidate.candidate };
-      if (c && sess.cands.length < 48) sess.cands.push(c);
+      if (!c || !c.candidate) return;
+      const k = String(c.candidate);
+      if (sess.sentSet.has(k)) return;
+      if (sess.cands.length >= 64) return;
+      sess.sentSet.add(k);
+      sess.cands.push(c);
       sendTo(msg.from, 'ice', { candidate: c });
     };
     pc.ondatachannel = (e) => {
@@ -17353,23 +17449,45 @@ import { createNpFocusBarController } from './focus-bar.js';
     };
     pc.onconnectionstatechange = () => {
       const st = pc.connectionState;
-      if (st === 'connected') { clearTimeout(sess.deadline); sess.deadline = 0; return; }
-      if (st === 'failed' || st === 'closed') endSess();
+      if (st === 'connected') {
+        sess.everConnected = true;
+        clearTimeout(sess.deadline); sess.deadline = 0;
+        clearTimeout(sess.failTimer); sess.failTimer = 0;
+        return;
+      }
+      if (st === 'failed') {
+        if (sess.everConnected) {
+          // 已建立的会话先给 16 秒做原地 ICE restart 恢复，避免一瞬抖动就踢人重走握手
+          if (!sess.failTimer) {
+            sess.failTimer = setTimeout(() => {
+              sess.failTimer = 0;
+              if (!sess.closed && pc.connectionState !== 'connected') endSess();
+            }, 16000);
+          }
+        } else endSess();
+        return;
+      }
+      if (st === 'closed') endSess();
     };
     try {
+      pushCandidates(sess, msg.candidates || [], true);
       const stream = tgHostOutgoingStream();
       const track = stream && stream.getAudioTracks()[0];
       if (track) pc.addTrack(track, stream);
-      await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
-      sess.remoteSdp = msg.sdp;
-      sess.remoteSet = true;
-      for (const c of sess.pending.splice(0)) { try { await pc.addIceCandidate(c); } catch { /* ignore */ } }
-      const answer = await pc.createAnswer();
-      // v5.93：备用线路回答同样套用 10ms 帧长 / 立体声 / 160kbps / FEC 的低延迟 SDP
-      await pc.setLocalDescription({ type: 'answer', sdp: tgLowLatencySdp(answer.sdp) });
-      if (sess.closed || !pc.localDescription) return;
-      sess.answerSdp = pc.localDescription.sdp;
-      resendSession(sess, msg.from);
+      sess.negChain = sess.negChain.then(async () => {
+        await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
+        sess.remoteSdp = msg.sdp;
+        sess.remoteSet = true;
+        const queued = sess.pending.splice(0);
+        for (const c of queued) { try { await pc.addIceCandidate(c); } catch { /* ignore */ } }
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription({ type: 'answer', sdp: tgLowLatencySdp(answer.sdp) });
+        if (sess.closed || !pc.localDescription) return;
+        sess.answerSdp = pc.localDescription.sdp;
+        sess.initialIceSent = false;
+        resendSession(sess, msg.from);
+      });
+      await sess.negChain;
     } catch {
       endSess();
     }
@@ -17511,7 +17629,7 @@ import { createNpFocusBarController } from './focus-bar.js';
       if (!alive()) return;
       T.peerDown = true;
       if (T.peer === peer) T.peer = null;
-      restartLater(1200);
+      restartLater(8000);
     });
     peer.on('error', (err) => {
       if (!alive()) return;
@@ -17530,7 +17648,7 @@ import { createNpFocusBarController } from './focus-bar.js';
       // 主信令异常不再直接关闭房间：已建立的会话与备用信令通道不受影响。
       // 旧版只在 peer.destroyed/disconnected 时才重试，很多人停留在半开状态导致永远不再重连；这里统一兜底。
       T.peerDown = true;
-      if (!peer.open || peer.destroyed || peer.disconnected) restartLater(Math.min(12000, 1800 * Math.pow(1.6, Math.min(retry || 0, 4))));
+      if (!peer.open || peer.destroyed || peer.disconnected) restartLater(Math.min(45000, 3000 * Math.pow(1.6, Math.min(retry || 0, 5))));
     });
   }
     function tgFreshState(prev) {
@@ -18781,13 +18899,13 @@ import { createNpFocusBarController } from './focus-bar.js';
       if (T.role !== 'guest' || T.gen !== seq || !T.state) return;
       if (!T.connected) return;
       const now = Date.now();
-      const silent = now - (T.lastStateAt || now);
-      // v5.94：疑似漏包时主动请求权威快照，而不是干等到看门狗暂停/断开
-      if (silent > 4500 && silent <= TG_WATCHDOG_PAUSE_MS && now - (Number(T.lastSyncReqAt) || 0) > 2400) {
+      const stateIdle = now - (T.lastStateAt || now);
+      const hostIdle = now - Math.max(T.lastStateAt || 0, T.lastHostMsgAt || 0, now - 60000);
+      // 信令心跳 pong 正常到达说明房主在线，单纯快照漏包只请求补发，不误判房主离线暂停音频
+      if (stateIdle > 4500 && stateIdle <= TG_WATCHDOG_PAUSE_MS && now - (Number(T.lastSyncReqAt) || 0) > 2400) {
         T.lastSyncReqAt = now;
         try { if (T.conn && T.conn.open) T.conn.send({ t: 'sync-req' }); } catch { /* ignore */ }
       }
-      // 借鉴 NeriPlayer 的 StallDetector：界面在播放但远端音轨已失效/中断时自动重连，避免“看着在播却没声音”
       if (T.state && T.state.playing && !T.selfDj && !T.hostOffline) {
         const a = T.audio;
         const st = a && a.srcObject;
@@ -18799,9 +18917,9 @@ import { createNpFocusBarController } from './focus-bar.js';
         }
         if (bad) {
           if (!T.audioIssueSince) T.audioIssueSince = now;
-          else if (now - T.audioIssueSince > TG_AUDIO_STALL_MS) {
+          else if (now - T.audioIssueSince > TG_AUDIO_STALL_MS && hostIdle > 8000) {
             T.audioIssueSince = 0;
-            tgGuestDrop('音频流中断，正在重新连接…');
+            tgGuestDrop('音频链路长时间未恢复，正在重连…');
             return;
           }
         } else {
@@ -18810,16 +18928,16 @@ import { createNpFocusBarController } from './focus-bar.js';
       } else {
         T.audioIssueSince = 0;
       }
-      if (silent > TG_WATCHDOG_PAUSE_MS && !T.hostOffline) {
+      if (hostIdle > TG_WATCHDOG_PAUSE_MS && !T.hostOffline) {
         T.hostOffline = true;
-        T.status = '长时间未收到房主同步，已暂停等待恢复…';
+        T.status = '与房主通信中断，正在后台恢复链路…';
         T.statusType = '';
         tgPauseGuestAudio();
         updateTogetherChrome();
         renderTogetherModal();
       }
-      if (silent > TG_WATCHDOG_DROP_MS) {
-        tgGuestDrop('长时间未收到房主同步，正在重新连接…');
+      if (hostIdle > TG_WATCHDOG_DROP_MS) {
+        tgGuestDrop('长时间未收到房主响应，正在重新连接…');
       }
     }, 1200);
   }
@@ -20363,7 +20481,11 @@ import { createNpFocusBarController } from './focus-bar.js';
     if (T.audio && T.audio._inEngineGraph) tgRouteGuestAudio(T.audio);
     if (!wasConnected && T.transport) T.prefTransport = T.transport;
     T.reconnecting = false;
-    T.reconnectAttempt = 0;
+    if (!wasConnected && T.connEstablishedAt && Date.now() - T.connEstablishedAt < 8000 && (Number(T.reconnectAttempt) || 0) > 3) {
+      // 闪断后立即连上又秒断的场景保留退避计数，防止高频抖动循环
+    } else {
+      T.reconnectAttempt = 0;
+    }
     T.hostOffline = false;
     T.lastStateAt = Date.now();
     T.busy = false;
@@ -20480,6 +20602,7 @@ import { createNpFocusBarController } from './focus-bar.js';
   function tgGuestOnData(msg, conn) {
     if (!msg || typeof msg !== 'object') return;
     const T = state.together;
+    T.lastHostMsgAt = Date.now();
     if (msg.t === 'welcome') {
       const hf = cleanFriend(msg.host);
       const hn = sanitizeProfileName(msg.host && msg.host.name);
@@ -20651,15 +20774,14 @@ import { createNpFocusBarController } from './focus-bar.js';
     tgCloseGuestLink(false);
     tgPauseGuestAudio();
     const attempt = Number(T.reconnectAttempt) || 0;
-    if (attempt >= TG_RECONNECT_MAX) {
-      togetherGuestEnd('与房主的连接已断开，房主可能已离线');
-      return;
-    }
-    // v5.94：借鉴 NeriPlayer 的重连抖动，避免同房间多名听众在同一毫秒撞回公共信令
-    const baseDelay = attempt === 0 ? 600 : Math.min(6000, 700 * Math.pow(2, Math.min(attempt - 1, 3)));
-    const delay = Math.max(250, Math.round(baseDelay * (0.8 + Math.random() * 0.4)));
+    // 超过常规重连次数后不再把用户踢回大厅，转为低频保活重试（房主上线或网络恢复自动回房）
+    const slowKeepAlive = attempt >= TG_RECONNECT_MAX;
+    const baseDelay = attempt === 0 ? 1500 : Math.min(15000, 1200 * Math.pow(2, Math.min(attempt - 1, 4)));
+    const delay = slowKeepAlive ? 25000 : Math.max(800, Math.round(baseDelay * (0.8 + Math.random() * 0.4)));
     T.reconnectAttempt = attempt + 1;
-    T.status = reason || `正在重新连接房主（第 ${T.reconnectAttempt} 次）…`;
+    T.status = slowKeepAlive
+      ? '网络暂未恢复，正在后台每 25 秒自动尝试回到房间…'
+      : (reason || ('正在重新连接房主（第 ' + (T.reconnectAttempt) + ' 次）…'));
     T.statusType = '';
     const seq = T.gen;
     T.reconnectTimer = setTimeout(() => {
@@ -20670,13 +20792,13 @@ import { createNpFocusBarController } from './focus-bar.js';
     renderTogetherModal();
   }
   function tgGuestDrop(reason) {
+    T.guestFailCount = (T.guestFailCount || 0) + 1;
     const T = state.together;
     if (T.role !== 'guest' || !T.gen || T.kicked || T.intentionalClose) return;
     if (T.reconnecting) return;
     T.reconnecting = true;
     T.connected = false;
     T.hostOffline = false;
-    T.reconnectAttempt = 0;
     clearTimeout(T.joinTimer);
     T.joinTimer = 0;
     clearInterval(T.pingTimer);
@@ -20685,8 +20807,8 @@ import { createNpFocusBarController } from './focus-bar.js';
     tgPauseGuestAudio();
     tgRetryLater(reason || '与房主的连接已断开，正在重新连接…');
   }
-  /* v5.75：听众连接编排 —— 主信令（PeerJS）与备用信令（MQTT）依次尝试，任一通道建立即生效；
-     上次成功用的是哪条通道，重连时优先复用。 */
+  /* v6.9.9.5：房客连接编排 —— MQTT 连接池 + 443 HTTPS 双通道信令直连优先（覆盖跨运营商打洞与 TURN），
+     单次预算放宽到 45 秒，PeerJS 仅作串行后备；初次超时不再直接踢回大厅，而是自动退避重试。 */
   function tgGuestStartAttempt(seq, isReconnect) {
     const T = state.together;
     if (T.role !== 'guest' || T.gen !== seq) return;
@@ -20697,10 +20819,9 @@ import { createNpFocusBarController } from './focus-bar.js';
     T.transport = '';
     T.connected = false;
     if (!isReconnect) T.reconnecting = false;
-    T.status = isReconnect ? (T.status || '正在重新连接房主…') : '正在连接房主…';
+    T.status = isReconnect ? (T.status || '正在重新连接房主…') : '正在通过公共信令连接房主…';
     T.statusType = '';
     const isCur = () => state.together === T && T.role === 'guest' && T.gen === seq && T.attempt === attempt;
-    // v6.9.9：MQTT 公共 Broker 信令握手稳定且快于 PeerJS 公共服务器；默认优先备用信令线路，PeerJS 作为备用
     let order = T.prefTransport === 'peerjs' ? ['peerjs', 'mqtt'] : ['mqtt', 'peerjs'];
     order = order.filter((k) => (k === 'peerjs' ? typeof window.Peer === 'function' : !!window.TgSignal));
     let idx = 0, finished = false, cleanup = null, lastFail = '';
@@ -20712,22 +20833,22 @@ import { createNpFocusBarController } from './focus-bar.js';
       if (cleanup) { try { cleanup(); } catch { /* ignore */ } cleanup = null; }
       if (T.conn) T.conn = null;
       T.statusType = '';
-      if (T.everConnected) tgRetryLater(msg);
-      else togetherGuestEnd(msg || '连接失败，请确认房间码正确后重试');
+      const reason = msg || (T.everConnected
+        ? '重新连接超时，正在自动重试…'
+        : '暂未连上房主，正在自动重试（请确认房主房间仍在且房间码正确）…');
+      tgRetryLater(reason);
     };
     const tryNext = (prevMsg) => {
       if (finished || !isCur() || T.connected) return;
       if (cleanup) { try { cleanup(); } catch { /* ignore */ } cleanup = null; }
       if (prevMsg) lastFail = prevMsg;
       if (idx >= order.length) {
-        finishFail(lastFail || (T.everConnected
-          ? '重新连接超时，正在重试…'
-          : '连接超时：没有找到房主，请确认房间码正确，且双方都已打开 Fairy Music'));
+        finishFail(lastFail);
         return;
       }
       const kind = order[idx++];
       if (idx > 1) {
-        T.status = kind === 'mqtt' ? '主通道未通，正在切换备用线路…' : '备用线路未通，正在切换主通道…';
+        T.status = kind === 'mqtt' ? 'PeerJS 备用通道未通，切回公共信令直连（MQTT + HTTPS）…' : '公共信令直连暂未通，正在尝试 PeerJS 备用通道…';
         T.statusType = '';
         updateTogetherChrome();
         renderTogetherModal();
@@ -20742,15 +20863,13 @@ import { createNpFocusBarController } from './focus-bar.js';
           ? tgGuestTryPeer(seq, attempt, isReconnect, onTransportFail)
           : tgGuestTryMqtt(seq, attempt, isReconnect, onTransportFail);
       } catch (err) {
-        onTransportFail(`连接失败：${(err && err.message) || '未知错误'}`);
+        onTransportFail('连接失败：' + ((err && err.message) || '未知错误'));
       }
     };
-    const totalMs = T.everConnected ? 20000 : 42000;
+    const totalMs = T.everConnected ? 45000 : 68000;
     T.attemptTimeout = setTimeout(() => {
       if (finished || !isCur() || T.connected) return;
-      finishFail(lastFail || (T.everConnected
-        ? '重新连接超时，正在重试…'
-        : '连接超时：没有找到房主，请确认房间码正确，且双方都已打开 Fairy Music'));
+      finishFail(lastFail);
     }, totalMs);
     tryNext();
     updateTogetherChrome();
@@ -20933,40 +21052,49 @@ import { createNpFocusBarController } from './focus-bar.js';
   function tgGuestTryMqtt(seq, attempt, isReconnect, onFail) {
     const T = state.together;
     if (!window.TgSignal) {
-      const t = setTimeout(() => onFail('备用信令组件不可用'), 0);
+      const t = setTimeout(() => onFail('公共信令组件不可用'), 0);
       return () => clearTimeout(t);
     }
-    if (!iceTurnState.servers.length) ensureIceServers().catch(() => {});
+    if (!iceTurnState.servers.length) ensureIceServers(true).catch(() => {});
     T.transport = 'mqtt';
     T.peer = null;
     T.call = null;
     tgUpdateLinkRow();
-    let bus = null, pc = null, conn = null, deadline = 0, settled = false, done = false, remoteSet = false;
-    let offerSdp = '', offerTimer = 0, answerGot = false;
-    const pendingIce = [];
-    const sentCands = [];
+    let bus = null, pc = null, conn = null, dc = null, deadline = 0, settled = false, done = false, remoteSet = false;
+    let offerSdp = '', offerTimer = 0, answerGot = false, candCount = 0, lastStageAt = 0;
+    let recovering = false, restartTimer = 0, restartResendTimer = 0;
+    const pendingIce = [], sentCands = [], seenIce = new Set(), seenRemoteIce = new Set();
     const sig = 'G' + tgRandomCode(8);
     const isCur = () => state.together === T && T.role === 'guest' && T.gen === seq && T.attempt === attempt;
+    const setStage = (txt, force) => {
+      if (!txt || !isCur() || done) return;
+      const now = Date.now();
+      if (!force && now - lastStageAt < 1200 && txt === T.status) return;
+      lastStageAt = now;
+      T.status = txt;
+      T.statusType = '';
+      updateTogetherChrome();
+      renderTogetherModal();
+    };
     const pub = (obj) => { try { if (bus) bus.publish(obj); } catch { /* ignore */ } };
     const sendOffer = () => {
       if (settled || done || answerGot || !offerSdp || !bus) return;
-      pub({ v: 1, room: T.room, from: 'g:' + sig, to: 'h', kind: 'offer', sdp: offerSdp });
-      for (const c of sentCands) pub({ v: 1, room: T.room, from: 'g:' + sig, to: 'h', kind: 'ice', candidate: c });
+      pub({ v: 1, room: T.room, from: 'g:' + sig, to: 'h', kind: 'offer', sdp: offerSdp, candidates: sentCands.slice(0, 64) });
     };
     const cleanup = () => {
       if (done) return;
       done = true;
-      clearTimeout(deadline);
-      deadline = 0;
-      clearInterval(offerTimer);
-      offerTimer = 0;
+      clearTimeout(deadline); deadline = 0;
+      clearInterval(offerTimer); offerTimer = 0;
+      clearTimeout(restartTimer); restartTimer = 0;
+      clearInterval(restartResendTimer); restartResendTimer = 0;
       if (T.mqttBus === bus) T.mqttBus = null;
       if (T.mqttPc === pc) T.mqttPc = null;
       if (T.mqttGuestSig === sig) T.mqttGuestSig = '';
       if (T.conn === conn) T.conn = null;
       if (conn) { try { conn.close(); } catch { /* ignore */ } }
       if (pc) {
-        try { pc.onicecandidate = null; pc.ontrack = null; pc.onconnectionstatechange = null; pc.close(); } catch { /* ignore */ }
+        try { pc.onicecandidate = null; pc.ontrack = null; pc.onconnectionstatechange = null; pc.oniceconnectionstatechange = null; pc.close(); } catch { /* ignore */ }
       }
       if (bus) { try { bus.close(); } catch { /* ignore */ } }
       conn = null; pc = null; bus = null;
@@ -20974,63 +21102,98 @@ import { createNpFocusBarController } from './focus-bar.js';
     const markSettled = () => {
       if (settled) return;
       settled = true;
-      clearTimeout(deadline);
-      deadline = 0;
-      clearInterval(offerTimer);
-      offerTimer = 0;
+      clearTimeout(deadline); deadline = 0;
+      clearInterval(offerTimer); offerTimer = 0;
     };
     const fail = (msg) => {
-      if (settled || !isCur() || T.connected) return;
+      if (settled || done || !isCur() || T.connected) return;
+      T.guestFailCount = (T.guestFailCount || 0) + 1;
       settled = true;
       cleanup();
       onFail(msg);
     };
+    const addRemoteList = (list) => {
+      if (!pc || !Array.isArray(list)) return;
+      for (const c of list) {
+        if (!c || !c.candidate) continue;
+        const key = String(c.candidate);
+        if (seenRemoteIce.has(key)) continue;
+        if (seenRemoteIce.size > 500) continue;
+        seenRemoteIce.add(key);
+        if (!remoteSet || pc.signalingState !== 'stable') {
+          if (pendingIce.length < 160) pendingIce.push(c);
+        } else {
+          try { pc.addIceCandidate(c).catch(() => {}); } catch { /* ignore */ }
+        }
+      }
+    };
+    // 已连上后优先在现有 DataChannel 上做原地 ICE restart，不拆会话不暂停音频
+    const tryInPlaceRestart = (reason) => {
+      if (done || recovering || !T.connected || !pc || !bus || pc.connectionState === 'closed') return false;
+      if (!dc || dc.readyState !== 'open') return false;
+      recovering = true;
+      setStage('网络波动，正在原地恢复跨网链路（保留当前播放会话）…', true);
+      const doRestartOffer = async () => {
+        if (!recovering || done || !pc || !bus || !isCur()) return;
+        try {
+          const off = await pc.createOffer({ iceRestart: true });
+          if (!recovering || done || !pc) return;
+          await pc.setLocalDescription({ type: 'offer', sdp: tgLowLatencySdp(off.sdp) });
+          if (!recovering || done || !pc.localDescription) return;
+          offerSdp = pc.localDescription.sdp;
+          pub({ v: 1, room: T.room, from: 'g:' + sig, to: 'h', kind: 'offer', iceRestart: true, sdp: offerSdp, candidates: sentCands.slice(0, 64) });
+        } catch { /* ignore */ }
+      };
+      doRestartOffer();
+      restartResendTimer = setInterval(() => {
+        if (!recovering || done || !offerSdp) return;
+        pub({ v: 1, room: T.room, from: 'g:' + sig, to: 'h', kind: 'offer', iceRestart: true, sdp: offerSdp, candidates: sentCands.slice(0, 64) });
+      }, 3500);
+      restartTimer = setTimeout(() => {
+        if (!recovering || !isCur() || done) return;
+        recovering = false;
+        clearInterval(restartResendTimer); restartResendTimer = 0;
+        if (T.connected) tgGuestDrop('链路原地恢复超时，正在重新连接…');
+      }, 14000);
+      return true;
+    };
     T.mqttGuestSig = sig;
-    // 首次连接等待 8 秒没有房主应答就切换 PeerJS，避免坏 Broker 卡住 20 秒
     deadline = setTimeout(() => {
-      if (T.connected) return;
-      fail(isReconnect ? '备用线路超时，正在重试…' : '备用线路未通，正在切换主通道…');
-    }, isReconnect ? 12000 : 8000);
+      if (T.connected || done || settled) return;
+      fail(isReconnect ? '跨网重连暂未成功，正在自动退避重试…' : '信令或 NAT 穿透暂未成功，正在自动重试…');
+    }, isReconnect ? 28000 : 45000);
     bus = tgOpenRoomSignal(T.room, {
       onReady: () => {
-        // 首条 Broker 就绪时也立即补发一次 offer / ICE，不完全依赖连接前的排队
         if (settled || done || answerGot || !bus || !bus.ready) return;
+        setStage('公共信令总线已就绪，正在呼叫房主…');
         try { sendOffer(); } catch { /* ignore */ }
       },
       onUnavailable: () => {
-        // Broker 握手偏慢时继续在后台重试，由上面的总超时兜底
         if (settled || done || T.connected || !isCur()) return;
-        T.status = '备用信令连接较慢，仍在重试…';
-        updateTogetherChrome();
-        renderTogetherModal();
+        setStage('信令握手较慢，MQTT 与 HTTPS 双通道持续尝试中…');
       },
       onUp: () => {
-        // 新一条 Broker 线路就绪时立即补发一次 offer / ICE，让房主在各条线路上都能看到
         if (settled || done || answerGot || !bus || !bus.ready) return;
         try { sendOffer(); } catch { /* ignore */ }
       },
       onMessage: (msg) => {
         if (!isCur() || done) return;
         if (!msg || msg.v !== 1 || msg.from !== 'h' || msg.to !== 'g:' + sig) return;
-        // v5.93：房主关闭房间时通过备用信令直接通知，不再让听众空等重连
         if (msg.kind === 'bye') {
           if (settled) return;
-          settled = true;
-          cleanup();
+          settled = true; cleanup();
           togetherGuestEnd('房主已关闭一起听房间');
           return;
         }
         if (msg.kind === 'busy') {
           if (settled) return;
-          settled = true;
-          cleanup();
+          settled = true; cleanup();
           togetherGuestEnd((msg && msg.msg) || '房间人数已满');
           return;
         }
         if (msg.kind === 'room-locked') {
           if (settled) return;
-          settled = true;
-          cleanup();
+          settled = true; cleanup();
           tgEndGuestNoReconnect('房间已开启锁定，暂不接受新成员加入', false);
           return;
         }
@@ -21038,17 +21201,20 @@ import { createNpFocusBarController } from './focus-bar.js';
         (async () => {
           try {
             if (msg.kind === 'answer') {
-              if (!pc || pc.signalingState !== 'have-local-offer') return;
+              if (pc.signalingState !== 'have-local-offer') return;
+              const extraCands = Array.isArray(msg.candidates) ? msg.candidates : [];
               await pc.setRemoteDescription({ type: 'answer', sdp: String(msg.sdp || '') });
               remoteSet = true;
-              answerGot = true;
-              clearInterval(offerTimer);
-              offerTimer = 0;
+              if (!recovering) {
+                answerGot = true;
+                clearInterval(offerTimer); offerTimer = 0;
+              }
               for (const c of pendingIce.splice(0)) { try { await pc.addIceCandidate(c); } catch { /* ignore */ } }
+              addRemoteList(extraCands);
+              if (!T.connected) setStage('已收到房主应答，正在跨运营商打洞 / 建立 TURN 中继…', true);
             } else if (msg.kind === 'ice') {
-              if (!msg.candidate) return;
-              if (!remoteSet) { if (pendingIce.length < 80) pendingIce.push(msg.candidate); return; }
-              try { await pc.addIceCandidate(msg.candidate); } catch { /* ignore */ }
+              const list = Array.isArray(msg.candidates) && msg.candidates.length ? msg.candidates : (msg.candidate ? [msg.candidate] : []);
+              addRemoteList(list);
             }
           } catch { /* ignore */ }
         })();
@@ -21057,21 +21223,25 @@ import { createNpFocusBarController } from './focus-bar.js';
     T.mqttBus = bus;
     conn = tgConnShim('host');
     T.conn = conn;
-    try { pc = new RTCPeerConnection(iceOptions().config); } catch (err) {
-      fail('备用线路初始化失败，正在重试…');
+    const relayPolicy = !T.connected && ((T.guestFailCount || 0) % 2 === 1) ? 'relay' : null;
+    try { pc = new RTCPeerConnection(iceOptions(relayPolicy).config); } catch (err) {
+      fail('WebRTC 初始化失败，正在重试…');
       return cleanup;
     }
     T.mqttPc = pc;
-    // v5.93：备用线路也启用低延迟抖动缓冲与音乐码率调优
     try { tgTunePeerConnection(pc); } catch { /* ignore */ }
-    const dc = pc.createDataChannel('tg', { ordered: true });
+    dc = pc.createDataChannel('tg', { ordered: true });
     conn._bind(dc);
     conn.on('open', () => {
       if (!isCur() || done || T.conn !== conn) return;
-      clearTimeout(deadline);
-      deadline = 0;
+      markSettled();
+      T.connEstablishedAt = Date.now();
+      T.guestFailCount = 0;
+      recovering = false;
+      clearTimeout(restartTimer); restartTimer = 0;
+      clearInterval(restartResendTimer); restartResendTimer = 0;
       try { conn.send(tgGuestHelloPayload(T)); } catch { /* ignore */ }
-      T.status = isReconnect && T.everConnected ? '已连接备用线路，正在恢复同步…' : '已连接备用线路，等待房主同步…';
+      T.status = isReconnect && T.everConnected ? '已重新连上房主，正在恢复同步…' : '跨网链路已建立，正在同步房间状态…';
       updateTogetherChrome();
       renderTogetherModal();
       tgStartGuestPing(seq, T.linkGen);
@@ -21084,7 +21254,7 @@ import { createNpFocusBarController } from './focus-bar.js';
       if (!isCur() || done || T.conn !== conn || T.kicked || T.intentionalClose) return;
       T.conn = null;
       if (T.connected) { markSettled(); tgGuestDrop('与房主的连接已断开，正在重新连接…'); }
-      else fail('备用线路中断，正在重试…');
+      else fail('数据通道中断，正在重试…');
     });
     const sstream = tgEnsureGuestOutStream();
     const strack = sstream && sstream.getAudioTracks()[0];
@@ -21092,8 +21262,16 @@ import { createNpFocusBarController } from './focus-bar.js';
     pc.onicecandidate = (e) => {
       if (!isCur() || done || !e.candidate || !bus) return;
       const c = e.candidate.toJSON ? e.candidate.toJSON() : { candidate: e.candidate.candidate };
-      if (c && sentCands.length < 48) sentCands.push(c);
+      if (!c || !c.candidate) return;
+      const key = String(c.candidate);
+      if (seenIce.has(key)) return;
+      seenIce.add(key);
+      if (sentCands.length < 64) sentCands.push(c);
+      candCount++;
       pub({ v: 1, room: T.room, from: 'g:' + sig, to: 'h', kind: 'ice', candidate: c });
+      if (!answerGot && !T.connected && Date.now() - lastStageAt > 2200) {
+        setStage('已收集 ' + candCount + ' 个网络候选，正在与房主穿透 NAT（含跨运营商 TURN 中继）…');
+      }
     };
     pc.ontrack = (ev) => {
       if (!isCur() || done) return;
@@ -21109,24 +21287,37 @@ import { createNpFocusBarController } from './focus-bar.js';
     pc.onconnectionstatechange = () => {
       if (!isCur() || done || !pc) return;
       const st = pc.connectionState;
-      if (st === 'failed' || st === 'closed') {
-        if (T.connected) { markSettled(); tgGuestDrop('与房主的连接已断开，正在重新连接…'); }
-        else fail('备用线路连接失败，正在重试…');
+      if (st === 'connected') {
+        if (recovering) {
+          recovering = false;
+          clearTimeout(restartTimer); restartTimer = 0;
+          clearInterval(restartResendTimer); restartResendTimer = 0;
+          T.audioIssueSince = 0;
+          setStage('跨网链路已原地恢复，同步保持正常。', true);
+          if (T.connected) setTimeout(() => { if (isCur() && T.connected && !T.hostOffline) { T.status = ''; renderTogetherModal(); } }, 1800);
+        }
+        return;
+      }
+      if (st === 'failed') {
+        if (T.connected) { if (!tryInPlaceRestart()) { markSettled(); tgGuestDrop('跨网链路断开，正在重新连接…'); } }
+        else fail('跨网 ICE 打洞未成功，正在更换候选重试…');
+      } else if (st === 'disconnected' && T.connected && !recovering) {
+        // 短暂抖动给浏览器自恢复留时间；ICE 会在 failed 时触发原地 restart
       }
     };
     (async () => {
       try {
         const offer = await pc.createOffer();
-        // v5.93：备用线路 offer 同样套用低延迟 SDP，避免回落到备用线路后延迟明显变差
         await pc.setLocalDescription({ type: 'offer', sdp: tgLowLatencySdp(offer.sdp) });
         if (!isCur() || done || !pc || !bus) return;
         offerSdp = pc.localDescription.sdp;
         sendOffer();
-        // 信令走公共 Broker（QoS0），offer / ICE 可能偶发丢失：未收到 answer 前每 2.6 秒重发一次
         clearInterval(offerTimer);
-        offerTimer = setInterval(sendOffer, 2600);
+        // 整包合并重发（仅 1 条消息，带全部已收集候选），避免逐候选刷屏触发公共 Broker 限流
+        offerTimer = setInterval(sendOffer, 3400);
+        setStage('正在发送加密连接请求，等待房主应答…', true);
       } catch {
-        fail('备用线路协商失败，正在重试…');
+        fail('连接请求构造失败，正在重试…');
       }
     })();
     return cleanup;

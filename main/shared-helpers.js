@@ -130,11 +130,16 @@ function installSharedHelpers(ctx) {
           const data = JSON.parse(body || '{}');
           const raw = Array.isArray(data.urls) ? data.urls : (data.urls ? [data.urls] : []);
           const turnOnly = raw.map((u) => String(u || '').trim()).filter((u) => /^(turn|turns):/i.test(u));
-          const urls = Array.from(new Set(turnOnly.concat(ctx.CF_TURN_EXTRA_URLS)));
+          // 剔除实测不分配的 UDP 443 与非 TLS 443 条目；每个 URL 独立成 iceServers 项，
+          // 避免单条无效 URL 拖累整个分组的分配（跨运营商 UDP/TCP/TLS 多路并行兜底）。
+          const urls = Array.from(new Set(turnOnly.concat(ctx.CF_TURN_EXTRA_URLS)))
+            .filter((u) => u !== 'turn:turn.cloudflare.com:443?transport=udp' && u !== 'turn:turn.cloudflare.com:443?transport=tcp');
           if (!urls.length || !data.username || !data.credential) throw new Error('TURN 凭据格式异常');
+          const username = String(data.username);
+          const credential = String(data.credential);
           resolve({
             at: Date.now(),
-            iceServers: [{ urls, username: String(data.username), credential: String(data.credential) }],
+            iceServers: urls.map((u) => ({ urls: u, username, credential })),
           });
         } catch (err) { reject(err); }
       });

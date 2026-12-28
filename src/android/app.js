@@ -128,7 +128,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
   let deviceState = { tablet: false, landscape: false, layout: 'portrait', sdk: 0, model: '', navMode: 'three', navModeCode: 0, gestureNav: false, insetTop: 0, insetBottom: 0, insetLeft: 0, insetRight: 0, imeBottom: 0 };
   let inputMode = 'mouse';
 
-  const APP_VERSION = '2.18.9';
+  const APP_VERSION = '2.18.9.5';
   const DESKTOP_VERSION = '5.80.0';
   const GITHUB_REPO = 'janey233/Fairy-Music';
   const RELEASE_API = 'https://api.github.com/repos/' + GITHUB_REPO + '/releases/latest';
@@ -2502,7 +2502,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       '<div class="about-grid">' +
         '<div><span>应用版本</span><b>v' + APP_VERSION + '</b></div>' +
         '<div><span>桌面模板</span><b>v' + DESKTOP_VERSION + '</b></div>' +
-        '<div><span>当前版本号</span><b>2.18.9 (36)</b></div>' +
+        '<div><span>当前版本号</span><b>2.18.9.5 (37)</b></div>' +
         '<div><span>开源仓库</span><b>janey233/Fairy-Music</b></div>' +
       '</div>' +
       '<p class="profile-note">' + icon('info', 14) + '<span>本版本新增：首页栏目自定义与播放倍速，并参考主流手机音乐软件重新打磨排版与视觉。</span></p>';
@@ -3508,12 +3508,13 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
 
 /* ============================ 一起听（v1.3 听众端：多人房间 / 权限 / 共享歌单 / 断线重连） ============================ */
   const TG_STUN = [
+    { urls: 'stun:stun.chat.bilibili.com:3478' },
     { urls: 'stun:stun.cloudflare.com:3478' },
     { urls: 'stun:stun.l.google.com:19302' }
   ];
-  const TG_WATCHDOG_PAUSE_MS = 9000;
-  const TG_WATCHDOG_DROP_MS = 18000;
-  const TG_RECONNECT_MAX = 10;
+  const TG_WATCHDOG_PAUSE_MS = 15000;
+  const TG_WATCHDOG_DROP_MS = 32000;
+  const TG_RECONNECT_MAX = 40;
   /* v2.11：弱网指令确认重试、静默同步与幽灵听众清理 */
   const TG_CMD_RETRY_MS = 1800;
   const TG_CMD_TTL_MS = 8500;
@@ -3544,8 +3545,19 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     })();
     try { return await tgIce.inflight; } finally { tgIce.inflight = null; }
   }
-  function togetherIceOptions() {
-    return { debug: 0, config: { iceServers: TG_STUN.concat(tgIce.servers || []), iceCandidatePoolSize: 4 } };
+  function togetherIceOptions(policy) {
+    const turns = [];
+    for (const item of tgIce.servers || []) {
+      if (!item || !item.urls) continue;
+      const urls = Array.isArray(item.urls) ? item.urls : [item.urls];
+      for (const u of urls) {
+        if (!/^turns?:/i.test(String(u))) continue;
+        if (item.username && item.credential) turns.push({ urls: String(u), username: item.username, credential: item.credential });
+      }
+    }
+    const cfg = { iceServers: TG_STUN.concat(turns.length ? turns : (tgIce.servers || [])), iceCandidatePoolSize: 4 };
+    if (policy) cfg.iceTransportPolicy = policy;
+    return { debug: 0, config: cfg };
   }
   // v1.3：低延迟 SDP（10ms Opus 帧 / 关闭 DTX / 带内 FEC）与接收端抖动缓冲调优
   function togetherLowLatencySdp(sdp) {
@@ -3779,7 +3791,9 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     clearInterval(together.watchdogTimer);
     together.watchdogTimer = setInterval(() => {
       if (together.role !== 'guest' || together.seq !== seq || !together.connected) return;
-      const silent = Date.now() - (together.lastStateAt || Date.now());
+      const nowWd = Date.now();
+      const silent = nowWd - (together.lastStateAt || nowWd);
+      const hostIdle = nowWd - Math.max(together.lastStateAt || 0, together.lastHostMsgAt || 0, nowWd - 60000);
       // v2.11：静默超过 4.5 秒主动请求房主补发快照，弱网丢包时不用等到看门狗暂停
       if (silent > TG_SILENCE_SYNC_MS && !together.hostOffline && together.conn && together.conn.open) {
         const now = Date.now();
@@ -3788,7 +3802,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
           sendTogetherCmd({ t: 'sync-req' });
         }
       }
-      if (silent > TG_WATCHDOG_PAUSE_MS && !together.hostOffline) {
+      if (hostIdle > TG_WATCHDOG_PAUSE_MS && !together.hostOffline) {
         together.hostOffline = true;
         together.status = '长时间未收到房主同步，已暂停等待恢复…';
         together.statusType = '';
@@ -3801,8 +3815,8 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
           else renderTogetherSheet();
         }
       }
-      if (silent > TG_WATCHDOG_DROP_MS) {
-        handleTogetherDrop('长时间未收到房主同步，正在重新连接…');
+      if (hostIdle > TG_WATCHDOG_DROP_MS) {
+        handleTogetherDrop('长时间未收到房主响应，正在重新连接…');
       }
     }, 1200);
   }
@@ -4643,7 +4657,9 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     saveTogetherRoom(together.room);
     together.joining = false;
     together.reconnecting = false;
-    together.reconnectAttempt = 0;
+    if (!(together.connEstablishedAt && Date.now() - together.connEstablishedAt < 8000 && (Number(together.reconnectAttempt) || 0) > 3)) {
+      together.reconnectAttempt = 0;
+    }
     together.hostOffline = false;
     together.lastSeen = Date.now();
     together.lastStateAt = Date.now();
@@ -4762,6 +4778,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
   }
   function togetherOnData(msg) {
     if (!msg || typeof msg !== 'object') return;
+    together.lastHostMsgAt = Date.now();
     if (msg.t === 'welcome' || msg.t === 'state') {
       if (msg.t === 'welcome') {
         if (msg.host && msg.host.name) together.hostName = String(msg.host.name);
@@ -4839,13 +4856,11 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     closeTogetherLink(false);
     try { const a = together.audio || $('#tgAudio'); if (a) a.pause(); } catch (e) {}
     const attempt = Number(together.reconnectAttempt) || 0;
-    if (attempt >= TG_RECONNECT_MAX) {
-      endTogether('与房主的连接已断开，房主可能已离线');
-      return;
-    }
-    const delay = attempt === 0 ? 600 : Math.min(6000, 700 * Math.pow(2, Math.min(attempt - 1, 3)));
+    const slowKeepAlive = attempt >= TG_RECONNECT_MAX;
+    const baseDelay = attempt === 0 ? 1500 : Math.min(15000, 1200 * Math.pow(2, Math.min(attempt - 1, 4)));
+    const delay = slowKeepAlive ? 25000 : Math.max(800, Math.round(baseDelay * (0.8 + Math.random() * 0.4)));
     together.reconnectAttempt = attempt + 1;
-    together.status = reason || ('正在重新连接房主（第 ' + together.reconnectAttempt + ' 次）…');
+    together.status = slowKeepAlive ? '网络暂未恢复，正在后台每 25 秒自动尝试回到房间…' : (reason || ('正在重新连接房主（第 ' + together.reconnectAttempt + ' 次）…'));
     together.statusType = '';
     const seq = together.seq;
     together.reconnectTimer = setTimeout(() => {
@@ -4860,7 +4875,6 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     together.reconnecting = true;
     together.connected = false;
     together.hostOffline = false;
-    together.reconnectAttempt = 0;
     scheduleTogetherRetry(reason || '与房主的连接已断开，正在重新连接…');
   }
 function togetherRandomSig() {
@@ -4924,10 +4938,9 @@ function togetherRandomSig() {
       if (cleanup) { try { cleanup(); } catch (e) {} cleanup = null; }
       together.conn = null;
       if (!isCur()) return;
-      let msg = lastFail || (together.everConnected ? '连接超时，正在重试…' : '连接超时：没有找到房主，请确认房间码是否正确');
-      if (sawNoRoom && !together.everConnected) msg = '找不到这个房间：房间码不对，或房主已关闭房间';
-      if (together.everConnected) scheduleTogetherRetry(msg);
-      else endTogether(msg);
+      let msg = lastFail || (together.everConnected ? '连接超时，正在自动重试…' : '暂未连上房主，正在自动重试（请确认房间码正确且房主在线）…');
+      if (sawNoRoom && !together.everConnected) msg = '暂未找到房主房间，正在持续重试（请核对房间码）…';
+      scheduleTogetherRetry(msg);
     };
     const tryNext = (prevMsg) => {
       if (finished || !isCur() || together.connected) return;
@@ -4940,8 +4953,8 @@ function togetherRandomSig() {
       const kind = order[idx++];
       if (idx > 1) {
         together.status = kind === 'mqtt'
-          ? (prevMsg && prevMsg.indexOf('找不到这个房间') >= 0 ? '主线路没有找到房主，正在尝试备用线路…' : '主线路未通，正在切换备用线路…')
-          : '备用线路未通，正在尝试主线路…';
+          ? 'PeerJS 备用通道未通，切回公共信令直连（MQTT + HTTPS）…'
+          : '公共信令直连暂未通，正在尝试 PeerJS 备用通道…';
         together.statusType = '';
         updateTogetherSubtitles();
         if (openSheetId === 'sheetTogether') renderTogetherSheet();
@@ -4957,8 +4970,9 @@ function togetherRandomSig() {
     };
     together.joinTimer = setTimeout(() => {
       if (finished || !isCur() || together.connected) return;
+      together.guestFailCount = (together.guestFailCount || 0) + 1;
       failAll();
-    }, together.everConnected ? 17000 : 26000);
+    }, together.everConnected ? 45000 : 68000);
     tryNext();
     updateTogetherSubtitles();
     if (openSheetId === 'sheetTogether') renderTogetherSheet();
@@ -4982,6 +4996,7 @@ function togetherRandomSig() {
     const fail = (msg) => {
       if (done || !isCur()) return;
       if (settled) { if (together.connected) handleTogetherDrop(msg); return; }
+      together.guestFailCount = (together.guestFailCount || 0) + 1;
       settled = true;
       cleanup();
       onFail(msg);
@@ -5098,27 +5113,35 @@ function togetherRandomSig() {
   }
   function tryTogetherGuestMqtt(seq, attempt, linkGen, isReconnect, onFail) {
     if (!(window.TgSignal && typeof window.TgSignal.openRoom === 'function')) {
-      const t = setTimeout(() => onFail('备用信令组件不可用'), 0);
+      const t = setTimeout(() => onFail('公共信令组件不可用'), 0);
       return () => clearTimeout(t);
     }
     together.transport = 'mqtt';
     together.peer = null;
     together.call = null;
     const sig = togetherRandomSig();
-    let bus = null, pc = null, conn = null, deadline = 0, offerTimer = 0, done = false, settled = false, answerGot = false, offerSdp = '';
-    const pendingIce = [], sentCands = [];
+    let bus = null, pc = null, conn = null, dc = null, deadline = 0, offerTimer = 0, done = false, settled = false, answerGot = false, offerSdp = '';
+    let recovering = false, restartTimer = 0, restartResendTimer = 0;
+    const pendingIce = [], sentCands = [], seenRemoteIce = new Set(), seenLocalIce = new Set();
     const isCur = () => together.role === 'guest' && together.seq === seq && together.attempt === attempt;
+    const setSt = (s) => {
+      if (done || !isCur() || !s || together.status === s) return;
+      together.status = s;
+      updateTogetherSubtitles();
+      if (openSheetId === 'sheetTogether') renderTogetherSheet();
+    };
     const pub = (obj) => { try { if (bus) bus.publish(obj); } catch (e) {} };
     const sendOffer = () => {
       if (done || settled || answerGot || !offerSdp || !bus || !isCur()) return;
-      pub({ v: 1, room: together.room, from: 'g:' + sig, to: 'h', kind: 'offer', sdp: offerSdp });
-      for (let i = 0; i < sentCands.length; i++) pub({ v: 1, room: together.room, from: 'g:' + sig, to: 'h', kind: 'ice', candidate: sentCands[i] });
+      pub({ v: 1, room: together.room, from: 'g:' + sig, to: 'h', kind: 'offer', sdp: offerSdp, candidates: sentCands.slice(0, 64) });
     };
     const cleanup = () => {
       if (done) return;
       done = true;
       clearTimeout(deadline); deadline = 0;
       clearInterval(offerTimer); offerTimer = 0;
+      clearTimeout(restartTimer); restartTimer = 0;
+      clearInterval(restartResendTimer); restartResendTimer = 0;
       if (together.mqttBus === bus) together.mqttBus = null;
       if (together.mqttPc === pc) together.mqttPc = null;
       if (together.mqttGuestSig === sig) together.mqttGuestSig = '';
@@ -5137,15 +5160,63 @@ function togetherRandomSig() {
       cleanup();
       onFail(msg);
     };
+    const addRemoteList = (list) => {
+      if (!pc || !Array.isArray(list)) return;
+      for (const c of list) {
+        if (!c || !c.candidate) continue;
+        const key = String(c.candidate);
+        if (seenRemoteIce.has(key)) continue;
+        seenRemoteIce.add(key);
+        try {
+          if (pc.remoteDescription && pc.remoteDescription.type && pc.signalingState === 'stable') pc.addIceCandidate(c).catch(() => {});
+          else pendingIce.push(c);
+        } catch (e) {}
+      }
+    };
+    const tryInPlaceRestart = () => {
+      if (done || recovering || !together.connected || !pc || !bus || pc.connectionState === 'closed') return false;
+      if (!dc || dc.readyState !== 'open') return false;
+      recovering = true;
+      setSt('网络波动，正在原地恢复跨网链路（保留当前播放）…');
+      const doOffer = async () => {
+        if (!recovering || done || !pc) return;
+        try {
+          const off = await pc.createOffer({ iceRestart: true });
+          if (!recovering || done || !pc) return;
+          await pc.setLocalDescription({ type: 'offer', sdp: togetherLowLatencySdp(off.sdp) });
+          if (!recovering || done || !pc.localDescription) return;
+          offerSdp = pc.localDescription.sdp;
+          pub({ v: 1, room: together.room, from: 'g:' + sig, to: 'h', kind: 'offer', iceRestart: true, sdp: offerSdp, candidates: sentCands.slice(0, 64) });
+        } catch (e) {}
+      };
+      doOffer();
+      restartResendTimer = setInterval(() => {
+        if (!recovering || done || !offerSdp) return;
+        pub({ v: 1, room: together.room, from: 'g:' + sig, to: 'h', kind: 'offer', iceRestart: true, sdp: offerSdp, candidates: sentCands.slice(0, 64) });
+      }, 3500);
+      restartTimer = setTimeout(() => {
+        if (!recovering || !isCur() || done) return;
+        recovering = false;
+        clearInterval(restartResendTimer); restartResendTimer = 0;
+        if (together.connected) handleTogetherDrop('链路原地恢复超时，正在重新连接…');
+      }, 14000);
+      return true;
+    };
     together.mqttGuestSig = sig;
     deadline = setTimeout(() => {
       if (done || settled) return;
       settled = true;
       cleanup();
-      onFail(isReconnect ? '备用线路超时，正在重试…' : '备用线路未通，正在切换主通道…');
-    }, isReconnect ? 12000 : 8000);
+      onFail(isReconnect ? '跨网重连暂未成功，正在自动重试…' : '信令或 NAT 穿透暂未成功，正在自动重试…');
+    }, isReconnect ? 28000 : 45000);
     const guestMqttOpts = together.roomKey ? { topic: TogetherCore.secureRoomTopic(together.room, together.roomKey) } : undefined;
     const guestMqttHandlers = {
+      onReady: () => {
+        if (done || settled || answerGot) return;
+        setSt('公共信令总线已就绪，正在呼叫房主…');
+        sendOffer();
+      },
+      onUp: () => { if (!done && !settled && !answerGot) sendOffer(); },
       onMessage: (msg) => {
         if (done || !isCur() || !msg || msg.v !== 1) return;
         if (String(msg.room || '').toUpperCase() !== together.room) return;
@@ -5170,27 +5241,30 @@ function togetherRandomSig() {
           return;
         }
         if (msg.kind === 'answer') {
-          if (answerGot || !pc) return;
-          answerGot = true;
-          clearInterval(offerTimer); offerTimer = 0;
+          if (!pc || pc.signalingState !== 'have-local-offer') return;
+          const extraCands = Array.isArray(msg.candidates) ? msg.candidates : [];
           pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp }).then(() => {
-            if (done || settled || !pc || !isCur()) return;
+            if (done || !pc || !isCur()) return;
+            if (!recovering) {
+              answerGot = true;
+              clearInterval(offerTimer); offerTimer = 0;
+            }
             pendingIce.splice(0).forEach((c) => { try { pc.addIceCandidate(c).catch(() => {}); } catch (e) {} });
+            addRemoteList(extraCands);
+            if (!together.connected) setSt('已收到房主应答，正在跨运营商打洞 / 建立 TURN 中继…');
           }).catch(() => {
-            answerGot = false;
+            if (done || !isCur()) return;
             settled = true; cleanup();
-            onFail('备用线路协商失败，正在重试…');
+            onFail('信令协商异常，正在重试…');
           });
           return;
         }
-        if (msg.kind === 'ice' && msg.candidate && pc) {
-          try {
-            if (pc.remoteDescription && pc.remoteDescription.type) pc.addIceCandidate(msg.candidate).catch(() => {});
-            else pendingIce.push(msg.candidate);
-          } catch (e) {}
+        if (msg.kind === 'ice') {
+          const list = Array.isArray(msg.candidates) && msg.candidates.length ? msg.candidates : (msg.candidate ? [msg.candidate] : []);
+          addRemoteList(list);
         }
       },
-      onUnavailable: () => {},
+      onUnavailable: () => { if (!done && !settled && !together.connected) setSt('信令握手较慢，MQTT 与 HTTPS 双通道持续尝试中…'); },
       onDown: () => {}
     };
     if (together.roomKey) {
@@ -5201,26 +5275,32 @@ function togetherRandomSig() {
     }
     bus = (window.TgSignal.openHybridRoom || window.TgSignal.openRoom)(together.room, guestMqttHandlers, guestMqttOpts);
     together.mqttBus = bus;
+    const relayPolicy = !together.connected && ((together.guestFailCount || 0) % 2 === 1) ? 'relay' : null;
+    if (relayPolicy) setSt('直连受阻，正在通过 TURN 中继线路连接…');
     try {
-      pc = new RTCPeerConnection(togetherIceOptions().config);
+      pc = new RTCPeerConnection(togetherIceOptions(relayPolicy).config);
     } catch (e) {
       settled = true; cleanup();
-      const t = setTimeout(() => onFail('备用线路初始化失败，正在重试…'), 0);
+      const t = setTimeout(() => onFail('WebRTC 初始化失败，正在重试…'), 0);
       return () => clearTimeout(t);
     }
     together.mqttPc = pc;
-    // v2.10：备用线路也启用低延迟抖动缓冲和音乐码率调优
     try { togetherTunePcTimed(pc); } catch (e) {}
     conn = togetherConnShim();
     together.conn = conn;
-    const dc = pc.createDataChannel('tg', { ordered: true });
+    dc = pc.createDataChannel('tg', { ordered: true });
     conn._bind(dc);
     conn.on('open', () => {
       if (done || settled || !isCur() || together.conn !== conn) return;
       settled = true;
       clearTimeout(deadline); deadline = 0;
+      recovering = false;
+      clearTimeout(restartTimer); restartTimer = 0;
+      clearInterval(restartResendTimer); restartResendTimer = 0;
+      together.connEstablishedAt = Date.now();
+      together.guestFailCount = 0;
       try { conn.send(togetherHelloPayload()); } catch (e) {}
-      together.status = isReconnect && together.everConnected ? '备用线路已连接，正在恢复同步…' : '备用线路已连接，等待房主同步…';
+      together.status = isReconnect && together.everConnected ? '已重新连上房主，正在恢复同步…' : '跨网链路已建立，正在同步房间…';
       updateTogetherSubtitles();
       if (openSheetId === 'sheetTogether') renderTogetherSheet();
       startTogetherPing(seq, linkGen);
@@ -5233,16 +5313,19 @@ function togetherRandomSig() {
       if (done || !isCur() || together.conn !== conn || together.kicked || together.intentionalClose) return;
       together.conn = null;
       stopTogetherPing();
-      if (together.connected) { handleTogetherDrop('与房主的备用连接已断开，正在重新连接…'); return; }
+      if (together.connected) { handleTogetherDrop('与房主的连接已断开，正在重新连接…'); return; }
       settled = true;
       cleanup();
-      onFail('备用线路连接中断，正在切换主线路…');
+      onFail('数据通道中断，正在重试…');
     });
     conn.on('error', () => {});
     pc.onicecandidate = (ev) => {
       if (done || !ev || !ev.candidate || !ev.candidate.candidate || !isCur()) return;
+      const key = String(ev.candidate.candidate);
+      if (seenLocalIce.has(key)) return;
+      seenLocalIce.add(key);
       const cand = { candidate: ev.candidate.candidate, sdpMid: ev.candidate.sdpMid, sdpMLineIndex: ev.candidate.sdpMLineIndex };
-      sentCands.push(cand);
+      if (sentCands.length < 64) sentCands.push(cand);
       if (offerSdp && !answerGot) pub({ v: 1, room: together.room, from: 'g:' + sig, to: 'h', kind: 'ice', candidate: cand });
     };
     pc.ontrack = (ev) => {
@@ -5259,8 +5342,20 @@ function togetherRandomSig() {
     pc.onconnectionstatechange = () => {
       if (done || !pc || !isCur()) return;
       const st = pc.connectionState;
-      if (st === 'failed' || st === 'closed') {
-        if (settled) fail('与房主的备用线路已断开，正在重新连接…');
+      if (st === 'connected' && recovering) {
+        recovering = false;
+        clearTimeout(restartTimer); restartTimer = 0;
+        clearInterval(restartResendTimer); restartResendTimer = 0;
+        setSt('跨网链路已原地恢复，同步保持正常。');
+        setTimeout(() => { if (isCur() && together.connected && !together.hostOffline) { together.status = ''; updateTogetherSubtitles(); } }, 1800);
+        return;
+      }
+      if (st === 'failed') {
+        if (together.connected || settled) {
+          if (!tryInPlaceRestart()) { if (settled) fail('与房主跨网链路已断开，正在重新连接…'); }
+        } else {
+          settled = true; cleanup(); onFail('跨网 ICE 打洞未成功，正在重试…');
+        }
       }
     };
     const stream = together.silentStream || makeSilentStream();
@@ -5269,16 +5364,16 @@ function togetherRandomSig() {
     (async () => {
       try {
         const offer = await pc.createOffer();
-        // v2.10：备用线路 offer 也套用 10ms 帧长 / 立体声 / FEC 的低延迟 SDP
         await pc.setLocalDescription({ type: 'offer', sdp: togetherLowLatencySdp(offer.sdp) });
         if (done || settled || !isCur() || !pc || !bus) return;
         offerSdp = pc.localDescription.sdp;
         sendOffer();
-        offerTimer = setInterval(sendOffer, 2800);
+        offerTimer = setInterval(sendOffer, 3400);
+        setSt('正在发送加密连接请求，等待房主应答…');
       } catch (e) {
         if (done || settled) return;
         settled = true; cleanup();
-        onFail('备用线路协商失败，正在重试…');
+        onFail('连接请求构造失败，正在重试…');
       }
     })();
     return cleanup;
@@ -6052,6 +6147,7 @@ function togetherRandomSig() {
     s.closed = true;
     clearTimeout(s.deadline);
     s.deadline = 0;
+    if (s.failTimer) { clearTimeout(s.failTimer); s.failTimer = 0; }
     try { s.pc.onicecandidate = null; s.pc.ondatachannel = null; s.pc.onconnectionstatechange = null; s.pc.close(); } catch (e) {}
     try { if (s.conn) s.conn.close(); } catch (e) {}
     const peerId = 'mqtt-' + sig;
@@ -6062,30 +6158,92 @@ function togetherRandomSig() {
     if (typeof msg.from !== 'string' || msg.from.indexOf('g:') !== 0) return;
     if (msg.from.slice(2) !== sig) return;
     if (!/^[A-Z0-9]{6,14}$/.test(sig)) return;
-    const active = () => together.role === 'host' && together.room === code && together.mqttHostBus === bus;
+    const active = () => together.role === 'host' && together.room === code && (together.mqttHostBus === bus || together.mqttSecureHostBus === bus);
     const sendTo = (to, kind, extra) => {
       if (!active()) return;
       try { bus.publish(Object.assign({ v: 1, room: code, from: 'h', to, kind }, extra || {})); } catch (e) {}
     };
+    const sendCandsBatched = (to, list) => {
+      const arr = (list || []).filter((c) => c && c.candidate);
+      for (let i = 0; i < arr.length; i += 8) {
+        const chunk = arr.slice(i, i + 8);
+        sendTo(to, 'ice', { candidate: chunk[0], candidates: chunk });
+      }
+    };
     const resendSession = (sess, to) => {
       if (!sess || sess.closed) return;
-      if (sess.answerSdp) sendTo(to, 'answer', { sdp: sess.answerSdp });
-      for (const c of (sess.cands || [])) sendTo(to, 'ice', { candidate: c });
+      if (sess.answerSdp) sendTo(to, 'answer', { sdp: sess.answerSdp, candidates: sess.cands.slice(0, 64) });
+      if (!sess.initialIceSent) {
+        sess.initialIceSent = true;
+        for (const c of sess.cands) sendTo(to, 'ice', { candidate: c });
+      } else sendCandsBatched(to, sess.cands);
+    };
+    const pushCandidates = (sess, rawList, onlyQueue) => {
+      if (!sess || !Array.isArray(rawList)) return;
+      if (!sess.seenIce) sess.seenIce = new Set();
+      for (const c of rawList) {
+        if (!c || !c.candidate) continue;
+        const key = String(c.candidate);
+        if (sess.seenIce.has(key) || sess.seenIce.size > 400) continue;
+        sess.seenIce.add(key);
+        if (onlyQueue || !sess.remoteSet) { if (sess.pending.length < 120) sess.pending.push(c); }
+        else { try { sess.pc.addIceCandidate(c).catch(() => {}); } catch (e) {} }
+      }
+    };
+    const msgCandidates = (m) => Array.isArray(m && m.candidates) && m.candidates.length ? m.candidates : (m && m.candidate ? [m.candidate] : []);
+    const renegotiate = (sess, msgObj, to) => {
+      sess.negChain = (sess.negChain || Promise.resolve()).then(async () => {
+        if (sess.closed || !sess.pc) return;
+        try {
+          pushCandidates(sess, msgCandidates(msgObj), true);
+          sess.offerSdp = msgObj.sdp;
+          await sess.pc.setRemoteDescription({ type: 'offer', sdp: msgObj.sdp });
+          sess.remoteSdp = msgObj.sdp;
+          sess.remoteSet = true;
+          for (const c of sess.pending.splice(0)) { try { await sess.pc.addIceCandidate(c); } catch (e) {} }
+          const answer = await sess.pc.createAnswer();
+          await sess.pc.setLocalDescription({ type: 'answer', sdp: togetherLowLatencySdp(answer.sdp) });
+          if (sess.closed || !sess.pc.localDescription) return;
+          sess.answerSdp = sess.pc.localDescription.sdp;
+          sess.initialIceSent = false;
+          resendSession(sess, to);
+        } catch (e) {}
+      });
+      return sess.negChain;
     };
     if (msg.kind === 'bye') { togetherHostMqttDrop(sig); return; }
     if (msg.kind === 'ice') {
+      const list = msgCandidates(msg);
+      if (!list.length) return;
       const s = together.mqttHostPcs.get(sig);
-      if (!s || s.closed || !msg.candidate) return;
-      if (!s.remoteSet) { if (s.pending.length < 80) s.pending.push(msg.candidate); return; }
-      try { await s.pc.addIceCandidate(msg.candidate); } catch (e) {}
+      if (!s || s.closed) {
+        if (!together.mqttOrphanIce) together.mqttOrphanIce = new Map();
+        const now = Date.now();
+        for (const [k, v] of together.mqttOrphanIce) if (now - v.at > 25000) together.mqttOrphanIce.delete(k);
+        if (together.mqttOrphanIce.size < 60 || together.mqttOrphanIce.has(sig)) {
+          let rec = together.mqttOrphanIce.get(sig);
+          if (!rec) { rec = { at: now, list: [] }; together.mqttOrphanIce.set(sig, rec); }
+          rec.at = now;
+          for (const c of list) if (c && c.candidate && rec.list.length < 80) rec.list.push(c);
+        }
+        return;
+      }
+      pushCandidates(s, list);
       return;
     }
-    if (together.settings && together.settings.roomLocked) { try { bus.publish({ v: 1, room: code, from: 'h', to: msg.from, kind: 'room-locked' }); } catch (e) {} return; }
     if (msg.kind !== 'offer' || typeof msg.sdp !== 'string' || !msg.sdp) return;
+    if (!active()) return;
+    if (together.settings && together.settings.roomLocked) { sendTo(msg.from, 'room-locked', {}); return; }
     const old = together.mqttHostPcs.get(sig);
     if (old && !old.closed) {
-      if (old.remoteSdp === msg.sdp || old.remoteSet) { resendSession(old, msg.from); return; }
-      togetherHostMqttDrop(sig);
+      if (old.failTimer) { clearTimeout(old.failTimer); old.failTimer = 0; }
+      if (old.remoteSdp === msg.sdp || old.offerSdp === msg.sdp) {
+        pushCandidates(old, msg.candidates || []);
+        resendSession(old, msg.from);
+      } else {
+        await renegotiate(old, msg, msg.from);
+      }
+      return;
     }
     const peerId = 'mqtt-' + sig;
     if (together.guests.size >= TG_MAX_GUESTS) {
@@ -6095,13 +6253,19 @@ function togetherRandomSig() {
     let pc = null;
     try { pc = new RTCPeerConnection(togetherIceOptions().config); } catch (e) { return; }
     try { togetherTunePcTimed(pc); } catch (e) {}
-    const sess = { sig, peerId, pc, conn: null, pending: [], remoteSet: false, remoteSdp: '', answerSdp: '', cands: [], closed: false, deadline: 0, remoteStream: null };
+    const sess = { sig, peerId, pc, conn: null, pending: [], remoteSet: false, remoteSdp: '', offerSdp: msg.sdp || '', answerSdp: '', cands: [], sentSet: new Set(), seenIce: new Set(), initialIceSent: false, closed: false, deadline: 0, failTimer: 0, everConnected: false, negChain: Promise.resolve(), remoteStream: null };
     together.mqttHostPcs.set(sig, sess);
+    if (together.mqttOrphanIce && together.mqttOrphanIce.has(sig)) {
+      const rec = together.mqttOrphanIce.get(sig);
+      together.mqttOrphanIce.delete(sig);
+      if (Date.now() - rec.at < 25000 && Array.isArray(rec.list)) sess.pending.push(...rec.list);
+    }
     const endSess = () => {
       if (sess.closed) return;
       sess.closed = true;
       clearTimeout(sess.deadline);
       sess.deadline = 0;
+      if (sess.failTimer) { clearTimeout(sess.failTimer); sess.failTimer = 0; }
       if (together.mqttHostPcs.get(sig) === sess) together.mqttHostPcs.delete(sig);
       try { pc.onicecandidate = null; pc.ondatachannel = null; pc.ontrack = null; pc.onconnectionstatechange = null; pc.close(); } catch (e) {}
       if (sess.conn) { try { sess.conn.close(); } catch (e) {} }
@@ -6110,11 +6274,15 @@ function togetherRandomSig() {
     sess.deadline = setTimeout(() => {
       if (sess.closed) return;
       if (pc.connectionState !== 'connected') endSess();
-    }, 18000);
+    }, 42000);
     pc.onicecandidate = (e) => {
       if (!e.candidate || sess.closed) return;
       const c = e.candidate.toJSON ? e.candidate.toJSON() : { candidate: e.candidate.candidate };
-      if (c && sess.cands.length < 48) sess.cands.push(c);
+      if (!c || !c.candidate) return;
+      const k = String(c.candidate);
+      if (sess.sentSet.has(k) || sess.cands.length >= 64) return;
+      sess.sentSet.add(k);
+      sess.cands.push(c);
       sendTo(msg.from, 'ice', { candidate: c });
     };
     pc.ondatachannel = (e) => {
@@ -6135,23 +6303,26 @@ function togetherRandomSig() {
     };
     pc.onconnectionstatechange = () => {
       const st = pc.connectionState;
-      if (st === 'connected') { clearTimeout(sess.deadline); sess.deadline = 0; return; }
-      if (st === 'failed' || st === 'closed') endSess();
+      if (st === 'connected') {
+        sess.everConnected = true;
+        clearTimeout(sess.deadline); sess.deadline = 0;
+        if (sess.failTimer) { clearTimeout(sess.failTimer); sess.failTimer = 0; }
+        return;
+      }
+      if (st === 'failed') {
+        if (sess.everConnected) {
+          if (!sess.failTimer) sess.failTimer = setTimeout(() => { sess.failTimer = 0; if (!sess.closed && pc.connectionState !== 'connected') endSess(); }, 16000);
+        } else endSess();
+        return;
+      }
+      if (st === 'closed') endSess();
     };
     try {
+      pushCandidates(sess, msg.candidates || [], true);
       const stream = togetherHostOutgoingStream();
       const track = stream && stream.getAudioTracks()[0];
       if (track) pc.addTrack(track, stream);
-      await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
-      sess.remoteSdp = msg.sdp;
-      sess.remoteSet = true;
-      for (const c of sess.pending.splice(0)) { try { await pc.addIceCandidate(c); } catch (e) {} }
-      const answer = await pc.createAnswer();
-      // v2.10：备用线路回答也套用低延迟 SDP
-      await pc.setLocalDescription({ type: 'answer', sdp: togetherLowLatencySdp(answer.sdp) });
-      if (sess.closed || !pc.localDescription) return;
-      sess.answerSdp = pc.localDescription.sdp;
-      resendSession(sess, msg.from);
+      await renegotiate(sess, msg, msg.from);
     } catch (e) {
       endSess();
     }

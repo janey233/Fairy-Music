@@ -1805,7 +1805,7 @@ public class MainActivity extends Activity {
                 }
                 if ("device".equals(method)) {
                     JSONObject o = new JSONObject();
-                    o.put("version", "2.18.9");
+                    o.put("version", "2.18.9.5");
                     o.put("sdk", Build.VERSION.SDK_INT);
                     o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
                     int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
@@ -1870,14 +1870,36 @@ public class MainActivity extends Activity {
                             String body = raw.optString("body", "");
                             if (status >= 200 && status < 300 && body.length() > 0) {
                                 JSONObject j = new JSONObject(body);
-                                JSONObject one = new JSONObject();
+                                String uName = j.optString("username", "");
+                                String uCred = j.optString("credential", "");
+                                java.util.LinkedHashSet<String> turnUrls = new java.util.LinkedHashSet<>();
                                 JSONArray urlsRaw = j.optJSONArray("urls");
-                                if (urlsRaw != null) one.put("urls", urlsRaw);
-                                else one.put("urls", j.optString("urls", ""));
-                                one.put("username", j.optString("username", ""));
-                                one.put("credential", j.optString("credential", ""));
+                                if (urlsRaw != null) {
+                                    for (int ui = 0; ui < urlsRaw.length(); ui++) {
+                                        String u = urlsRaw.optString(ui, "").trim();
+                                        if (u.startsWith("turn:") || u.startsWith("turns:")) turnUrls.add(u);
+                                    }
+                                } else {
+                                    String u = j.optString("urls", "").trim();
+                                    if (u.startsWith("turn:") || u.startsWith("turns:")) turnUrls.add(u);
+                                }
+                                turnUrls.add("turn:turn.cloudflare.com:3478?transport=udp");
+                                turnUrls.add("turn:turn.cloudflare.com:3478?transport=tcp");
+                                turnUrls.add("turn:turn.cloudflare.com:80?transport=tcp");
+                                turnUrls.add("turns:turn.cloudflare.com:443?transport=tcp");
+                                turnUrls.add("turns:turn.cloudflare.com:5349?transport=tcp");
+                                turnUrls.remove("turn:turn.cloudflare.com:443?transport=udp");
+                                turnUrls.remove("turn:turn.cloudflare.com:443?transport=tcp");
                                 JSONArray ice = new JSONArray();
-                                ice.put(one);
+                                if (!turnUrls.isEmpty() && !uName.isEmpty()) {
+                                    for (String u : turnUrls) {
+                                        JSONObject one = new JSONObject();
+                                        one.put("urls", u);
+                                        one.put("username", uName);
+                                        one.put("credential", uCred);
+                                        ice.put(one);
+                                    }
+                                }
                                 out.put("ok", true);
                                 out.put("iceServers", ice);
                             } else {

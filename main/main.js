@@ -277,11 +277,8 @@ ctx.WEB_LOGIN_CONFIG = {
     failHint: '已检测到抖音登录态，但汽水音乐接口没有接受该会话；请关闭窗口改用「粘贴 Cookie」并粘贴 qishui.com 的完整 Cookie',
   },
 };
-ctx.CF_TURN_EXTRA_URLS = [
-  'turn:turn.cloudflare.com:443?transport=udp',
-  'turn:turn.cloudflare.com:80?transport=tcp',
-  'turns:turn.cloudflare.com:443?transport=tcp',
-];
+ctx.CF_TURN_EXTRA_URLS = ['turn:turn.cloudflare.com:3478?transport=udp', 'turn:turn.cloudflare.com:3478?transport=tcp',
+  'turn:turn.cloudflare.com:80?transport=tcp', 'turns:turn.cloudflare.com:443?transport=tcp', 'turns:turn.cloudflare.com:5349?transport=tcp'];
 ctx.turnCredsCache = { at: 0, data: null, inflight: null };
 
 // ===== 模块装配（纯函数挂载到 ctx，无启动副作用） =====
