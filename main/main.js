@@ -31,6 +31,7 @@ const { ResourceGovernor } = require('./resource-governor');
 const { createThrottledSender } = require('./ipc-throttle');
 const gpuPolicy = require('./gpu-policy');
 const { initMainDiagnostics, logBootDone, noteUpdateState } = require('./diag-log');
+const WEB_LOGIN_CONFIG = require('./web-login-config');
 
 // 主进程共享运行时上下文：所有顶层可变状态与跨模块能力函数统一收敛到 ctx，消除跨模块循环依赖。
 const ctx = Object.create(null);
@@ -88,20 +89,7 @@ if (ctx.bootGpuFallback) {
 }
 try { app.commandLine.appendSwitch('try-supported-channel-layouts'); } catch { /* ignore */ }
 
-// 其余顶层状态与常量初始化（严格保持原声明顺序）
-ctx.BOOT_START_MS = Date.now();
-ctx.mainPaintAt = 0;
-ctx.mainShownAt = 0;
-ctx.rendererReadyAt = 0;
-ctx.lastBootStats = null;
-ctx.superPerfBoot = false;
-ctx.smartResourceBoot = true;
-ctx.bootGpuFallbackRec = null;
-ctx.bootGpuFallback = false;
-ctx.BOOT_CORES = Math.max(1, (os.availableParallelism && os.availableParallelism()) || (os.cpus() && os.cpus().length) || 4);
-ctx.BOOT_V8_POOL = ctx.smartResourceBoot ? Math.max(1, Math.min(2, ctx.BOOT_CORES - 1)) : Math.max(1, Math.min(4, ctx.BOOT_CORES - 1));
-ctx.BOOT_UV_POOL = ctx.smartResourceBoot ? Math.max(2, Math.min(3, ctx.BOOT_CORES - 1)) : Math.max(2, Math.min(4, ctx.BOOT_CORES - 1));
-ctx.BOOT_RASTER_THREADS = ctx.smartResourceBoot ? Math.max(1, Math.min(2, Math.floor(ctx.BOOT_CORES / 2))) : Math.max(2, Math.min(4, ctx.BOOT_CORES));
+// 其余顶层状态与常量初始化（BOOT_* 性能参数已在上方初始化且未覆盖 bootGpuFallback 标记）
 ctx.win = null;
 ctx.bootThemeCache = null;
 ctx.mainPaintReady = false;
@@ -247,36 +235,7 @@ ctx.BOOT_FLAT_PRESETS = [
   { id: 'mono', legacyId: 'pa-preset-mono', bg: '#0f0f10', bg2: '#17171a', accent: '#f2f2f2', accent2: '#bdbdbd', card: '#1a1a1d', border: '#34343a', text: '#fafafa', text2: '#a0a0a8', radius: 6, light: false },
 ];
 ctx.webLoginWin = null;
-ctx.WEB_LOGIN_CONFIG = {
-  netease: {
-    title: '网易云音乐 · 官方网页登录',
-    url: 'https://music.163.com/',
-    cookieUrl: 'https://music.163.com/',
-    partition: 'netease-web-login',
-    preload: 'netease-web-preload.js',
-    allow: /^https?:\/\/([a-z0-9-]+\.)*(163\.com|163yun\.com|126\.net|netease\.com)(\/|$)/i,
-    ready: (cookies) => cookies.some((c) => c.name === 'MUSIC_U' && c.value),
-    pick: (cookies) => {
-      const keep = ['MUSIC_U', 'MUSIC_A', 'MUSIC_R_U', '__csrf', '__remember_me', 'NMTID', 'WEVNSM', 'os', 'mode', 'info', 'JSESSIONID-WYYY'];
-      const picked = {};
-      for (const c of cookies) if (c.value && keep.includes(c.name)) picked[c.name] = c.value;
-      return Object.entries(picked).map(([k, v]) => `${k}=${v}`).join('; ');
-    },
-    failHint: '登录成功但读取账号信息失败，请重试',
-  },
-  /* v5.40：汽水音乐官方网页版（抖音账号扫码登录），从窗口会话读取 sessionid 等 Cookie */
-  qishui: {
-    title: '汽水音乐 · 官方网页登录',
-    url: 'https://music.douyin.com/',
-    cookieUrl: 'https://music.douyin.com/',
-    partition: 'qishui-web-login',
-    preload: null,
-    allow: /^https?:\/\/([a-z0-9-]+\.)*(douyin\.com|qishui\.com|bytedance\.com|snssdk\.com|douyinpic\.com|byteimg\.com|volces\.com|zijieapi\.com)(\/|$)/i,
-    ready: (cookies) => cookies.some((c) => /^(sessionid|sessionid_ss|sid_tt|sid_guard)$/i.test(c.name) && c.value),
-    pick: () => '',
-    failHint: '已检测到抖音登录态，但汽水音乐接口没有接受该会话；请关闭窗口改用「粘贴 Cookie」并粘贴 qishui.com 的完整 Cookie',
-  },
-};
+ctx.WEB_LOGIN_CONFIG = WEB_LOGIN_CONFIG;
 ctx.CF_TURN_EXTRA_URLS = ['turn:turn.cloudflare.com:3478?transport=udp', 'turn:turn.cloudflare.com:3478?transport=tcp',
   'turn:turn.cloudflare.com:80?transport=tcp', 'turns:turn.cloudflare.com:443?transport=tcp', 'turns:turn.cloudflare.com:5349?transport=tcp'];
 ctx.turnCredsCache = { at: 0, data: null, inflight: null };

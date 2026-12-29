@@ -15,10 +15,14 @@ import * as SharedVirtualList from '../../shared/ui/virtual-list.js';
 import { initPowerampStylesheetLoader } from './poweramp-theme.js';
 import { initStudioStylesheetLoader, registerStudioThemes } from './studio-themes.js';
 import * as TogetherCore from '../../shared/together-core.js';
+import * as TogetherTransport from '../../shared/together-transport.js';
 import * as IdentityCore from '../../shared/identity-core.js';
 import { IdentitySyncManager } from '../../shared/identity-sync.js';
 import * as SharedLoudness from '../../shared/loudness.js';
 import { createNpFocusBarController } from './focus-bar.js';
+import { createSongInfoShareModule } from './modules/song-info-share.js';
+import { createListenStatsModule } from './modules/listen-stats.js';
+import { createFxDeckPanelModule } from './modules/fx-deck-panel.js';
 
 /* ==========================================================================
    Fairy Music — 渲染进程主逻辑
@@ -7664,381 +7668,25 @@ import { createNpFocusBarController } from './focus-bar.js';
 
   /* ------------------------------------------------------------------ v5.33：歌曲信息面板（v5.60 扩展：完整音频规格 / 创作信息 / 本地文件与匹配信息） */
   let songInfoSong = null;
-  function siFmtSampleRate(v) {
-    const n = Number(v) || 0;
-    if (!n) return '';
-    if (n >= 1000000) {
-      const lab = n === 2822400 ? 'DSD64' : n === 5644800 ? 'DSD128' : n === 11289600 ? 'DSD256' : n === 22579200 ? 'DSD512' : '';
-      const mhz = String(Math.round((n / 1000000) * 100) / 100);
-      return `${lab ? `${lab} · ` : ''}${mhz} MHz`;
-    }
-    const khz = n / 1000;
-    return `${Number.isInteger(khz) ? khz : khz.toFixed(1)} kHz`;
-  }
-  function siFmtPublish(v) {
-    if (v == null || v === '') return '';
-    const s = String(v).trim();
-    if (/^(19|20)\d{6}$/.test(s)) return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
-    if (/^\d{13}$/.test(s) || /^\d{10}$/.test(s)) {
-      const n = Number(s);
-      const d = new Date(s.length === 10 ? n * 1000 : n);
-      if (!isNaN(d.getTime()) && d.getFullYear() > 1900 && d.getFullYear() < 2200) {
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      }
-      return '';
-    }
-    if (/^(19|20)\d{2}[-/.]\d{1,2}([-/.]\d{1,2})?/.test(s)) return s.replace(/[/.]/g, '-').slice(0, 10);
-    if (/^(19|20)\d{2}$/.test(s)) return s;
-    return '';
-  }
-  function siFmtCount(n) {
-    const v = Number(n) || 0;
-    if (!v) return '';
-    if (v >= 100000000) return `${Math.round((v / 100000000) * 10) / 10} 亿`;
-    if (v >= 10000) return `${Math.round((v / 10000) * 10) / 10} 万`;
-    return v.toLocaleString('zh-CN');
-  }
-  function siChannelsLabel(n) {
-    return ({ 1: ' · 单声道', 2: ' · 立体声', 4: ' · 4.0 声道', 6: ' · 5.1 声道', 8: ' · 7.1 声道' })[Number(n)] || '';
-  }
-  function siChannelsSpec(n) {
-    return ({ 1: '单声道', 2: '立体声', 4: '4.0 声道', 6: '5.1 声道', 8: '7.1 声道' })[Number(n)] || `${Number(n)} 声道`;
-  }
-  function siSourceLabel(src, meta) {
-    const k = String(src || '').toLowerCase();
-    if (k === 'embedded') return '内嵌元数据';
-    if (k === 'sidecar') return '同目录外挂文件';
-    if (k === 'match') {
-      const pf = meta && meta.platform ? (U.platformName(meta.platform) || meta.platform) : '';
-      return pf ? `平台自动匹配（${pf}）` : '平台自动匹配';
-    }
-    if (k === 'cache') return '本地缓存';
-    return String(src || '');
-  }
-  function songInfoData(song) {
-    const s = song || {};
-    const p = s.platform || '';
-    const info = U.PLATFORMS[p] || null;
-    const isLocal = !!s.local || p === 'local';
-    const isCur = !!(state.current && state.current.uid === s.uid);
-    const album = s.album && s.album !== '哔哩哔哩视频' ? String(s.album).trim() : '';
-    const rows = [];
-    const push = (group, k, v, opts = {}) => {
-      if (v === undefined || v === null) return;
-      const text = String(v);
-      if (!text.trim()) return;
-      rows.push({ group, k, v: text, accent: !!opts.accent, mono: !!opts.mono, searchAlbum: opts.searchAlbum || '' });
-    };
-    const platformName = isLocal ? '本地音乐' : (info ? info.name : (p || '未知'));
-    const dur = isCur && state.duration > 0 ? state.duration : Number(s.duration) || 0;
-    const extText = String(s.ext || '').toUpperCase();
-    const bitrateText = Number(s.bitrate) > 0 ? `${Math.round(Number(s.bitrate))} kbps` : '';
-    const srText = siFmtSampleRate(s.sampleRate);
-    const bitDepthText = Number(s.bitDepth) > 0 ? `${Number(s.bitDepth)} bit` : '';
-    const chanText = Number(s.channels) > 0 ? `${Number(s.channels)} 声道${siChannelsLabel(s.channels)}` : '';
-    const lossTags = [];
-    if (s.dsd) lossTags.push('DSD');
-    if (s.lossless || s.dsd) lossTags.push('无损');
-    const localFormat = [extText, lossTags.join(' / '), bitrateText].filter(Boolean).join(' · ');
-    let qv = '';
-    if (isCur && state.currentStream) {
-      const st = state.currentStream;
-      qv = st.qualityDetail || st.quality || '';
-      if (st.trial) qv += qv ? ' · 试听片段' : '试听片段';
-    }
-    if (!qv && isLocal) qv = '本地文件';
-    if (isLocal && (!qv || qv === '已下载到本地' || qv === '本地文件')) qv = localFormat || '本地文件';
-    if (!qv) qv = '播放时自动匹配最高可用音质';
-    const playCount = Number(s.playCount || (s.extra && s.extra.playCount) || 0);
 
-    // —— 基本信息
-    push('基本信息', '专辑', album || '暂无专辑信息', { accent: !!album, searchAlbum: album || '' });
-    push('基本信息', '歌手', s.artist || '未知歌手');
-    if (s.albumArtist && s.albumArtist !== s.artist) push('基本信息', '专辑艺人', s.albumArtist);
-    push('基本信息', '来源平台', platformName);
-    if (dur > 0) push('基本信息', '时长', U.fmtTime(dur));
-    const pub = siFmtPublish(s.publishTime != null && s.publishTime !== '' ? s.publishTime : (s.extra && (s.extra.publishTime != null && s.extra.publishTime !== '' ? s.extra.publishTime : s.extra.pubTime)));
-    if (pub) push('基本信息', '发行时间', pub);
-    if (s.genre) push('基本信息', '曲风', s.genre);
-    const trackBits = [];
-    if (Number(s.trackNo) > 0) trackBits.push(`第 ${Number(s.trackNo)}${Number(s.trackOf) > 0 ? ` / ${Number(s.trackOf)}` : ''} 首`);
-    if (Number(s.discNo) > 0) trackBits.push(`Disc ${Number(s.discNo)}${Number(s.discOf) > 0 ? ` / ${Number(s.discOf)}` : ''}`);
-    if (trackBits.length) push('基本信息', '曲目', trackBits.join(' · '));
-    if (!isLocal && s.extra && s.extra.reason) push('基本信息', '推荐理由', String(s.extra.reason));
+let shareSong = null;
 
-    // —— 音频规格
-    push('音频规格', '音质', qv, { accent: true });
-    if (isLocal) {
-      if (bitrateText) push('音频规格', '码率', bitrateText);
-      if (srText) push('音频规格', '采样率', srText);
-      if (bitDepthText) push('音频规格', '位深', bitDepthText);
-      if (chanText) push('音频规格', '声道', chanText);
-      const fmtBits = [];
-      const lowExt = String(s.ext || '').toLowerCase();
-      if (extText) fmtBits.push(extText);
-      if (s.container && String(s.container).toUpperCase() !== extText && String(s.container).toLowerCase() !== lowExt) fmtBits.push(String(s.container));
-      if (s.codec && String(s.codec).toUpperCase() !== extText && String(s.codec).toLowerCase() !== lowExt) fmtBits.push(String(s.codec));
-      if (fmtBits.length) push('音频规格', '音频格式', fmtBits.join(' · '));
-      const typeBits = [];
-      if (s.lossless || s.dsd) typeBits.push('无损音频');
-      if (s.dsd) typeBits.push('DSD 母带');
-      else if (s.master) typeBits.push('母带规格');
-      if (typeBits.length) push('音频规格', '音源类型', typeBits.join(' · '));
-      if (Number(s.size) > 0) push('音频规格', '文件大小', U.fmtBytes(s.size));
-    } else if (bitrateText) {
-      push('音频规格', '码率', bitrateText);
-    }
-
-    // —— 创作与发行
-    if (s.lyricist) push('创作与发行', '作词', s.lyricist);
-    if (s.composer) push('创作与发行', '作曲', s.composer);
-    if (s.publisher) push('创作与发行', '唱片公司', s.publisher);
-
-    if (isLocal) {
-      // —— 文件与记录（本地曲库）
-      if (s.filePath) push('文件与记录', '文件位置', String(s.filePath), { mono: true });
-      if (s.fileName) push('文件与记录', '文件名', String(s.fileName));
-      if (s.coverSource) push('文件与记录', '封面来源', siSourceLabel(s.coverSource, s.matchMeta));
-      if (s.hasLyric || s.lyricSource) push('文件与记录', '歌词来源', s.hasLyric ? siSourceLabel(s.lyricSource || 'cache', s.matchMeta) : '暂无歌词');
-      const mm = s.matchMeta;
-      if (mm && (mm.title || mm.id)) {
-        const pf = mm.platform ? (U.platformName(mm.platform) || mm.platform) : '';
-        const matched = [mm.title, mm.artist].filter(Boolean).join(' — ');
-        const sc = Number(mm.score) > 0 ? ` · 匹配度 ${Math.round(Number(mm.score) * 100)}%` : '';
-        push('文件与记录', '匹配歌曲', `${[pf, matched].filter(Boolean).join(' · ')}${sc}`);
-        if (mm.album) push('文件与记录', '匹配专辑', mm.album);
-        if (mm.at) push('文件与记录', '匹配时间', statsFmtDateTime(mm.at));
-      }
-      if (s.addedAt) push('文件与记录', '收录时间', statsFmtDateTime(s.addedAt));
-      if (s.updatedAt) push('文件与记录', '信息更新', statsFmtDateTime(s.updatedAt));
-      if (s.id) push('文件与记录', '曲库标识', String(s.id), { mono: true });
-    } else {
-      // —— 平台信息
-      if (s.id) push('平台信息', '歌曲编号', String(s.id), { mono: true });
-      if (playCount > 0) push('平台信息', '播放热度', siFmtCount(playCount));
-      if (s.vip) push('平台信息', '会员标记', 'VIP 专属');
-    }
-
-    const specs = [];
-    if (isLocal) {
-      if (extText) specs.push({ t: extText, hot: true });
-      if (s.dsd) specs.push({ t: 'DSD 无损' });
-      else if (s.lossless) specs.push({ t: '无损' });
-      if (bitrateText) specs.push({ t: bitrateText });
-      if (srText) specs.push({ t: srText });
-      if (bitDepthText) specs.push({ t: bitDepthText });
-      if (chanText) specs.push({ t: siChannelsSpec(s.channels) });
-      if (Number(s.size) > 0) specs.push({ t: U.fmtBytes(s.size) });
-    } else {
-      if (qv && qv !== '播放时自动匹配最高可用音质') specs.push({ t: qv, hot: true });
-      if (dur > 0) specs.push({ t: U.fmtTime(dur) });
-      if (playCount > 0) specs.push({ t: `${siFmtCount(playCount)} 热度` });
-    }
-
-    const tags = [];
-    if (isCur) tags.push({ t: state.isPlaying ? '正在播放' : '已暂停', hot: true });
-    if (isLocal) tags.push({ t: '本地曲库' });
-    else if (state.libraryMap && state.libraryMap[s.uid]) tags.push({ t: '已下载' });
-    if (isFav(s.uid)) tags.push({ t: '已收藏' });
-    if (s.dsd) tags.push({ t: 'DSD' });
-    else if (s.lossless) tags.push({ t: '无损' });
-    if (s.master && !s.dsd) tags.push({ t: '母带' });
-    if (s.vip && !isLocal) tags.push({ t: 'VIP' });
-    if (s.extra && s.extra.radio) tags.push({ t: '心动电波推荐' });
-    if (s.extra && s.extra.fresh) tags.push({ t: '新歌推荐' });
-    return { s, p, info, album, rows, tags, specs, isLocal, isCur };
-  }
-  function fillSongInfo(song) {
-    songInfoSong = song || null;
-    const d = songInfoData(song);
-    const s = d.s || {};
-    const cover = $('#siCover');
-    if (cover) {
-      const src = U.coverSrc(s);
-      if (src) { cover.src = src; cover.style.visibility = ''; } else { cover.removeAttribute('src'); cover.style.visibility = 'hidden'; }
-    }
-    const badge = $('#siBadge');
-    if (badge) {
-      if (d.p && d.info && !d.isLocal) {
-        badge.hidden = false;
-        badge.style.setProperty('--pc', d.info.color || '#fa2d48');
-        badge.innerHTML = `${icon(d.p)}<span>${U.esc(d.info.name)}</span>`;
-      } else {
-        badge.hidden = true;
-        badge.innerHTML = '';
-      }
-    }
-    const k = $('#siKicker');
-    if (k) k.innerHTML = `${icon('info')}<span>${d.isLocal ? '本地歌曲信息' : '歌曲信息'}</span>`;
-    const t = $('#siTitle');
-    if (t) t.textContent = s.title || '未知歌曲';
-    const a = $('#siArtist');
-    if (a) a.textContent = s.artist || '未知歌手';
-    const tags = $('#siTags');
-    if (tags) tags.innerHTML = d.tags.map((x) => `<span class="si-tag${x.hot ? ' is-hot' : ''}">${U.esc(x.t)}</span>`).join('');
-    const specBox = $('#siSpecs');
-    if (specBox) {
-      if (d.specs && d.specs.length) {
-        specBox.hidden = false;
-        specBox.innerHTML = d.specs.map((x) => `<span class="si-spec${x.hot ? ' is-hot' : ''}">${U.esc(x.t)}</span>`).join('');
-      } else {
-        specBox.hidden = true;
-        specBox.innerHTML = '';
-      }
-    }
-    const box = $('#siRows');
-    if (box) {
-      let lastGroup = '';
-      box.innerHTML = d.rows.map((r) => {
-        let head = '';
-        const group = r.group || '歌曲信息';
-        if (group !== lastGroup) {
-          head = `<div class="si-group-title">${U.esc(group)}</div>`;
-          lastGroup = group;
-        }
-        const valHtml = r.searchAlbum
-          ? `<button class="si-search-link" type="button" data-si-album="${U.esc(r.searchAlbum)}" title="搜索这张专辑"><span>${U.esc(r.v)}</span>${icon('search')}</button>`
-          : U.esc(r.v);
-        return `${head}<div class="si-row${r.accent ? ' is-accent' : ''}${r.mono ? ' is-mono' : ''}"><span class="si-k">${U.esc(r.k)}</span><span class="si-v" title="${U.esc(r.v)}">${valHtml}</span></div>`;
-      }).join('');
-    }
-  }
-  function openSongInfo(song) {
-    if (!song) return;
-    closeNpMoreMenu();
-    const layer = $('#songInfoLayer');
-    if (!layer) return;
-    fillSongInfo(song);
-    layer.classList.add('open');
-    layer.setAttribute('aria-hidden', 'false');
-    const npBtn = $('#npInfo');
-    if (npBtn) npBtn.setAttribute('aria-pressed', 'true');
-    const closeBtn = $('#siClose');
-    if (closeBtn) setTimeout(() => { try { closeBtn.focus({ preventScroll: true }); } catch { /* ignore */ } }, 60);
-  }
-  function closeSongInfo() {
-    const layer = $('#songInfoLayer');
-    if (!layer || !layer.classList.contains('open')) return;
-    layer.classList.remove('open');
-    layer.setAttribute('aria-hidden', 'true');
-    songInfoSong = null;
-    const npBtn = $('#npInfo');
-    if (npBtn) npBtn.setAttribute('aria-pressed', 'false');
-  }
-  function copySongInfo() {
-    const s = songInfoSong || state.current;
-    if (!s) return;
-    const d = songInfoData(s);
-    const lines = [`${s.title || '未知歌曲'} - ${s.artist || '未知歌手'}`];
-    const skipCopy = new Set(['歌曲编号', '文件位置', '曲库标识', '收录时间', '信息更新']);
-    for (const r of d.rows) if (!skipCopy.has(r.k)) lines.push(`${r.k}：${r.v}`);
-    const text = lines.join('\n');
-    const done = () => toast('歌曲信息已复制', 'ok', null, 1800);
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(done).catch(() => {
-          const ta = document.createElement('textarea');
-          ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
-          document.body.appendChild(ta); ta.select();
-          try { document.execCommand('copy'); done(); } catch { /* ignore */ }
-          ta.remove();
-        });
-      }
-    } catch { /* ignore */ }
-  }
-  /* v5.92：分享歌曲（歌词页「更多 → 分享」） */
-  let shareSong = null;
-  function shareLinkFor(song) {
-    const s = song || {};
-    const usable = (u) => /^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : '';
-    const direct = usable(s.url);
-    if (direct) return direct;
-    const extra = s.extra || {};
-    const mm = s.matchMeta || {};
-    const p = String(s.platform || '').toLowerCase();
-    const id = s.id != null ? String(s.id).trim() : '';
-    if (p === 'netease' && id) return `https://music.163.com/#/song?id=${encodeURIComponent(id)}`;
-    if (p === 'qq' && (extra.songmid || s.songmid || id)) return `https://y.qq.com/n/ryqq/songDetail/${encodeURIComponent(extra.songmid || s.songmid || id)}`;
-    if (p === 'kugou' && (s.hash || extra.hash || id)) return `https://www.kugou.com/song/#hash=${encodeURIComponent(s.hash || extra.hash || id)}`;
-    const localMatch = mm.platform ? String(mm.platform).toLowerCase() : '';
-    if (mm && mm.id && localMatch === 'netease') return `https://music.163.com/#/song?id=${encodeURIComponent(String(mm.id))}`;
-    if (mm && mm.id && localMatch === 'qq') return `https://y.qq.com/n/ryqq/songDetail/${encodeURIComponent(String(mm.songmid || mm.id))}`;
-    if (mm && mm.id && localMatch === 'kugou') return `https://www.kugou.com/song/#hash=${encodeURIComponent(String(mm.hash || mm.id))}`;
-    return '';
-  }
-  function shareTextFor(song) {
-    const s = song || {};
-    const title = String(s.title || '未知歌曲').trim() || '未知歌曲';
-    const artist = String(s.artist || '未知歌手').trim() || '未知歌手';
-    const link = shareLinkFor(s);
-    return `我在听《${title}》—— ${artist}${link ? '\n' + link : ''}\n来自 Fairy Music`;
-  }
-  function copyShareText(text, okText) {
-    const done = () => toast(okText || '已复制', 'ok', null, 1800);
-    const fallback = () => {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        const ok = document.execCommand('copy');
-        ta.remove();
-        if (ok) done(); else toast('复制失败，请手动选择文案复制', 'warn', null, 2400);
-      } catch { toast('复制失败，请手动选择文案复制', 'warn', null, 2400); }
-    };
-    try {
-      if (api && typeof api.copyText === 'function') {
-        api.copyText(text).then(done).catch(fallback);
-        return;
-      }
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(fallback);
-      else fallback();
-    } catch { fallback(); }
-  }
-  function fillShare(song) {
-    shareSong = song || null;
-    const s = shareSong || {};
-    const cover = $('#shCover');
-    if (cover) {
-      const src = U.coverSrc(s);
-      if (src) { cover.src = src; cover.style.visibility = ''; } else { cover.removeAttribute('src'); cover.style.visibility = 'hidden'; }
-    }
-    const t = $('#shTitle');
-    if (t) t.textContent = s.title || '未知歌曲';
-    const a = $('#shArtist');
-    if (a) a.textContent = s.artist || '未知歌手';
-    const k = $('#shKicker');
-    if (k) k.innerHTML = `${icon('share')}<span>分享歌曲</span>`;
-    const preview = $('#shPreview');
-    if (preview) preview.textContent = shareTextFor(s);
-    const link = shareLinkFor(s);
-    const cl = $('#shCopyLink');
-    if (cl) cl.hidden = !link;
-    const op = $('#shOpen');
-    if (op) op.hidden = !link;
-  }
-  function openShare(song) {
-    closeNpMoreMenu();
-    const s = song || state.current;
-    if (!s) { toast('当前没有正在播放的歌曲', 'info', null, 2200); return; }
-    const layer = $('#shareLayer');
-    if (!layer) return;
-    fillShare(s);
-    layer.classList.add('open');
-    layer.setAttribute('aria-hidden', 'false');
-    const dialog = $('#shDialog');
-    if (dialog) setTimeout(() => { try { dialog.focus({ preventScroll: true }); } catch { /* ignore */ } }, 60);
-  }
-  function closeShare() {
-    const layer = $('#shareLayer');
-    if (!layer || !layer.classList.contains('open')) return;
-    layer.classList.remove('open');
-    layer.setAttribute('aria-hidden', 'true');
-    shareSong = null;
-    if (state.npOpen) wakeNpChrome();
-  }
+  const { closeShare, closeSongInfo, copyShareText, copySongInfo, fillShare, fillSongInfo, openShare, openSongInfo, shareLinkFor, shareTextFor } = createSongInfoShareModule({
+      get $() { return $; },
+      get U() { return U; },
+      get api() { return api; },
+      get closeNpMoreMenu() { return closeNpMoreMenu; },
+      get icon() { return icon; },
+      get isFav() { return isFav; },
+      get shareSong() { return shareSong; },
+      set shareSong(v) { shareSong = v; },
+      get songInfoSong() { return songInfoSong; },
+      set songInfoSong(v) { songInfoSong = v; },
+      get state() { return state; },
+      get statsFmtDateTime() { return statsFmtDateTime; },
+      get toast() { return toast; },
+      get wakeNpChrome() { return wakeNpChrome; },
+  });
 
   /* ------------------------------------------------------------------ v5.36：平台歌曲评论 */
   const cmtState = { song: null, tab: 'hot', page: 1, data: null, loading: false, error: '', lastKey: '' };
@@ -9609,477 +9257,30 @@ import { createNpFocusBarController } from './focus-bar.js';
 
   /* ------------------------------------------------------------------ v5.60：听歌统计 */
   let statsTopSongsCache = [];
-  function statsPad2(n) { return String(n).padStart(2, '0'); }
-  function statsDayKeyOf(d) { return `${d.getFullYear()}-${statsPad2(d.getMonth() + 1)}-${statsPad2(d.getDate())}`; }
-  function statsDateFromKey(k) {
-    const p = String(k || '').split('-').map(Number);
-    return new Date(p[0] || 1970, (p[1] || 1) - 1, p[2] || 1, 12, 0, 0, 0);
-  }
-  function statsFmtDate(ts) {
-    const n = Number(ts) || 0;
-    if (!n) return '';
-    const d = new Date(n);
-    return `${d.getFullYear()}-${statsPad2(d.getMonth() + 1)}-${statsPad2(d.getDate())}`;
-  }
-  function statsFmtDateTime(ts) {
-    const n = Number(ts) || 0;
-    if (!n) return '';
-    const d = new Date(n);
-    return `${d.getMonth() + 1}月${d.getDate()}日 ${statsPad2(d.getHours())}:${statsPad2(d.getMinutes())}`;
-  }
-  function fmtListenDuration(ms) {
-    const sec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
-    if (sec < 60) return sec ? `${sec} 秒` : '0 分钟';
-    const min = Math.floor(sec / 60);
-    if (min < 60) return `${min} 分钟`;
-    const h = Math.floor(min / 60);
-    const m = min % 60;
-    if (h < 100) return m ? `${h} 小时 ${m} 分钟` : `${h} 小时`;
-    return `${h.toLocaleString('zh-CN')} 小时`;
-  }
-  function fmtListenShort(ms) {
-    const min = Math.round((Number(ms) || 0) / 60000);
-    if (min < 1) return '<1 分钟';
-    if (min < 60) return `${min} 分钟`;
-    const h = min / 60;
-    return h >= 10 ? `${Math.round(h)} 小时` : `${Math.round(h * 10) / 10} 小时`;
-  }
-  function statsPlatformLabel(p) {
-    const k = String(p || '').toLowerCase();
-    if (k === 'local') return '本地音乐';
-    if (U.PLATFORMS && U.PLATFORMS[k] && U.PLATFORMS[k].name) return U.PLATFORMS[k].name;
-    return k ? k.charAt(0).toUpperCase() + k.slice(1) : '未知来源';
-  }
-  function statsPlatformColor(p) {
-    const k = String(p || '').toLowerCase();
-    if (k === 'local') return 'var(--accent)';
-    try {
-      const c = U.platformColor ? U.platformColor(k) : '';
-      return c || 'var(--accent)';
-    } catch { return 'var(--accent)'; }
-  }
-  function statsLiveSong(uid) {
-    const id = String(uid || '');
-    if (!id) return null;
-    try {
-      if (state.local && state.local.byUid && state.local.byUid.has(id)) return state.local.byUid.get(id);
-    } catch { /* ignore */ }
-    if (state.songIndex && state.songIndex.has(id)) return state.songIndex.get(id);
-    const fav = (state.favorites || []).find((s) => s && s.uid === id);
-    if (fav) return fav;
-    const he = (state.history || []).find((e) => e && e.uid === id && e.song);
-    return he ? he.song : null;
-  }
-  function statsPlayableSong(it) {
-    const live = statsLiveSong(it && it.uid);
-    if (live) {
-      return {
-        ...live,
-        title: (it && it.title) || live.title || '未知歌曲',
-        artist: (it && it.artist) || live.artist || '',
-        album: (it && it.album) || live.album || '',
-        cover: live.cover || (it && it.cover) || '',
-        duration: Number(live.duration) || Number(it && it.duration) || 0,
-      };
-    }
-    const uid = String((it && it.uid) || '');
-    const i = uid.indexOf(':');
-    const platform = (it && it.platform) || (i > 0 ? uid.slice(0, i) : '');
-    return {
-      uid,
-      id: i > 0 ? uid.slice(i + 1) : '',
-      platform,
-      title: (it && it.title) || '未知歌曲',
-      artist: (it && it.artist) || '',
-      album: (it && it.album) || '',
-      cover: (it && it.cover) || '',
-      duration: Number(it && it.duration) || 0,
-    };
-  }
-  function statsStreak(daily) {
-    if (!daily) return 0;
-    const has = (d) => {
-      const v = daily[statsDayKeyOf(d)];
-      return !!(v && ((Number(v.ms) || 0) > 0 || (Number(v.plays) || 0) > 0));
-    };
-    const cur = new Date();
-    cur.setHours(12, 0, 0, 0);
-    if (!has(cur)) cur.setDate(cur.getDate() - 1);
-    let n = 0;
-    while (n < 3660 && has(cur)) { n++; cur.setDate(cur.getDate() - 1); }
-    return n;
-  }
-  function statsTrendSeries(daily, range) {
-    const map = daily && typeof daily === 'object' ? daily : {};
-    const today = new Date();
-    today.setHours(12, 0, 0, 0);
-    if (range === 'all') {
-      const keys = Object.keys(map).filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k) && map[k]).sort();
-      if (!keys.length) return { series: [], mode: 'day', empty: true };
-      const first = statsDateFromKey(keys[0]);
-      const last = statsDateFromKey(keys[keys.length - 1]);
-      const spanDays = Math.max(1, Math.round((last - first) / 86400000) + 1);
-      if (spanDays <= 45) {
-        const series = [];
-        for (let i = 0; i < spanDays; i++) {
-          const d = new Date(first);
-          d.setDate(first.getDate() + i);
-          const key = statsDayKeyOf(d);
-          const v = map[key] || {};
-          const wd = '日一二三四五六'[d.getDay()];
-          series.push({
-            label: `${d.getMonth() + 1}/${d.getDate()}`,
-            full: `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 周${wd}`,
-            ms: Number(v.ms) || 0,
-            plays: Number(v.plays) || 0,
-          });
-        }
-        return { series, mode: 'day', empty: false };
-      }
-      // 跨度较长时按月份聚合
-      const mm = new Map();
-      for (const k of keys) {
-        const mk = k.slice(0, 7);
-        const v = map[k] || {};
-        const cur = mm.get(mk) || { ms: 0, plays: 0 };
-        cur.ms += Number(v.ms) || 0;
-        cur.plays += Number(v.plays) || 0;
-        mm.set(mk, cur);
-      }
-      const mkeys = Array.from(mm.keys()).sort().slice(-24);
-      return {
-        series: mkeys.map((mk) => {
-          const [y, m] = mk.split('-');
-          const v = mm.get(mk) || {};
-          return { label: `${Number(m)}月`, full: `${y}年${Number(m)}月`, ms: v.ms, plays: v.plays };
-        }),
-        mode: 'month',
-        empty: false,
-      };
-    }
-    const n = range === '7d' ? 7 : 30;
-    const series = [];
-    for (let i = n - 1; i >= 0; i--) {
-      const d = new Date(today);
-      d.setDate(today.getDate() - i);
-      const key = statsDayKeyOf(d);
-      const v = map[key] || {};
-      const wd = '日一二三四五六'[d.getDay()];
-      series.push({
-        label: n === 7 ? `周${wd}` : `${d.getMonth() + 1}/${d.getDate()}`,
-        full: `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 周${wd}`,
-        ms: Number(v.ms) || 0,
-        plays: Number(v.plays) || 0,
-      });
-    }
-    return { series, mode: 'day', empty: false };
-  }
-  function statsBarsHTML(series) {
-    const max = Math.max(1, ...series.map((d) => Number(d.ms) || 0));
-    let peak = -1;
-    for (let i = 0; i < series.length; i++) if ((Number(series[i].ms) || 0) === max) { peak = i; break; }
-    const n = series.length;
-    const labelEvery = n <= 8 ? 1 : n <= 16 ? 2 : Math.max(1, Math.ceil(n / 8));
-    const showVals = n <= 8;
-    return `<div class="st-bars${n > 14 ? ' is-dense' : ''}" style="--cols:${n}">${series.map((d, i) => {
-      const ms = Number(d.ms) || 0;
-      const plays = Number(d.plays) || 0;
-      const pct = ms > 0 ? Math.max(4, Math.round((ms / max) * 100)) : 0;
-      const showLab = n <= 12 || i === 0 || i === n - 1 || i % labelEvery === 0;
-      const tip = `${d.full} · ${ms ? fmtListenDuration(ms) : '0 分钟'}${plays ? ` · ${plays} 次播放` : ''}`;
-      return `<div class="st-bar-col${ms > 0 ? ' has-val' : ''}${i === peak && ms > 0 ? ' is-peak' : ''}" title="${U.esc(tip)}">
-        <div class="st-bar-track"><div class="st-bar-fill" style="height:${pct}%">${showVals && ms > 0 ? `<span class="st-bar-val">${U.esc(fmtListenShort(ms))}</span>` : ''}</div></div>
-        <div class="st-bar-lab">${showLab ? U.esc(d.label) : ''}</div>
-      </div>`;
-    }).join('')}</div>`;
-  }
-  function renderStatsRangeButtons() {
-    const seg = $('#statsRange');
-    if (!seg) return;
-    const cur = ['7d', '30d', 'all'].includes(state.statsRange) ? state.statsRange : '30d';
-    seg.querySelectorAll('button[data-range]').forEach((b) => {
-      const on = b.dataset.range === cur;
-      b.classList.toggle('active', on);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    });
-  }
-  function renderStats() {
-    const box = $('#statsBody');
-    if (!box) return;
-    renderStatsRangeButtons();
-    const st = state.stats && typeof state.stats === 'object' ? state.stats : {};
-    const daily = st.daily && typeof st.daily === 'object' ? st.daily : {};
-    const songsMap = st.songs && typeof st.songs === 'object' ? st.songs : {};
-    const songList = Object.values(songsMap).filter((x) => x && x.uid);
-    const totalMs = Math.max(0, Number(st.totalMs) || 0);
-    const totalPlays = Math.max(0, Number(st.totalPlays) || 0);
-    const completedPlays = Math.max(0, Number(st.completedPlays) || 0);
-    const dayKeys = Object.keys(daily).filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k) && daily[k] && ((Number(daily[k].ms) || 0) > 0 || (Number(daily[k].plays) || 0) > 0));
-    const activeDays = dayKeys.length;
-    const sub = $('#statsSub');
-    const resetBtn = $('#statsReset');
-    if (resetBtn) resetBtn.disabled = !totalMs && !totalPlays && !songList.length;
-    if (!totalMs && !totalPlays && !songList.length) {
-      if (sub) sub.textContent = '每一次播放都算数，这里记录你的音乐足迹。';
-      box.innerHTML = emptyState('还没有听歌统计', '开始播放歌曲后，软件会自动累计你的聆听时长、常听歌曲、收听时段与平台偏好。', 'chart', '去搜索歌曲');
-      return;
-    }
-    if (sub) {
-      const lastTxt = st.lastAt ? ` · 最近记录 ${statsFmtDateTime(st.lastAt)}` : '';
-      sub.textContent = `累计 ${totalPlays} 次播放 · ${activeDays || 1} 个听歌日${lastTxt}`;
-    }
-    // 1. 概览卡片
-    const streak = statsStreak(daily);
-    const dailyVals = Object.values(daily).map((d) => (d && Number(d.ms)) || 0);
-    const bestDayMs = dailyVals.length ? Math.max(...dailyVals) : 0;
-    const avgMs = activeDays > 0 ? Math.round(totalMs / activeDays) : totalMs;
-    const doneRate = totalPlays > 0 ? Math.round((completedPlays / totalPlays) * 100) : 0;
-    const hero = `<div class="st-hero">
-      <div class="st-stat is-primary">
-        <span class="st-stat-ic">${icon('clock')}</span>
-        <div class="st-stat-k">累计聆听时长</div>
-        <div class="st-stat-v">${U.esc(fmtListenDuration(totalMs))}</div>
-        <div class="st-stat-s">${st.firstAt ? `自 ${statsFmtDate(st.firstAt)} 开始记录` : '播放歌曲后自动累计'}</div>
-      </div>
-      <div class="st-stat">
-        <span class="st-stat-ic">${icon('play')}</span>
-        <div class="st-stat-k">累计播放次数</div>
-        <div class="st-stat-v">${totalPlays}<small> 次</small></div>
-        <div class="st-stat-s">完整听完 ${completedPlays} 次${totalPlays ? ` · 完播率 ${doneRate}%` : ''}</div>
-      </div>
-      <div class="st-stat">
-        <span class="st-stat-ic">${icon('star')}</span>
-        <div class="st-stat-k">听歌天数</div>
-        <div class="st-stat-v">${activeDays}<small> 天</small></div>
-        <div class="st-stat-s">${streak >= 2 ? `已连续听歌 ${streak} 天` : (activeDays ? '保持每天来听一首吧' : '今天开始记录')}</div>
-      </div>
-      <div class="st-stat">
-        <span class="st-stat-ic">${icon('chart')}</span>
-        <div class="st-stat-k">日均聆听时长</div>
-        <div class="st-stat-v">${U.esc(fmtListenDuration(avgMs))}</div>
-        <div class="st-stat-s">${bestDayMs ? `单日最高 ${U.esc(fmtListenShort(bestDayMs))}` : '按有记录的天数计算'} · ${songList.length} 首歌</div>
-      </div>
-    </div>`;
-    // 2. 聆听趋势（分段控制图表窗口）
-    const range = ['7d', '30d', 'all'].includes(state.statsRange) ? state.statsRange : '30d';
-    const trend = statsTrendSeries(daily, range);
-    const rangeLabel = range === '7d' ? '近 7 天' : range === '30d' ? '近 30 天' : '全部记录';
-    const chartMs = trend.series.reduce((a, d) => a + (Number(d.ms) || 0), 0);
-    const chartPlays = trend.series.reduce((a, d) => a + (Number(d.plays) || 0), 0);
-    const trendDesc = range === 'all'
-      ? (trend.mode === 'month' ? '按月份汇总的聆听时长（全部记录）' : '全部有记录日期的每日聆听时长')
-      : `${rangeLabel}每天的聆听时长`;
-    let trendInner;
-    if (!trend.series.length) {
-      trendInner = `<div class="st-chart-empty">${icon('wave')}<span>这个时间段还没有听歌记录，换个范围或开始播放吧</span></div>`;
-    } else {
-      const peakItem = trend.series.reduce((a, b) => ((Number(b.ms) || 0) > (Number(a.ms) || 0) ? b : a), trend.series[0]);
-      trendInner = `${statsBarsHTML(trend.series)}<div class="st-chart-foot"><span>${rangeLabel}合计 <b>${U.esc(fmtListenDuration(chartMs))}</b> · ${chartPlays} 次播放</span>${peakItem && Number(peakItem.ms) > 0 ? `<span>峰值：${U.esc(peakItem.full)}（${U.esc(fmtListenShort(peakItem.ms))}）</span>` : ''}</div>`;
-    }
-    const trendCard = `<section class="st-card st-trend">
-      <div class="st-card-head">
-        <div><h2>聆听趋势</h2><p>${U.esc(trendDesc)}</p></div>
-        <div class="st-chart-total"><span>${U.esc(rangeLabel)}</span><b>${U.esc(fmtListenDuration(range === 'all' ? chartMs : chartMs))}</b></div>
-      </div>
-      ${trendInner}
-    </section>`;
 
-    // 3. 平台占比
-    const platRaw = st.platforms && typeof st.platforms === 'object' ? st.platforms : {};
-    const platItems = Object.entries(platRaw).map(([key, v]) => ({
-      key,
-      name: statsPlatformLabel(key),
-      color: statsPlatformColor(key),
-      ms: Math.max(0, Number(v && v.ms) || 0),
-      plays: Math.max(0, Number(v && v.plays) || 0),
-    })).filter((x) => x.ms > 0 || x.plays > 0);
-    platItems.forEach((x) => { x.weight = totalMs > 0 ? x.ms : x.plays; });
-    platItems.sort((a, b) => b.weight - a.weight);
-    const platSum = platItems.reduce((a, b) => a + b.weight, 0) || 1;
-    const platStack = platItems.length
-      ? `<div class="st-plat-stack" role="img" aria-label="各平台聆听占比">${platItems.map((x) => `<span style="width:${Math.max(1.5, (x.weight / platSum) * 100).toFixed(2)}%;background:${x.color}" title="${U.esc(x.name)} · ${Math.round((x.weight / platSum) * 100)}%"></span>`).join('')}</div>`
-      : '';
-    const platRows = platItems.length
-      ? platItems.map((x) => {
-          const pct = Math.round((x.weight / platSum) * 100);
-          return `<div class="st-plat-row" title="${U.esc(x.name)}">
-            <span class="st-dot" style="background:${x.color}"></span>
-            <span class="st-plat-name">${U.esc(x.name)}</span>
-            <span class="st-plat-bar"><i style="width:${Math.max(2, pct)}%;background:${x.color}"></i></span>
-            <span class="st-plat-meta">${pct}% · ${x.ms ? U.esc(fmtListenShort(x.ms)) : x.plays + ' 次'}</span>
-          </div>`;
-        }).join('')
-      : `<div class="st-chart-empty">${icon('disc')}<span>还没有平台来源记录</span></div>`;
-    const platCard = `<section class="st-card st-plat">
-      <div class="st-card-head"><div><h2>平台偏好</h2><p>累计在各平台的聆听占比</p></div></div>
-      ${platStack}${platRows}
-    </section>`;
-
-    // 4. 听歌时段
-    const hoursMs = Array.from({ length: 24 }, (_, i) => Math.max(0, Number((st.hoursMs || [])[i]) || 0));
-    const hoursPl = Array.from({ length: 24 }, (_, i) => Math.max(0, Number((st.hoursPlays || [])[i]) || 0));
-    const useMs = hoursMs.some((v) => v > 0);
-    const hourVals = useMs ? hoursMs : hoursPl;
-    let peakHour = -1;
-    let peakVal = 0;
-    hourVals.forEach((v, i) => { if (v > peakVal) { peakVal = v; peakHour = i; } });
-    const hmax = Math.max(1, ...hourVals);
-    const hoursHTML = hourVals.map((v, i) => {
-      const pct = v > 0 ? Math.max(5, Math.round((v / hmax) * 100)) : 0;
-      const tip = `${statsPad2(i)}:00 – ${statsPad2((i + 1) % 24)}:00 · ${v ? (useMs ? fmtListenDuration(v) : v + ' 次播放') : '暂无记录'}`;
-      return `<div class="st-hour-col${v > 0 ? ' has-val' : ''}${i === peakHour ? ' is-peak' : ''}" title="${U.esc(tip)}">
-        <div class="st-hour-track"><div class="st-hour-fill" style="height:${pct}%"></div></div>
-        <div class="st-hour-lab">${i % 3 === 0 ? i : ''}</div>
-      </div>`;
-    }).join('');
-    const hoursCard = `<section class="st-card st-hours-card">
-      <div class="st-card-head"><div><h2>听歌时段</h2><p>一天 24 小时里的收听分布</p></div></div>
-      ${peakHour >= 0 ? `<div class="st-hours-peak">${icon('clock')}<span>最常在 <b>${statsPad2(peakHour)}:00 – ${statsPad2((peakHour + 1) % 24)}:00</b> 听歌</span></div>` : ''}
-      <div class="st-hours">${hoursHTML}</div>
-    </section>`;
-
-    // 5. 常听歌曲
-    const topSongs = songList.slice().sort((a, b) => ((Number(b.ms) || 0) - (Number(a.ms) || 0)) || ((Number(b.plays) || 0) - (Number(a.plays) || 0))).slice(0, 10);
-    statsTopSongsCache = topSongs;
-    const topMs = topSongs.length ? Math.max(1, Number(topSongs[0].ms) || Number(topSongs[0].plays) || 1) : 1;
-    const topSongsHTML = topSongs.map((it, i) => {
-      const live = statsLiveSong(it.uid);
-      const src = U.coverSrc(live || it) || '';
-      const cover = src
-        ? `<img src="${U.esc(src)}" alt="" data-fallback="1" loading="lazy" decoding="async" draggable="false">`
-        : icon('note');
-      const ms = Number(it.ms) || 0;
-      const plays = Number(it.plays) || 0;
-      const weight = ms > 0 ? ms : plays;
-      const barPct = Math.max(3, Math.round((weight / topMs) * 100));
-      return `<button class="st-song" type="button" data-st-song="${i}" title="播放 ${U.esc(it.title || '未知歌曲')}">
-        <span class="st-rank${i < 3 ? ' is-top' : ''}">${i + 1}</span>
-        <span class="st-cover">${cover}</span>
-        <span class="st-song-main">
-          <span class="st-song-title">${U.esc(it.title || '未知歌曲')}</span>
-          <span class="st-song-sub">${U.esc(it.artist || '未知歌手')}${it.album ? ` · ${U.esc(it.album)}` : ''}</span>
-          <span class="st-song-bar"><i style="width:${barPct}%"></i></span>
-        </span>
-        <span class="st-song-nums"><b>${ms ? U.esc(fmtListenShort(ms)) : plays + ' 次'}</b><small>${plays} 次播放</small></span>
-      </button>`;
-    }).join('');
-    const songsCard = `<section class="st-card st-top-songs">
-      <div class="st-card-head">
-        <div><h2>常听歌曲</h2><p>按累计聆听时长排序 · 点击任意一首立即播放</p></div>
-        ${topSongs.length ? `<button class="btn btn-sm" id="statsPlayTop" type="button" data-icon="play">播放常听</button>` : ''}
-      </div>
-      <div class="st-song-list">${topSongsHTML || `<div class="st-chart-empty">${icon('note')}<span>还没有单曲记录</span></div>`}</div>
-    </section>`;
-
-    // 6. 常听歌手
-    const artistMap = new Map();
-    for (const it of songList) {
-      const name = String(it.artist || '').trim() || '未知歌手';
-      const cur = artistMap.get(name) || { name, ms: 0, plays: 0, songs: 0 };
-      cur.ms += Number(it.ms) || 0;
-      cur.plays += Number(it.plays) || 0;
-      cur.songs++;
-      artistMap.set(name, cur);
-    }
-    const topArtists = Array.from(artistMap.values()).sort((a, b) => (b.ms - a.ms) || (b.plays - a.plays)).slice(0, 6);
-    const artistMax = topArtists.length ? Math.max(1, topArtists[0].ms || topArtists[0].plays) : 1;
-    const artistsHTML = topArtists.map((a, i) => {
-      const pct = Math.max(4, Math.round(((a.ms || a.plays) / artistMax) * 100));
-      const initial = String(a.name || '?').trim().slice(0, 1).toUpperCase() || '?';
-      return `<div class="st-artist" title="${U.esc(a.name)}">
-        <span class="st-rank${i < 3 ? ' is-top' : ''}">${i + 1}</span>
-        <span class="st-ava">${U.esc(initial)}</span>
-        <span class="st-artist-main">
-          <span class="st-artist-top"><b>${U.esc(a.name)}</b><small>${a.ms ? U.esc(fmtListenShort(a.ms)) : a.plays + ' 次'}</small></span>
-          <span class="st-artist-bar"><i style="width:${pct}%"></i></span>
-          <span class="st-artist-sub">${a.plays} 次播放 · ${a.songs} 首歌</span>
-        </span>
-      </div>`;
-    }).join('');
-    const artistsCard = `<section class="st-card st-artists">
-      <div class="st-card-head"><div><h2>常听歌手</h2><p>陪伴你最久的音乐人</p></div></div>
-      <div class="st-artist-list">${artistsHTML || `<div class="st-chart-empty">${icon('user')}<span>还没有歌手记录</span></div>`}</div>
-    </section>`;
-
-    box.innerHTML = `${hero}${trendCard}<div class="st-grid">${platCard}${hoursCard}</div><div class="st-grid st-grid-2">${songsCard}${artistsCard}</div>`;
-  }
-  function openStatsView() {
-    renderStats();
-    if (!api || !api.db || typeof api.db.statsGet !== 'function') return;
-    api.db.statsGet().then((r) => {
-      if (r && r.ok && r.stats) {
-        state.stats = r.stats;
-        if (state.route === 'stats' && !bgState.active) renderStats();
-      }
-    }).catch(() => {});
-  }
-  function statsPlayFromCache(index) {
-    const it = statsTopSongsCache[index];
-    if (!it) return;
-    const live = statsLiveSong(it.uid);
-    if (it.platform === 'local' && !live) {
-      toast('本地歌曲信息尚未载入，请先打开「本地音乐」', 'warn');
-      return;
-    }
-    const list = statsTopSongsCache.filter((x) => x.platform !== 'local' || statsLiveSong(x.uid)).map(statsPlayableSong);
-    const uid = String(it.uid);
-    const idx = list.findIndex((s) => s.uid === uid);
-    if (idx < 0) return;
-    rememberSongs(list);
-    playSongAt(list, idx, { src: { type: 'stats', id: 'top', name: '听歌统计 · 常听歌曲', platform: '' } });
-  }
-  function statsResetAll() {
-    const st = state.stats || {};
-    if (!((Number(st.totalMs) || 0) || (Number(st.totalPlays) || 0) || Object.keys(st.songs || {}).length)) return;
-    openConfirmDialog({
-      title: '清空听歌统计',
-      icon: 'trash',
-      desc: '确定清空全部听歌统计吗？累计聆听时长、播放次数、常听歌曲和时段分布都会归零，历史听歌和收藏不会受影响。',
-      confirmText: '清空统计',
-      onConfirm: async () => {
-        try {
-          const r = await api.db.statsReset();
-          if (r && r.ok) {
-            state.stats = r.stats || { version: 1, totalMs: 0, totalPlays: 0, completedPlays: 0, firstAt: 0, lastAt: 0, songs: {}, daily: {}, platforms: {}, hoursMs: [], hoursPlays: [], updatedAt: 0 };
-            // 正在播放的歌曲从当前时刻重新累计
-            if (statsTracker.uid) {
-              statsTracker.pendingMs = 0;
-              statsTracker.playCounted = false;
-              statsTracker.playSent = false;
-              statsTracker.completed = false;
-              statsTracker.completedSent = false;
-              statsTracker.lastPos = Number(state.currentTime) || 0;
-            }
-            if (state.route === 'stats') renderStats();
-            toast('听歌统计已清空', 'ok', null, 1800);
-          }
-        } catch { toast('清空失败，请重试', 'err'); }
-      },
-    });
-  }
-
-  async function removeLibrary(uid, deleteFile) {
-    try {
-      const r = await api.library.remove(uid, !!deleteFile);
-      if (!r.ok) {
-        toast((r.error && r.error.message) || '操作失败', 'err');
-        return;
-      }
-      const wasCurrent = !!(state.current && state.current.uid === uid && state.current.local);
-      state.library = r.library || [];
-      rebuildLibraryMap();
-      rememberSongs(state.library.map((e) => e.song));
-      if (wasCurrent && deleteFile && !state.libraryMap[uid]) stopPlayback();
-      if (state.route === 'library') renderLibrary();
-      if (state.route === 'favorites') renderFavorites();
-      refreshAllRowStates();
-      updateNpDownloadButton();
-      syncPlaylistWithLibrary();
-      toast(deleteFile ? '已删除歌曲文件' : '已从「已下载」移除', 'ok', null, 2000);
-    } catch (err) {
-      toast('操作失败，请重试', 'err');
-    }
-  }
+  const { openStatsView, removeLibrary, renderStats, statsFmtDateTime, statsPlayFromCache, statsResetAll } = createListenStatsModule({
+      get $() { return $; },
+      get U() { return U; },
+      get api() { return api; },
+      get bgState() { return bgState; },
+      get emptyState() { return emptyState; },
+      get icon() { return icon; },
+      get openConfirmDialog() { return openConfirmDialog; },
+      get playSongAt() { return playSongAt; },
+      get rebuildLibraryMap() { return rebuildLibraryMap; },
+      get refreshAllRowStates() { return refreshAllRowStates; },
+      get rememberSongs() { return rememberSongs; },
+      get renderFavorites() { return renderFavorites; },
+      get renderLibrary() { return renderLibrary; },
+      get state() { return state; },
+      get statsTopSongsCache() { return statsTopSongsCache; },
+      set statsTopSongsCache(v) { statsTopSongsCache = v; },
+      get statsTracker() { return statsTracker; },
+      get stopPlayback() { return stopPlayback; },
+      get syncPlaylistWithLibrary() { return syncPlaylistWithLibrary; },
+      get toast() { return toast; },
+      get updateNpDownloadButton() { return updateNpDownloadButton; },
+  });
 
   /* ------------------------------------------------------------------ 设置 */
   const ST_TABS = ['appearance', 'quality', 'sound', 'output', 'lyrics', 'sync', 'background', 'plugins', 'about'];
@@ -12804,222 +12005,18 @@ import { createNpFocusBarController } from './focus-bar.js';
   }
 
   /* ----- v5.54：歌词弹窗内的拟物化音效调整页（Poweramp 风格旋钮 + 推子） ----- */
-  const FX_KNOBS = [
-    { key: 'bass', label: '低音', sub: 'BASS', min: 0, max: 100, step: 1, fmt: (v) => `${v}%` },
-    { key: 'sub', label: '超低音', sub: 'SUB', min: 0, max: 100, step: 1, fmt: (v) => `${v}%` },
-    { key: 'treble', label: '高音', sub: 'TREBLE', min: 0, max: 100, step: 1, fmt: (v) => `${v}%` },
-    { key: 'clarity', label: '清晰度', sub: 'CLARITY', min: 0, max: 100, step: 1, fmt: (v) => `${v}%` },
-    { key: 'stereo', label: '声场宽度', sub: 'STEREO', min: 0, max: 100, step: 1, fmt: (v) => `${v}%` },
-    { key: 'reverb', label: '空间混响', sub: 'REVERB', min: 0, max: 100, step: 1, fmt: (v) => `${v}%` },
-    { key: 'air', label: '空气感', sub: 'AIR', min: 0, max: 100, step: 1, fmt: (v) => `${v}%` },
-    { key: 'balance', label: '左右平衡', sub: 'BALANCE', min: -100, max: 100, step: 1, fmt: (v) => (v === 0 ? '居中' : v < 0 ? `左 ${-v}%` : `右 ${v}%`) },
-  ];
-
-  function fxKnobTicksMarkup() {
-    const cx = 44, cy = 44, r1 = 39.5, r2 = 43.5;
-    let out = '';
-    for (let i = 0; i <= 10; i++) {
-      const a = ((-135 + i * 27) * Math.PI) / 180;
-      const x1 = cx + Math.sin(a) * r1, y1 = cy - Math.cos(a) * r1;
-      const x2 = cx + Math.sin(a) * r2, y2 = cy - Math.cos(a) * r2;
-      out += `<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}"/>`;
-    }
-    return out;
-  }
-
-  const FX_TONE_KEYS = ['bass', 'sub', 'treble', 'clarity'];
-  const FX_SPACE_KEYS = ['stereo', 'reverb', 'air', 'balance'];
-
-  function fxKnobHtml(key) {
-    const d = FX_KNOBS.find((k) => k.key === key);
-    if (!d) return '';
-    return `<div class="fx-knob" role="slider" tabindex="0" data-fx-knob="${d.key}" aria-label="${U.esc(d.label)}" aria-valuemin="${d.min}" aria-valuemax="${d.max}" aria-valuenow="0" title="上下拖动调节 · 双击归零">
-      <div class="fx-knob-wrap">
-        <svg class="fx-knob-ticks" viewBox="0 0 88 88" aria-hidden="true">${fxKnobTicksMarkup()}</svg>
-        <span class="fx-knob-arc" aria-hidden="true"></span>
-        <span class="fx-knob-cap" aria-hidden="true"><i></i></span>
-      </div>
-      <span class="fx-knob-val">—</span>
-      <span class="fx-knob-name">${U.esc(d.label)}</span>
-      <span class="fx-knob-sub">${d.sub}</span>
-    </div>`;
-  }
-
-  function fxPresetsMarkup() {
-    return Object.keys(Engine.PRESETS)
-      .map((k) => `<button class="fx-preset" type="button" data-fx-preset="${k}">${U.esc(Engine.PRESETS[k].name)}</button>`)
-      .join('');
-  }
-
-  function fxFadersMarkup() {
-    return Engine.BANDS.map(
-      (_f, i) => `<div class="fx-fader">
-        <span class="fx-fader-val" data-fx-band-val="${i}">0</span>
-        <div class="fx-fader-slot">
-          <input class="fx-fader-input" type="range" min="-12" max="12" step="1" value="0" data-fx-band="${i}" aria-label="${EQ_FREQ_LABELS[i]}Hz 增益" orient="vertical">
-        </div>
-        <span class="fx-fader-freq">${EQ_FREQ_LABELS[i]}</span>
-      </div>`
-    ).join('');
-  }
-
-  function fxPreampMarkup() {
-    return `<div class="fx-preamp-row">
-      <span class="fx-preamp-label">前级</span>
-      <input class="fx-preamp-range" data-fx-preamp type="range" min="-12" max="12" step="0.5" value="0" aria-label="前级增益">
-      <span class="fx-preamp-val" data-fx-preamp-val>0.0 dB</span>
-    </div>`;
-  }
-
-  function fxLimiterMarkup() {
-    return `<div class="fx-limiter">
-      <div class="fx-limiter-text">
-        <b>防削波限幅</b>
-        <small>大音量自动压低峰值，避免破音</small>
-      </div>
-      <button class="fx-switch on" data-fx-limiter type="button" role="switch" aria-checked="true" aria-label="防削波限幅"><span></span></button>
-    </div>`;
-  }
-
-  function hydrateFxDeck(root) {
-    if (!root) return;
-    const tone = $('[data-fx-knobs="tone"]', root);
-    if (tone) tone.innerHTML = FX_TONE_KEYS.map(fxKnobHtml).join('');
-    const space = $('[data-fx-knobs="space"]', root);
-    if (space) space.innerHTML = FX_SPACE_KEYS.map(fxKnobHtml).join('');
-    const presets = $('[data-fx-presets]', root);
-    if (presets) presets.innerHTML = fxPresetsMarkup();
-    const faders = $('[data-fx-faders]', root);
-    if (faders) faders.innerHTML = fxFadersMarkup();
-  }
-
-  // v5.54：设置 → 音效 → 宽版拟物调音台（与弹窗共用同一套控件和渲染）
-  function fxDeckMarkup() {
-    return `
-      <div class="fx-deck-top">
-        <div class="fx-deck-brand">
-          <span class="fx-deck-badge">FX DECK</span>
-          <span class="fx-deck-title">音色 · 声场 · 十段均衡器</span>
-        </div>
-        <button class="fx-reset-mini" data-fx-reset type="button" title="重置全部音效">重置全部</button>
-      </div>
-      <div class="fx-deck-pair">
-        <section class="fx-section">
-          <div class="fx-sec-head"><b>音色</b><small>TONE · 拖动旋钮 / 双击归零</small></div>
-          <div class="fx-knob-grid" data-fx-knobs="tone"></div>
-        </section>
-        <section class="fx-section">
-          <div class="fx-sec-head"><b>声场</b><small>SPACE · 宽度 / 混响 / 空气感 / 平衡</small></div>
-          <div class="fx-knob-grid" data-fx-knobs="space"></div>
-        </section>
-      </div>
-      <section class="fx-section fx-eq-section fx-deck-eq">
-        <div class="fx-sec-head"><b>十段均衡器</b><small>GRAPHIC EQ · 31Hz – 16kHz · ±12dB</small></div>
-        <div class="fx-presets" data-fx-presets></div>
-        <div class="fx-faders" data-fx-faders></div>
-        ${fxPreampMarkup()}
-      </section>
-      <div class="fx-foot fx-deck-foot">${fxLimiterMarkup()}</div>
-      <div id="setPeaceCard" class="peace-card"></div>`;
-  }
-
-  function buildNpFxPanel() {
-    if (state.fxBuilt) return;
-    const body = $('#npFxBody');
-    if (!body) return;
-    body.innerHTML = `
-      <div class="fx-top">
-        <div class="fx-power">
-          <span class="fx-power-label">音效引擎</span>
-          <button class="fx-switch on" data-fx-toggle type="button" role="switch" aria-checked="true" aria-label="开启或关闭音效"><span></span></button>
-          <span class="fx-power-state" data-fx-state>已开启</span>
-        </div>
-        <button class="fx-reset-mini" data-fx-reset type="button" title="重置全部音效">重置</button>
-      </div>
-      <div class="fx-note">独占直通输出时由声卡原声输出，不经过此处处理。</div>
-      <div class="fx-loudness-quick">
-        <div class="fx-power">
-          <span class="fx-power-label">智能响度均衡（歌词页快捷开关）</span>
-          <button class="fx-switch" data-loudness-quick type="button" role="switch" aria-checked="true" aria-label="开启或关闭智能响度均衡"><span></span></button>
-        </div>
-        <span class="fx-power-state" data-loudness-state>已开启 · 非位完美处理</span>
-      </div>
-      <div class="fx-note" data-loudness-note>参考响度约 -14 LUFS，正增益封顶 +6dB；开启后属于非位完美处理，独占 / 原生直通自动旁路。</div>
-      <section class="fx-section">
-        <div class="fx-sec-head"><b>音色</b><small>TONE · 拖动旋钮 / 双击归零</small></div>
-        <div class="fx-knob-grid" data-fx-knobs="tone"></div>
-      </section>
-      <section class="fx-section">
-        <div class="fx-sec-head"><b>声场</b><small>SPACE · 宽度 / 混响 / 空气感 / 平衡</small></div>
-        <div class="fx-knob-grid" data-fx-knobs="space"></div>
-      </section>
-      <section class="fx-section fx-eq-section">
-        <div class="fx-sec-head"><b>十段均衡器</b><small>GRAPHIC EQ · 31Hz – 16kHz · ±12dB</small></div>
-        <div class="fx-presets" data-fx-presets></div>
-        <div class="fx-faders" data-fx-faders></div>
-        ${fxPreampMarkup()}
-      </section>
-      <div class="fx-foot">${fxLimiterMarkup()}</div>
-      <div class="peace-mini" id="npPeaceMini"></div>`;
-    hydrateFxDeck(body);
-    bindFxEvents(body);
-    state.fxBuilt = true;
-  }
-
-  function renderFxScope(root) {
-    if (!root) return;
-    const eq = ensureEq();
-    const enabled = eq.enabled !== false;
-    root.classList.toggle('fx-off', !enabled);
-    $$('[data-fx-toggle]', root).forEach((toggle) => {
-      toggle.classList.toggle('on', enabled);
-      toggle.setAttribute('aria-checked', String(enabled));
-    });
-    $$('[data-fx-state]', root).forEach((st) => {
-      st.textContent = enabled ? '已开启' : '已关闭';
-      st.classList.toggle('off', !enabled);
-    });
-    $$('[data-fx-knob]', root).forEach((el) => {
-      const d = FX_KNOBS.find((k) => k.key === el.dataset.fxKnob);
-      if (!d) return;
-      const v = Math.max(d.min, Math.min(d.max, Number(eq[d.key]) || 0));
-      const p = (v - d.min) / (d.max - d.min);
-      el.style.setProperty('--ang', `${(-135 + p * 270).toFixed(1)}deg`);
-      el.style.setProperty('--arc', `${(p * 270).toFixed(1)}deg`);
-      el.setAttribute('aria-valuenow', String(v));
-      el.setAttribute('aria-valuetext', d.fmt(v));
-      const val = $('.fx-knob-val', el);
-      if (val) val.textContent = d.fmt(v);
-    });
-    $$('[data-fx-preset]', root).forEach((b) => b.classList.toggle('active', b.dataset.fxPreset === eq.preset));
-    $$('[data-fx-band]', root).forEach((sl) => {
-      const i = Number(sl.dataset.fxBand);
-      const v = eq.bands[i] || 0;
-      if (sl.value !== String(v)) sl.value = String(v);
-      sl.style.setProperty('--p', `${((v + 12) / 24) * 100}%`);
-      const lab = $(`[data-fx-band-val="${i}"]`, root);
-      if (lab) {
-        lab.textContent = v > 0 ? `+${v}` : String(v);
-        lab.classList.toggle('pos', v > 0);
-        lab.classList.toggle('neg', v < 0);
-      }
-    });
-    const pre = $('[data-fx-preamp]', root);
-    if (pre) {
-      const pv = eq.preamp || 0;
-      if (pre.value !== String(pv)) pre.value = String(pv);
-      pre.style.setProperty('--p', `${((pv + 12) / 24) * 100}%`);
-    }
-    $$('[data-fx-preamp-val]', root).forEach((el) => {
-      el.textContent = `${fmtDb(eq.preamp)} dB`;
-    });
-    $$('[data-fx-limiter]', root).forEach((lim) => {
-      const on = eq.limiter !== false;
-      lim.classList.toggle('on', on);
-      lim.setAttribute('aria-checked', String(on));
-    });
-    renderPeaceMini(root);
-  }
+  const { FX_KNOBS, buildNpFxPanel, fxDeckMarkup, hydrateFxDeck, renderFxScope } = createFxDeckPanelModule({
+      get $() { return $; },
+      get $$() { return $$; },
+      get EQ_FREQ_LABELS() { return EQ_FREQ_LABELS; },
+      get Engine() { return Engine; },
+      get U() { return U; },
+      get bindFxEvents() { return bindFxEvents; },
+      get ensureEq() { return ensureEq; },
+      get fmtDb() { return fmtDb; },
+      get renderPeaceMini() { return renderPeaceMini; },
+      get state() { return state; },
+  });
 
   /* ----- v6.0：Peace 设备调音卡片（设置 → 音效） ----- */
   function fmtPeaceFilter(f) {
@@ -16959,11 +15956,6 @@ import { createNpFocusBarController } from './focus-bar.js';
   /* v5.69：跨网络连接需要 TURN 中继。旧版只配置了 STUN，对称 NAT / 不同运营商之间无法直连；
      这里由主进程向 Cloudflare 获取临时 TURN 凭据（覆盖 UDP / TCP / TLS），缓存 40 分钟。 */
   // 实测这三个 STUN 在 300ms 内返回公网 srflx 映射；miwifi / qq 部分运营商下无 srflx 且拖慢 ICE 收集至 8 秒+
-  const ICE_STUN_SERVERS = [
-    { urls: 'stun:stun.chat.bilibili.com:3478' },
-    { urls: 'stun:stun.cloudflare.com:3478' },
-    { urls: 'stun:stun.l.google.com:19302' },
-  ];
   const iceTurnState = { servers: [], at: 0, inflight: null };
   async function ensureIceServers(force = false) {
     // Cloudflare TURN 临时凭据实际约 5 分钟有效（过期后分配报 400）。
@@ -16993,61 +15985,11 @@ import { createNpFocusBarController } from './focus-bar.js';
     })();
     try { return await iceTurnState.inflight; } finally { iceTurnState.inflight = null; }
   }
-  function expandTurnIceServers(list) {
-    const out = [];
-    for (const item of list || []) {
-      if (!item || !item.urls) continue;
-      const urls = Array.isArray(item.urls) ? item.urls : [item.urls];
-      for (const u of urls) {
-        if (!/^turns?:/i.test(String(u))) continue;
-        if (item.username && item.credential) out.push({ urls: String(u), username: item.username, credential: item.credential });
-      }
-    }
-    return out;
-  }
-  function iceOptions(policy) {
-    const turnEntries = expandTurnIceServers(iceTurnState.servers);
-    const config = { iceServers: ICE_STUN_SERVERS.concat(turnEntries.length ? turnEntries : (iceTurnState.servers || [])), iceCandidatePoolSize: 4 };
-    if (policy) config.iceTransportPolicy = policy;
-    return { debug: 0, config };
-  }
+  function expandTurnIceServers(list) { return TogetherTransport.expandTurnServers(list); }
+  function iceOptions(policy) { return TogetherTransport.buildIceOptions(iceTurnState.servers, policy); }
   /* ---------- v5.71：一起听低延迟管线（同省目标 < 300ms） ---------- */
   // 1) SDP 调整 Opus：10ms 帧、关闭 DTX、开启带内 FEC、立体声 160kbps，降低打包 / 静音等待延迟
-  function tgLowLatencySdp(sdp) {
-    let out = String(sdp || '');
-    if (!out) return out;
-    const pts = [];
-    out.replace(/a=rtpmap:(\d+)\s+opus\/48000(?:\/\d+)?/gi, (m, pt) => { pts.push(pt); return m; });
-    const addParams = 'minptime=10;ptime=10;useinbandfec=1;usedtx=0;maxaveragebitrate=160000;stereo=1;sprop-stereo=1';
-    for (const pt of pts) {
-      const fmtpRe = new RegExp(`a=fmtp:${pt}\\s+([^\\r\\n]*)`, 'i');
-      const fm = out.match(fmtpRe);
-      if (fm) {
-        const map = new Map();
-        for (const part of String(fm[1] || '').split(';')) {
-          const x = part.trim();
-          if (!x) continue;
-          const i = x.indexOf('=');
-          if (i > 0) map.set(x.slice(0, i), x.slice(i + 1));
-          else map.set(x, '');
-        }
-        map.set('minptime', '10');
-        map.set('ptime', '10');
-        map.set('useinbandfec', '1');
-        map.set('usedtx', '0');
-        map.set('maxaveragebitrate', '160000');
-        map.set('stereo', '1');
-        map.set('sprop-stereo', '1');
-        const rebuilt = Array.from(map.entries()).map(([k, v]) => (v === '' ? k : `${k}=${v}`)).join(';');
-        out = out.replace(fm[0], `a=fmtp:${pt} ${rebuilt}`);
-      } else {
-        const mapLine = new RegExp(`(a=rtpmap:${pt}\\s+[^\\r\\n]*)`, 'i');
-        if (mapLine.test(out)) out = out.replace(mapLine, `$1\r\na=fmtp:${pt} ${addParams}`);
-      }
-    }
-    if (/^a=ptime:\d+/mi.test(out)) out = out.replace(/^a=ptime:\d+/gmi, 'a=ptime:10');
-    return out;
-  }
+  function tgLowLatencySdp(sdp) { return TogetherTransport.tuneOpusLowLatencySdp(sdp); }
   // 2) 接收端把 WebRTC 自适应抖动缓冲压到最低安全值；发送端标记音乐内容并拉高码率优先级
   function tgTunePeerConnection(pc) {
     if (!pc) return;
@@ -20773,15 +19715,11 @@ import { createNpFocusBarController } from './focus-bar.js';
     T.hostOffline = false;
     tgCloseGuestLink(false);
     tgPauseGuestAudio();
-    const attempt = Number(T.reconnectAttempt) || 0;
     // 超过常规重连次数后不再把用户踢回大厅，转为低频保活重试（房主上线或网络恢复自动回房）
-    const slowKeepAlive = attempt >= TG_RECONNECT_MAX;
-    const baseDelay = attempt === 0 ? 1500 : Math.min(15000, 1200 * Math.pow(2, Math.min(attempt - 1, 4)));
-    const delay = slowKeepAlive ? 25000 : Math.max(800, Math.round(baseDelay * (0.8 + Math.random() * 0.4)));
-    T.reconnectAttempt = attempt + 1;
-    T.status = slowKeepAlive
-      ? '网络暂未恢复，正在后台每 25 秒自动尝试回到房间…'
-      : (reason || ('正在重新连接房主（第 ' + (T.reconnectAttempt) + ' 次）…'));
+    const reconnectPlan = TogetherTransport.computeReconnectPlan(Number(T.reconnectAttempt) || 0, TG_RECONNECT_MAX);
+    const delay = reconnectPlan.delay;
+    T.reconnectAttempt = reconnectPlan.nextAttempt;
+    T.status = TogetherTransport.reconnectStatusText(T.reconnectAttempt, reconnectPlan.slowKeepAlive, reason);
     T.statusType = '';
     const seq = T.gen;
     T.reconnectTimer = setTimeout(() => {
@@ -21060,10 +19998,10 @@ import { createNpFocusBarController } from './focus-bar.js';
     T.peer = null;
     T.call = null;
     tgUpdateLinkRow();
-    let bus = null, pc = null, conn = null, dc = null, deadline = 0, settled = false, done = false, remoteSet = false;
+    let bus = null, pc = null, conn = null, dc = null, deadline = 0, settled = false, done = false;
     let offerSdp = '', offerTimer = 0, answerGot = false, candCount = 0, lastStageAt = 0;
     let recovering = false, restartTimer = 0, restartResendTimer = 0;
-    const pendingIce = [], sentCands = [], seenIce = new Set(), seenRemoteIce = new Set();
+    const sentCands = [], seenIce = new Set(), iceInbox = new TogetherTransport.IceCandidateInbox({ maxSeen: 500, maxPending: 160 });
     const sig = 'G' + tgRandomCode(8);
     const isCur = () => state.together === T && T.role === 'guest' && T.gen === seq && T.attempt === attempt;
     const setStage = (txt, force) => {
@@ -21112,21 +20050,7 @@ import { createNpFocusBarController } from './focus-bar.js';
       cleanup();
       onFail(msg);
     };
-    const addRemoteList = (list) => {
-      if (!pc || !Array.isArray(list)) return;
-      for (const c of list) {
-        if (!c || !c.candidate) continue;
-        const key = String(c.candidate);
-        if (seenRemoteIce.has(key)) continue;
-        if (seenRemoteIce.size > 500) continue;
-        seenRemoteIce.add(key);
-        if (!remoteSet || pc.signalingState !== 'stable') {
-          if (pendingIce.length < 160) pendingIce.push(c);
-        } else {
-          try { pc.addIceCandidate(c).catch(() => {}); } catch { /* ignore */ }
-        }
-      }
-    };
+    const addRemoteList = (list) => iceInbox.add(pc, list);
     // 已连上后优先在现有 DataChannel 上做原地 ICE restart，不拆会话不暂停音频
     const tryInPlaceRestart = (reason) => {
       if (done || recovering || !T.connected || !pc || !bus || pc.connectionState === 'closed') return false;
@@ -21204,12 +20128,11 @@ import { createNpFocusBarController } from './focus-bar.js';
               if (pc.signalingState !== 'have-local-offer') return;
               const extraCands = Array.isArray(msg.candidates) ? msg.candidates : [];
               await pc.setRemoteDescription({ type: 'answer', sdp: String(msg.sdp || '') });
-              remoteSet = true;
               if (!recovering) {
                 answerGot = true;
                 clearInterval(offerTimer); offerTimer = 0;
               }
-              for (const c of pendingIce.splice(0)) { try { await pc.addIceCandidate(c); } catch { /* ignore */ } }
+              await iceInbox.flush(pc);
               addRemoteList(extraCands);
               if (!T.connected) setStage('已收到房主应答，正在跨运营商打洞 / 建立 TURN 中继…', true);
             } else if (msg.kind === 'ice') {

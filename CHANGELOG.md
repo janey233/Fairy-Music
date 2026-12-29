@@ -2,6 +2,13 @@
 
 本文件保存 Fairy Music 的历史版本更新说明。历史段落按原样从 README 迁移，未改动当时的文案与格式；最新版本亮点见 [README.md](README.md) 顶部。
 
+## v6.9.91 更新
+
+- **桌面模块化拆分**：`src/desktop/app.js` 外移歌曲信息与分享、听歌统计、音效调音台至 `src/desktop/modules/`（工厂函数 + deps getter 延迟注入，零调用点破坏），主入口由 24,985 行收敛至约 23,900 行。
+- **共享传输内核**：新建 `shared/together-transport.js` 供桌面与安卓共用（TURN 展开、ICE 配置、Opus 低延迟 SDP、`IceCandidateInbox` 去重/有界缓冲、重连退避计划），两端同名函数改为薄委托。
+- **主进程清理**：删除重复的 13 行 `ctx.BOOT_*` 二次初始化（修复 `bootGpuFallback` / `smartResourceBoot` 被误重置），`WEB_LOGIN_CONFIG` 外移至 `main/web-login-config.js`，`main.js` 由 595 行降至 555 行。
+- **测试补强**：新增 `test/unit/together-transport.test.mjs` 与 `test/unit/desktop-modules.test.mjs`，单测总数 146 项全过；实机 UI、双实例一起听与强制 TURN 中继音频 E2E 验证通过。
+
 ## v6.9.9.5 更新
 
 - **跨运营商一起听重构**：信令采用 MQTT 共享连接池 + 443 HTTPS PubSub 双通道并发与去重，剔除 PeerJS Hub 后台重连风暴；修复安卓加密邀请主题信令丢弃问题。

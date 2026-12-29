@@ -12,12 +12,13 @@ import * as SharedDataModel from '../../shared/data-model.js';
 import * as SharedUtils from '../../shared/utils.js';
 import { createSingleToastController } from '../../shared/ui/toast.js';
 import * as TogetherCore from '../../shared/together-core.js';
+import * as TogetherTransport from '../../shared/together-transport.js';
 import * as IdentityCore from '../../shared/identity-core.js';
 import { IdentitySyncManager } from '../../shared/identity-sync.js';
 
 'use strict';
 /* ==========================================================================
-   Fairy Music Android 2.18.9
+   Fairy Music Android 2.18.91
    以桌面端 v5.77.0 为模板的移动端单页应用（竖屏手机 + 横屏模式自适应）
    原生桥：统一经 shared/platform.js 适配层封装（HTTP / 本地音乐 / 播放服务 / 系统栏）
    ========================================================================== */
@@ -128,7 +129,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
   let deviceState = { tablet: false, landscape: false, layout: 'portrait', sdk: 0, model: '', navMode: 'three', navModeCode: 0, gestureNav: false, insetTop: 0, insetBottom: 0, insetLeft: 0, insetRight: 0, imeBottom: 0 };
   let inputMode = 'mouse';
 
-  const APP_VERSION = '2.18.9.5';
+  const APP_VERSION = '2.18.91';
   const DESKTOP_VERSION = '5.80.0';
   const GITHUB_REPO = 'janey233/Fairy-Music';
   const RELEASE_API = 'https://api.github.com/repos/' + GITHUB_REPO + '/releases/latest';
@@ -2502,7 +2503,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       '<div class="about-grid">' +
         '<div><span>应用版本</span><b>v' + APP_VERSION + '</b></div>' +
         '<div><span>桌面模板</span><b>v' + DESKTOP_VERSION + '</b></div>' +
-        '<div><span>当前版本号</span><b>2.18.9.5 (37)</b></div>' +
+        '<div><span>当前版本号</span><b>2.18.91 (38)</b></div>' +
         '<div><span>开源仓库</span><b>janey233/Fairy-Music</b></div>' +
       '</div>' +
       '<p class="profile-note">' + icon('info', 14) + '<span>本版本新增：首页栏目自定义与播放倍速，并参考主流手机音乐软件重新打磨排版与视觉。</span></p>';
@@ -3507,11 +3508,6 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
   }
 
 /* ============================ 一起听（v1.3 听众端：多人房间 / 权限 / 共享歌单 / 断线重连） ============================ */
-  const TG_STUN = [
-    { urls: 'stun:stun.chat.bilibili.com:3478' },
-    { urls: 'stun:stun.cloudflare.com:3478' },
-    { urls: 'stun:stun.l.google.com:19302' }
-  ];
   const TG_WATCHDOG_PAUSE_MS = 15000;
   const TG_WATCHDOG_DROP_MS = 32000;
   const TG_RECONNECT_MAX = 40;
@@ -3545,48 +3541,9 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     })();
     try { return await tgIce.inflight; } finally { tgIce.inflight = null; }
   }
-  function togetherIceOptions(policy) {
-    const turns = [];
-    for (const item of tgIce.servers || []) {
-      if (!item || !item.urls) continue;
-      const urls = Array.isArray(item.urls) ? item.urls : [item.urls];
-      for (const u of urls) {
-        if (!/^turns?:/i.test(String(u))) continue;
-        if (item.username && item.credential) turns.push({ urls: String(u), username: item.username, credential: item.credential });
-      }
-    }
-    const cfg = { iceServers: TG_STUN.concat(turns.length ? turns : (tgIce.servers || [])), iceCandidatePoolSize: 4 };
-    if (policy) cfg.iceTransportPolicy = policy;
-    return { debug: 0, config: cfg };
-  }
+  function togetherIceOptions(policy) { return TogetherTransport.buildIceOptions(tgIce.servers, policy); }
   // v1.3：低延迟 SDP（10ms Opus 帧 / 关闭 DTX / 带内 FEC）与接收端抖动缓冲调优
-  function togetherLowLatencySdp(sdp) {
-    let out = String(sdp || '');
-    if (!out) return out;
-    const pts = [];
-    out.replace(/a=rtpmap:(\d+)\s+opus\/48000(?:\/\d+)?/gi, (m, pt) => { pts.push(pt); return m; });
-    for (const pt of pts) {
-      const fmtpRe = new RegExp('a=fmtp:' + pt + '\\s+([^\\r\\n]*)', 'i');
-      const fm = out.match(fmtpRe);
-      if (fm) {
-        const map = new Map();
-        for (const part of String(fm[1] || '').split(';')) {
-          const x = part.trim();
-          if (!x) continue;
-          const i = x.indexOf('=');
-          if (i > 0) map.set(x.slice(0, i), x.slice(i + 1)); else map.set(x, '');
-        }
-        map.set('minptime', '10'); map.set('ptime', '10'); map.set('useinbandfec', '1'); map.set('usedtx', '0');
-        map.set('maxaveragebitrate', '160000'); map.set('stereo', '1'); map.set('sprop-stereo', '1');
-        out = out.replace(fm[0], 'a=fmtp:' + pt + ' ' + Array.from(map.entries()).map(([k, v]) => (v === '' ? k : k + '=' + v)).join(';'));
-      } else {
-        const lineRe = new RegExp('(a=rtpmap:' + pt + '\\s+[^\\r\\n]*)', 'i');
-        if (lineRe.test(out)) out = out.replace(lineRe, '$1\r\na=fmtp:' + pt + ' minptime=10;ptime=10;useinbandfec=1;usedtx=0;maxaveragebitrate=160000;stereo=1;sprop-stereo=1');
-      }
-    }
-    if (/^a=ptime:\d+/mi.test(out)) out = out.replace(/^a=ptime:\d+/gmi, 'a=ptime:10');
-    return out;
-  }
+  function togetherLowLatencySdp(sdp) { return TogetherTransport.tuneOpusLowLatencySdp(sdp); }
   function togetherTunePc(pc) {
     if (!pc) return;
     try {
@@ -4855,12 +4812,10 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
     together.hasStream = false;
     closeTogetherLink(false);
     try { const a = together.audio || $('#tgAudio'); if (a) a.pause(); } catch (e) {}
-    const attempt = Number(together.reconnectAttempt) || 0;
-    const slowKeepAlive = attempt >= TG_RECONNECT_MAX;
-    const baseDelay = attempt === 0 ? 1500 : Math.min(15000, 1200 * Math.pow(2, Math.min(attempt - 1, 4)));
-    const delay = slowKeepAlive ? 25000 : Math.max(800, Math.round(baseDelay * (0.8 + Math.random() * 0.4)));
-    together.reconnectAttempt = attempt + 1;
-    together.status = slowKeepAlive ? '网络暂未恢复，正在后台每 25 秒自动尝试回到房间…' : (reason || ('正在重新连接房主（第 ' + together.reconnectAttempt + ' 次）…'));
+    const reconnectPlan = TogetherTransport.computeReconnectPlan(Number(together.reconnectAttempt) || 0, TG_RECONNECT_MAX);
+    const delay = reconnectPlan.delay;
+    together.reconnectAttempt = reconnectPlan.nextAttempt;
+    together.status = TogetherTransport.reconnectStatusText(together.reconnectAttempt, reconnectPlan.slowKeepAlive, reason);
     together.statusType = '';
     const seq = together.seq;
     together.reconnectTimer = setTimeout(() => {
@@ -5122,7 +5077,8 @@ function togetherRandomSig() {
     const sig = togetherRandomSig();
     let bus = null, pc = null, conn = null, dc = null, deadline = 0, offerTimer = 0, done = false, settled = false, answerGot = false, offerSdp = '';
     let recovering = false, restartTimer = 0, restartResendTimer = 0;
-    const pendingIce = [], sentCands = [], seenRemoteIce = new Set(), seenLocalIce = new Set();
+    const sentCands = [], seenLocalIce = new Set();
+    const iceInbox = new TogetherTransport.IceCandidateInbox({ maxSeen: 500, maxPending: 160 });
     const isCur = () => together.role === 'guest' && together.seq === seq && together.attempt === attempt;
     const setSt = (s) => {
       if (done || !isCur() || !s || together.status === s) return;
@@ -5160,19 +5116,7 @@ function togetherRandomSig() {
       cleanup();
       onFail(msg);
     };
-    const addRemoteList = (list) => {
-      if (!pc || !Array.isArray(list)) return;
-      for (const c of list) {
-        if (!c || !c.candidate) continue;
-        const key = String(c.candidate);
-        if (seenRemoteIce.has(key)) continue;
-        seenRemoteIce.add(key);
-        try {
-          if (pc.remoteDescription && pc.remoteDescription.type && pc.signalingState === 'stable') pc.addIceCandidate(c).catch(() => {});
-          else pendingIce.push(c);
-        } catch (e) {}
-      }
-    };
+    const addRemoteList = (list) => iceInbox.add(pc, list);
     const tryInPlaceRestart = () => {
       if (done || recovering || !together.connected || !pc || !bus || pc.connectionState === 'closed') return false;
       if (!dc || dc.readyState !== 'open') return false;
@@ -5249,7 +5193,7 @@ function togetherRandomSig() {
               answerGot = true;
               clearInterval(offerTimer); offerTimer = 0;
             }
-            pendingIce.splice(0).forEach((c) => { try { pc.addIceCandidate(c).catch(() => {}); } catch (e) {} });
+            iceInbox.flush(pc);
             addRemoteList(extraCands);
             if (!together.connected) setSt('已收到房主应答，正在跨运营商打洞 / 建立 TURN 中继…');
           }).catch(() => {
