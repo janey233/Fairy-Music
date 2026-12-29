@@ -15,6 +15,15 @@
     { url: 'wss://mqtt.eclipseprojects.io/mqtt', timeout: 4000 },
   ];
   const NTYS_HOST = 'https://ntfy.sh';
+  // 全局 ntfy 熔断：当网络连不上 ntfy.sh（如部分校园网/运营商丢包）时，连续失败 3 次即熔断 5 分钟，
+  // 避免每个房间总线与在线状态主题反复新建 EventSource / 挂起 POST 占用连接与 CPU。
+  let ntfyCircuitUntil = 0;
+  let ntfyFailStreak = 0;
+  function fetchWithTimeout(url, body, ms) {
+    const opts = { method: 'POST', body };
+    try { if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') opts.signal = AbortSignal.timeout(ms || 10000); } catch { /* ignore */ }
+    return fetch(url, opts);
+  }
   const NTY_CHUNK_CHARS = 1600;
   const NTY_MAX_PARTS = 48;
   const TOPIC_PREFIX = 'fairymusic/listen/v2/';
@@ -331,7 +340,7 @@
   /* ---------------- 443 HTTPS ntfy PubSub 桥（SSE 订阅 + 分片 POST） ---------------- */
   function openNtfyBridge(topic, onPayload) {
     const nTopic = ntfyTopicName(topic);
-    let es = null, closed = false, openState = false, watchdogTimer = 0;
+    let es = null, closed = false, openState = false, watchdogTimer = 0, everOpened = false;
     const parts = new Map(); // partId -> { total, map, at }
     const queue = []; // JSON strings to POST
     let activePosts = 0, pumping = false;
@@ -371,14 +380,21 @@
       if (closed) return;
       try { if (es) { es.onopen = null; es.onerror = null; es.onmessage = null; es.close(); } } catch { /* ignore */ }
       es = null;
-      if (typeof EventSource !== 'function') return;
+      if (typeof EventSource !== 'function' || Date.now() < ntfyCircuitUntil) { setOpenState(false); return; }
       try {
-        // ?since=2m：刚订阅瞬间补收最近 2 分钟内的报文，靠 mid 去重；EventSource 自动带 Last-Event-ID 重连
-        const url = `${NTYS_HOST}/${nTopic}/sse?since=2m`;
+        // 不使用 ?since 历史回放：watchdog 重建 EventSource 时丢失 Last-Event-ID，若回放 2 分钟旧报文会把过期 offer/bye 再次灌入房间
+        const url = `${NTYS_HOST}/${nTopic}/sse`;
         const src = new EventSource(url);
         es = src;
-        src.onopen = () => { if (es !== src || closed) return; setOpenState(true); };
-        src.onerror = () => { if (es !== src || closed) return; setOpenState(false); };
+        src.onopen = () => { if (es !== src || closed) return; everOpened = true; ntfyFailStreak = 0; setOpenState(true); };
+        src.onerror = () => {
+          if (es !== src || closed) return;
+          setOpenState(false);
+          if (!everOpened) {
+            ntfyFailStreak++;
+            if (ntfyFailStreak >= 3) { ntfyCircuitUntil = Date.now() + 5 * 60 * 1000; ntfyFailStreak = 0; }
+          }
+        };
         src.addEventListener('message', (ev) => {
           if (es !== src || closed || !ev || typeof ev.data !== 'string') return;
           let d = null;
@@ -393,6 +409,7 @@
     // 长连接健康巡检：若 EventSource 超过 35 秒未处于 OPEN，强制重建一次
     watchdogTimer = setInterval(() => {
       if (closed) return;
+      if (Date.now() < ntfyCircuitUntil) return;
       if (!es || es.readyState !== 1) {
         if (!srcWatchdogDeadAt) srcWatchdogDeadAt = Date.now();
         else if (Date.now() - srcWatchdogDeadAt > 35000) { srcWatchdogDeadAt = 0; openStream(); }
@@ -401,7 +418,7 @@
 
     async function doPost(url, body, attempt) {
       try {
-        const res = await fetch(url, { method: 'POST', body });
+        const res = await fetchWithTimeout(url, body, 10000);
         if (res && res.status === 429 && attempt < 2) {
           await new Promise((r) => setTimeout(r, 2500 + attempt * 3000));
           return doPost(url, body, attempt + 1);
@@ -444,7 +461,7 @@
           queue.push(JSON.stringify({ __np: [cid, i, total], p: json.slice(i * NTY_CHUNK_CHARS, (i + 1) * NTY_CHUNK_CHARS) }));
         }
       }
-      if (queue.length > 240) queue.splice(0, queue.length - 240);
+      if (queue.length > 80) queue.splice(0, queue.length - 80);
       pump();
       return true;
     }
@@ -478,7 +495,7 @@
       const now = Date.now();
       if (seen.has(mid)) {
         const at = seen.get(mid);
-        if (now - at < 45000) return true;
+        if (now - at < 180000) return true;
       }
       seen.set(mid, now);
       seenOrder.push(mid);
@@ -506,7 +523,7 @@
 
     const subscriptions = []; // release fns
     let lastReadyCount = 0;
-    const ntfy = (handlers.ntfy === false || (typeof EventSource === 'undefined' && typeof fetch === 'undefined'))
+    const ntfy = (Date.now() < ntfyCircuitUntil || handlers.ntfy === false || (typeof EventSource === 'undefined' && typeof fetch === 'undefined'))
       ? null
       : openNtfyBridge(topic, (obj) => accept(obj));
     function currentReadyCount() {
@@ -568,7 +585,7 @@
           const nTopic = ntfyTopicName(destTopic);
           try {
             const text = JSON.stringify(obj);
-            if (text.length <= 3200) fetch(`${NTYS_HOST}/${nTopic}`, { method: 'POST', body: text }).catch(() => {});
+            if (text.length <= 3200 && Date.now() >= ntfyCircuitUntil) fetchWithTimeout(`${NTYS_HOST}/${nTopic}`, text, 8000).catch(() => {});
           } catch { /* ignore */ }
           any = true;
         }

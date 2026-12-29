@@ -1,15 +1,31 @@
-/* v5.91：一起听信令通道（多 Broker 并发 + 在线状态冗余）
-   主信令 PeerJS 公共服务器在部分运营商 / 校园网 / 公司网络下可能无法建立 WebSocket，
-   公共 MQTT Broker 也可能单点抖动。这里把房间信令同时接到全部可用 Broker 上：
-   任意一条通就能交换 WebRTC 的 SDP / ICE，之后转为直连或 TURN 中继；
-   媒体与播控数据都不经过 Broker，音频仍由 DTLS-SRTP 端到端加密。 */
+/* v6.9.9.5：一起听信令通道（MQTT 池化多路复用 + 443 HTTPS PubSub 双通道并发）
+   跨运营商 / 校园网 / 公司网络下：
+   - 公共 PeerJS WSS 与部分非标端口 MQTT 可能不可达，旧版 PeerJS Hub Mesh 还会后台死循环重连。
+   - 同一页签多个房间主题共享同一 Broker WSS 物理连接（引用计数），避免重复握手与 Broker 连接数限流；
+     断线后所有订阅主题统一自动重订阅并按 topic 精确分发，热连接保留 15 秒供重连秒复用。
+   - 并行接入 443 标准 HTTPS 端口的公共 ntfy PubSub（SSE 订阅 + 纯文本 POST 发送 + 大 SDP 分片重组），
+     与 MQTT 双路并发投递，靠 msg.mid 去重；任一路通即可交换 WebRTC SDP / ICE。
+   媒体与播控数据仍直接走 WebRTC（DTLS-SRTP 加密），不经过 Broker 或 HTTPS 中继。 */
 (function () {
   if (window.TgSignal) return;
   const BROKERS = [
-    { url: 'wss://broker.emqx.io:8084/mqtt', timeout: 6500 },
-    { url: 'wss://broker.hivemq.com:8884/mqtt', timeout: 3500 },
-    { url: 'wss://mqtt.eclipseprojects.io/mqtt', timeout: 3500 },
+    { url: 'wss://broker.emqx.io:8084/mqtt', timeout: 5000 },
+    { url: 'wss://test.mosquitto.org:8081/mqtt', timeout: 4500 },
+    { url: 'wss://broker.hivemq.com:8884/mqtt', timeout: 4000 },
+    { url: 'wss://mqtt.eclipseprojects.io/mqtt', timeout: 4000 },
   ];
+  const NTYS_HOST = 'https://ntfy.sh';
+  // 全局 ntfy 熔断：当网络连不上 ntfy.sh（如部分校园网/运营商丢包）时，连续失败 3 次即熔断 5 分钟，
+  // 避免每个房间总线与在线状态主题反复新建 EventSource / 挂起 POST 占用连接与 CPU。
+  let ntfyCircuitUntil = 0;
+  let ntfyFailStreak = 0;
+  function fetchWithTimeout(url, body, ms) {
+    const opts = { method: 'POST', body };
+    try { if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') opts.signal = AbortSignal.timeout(ms || 10000); } catch { /* ignore */ }
+    return fetch(url, opts);
+  }
+  const NTY_CHUNK_CHARS = 1600;
+  const NTY_MAX_PARTS = 48;
   const TOPIC_PREFIX = 'fairymusic/listen/v2/';
   const PRESENCE_PREFIX = 'fairymusic/presence/v1/';
   const enc = new TextEncoder();
@@ -81,93 +97,155 @@
   function presenceTopic(id) {
     return PRESENCE_PREFIX + String(id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48);
   }
+  // 同步非加密哈希：把内部主题映射为公开 ntfy 主题名，避免直接暴露原始 MQTT topic 字符串
+  function hashHex32(str, seed) {
+    let h = (seed >>> 0) || 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h.toString(16).padStart(8, '0');
+  }
+  function ntfyTopicName(topic) {
+    return 'fmsig-' + hashHex32(topic, 0x811c9dc5) + hashHex32('fm:' + topic, 0x7f4a7c15);
+  }
 
-  /* 单 Broker 连接：固定一个 Broker，断线按退避自动重连并重新订阅 */
-  function openBroker(topic, broker, events) {
-    let ws = null, closed = false, ready = false, everReady = false;
-    let retryTimer = 0, attemptTimer = 0, pingTimer = 0, rxBuf = new Uint8Array(0);
-    let openedAt = Date.now(), lastRxAt = 0, retryCount = 0, notifiedUnavailable = false;
-    const queue = [];
-    const clientId = 'fm' + randId(8) + Date.now().toString(36).slice(-4);
+  /* ---------------- MQTT Broker 物理连接池（跨主题多路复用） ---------------- */
+  const brokerSessions = new Map();
 
-    function clearTimers() {
-      if (attemptTimer) { clearTimeout(attemptTimer); attemptTimer = 0; }
-      if (pingTimer) { clearInterval(pingTimer); pingTimer = 0; }
-    }
-    function detach() {
-      const old = ws;
-      ws = null;
-      if (!old) return;
-      try { old.onopen = null; old.onmessage = null; old.onerror = null; old.onclose = null; } catch { /* ignore */ }
-      try { old.close(); } catch { /* ignore */ }
-    }
-    function fail(delay) {
-      if (closed) return;
-      clearTimers();
-      const wasReady = ready;
-      ready = false;
-      detach();
-      if (wasReady) {
-        retryCount = 0;
-        try { events.onDown && events.onDown(); } catch { /* ignore */ }
+  function getBrokerSession(broker) {
+    let s = brokerSessions.get(broker.url);
+    if (s && !s.destroyed) return s;
+    s = {
+      broker,
+      ws: null,
+      ready: false,
+      closed: false,
+      destroyed: false,
+      refCount: 0,
+      topics: new Map(), // topic -> { cbs: Set<fn>, subState: 'idle'|'subscribing'|'ready' }
+      subs: new Map(),    // topic -> { cbs: Set<fn>, subState, onReadyQueue } —— 统一走 topics
+      pendingPids: new Map(), // pid -> topic
+      nextPid: 1,
+      rxBuf: new Uint8Array(0),
+      outQueue: [],       // { topic, json }
+      failStreak: 0,
+      cooldownUntil: 0,
+      retryTimer: 0,
+      idleTimer: 0,
+      attemptTimer: 0,
+      pingTimer: 0,
+      lastRxAt: 0,
+      listeners: new Set(), // session-level lifecycle hooks { onReadyStateChange }
+    };
+    s.topicsMeta = new Map(); // topic -> { cbs: Set<fn>, subState }
+    s.notifyState = () => {
+      for (const fn of Array.from(s.listeners)) {
+        setTimeout(() => { try { fn(); } catch { /* ignore */ } }, 0);
       }
-      if (retryTimer) clearTimeout(retryTimer);
-      const wait = delay == null ? (wasReady ? 400 : Math.min(8000, 500 * Math.pow(1.7, retryCount))) : delay;
-      if (!wasReady) retryCount = Math.min(6, retryCount + 1);
-      retryTimer = setTimeout(connect, wait);
-    }
-    function flushQueue(sock) {
-      while (queue.length && ws === sock && ready) {
-        const raw = queue.shift();
-        try { sock.send(raw); } catch { break; }
+    };
+    s.closeSocket = () => {
+      if (s.attemptTimer) { clearTimeout(s.attemptTimer); s.attemptTimer = 0; }
+      if (s.pingTimer) { clearInterval(s.pingTimer); s.pingTimer = 0; }
+      const old = s.ws;
+      s.ws = null;
+      s.ready = false;
+      for (const meta of s.topicsMeta.values()) meta.subState = 'idle';
+      if (old) {
+        try { old.onopen = null; old.onmessage = null; old.onerror = null; old.onclose = null; } catch { /* ignore */ }
+        try { old.close(); } catch { /* ignore */ }
       }
-    }
-    function connect() {
-      if (closed) return;
-      retryTimer = 0;
-      if (!everReady && Date.now() - openedAt > 9000 && !notifiedUnavailable) {
-        notifiedUnavailable = true;
-        try { events.onUnavailable && events.onUnavailable(); } catch { /* ignore */ }
-      }
-      rxBuf = new Uint8Array(0);
+    };
+    s.scheduleConnect = (delayMs) => {
+      if (s.closed || s.destroyed || s.refCount <= 0) return;
+      if (s.retryTimer) clearTimeout(s.retryTimer);
+      const now = Date.now();
+      const cd = Math.max(0, (s.cooldownUntil || 0) - now);
+      const wait = Math.max(delayMs || 0, cd);
+      s.retryTimer = setTimeout(() => { s.retryTimer = 0; s.connect(); }, wait);
+    };
+    s.connect = () => {
+      if (s.closed || s.destroyed || s.refCount <= 0 || s.ready || s.ws) return;
+      s.rxBuf = new Uint8Array(0);
       let sock;
-      try { sock = new WebSocket(broker.url, 'mqtt'); } catch (e) { fail(400); return; }
-      ws = sock;
+      try { sock = new WebSocket(broker.url, 'mqtt'); } catch { s.scheduleConnect(2000); return; }
+      s.ws = sock;
       sock.binaryType = 'arraybuffer';
-      attemptTimer = setTimeout(() => { if (ws === sock && !ready) fail(); }, broker.timeout);
+      s.attemptTimer = setTimeout(() => {
+        if (s.ws === sock && !s.ready) { s.closeSocket(); s.failStreak++; s.scheduleRetryAfterFail(); }
+      }, broker.timeout);
       sock.onopen = () => {
-        if (ws !== sock || closed) return;
-        try { sock.send(connectPacket(clientId)); } catch { fail(); }
+        if (s.ws !== sock || s.closed) return;
+        try { sock.send(connectPacket('fm' + randId(8) + Date.now().toString(36).slice(-4))); } catch { s.closeSocket(); s.failStreak++; s.scheduleRetryAfterFail(); }
       };
-      sock.onerror = () => { if (ws === sock) fail(); };
-      sock.onclose = () => { if (ws === sock) fail(ready ? 400 : null); };
+      sock.onerror = () => { if (s.ws === sock) { s.closeSocket(); s.failStreak++; s.scheduleRetryAfterFail(); } };
+      sock.onclose = () => {
+        if (s.ws !== sock) return;
+        s.closeSocket();
+        s.failStreak++;
+        s.scheduleRetryAfterFail();
+        s.notifyState();
+      };
       sock.onmessage = (ev) => {
-        if (ws !== sock || closed) return;
-        lastRxAt = Date.now();
+        if (s.ws !== sock || s.closed) return;
+        s.lastRxAt = Date.now();
         let chunk;
         try { chunk = ev.data instanceof ArrayBuffer ? new Uint8Array(ev.data) : new Uint8Array(ev.data); } catch { return; }
-        rxBuf = rxBuf.length ? concatBytes([rxBuf, chunk]) : chunk;
-        const parsed = parsePackets(rxBuf);
-        rxBuf = parsed.rest;
+        s.rxBuf = s.rxBuf.length ? concatBytes([s.rxBuf, chunk]) : chunk;
+        const parsed = parsePackets(s.rxBuf);
+        s.rxBuf = parsed.rest;
         for (const p of parsed.packets) {
           if (p.type === 0x20) { // CONNACK
-            if (p.body.length < 2 || p.body[1] !== 0) { fail(800); return; }
-            try { sock.send(subscribePacket(1, topic)); } catch { fail(); return; }
-          } else if (p.type === 0x90) { // SUBACK
-            if (ready) continue;
-            clearTimers();
-            ready = true;
-            everReady = true;
-            retryCount = 0;
-            lastRxAt = Date.now();
-            pingTimer = setInterval(() => {
-              if (ws !== sock || !ready) return;
-              // 45 秒没有任何下行报文（含 PINGRESP）视为连接已僵死，主动重连
-              if (Date.now() - lastRxAt > 45000) { fail(200); return; }
+            if (p.body.length < 2 || p.body[1] !== 0) {
+              s.closeSocket();
+              s.failStreak++;
+              s.cooldownUntil = Date.now() + 60000;
+              s.scheduleRetryAfterFail();
+              return;
+            }
+            s.ready = true;
+            s.failStreak = 0;
+            s.cooldownUntil = 0;
+            // 发送该物理连接上所有活跃主题的订阅
+            let sentSubs = 0;
+            for (const [tp, meta] of s.topicsMeta) {
+              if (!meta.cbs.size) continue;
+              s.nextPid = (s.nextPid % 65000) + 1;
+              const pid = s.nextPid;
+              s.pendingPids.set(pid, tp);
+              meta.subState = 'subscribing';
+              try { sock.send(subscribePacket(pid, tp)); sentSubs++; } catch { /* ignore */ }
+            }
+            s.pingTimer = setInterval(() => {
+              if (s.ws !== sock || !s.ready) return;
+              if (Date.now() - s.lastRxAt > 50000) {
+                s.closeSocket();
+                s.failStreak++;
+                s.scheduleRetryAfterFail();
+                s.notifyState();
+                return;
+              }
               try { sock.send(Uint8Array.from([0xc0, 0])); } catch { /* ignore */ }
             }, 15000);
-            flushQueue(sock);
-            try { events.onReady && events.onReady(); } catch { /* ignore */ }
+            // 刷新待发队列
+            while (s.outQueue.length && s.ws === sock && s.ready) {
+              const item = s.outQueue.shift();
+              try { sock.send(publishPacket(item.topic, item.json)); } catch { s.outQueue.unshift(item); break; }
+            }
+            s.notifyState();
+            if (!sentSubs) { /* 纯发布或暂未订阅 */ }
+          } else if (p.type === 0x90) { // SUBACK
+            if (p.body.length < 3) continue;
+            const pid = (p.body[0] << 8) | p.body[1];
+            const tp = s.pendingPids.get(pid);
+            s.pendingPids.delete(pid);
+            if (!tp) continue;
+            const meta = s.topicsMeta.get(tp);
+            if (!meta || !meta.cbs.size) continue;
+            meta.subState = 'ready';
+            for (const entry of Array.from(meta.cbs)) {
+              setTimeout(() => { try { if (!entry.cancelled && entry.handlers.onReady) entry.handlers.onReady(); } catch { /* ignore */ } }, 0);
+            }
           } else if (p.type === 0x30) { // PUBLISH
             const b = p.body;
             if (b.length < 3) continue;
@@ -177,60 +255,251 @@
             const qos = (p.flags >> 1) & 3;
             if (qos > 0) pos += 2;
             if (pos > b.length) continue;
-            if (dec.decode(b.slice(2, 2 + tl)) !== topic) continue;
+            const destTopic = dec.decode(b.slice(2, 2 + tl));
+            const meta = s.topicsMeta.get(destTopic);
+            if (!meta || !meta.cbs.size) continue;
             let msg = null;
             try { msg = JSON.parse(dec.decode(b.slice(pos))); } catch { continue; }
-            if (msg && events.onMessage) { try { events.onMessage(msg); } catch { /* ignore */ } }
+            if (!msg || typeof msg !== 'object') continue;
+            for (const entry of Array.from(meta.cbs)) {
+              if (entry.cancelled) continue;
+              setTimeout(() => { try { if (!entry.cancelled) entry.deliver(msg); } catch { /* ignore */ } }, 0);
+            }
           }
         }
       };
+    };
+    s.scheduleRetryAfterFail = () => {
+      if (s.closed || s.destroyed || s.refCount <= 0) return;
+      // 熔断：连续握手失败 4 次后冷却 2 分钟（跨运营商网络下死 Broker 不再疯狂空转重连）
+      if (s.failStreak >= 4 && !s.cooldownUntil) s.cooldownUntil = Date.now() + 120000;
+      const base = Math.min(30000, 1200 * Math.pow(1.8, Math.min(8, s.failStreak - 1)));
+      s.scheduleConnect(Math.round(base * (0.85 + Math.random() * 0.3)));
+    };
+    s.publishRaw = (destTopic, json) => {
+      if (s.closed || s.destroyed) return false;
+      if (s.ready && s.ws && s.ws.readyState === 1) {
+        try { s.ws.send(publishPacket(destTopic, json)); return true; } catch { /* fall through */ }
+      }
+      if (s.outQueue.length < 160) s.outQueue.push({ topic: destTopic, json });
+      else s.outQueue.splice(0, 1), s.outQueue.push({ topic: destTopic, json });
+      return false;
+    };
+    brokerSessions.set(broker.url, s);
+    return s;
+  }
+
+  function poolSubscribe(broker, topic, entry) {
+    const s = getBrokerSession(broker);
+    if (s.idleTimer) { clearTimeout(s.idleTimer); s.idleTimer = 0; }
+    if (s.refCount === 0) {
+      // 首次激活引用：立即连接（无引用 15 秒后关闭物理连接）
+      s.refCount = 1;
+      s.closed = false;
+      if (!s.ready && !s.ws) s.connect();
+    } else {
+      s.refCount += 1;
     }
-    connect();
-    return {
-      publishTo(destTopic, json) {
-        if (closed) return false;
-        let raw;
-        try { raw = publishPacket(destTopic, json); } catch { return false; }
-        if (ready && ws && ws.readyState === 1) {
-          try { ws.send(raw); return true; } catch { /* ignore */ }
-        }
-        if (queue.length < 96) queue.push(raw);
-        return false;
-      },
-      close() {
-        if (closed) return;
-        closed = true;
-        ready = false;
-        clearTimers();
-        if (retryTimer) { clearTimeout(retryTimer); retryTimer = 0; }
-        detach();
-        queue.length = 0;
-      },
-      get ready() { return ready; },
+    let meta = s.topicsMeta.get(topic);
+    if (!meta) { meta = { cbs: new Set(), subState: 'idle' }; s.topicsMeta.set(topic, meta); }
+    meta.cbs.add(entry);
+    // 物理连接已就绪但此主题尚未订阅：补发 SUBSCRIBE
+    if (s.ready && s.ws && meta.subState === 'idle') {
+      s.nextPid = (s.nextPid % 65000) + 1;
+      const pid = s.nextPid;
+      s.pendingPids.set(pid, topic);
+      meta.subState = 'subscribing';
+      try { s.ws.send(subscribePacket(pid, topic)); } catch { meta.subState = 'idle'; }
+    } else if (s.ready && meta.subState === 'ready') {
+      setTimeout(() => { try { if (!entry.cancelled && entry.handlers.onReady) entry.handlers.onReady(); } catch { /* ignore */ } }, 0);
+    }
+    return () => {
+      if (entry.cancelled) return;
+      entry.cancelled = true;
+      meta.cbs.delete(entry);
+      s.refCount = Math.max(0, s.refCount - 1);
+      if (s.refCount === 0) {
+        // 热连接保留 15 秒：重连/切房时直接复用，免掉 1.8s 握手与 30 个 broker 重订阅
+        if (s.idleTimer) clearTimeout(s.idleTimer);
+        s.idleTimer = setTimeout(() => {
+          s.idleTimer = 0;
+          if (s.refCount !== 0) return;
+          s.closed = true;
+          if (s.retryTimer) { clearTimeout(s.retryTimer); s.retryTimer = 0; }
+          s.closeSocket();
+          s.outQueue.length = 0;
+          s.topicsMeta.clear();
+          s.pendingPids.clear();
+          s.listeners.clear();
+          if (brokerSessions.get(s.broker.url) === s) brokerSessions.delete(s.broker.url);
+        }, 15000);
+      }
     };
   }
 
-  /* 多 Broker 并发信令总线：同一主题同时挂在全部 Broker 上，发布时每条通的路都发；
-     收到跨 Broker 重复消息按 mid 去重。只有全部线路都断开才算 onDown。 */
+  /* ---------------- 443 HTTPS ntfy PubSub 桥（SSE 订阅 + 分片 POST） ---------------- */
+  function openNtfyBridge(topic, onPayload) {
+    const nTopic = ntfyTopicName(topic);
+    let es = null, closed = false, openState = false, watchdogTimer = 0, everOpened = false;
+    const parts = new Map(); // partId -> { total, map, at }
+    const queue = []; // JSON strings to POST
+    let activePosts = 0, pumping = false;
+
+    function setOpenState(v) {
+      if (openState === v) return;
+      openState = v;
+    }
+    function handleWireString(raw) {
+      if (closed || typeof raw !== 'string' || !raw) return;
+      let obj = null;
+      try { obj = JSON.parse(raw); } catch { return; }
+      if (!obj || typeof obj !== 'object') return;
+      if (Array.isArray(obj.__np) && typeof obj.p === 'string') {
+        const [cid, idx, total] = obj.__np;
+        if (typeof cid !== 'string' || !/^[A-Za-z0-9]{5,24}$/.test(cid)) return;
+        if (!Number.isInteger(idx) || !Number.isInteger(total) || idx < 0 || idx >= total || total < 1 || total > NTY_MAX_PARTS) return;
+        const now = Date.now();
+        for (const [k, v] of parts) if (now - v.at > 20000) parts.delete(k);
+        if (!parts.has(cid) && parts.size >= 120) return;
+        let rec = parts.get(cid);
+        if (!rec) { rec = { total, map: new Map(), at: now }; parts.set(cid, rec); }
+        rec.at = now;
+        rec.map.set(idx, obj.p);
+        if (rec.map.size === rec.total) {
+          parts.delete(cid);
+          let joined = '';
+          for (let i = 0; i < total; i++) joined += (rec.map.get(i) || '');
+          try { const whole = JSON.parse(joined); if (whole && typeof whole === 'object') onPayload(whole); } catch { /* ignore */ }
+        }
+        return;
+      }
+      onPayload(obj);
+    }
+
+    function openStream() {
+      if (closed) return;
+      try { if (es) { es.onopen = null; es.onerror = null; es.onmessage = null; es.close(); } } catch { /* ignore */ }
+      es = null;
+      if (typeof EventSource !== 'function' || Date.now() < ntfyCircuitUntil) { setOpenState(false); return; }
+      try {
+        // 不使用 ?since 历史回放：watchdog 重建 EventSource 时丢失 Last-Event-ID，若回放 2 分钟旧报文会把过期 offer/bye 再次灌入房间
+        const url = `${NTYS_HOST}/${nTopic}/sse`;
+        const src = new EventSource(url);
+        es = src;
+        src.onopen = () => { if (es !== src || closed) return; everOpened = true; ntfyFailStreak = 0; setOpenState(true); };
+        src.onerror = () => {
+          if (es !== src || closed) return;
+          setOpenState(false);
+          if (!everOpened) {
+            ntfyFailStreak++;
+            if (ntfyFailStreak >= 3) { ntfyCircuitUntil = Date.now() + 5 * 60 * 1000; ntfyFailStreak = 0; }
+          }
+        };
+        src.addEventListener('message', (ev) => {
+          if (es !== src || closed || !ev || typeof ev.data !== 'string') return;
+          let d = null;
+          try { d = JSON.parse(ev.data); } catch { return; }
+          if (!d || d.event !== 'message' || typeof d.message !== 'string') return;
+          handleWireString(d.message);
+        });
+      } catch { setOpenState(false); }
+    }
+    let srcWatchdogDeadAt = 0;
+    openStream();
+    // 长连接健康巡检：若 EventSource 超过 35 秒未处于 OPEN，强制重建一次
+    watchdogTimer = setInterval(() => {
+      if (closed) return;
+      if (Date.now() < ntfyCircuitUntil) return;
+      if (!es || es.readyState !== 1) {
+        if (!srcWatchdogDeadAt) srcWatchdogDeadAt = Date.now();
+        else if (Date.now() - srcWatchdogDeadAt > 35000) { srcWatchdogDeadAt = 0; openStream(); }
+      } else srcWatchdogDeadAt = 0;
+    }, 5000);
+
+    async function doPost(url, body, attempt) {
+      try {
+        const res = await fetchWithTimeout(url, body, 10000);
+        if (res && res.status === 429 && attempt < 2) {
+          await new Promise((r) => setTimeout(r, 2500 + attempt * 3000));
+          return doPost(url, body, attempt + 1);
+        }
+        return !!(res && res.ok);
+      } catch {
+        if (attempt < 1) {
+          await new Promise((r) => setTimeout(r, 1000));
+          return doPost(url, body, attempt + 1);
+        }
+        return false;
+      }
+    }
+    function pump() {
+      if (closed || pumping) return;
+      pumping = true;
+      (async () => {
+        while (queue.length && !closed && activePosts < 3) {
+          const body = queue.shift();
+          activePosts++;
+          doPost(`${NTYS_HOST}/${nTopic}`, body, 0)
+            .catch(() => {})
+            .then(() => { activePosts--; pump(); });
+          await new Promise((r) => setTimeout(r, 60));
+        }
+        pumping = false;
+      })();
+    }
+    function sendObj(obj) {
+      if (closed || !obj || typeof obj !== 'object') return false;
+      let json;
+      try { json = JSON.stringify(obj); } catch { return false; }
+      if (json.length <= 3200) {
+        queue.push(json);
+      } else {
+        const total = Math.ceil(json.length / NTY_CHUNK_CHARS);
+        if (total > NTY_MAX_PARTS) return false;
+        const cid = randId(10);
+        for (let i = 0; i < total; i++) {
+          queue.push(JSON.stringify({ __np: [cid, i, total], p: json.slice(i * NTY_CHUNK_CHARS, (i + 1) * NTY_CHUNK_CHARS) }));
+        }
+      }
+      if (queue.length > 80) queue.splice(0, queue.length - 80);
+      pump();
+      return true;
+    }
+    return {
+      sendObj,
+      get ready() { return openState; },
+      close() {
+        if (closed) return;
+        closed = true;
+        if (watchdogTimer) { clearInterval(watchdogTimer); watchdogTimer = 0; }
+        try { if (es) { es.onopen = null; es.onerror = null; es.close(); } } catch { /* ignore */ }
+        es = null;
+        parts.clear();
+        queue.length = 0;
+      },
+    };
+  }
+
+  /* ---------------- 多路并发信令总线：MQTT Broker 池 + 443 HTTPS ntfy ---------------- */
   function openMesh(topic, handlers) {
     handlers = handlers || {};
     if (!topic) {
-      return { publish() { return false; }, publishTo() { return false; }, close() {}, topic: '', get ready() { return false; } };
+      return { publish() { return false; }, publishTo() { return false; }, close() {}, topic: '', get ready() { return false; }, get count() { return 0; } };
     }
-    let closed = false, readyCount = 0, everReady = false, unavailableNotified = false;
+    let closed = false, everReady = false, unavailableNotified = false;
     let unavailableTimer = 0;
-    const seen = new Map(); // mid -> at
+    const seen = new Map();
     const seenOrder = [];
     function rememberSeen(mid) {
       if (!mid) return false;
       const now = Date.now();
       if (seen.has(mid)) {
         const at = seen.get(mid);
-        if (now - at < 30000) return true;
+        if (now - at < 180000) return true;
       }
       seen.set(mid, now);
       seenOrder.push(mid);
-      while (seenOrder.length > 800) {
+      while (seenOrder.length > 1200) {
         const k = seenOrder.shift();
         seen.delete(k);
       }
@@ -242,7 +511,7 @@
       if (msg.mid && rememberSeen(msg.mid)) return;
       if (msg.enc === 1) {
         if (!useCrypto) return;
-        handlers.decrypt(msg).then((plain) => {
+        Promise.resolve(handlers.decrypt(msg)).then((plain) => {
           if (closed || !plain || typeof plain !== 'object' || (msg.mid && plain.mid && plain.mid !== msg.mid)) return;
           try { handlers.onMessage && handlers.onMessage(plain); } catch { /* ignore */ }
         }).catch(() => {});
@@ -251,47 +520,76 @@
       if (useCrypto && !handlers.allowPlain) return;
       try { handlers.onMessage && handlers.onMessage(msg); } catch { /* ignore */ }
     }
-    const buses = BROKERS.map((broker) => openBroker(topic, broker, {
-      onReady: () => {
-        if (closed) return;
-        const wasZero = readyCount === 0;
-        readyCount += 1;
-        if (wasZero) {
-          if (!everReady) {
-            everReady = true;
-            if (unavailableTimer) { clearTimeout(unavailableTimer); unavailableTimer = 0; }
-          }
-          try { handlers.onReady && handlers.onReady(); } catch { /* ignore */ }
-        } else {
-          try { handlers.onUp && handlers.onUp(); } catch { /* ignore */ }
-        }
-      },
-      onDown: () => {
-        if (closed) return;
-        readyCount = Math.max(0, readyCount - 1);
-        if (readyCount === 0) {
-          try { handlers.onDown && handlers.onDown(); } catch { /* ignore */ }
-        }
-      },
-      onUnavailable: () => {
-        if (closed || everReady || unavailableNotified) return;
-        unavailableNotified = true;
-        try { handlers.onUnavailable && handlers.onUnavailable(); } catch { /* ignore */ }
-      },
-      onMessage: accept,
-    }));
+
+    const subscriptions = []; // release fns
+    let lastReadyCount = 0;
+    const ntfy = (Date.now() < ntfyCircuitUntil || handlers.ntfy === false || (typeof EventSource === 'undefined' && typeof fetch === 'undefined'))
+      ? null
+      : openNtfyBridge(topic, (obj) => accept(obj));
+    function currentReadyCount() {
+      let count = 0;
+      for (const broker of BROKERS) {
+        const s = brokerSessions.get(broker.url);
+        const meta = s && s.topicsMeta ? s.topicsMeta.get(topic) : null;
+        if (s && !s.destroyed && s.ready && meta && meta.subState === 'ready') count++;
+      }
+      if (ntfy && ntfy.ready) count++;
+      return count;
+    }
+    function syncReadyState() {
+      if (closed) return;
+      const cnt = currentReadyCount();
+      if (cnt > 0 && lastReadyCount === 0) {
+        if (unavailableTimer) { clearTimeout(unavailableTimer); unavailableTimer = 0; }
+        everReady = true;
+        setTimeout(() => { try { if (!closed) handlers.onReady && handlers.onReady(); } catch { /* ignore */ } }, 0);
+      } else if (cnt > lastReadyCount && lastReadyCount > 0) {
+        setTimeout(() => { try { if (!closed) handlers.onUp && handlers.onUp(); } catch { /* ignore */ } }, 0);
+      } else if (cnt === 0 && lastReadyCount > 0) {
+        setTimeout(() => { try { if (!closed && currentReadyCount() === 0) handlers.onDown && handlers.onDown(); } catch { /* ignore */ } }, 0);
+      }
+      lastReadyCount = cnt;
+    }
+    for (const broker of BROKERS) {
+      const entry = {
+        cancelled: false,
+        handlers: {
+          onReady: () => { setTimeout(syncReadyState, 0); },
+        },
+        deliver: (msg) => accept(msg),
+      };
+      subscriptions.push(poolSubscribe(broker, topic, entry));
+    }
+    const syncTimer = setInterval(syncReadyState, 500);
     unavailableTimer = setTimeout(() => {
       if (closed || everReady || unavailableNotified) return;
       unavailableNotified = true;
       try { handlers.onUnavailable && handlers.onUnavailable(); } catch { /* ignore */ }
-    }, 10000);
+    }, 8000);
+
     function rawSend(destTopic, obj) {
       let json;
       try { json = JSON.stringify(obj); } catch { return false; }
       if (obj.mid) rememberSeen(obj.mid);
       if (typeof handlers.onOutgoingWire === 'function') { try { handlers.onOutgoingWire(obj, destTopic); } catch { /* ignore */ } }
       let any = false;
-      for (const b of buses) { try { if (b.publishTo(destTopic, json)) any = true; } catch { /* ignore */ } }
+      for (const broker of BROKERS) {
+        const s = brokerSessions.get(broker.url);
+        if (s && !s.destroyed) { try { s.publishRaw(destTopic, json); any = true; } catch { /* ignore */ } }
+      }
+      // ntfy 按目标 topic 独立分片发布（支持 publishTo 跨 topic 投递）
+      try {
+        if (destTopic === topic) { if (ntfy && ntfy.sendObj(obj)) any = true; }
+        else {
+          // 跨主题投递（在线状态 replyTopic 等）：临时为 destTopic 发一条 ntfy
+          const nTopic = ntfyTopicName(destTopic);
+          try {
+            const text = JSON.stringify(obj);
+            if (text.length <= 3200 && Date.now() >= ntfyCircuitUntil) fetchWithTimeout(`${NTYS_HOST}/${nTopic}`, text, 8000).catch(() => {});
+          } catch { /* ignore */ }
+          any = true;
+        }
+      } catch { /* ignore */ }
       return any;
     }
     let sendChain = Promise.resolve();
@@ -322,231 +620,25 @@
         if (closed) return;
         closed = true;
         if (unavailableTimer) { clearTimeout(unavailableTimer); unavailableTimer = 0; }
-        for (const b of buses) { try { b.close(); } catch { /* ignore */ } }
+        if (syncTimer) { clearInterval(syncTimer); syncTimer = 0; }
+        for (const rel of subscriptions.splice(0)) { try { rel(); } catch { /* ignore */ } }
+        try { if (ntfy) ntfy.close(); } catch { /* ignore */ }
       },
-      get ready() { return readyCount > 0; },
-      get count() { return readyCount; },
+      get ready() { return !closed && (lastReadyCount > 0 || currentReadyCount() > 0); },
+      get count() { return currentReadyCount(); },
     };
   }
 
-  // Trystero 式无服务器 P2P Topic Mesh（PeerJS DataChannel 传输层）：
-  // 主题哈希派生确定性 Hub Peer ID，先到先得当选 Hub，其余成员星型连入并由 Hub 洪泛转发；
-  // Hub 掉线自动重选收敛。与 openMesh 组合成 openHybridMesh，wire 复用同一加密信封并共享 mid 去重。
-  const PEER_MESH_STUN = [
-    { urls: 'stun:stun.cloudflare.com:3478' },
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun.miwifi.com:3478' }
-  ];
-  function peerMeshHash24(str) {
-    let h1 = 2166136261 >>> 0, h2 = 2246822519 >>> 0, h3 = 3266489917 >>> 0;
-    const s = String(str || '');
-    for (let i = 0; i < s.length; i++) {
-      const c = s.charCodeAt(i);
-      h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
-      h2 = Math.imul(h2 ^ c, 2246822519) >>> 0;
-      h3 = Math.imul(h3 ^ (c + i), 3266489917) >>> 0;
-    }
-    return (h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0') + h3.toString(16).padStart(8, '0')).slice(0, 24);
-  }
-  function isWireLike(m) {
-    return m && typeof m === 'object' && (m.enc === 1 || typeof m.mid === 'string' || typeof m.kind === 'string');
-  }
-  function createPeerMesh(topic, opts) {
-    const hubId = 'fmp-' + peerMeshHash24(topic);
-    const onLocalWire = opts && opts.onLocalWire;
-    const peerOpts = { debug: 0, config: { iceServers: PEER_MESH_STUN, iceCandidatePoolSize: 4 } };
-    let closed = false, peer = null, role = 'none', hubConn = null;
-    let downstream = new Map(), timers = new Set(), readyCbs = [], generation = 0;
-    const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); if (!closed) fn(); }, ms); timers.add(t); return t; };
-    const notifyReady = () => { readyCbs.splice(0).forEach((fn) => { try { fn(); } catch { /* ignore */ } }); };
-    const dropPeer = (p) => {
-      if (!p) return;
-      p._fmMeshDropped = true;
-      if (peer === p) peer = null;
-      try { p.destroy(); } catch { /* ignore */ }
-    };
-    const closeConnSafe = (c) => { if (!c) return; c._fmMeshClosed = true; try { c.close(); } catch { /* ignore */ } };
-    const clearLinks = () => {
-      for (const c of downstream.values()) closeConnSafe(c);
-      downstream.clear();
-      if (hubConn) { closeConnSafe(hubConn); hubConn = null; }
-    };
-    const sendLocalOut = (wire) => {
-      if (closed || !wire) return;
-      if (role === 'hub') {
-        for (const c of downstream.values()) {
-          if (c && c.open) { try { c.send(wire); } catch { /* ignore */ } }
-        }
-      } else if (hubConn && hubConn.open) {
-        try { hubConn.send(wire); } catch { /* ignore */ }
-      }
-    };
-    const becomeHub = (p, gen) => {
-      role = 'hub';
-      p.on('connection', (conn) => {
-        if (closed || gen !== generation || !conn) return;
-        const key = conn.peer || '';
-        conn.on('open', () => {
-          if (closed || conn._fmMeshClosed || gen !== generation) return;
-          const k = conn.peer || key;
-          const prev = downstream.get(k);
-          if (prev && prev !== conn) closeConnSafe(prev);
-          downstream.set(k, conn);
-        });
-        conn.on('data', (wire) => {
-          if (closed || gen !== generation || !isWireLike(wire)) return;
-          try { if (onLocalWire) onLocalWire(wire); } catch { /* ignore */ }
-          for (const c of downstream.values()) {
-            if (c !== conn && c && c.open) { try { c.send(wire); } catch { /* ignore */ } }
-          }
-        });
-        conn.on('close', () => {
-          for (const [k, c] of downstream.entries()) if (c === conn) downstream.delete(k);
-        });
-        conn.on('error', () => {});
-      });
-      p.on('disconnected', () => { if (!closed && gen === generation && peer === p) { try { p.reconnect(); } catch { /* ignore */ } } });
-      p.on('close', () => { if (!closed && !p._fmMeshDropped && gen === generation && peer === p) scheduleElect(600 + Math.floor(Math.random() * 1200)); });
-      notifyReady();
-    };
-    const connectHub = (p, gen) => {
-      if (closed || gen !== generation || role !== 'member' || !p.open || hubConn) return;
-      const c = p.connect(hubId, { reliable: true, serialization: 'json' });
-      hubConn = c;
-      c.on('open', () => { if (closed || gen !== generation || hubConn !== c) return; notifyReady(); });
-      c.on('data', (wire) => { if (closed || gen !== generation || !isWireLike(wire)) return; try { if (onLocalWire) onLocalWire(wire); } catch { /* ignore */ } });
-      c.on('close', () => {
-        if (closed || c._fmMeshClosed || gen !== generation || hubConn !== c) return;
-        hubConn = null;
-        later(() => {
-          if (closed || gen !== generation) return;
-          if (peer && peer.open && role === 'member') connectHub(peer, gen);
-          else if (role === 'member') scheduleElect(400);
-        }, 900);
-      });
-      c.on('error', () => {});
-    };
-    const startMember = (gen, initialDelay) => {
-      later(() => {
-        if (closed || gen !== generation) return;
-        let p = null;
-        try { p = new window.Peer(undefined, peerOpts); } catch { scheduleElect(1500); return; }
-        peer = p;
-        let opened = false;
-        p.on('open', () => {
-          if (closed || gen !== generation || peer !== p) return;
-          opened = true;
-          role = 'member';
-          connectHub(p, gen);
-        });
-        p.on('disconnected', () => { if (!closed && gen === generation && peer === p) { try { p.reconnect(); } catch { /* ignore */ } } });
-        p.on('close', () => { if (!closed && !p._fmMeshDropped && gen === generation && peer === p) scheduleElect(800 + Math.floor(Math.random() * 1200)); });
-        p.on('error', (err) => {
-          if (closed || gen !== generation || peer !== p) return;
-          const type = err && err.type;
-          if (type === 'peer-unavailable' && opened) {
-            scheduleElect(300 + Math.floor(Math.random() * 1200));
-          } else if (!opened && (type === 'network' || type === 'server-error' || type === 'socket-error' || type === 'socket-closed')) {
-            scheduleElect(1500 + Math.floor(Math.random() * 1500));
-          }
-        });
-      }, initialDelay || 0);
-    };
-    const scheduleElect = (delay) => {
-      if (closed) return;
-      generation++;
-      const gen = generation;
-      for (const t of timers) clearTimeout(t);
-      timers.clear();
-      clearLinks();
-      dropPeer(peer);
-      later(() => {
-        if (closed || gen !== generation) return;
-        let p = null;
-        try { p = new window.Peer(hubId, peerOpts); } catch { startMember(gen, 200); return; }
-        peer = p;
-        role = 'candidate';
-        let settled = false;
-        p.on('open', () => {
-          if (closed || gen !== generation || peer !== p || settled) return;
-          settled = true;
-          becomeHub(p, gen);
-        });
-        p.on('disconnected', () => { if (!closed && gen === generation && peer === p) { try { p.reconnect(); } catch { /* ignore */ } } });
-        p.on('close', () => { if (!closed && !p._fmMeshDropped && gen === generation && peer === p) scheduleElect(800 + Math.floor(Math.random() * 1000)); });
-        p.on('error', (err) => {
-          if (closed || gen !== generation || peer !== p || settled) return;
-          const type = err && err.type;
-          if (type === 'unavailable-id') {
-            settled = true;
-            clearLinks();
-            dropPeer(p);
-            startMember(gen, 100);
-          } else {
-            settled = true;
-            scheduleElect(1500 + Math.floor(Math.random() * 1200));
-          }
-        });
-        later(() => {
-          if (closed || gen !== generation || role !== 'candidate' || settled) return;
-          settled = true;
-          scheduleElect(500);
-        }, 12000);
-      }, delay);
-    };
-    scheduleElect(60 + Math.floor(Math.random() * 120));
-    return {
-      send(wire) { sendLocalOut(wire); },
-      onReady(fn) { if (typeof fn === 'function') readyCbs.push(fn); },
-      close() {
-        closed = true;
-        generation++;
-        for (const t of timers) clearTimeout(t);
-        timers.clear();
-        clearLinks();
-        dropPeer(peer);
-      },
-      get ready() { return role === 'hub' ? !!(peer && peer.open) : !!(hubConn && hubConn.open); },
-      get role() { return role; }
-    };
-  }
-
+  // v6.9.9.5：openHybridMesh 收敛为纯「MQTT 连接池 + 443 HTTPS」双通道总线，
+  // 不再启动 PeerJS Hub 选举/洪泛（PeerJS 公共信令 WSS 在不少国内网络下握手失败，
+  // 旧逻辑会在后台无限重建 Peer 实例并周期性注入，放大重连抖动与信令包风暴）。
   function openHybridMesh(topic, handlers) {
-    handlers = handlers || {};
-    let pMesh = null, closed = false;
-    const fireReady = () => { try { if (handlers.onReady) handlers.onReady(); } catch { /* ignore */ } };
-    const mqtt = openMesh(topic, Object.assign({}, handlers, {
-      onOutgoingWire: (wire, destTopic) => {
-        if (closed || !pMesh || !wire) return;
-        if (!destTopic || destTopic === topic) pMesh.send(wire);
-      }
-    }));
-    try {
-      pMesh = createPeerMesh(topic, {
-        onLocalWire: (wire) => { if (!closed && mqtt && mqtt.inject) mqtt.inject(wire); }
-      });
-      pMesh.onReady(() => { if (!closed) fireReady(); });
-    } catch { /* P2P 不可用时退回纯 MQTT */ }
-    return {
-      topic,
-      publish(obj) { return mqtt.publish(obj); },
-      publishTo(destTopic, obj) {
-        if (destTopic && destTopic !== topic && mqtt.publishTo) return mqtt.publishTo(destTopic, obj);
-        return mqtt.publish(obj);
-      },
-      close() {
-        closed = true;
-        if (pMesh) { try { pMesh.close(); } catch { /* ignore */ } }
-        try { mqtt.close(); } catch { /* ignore */ }
-      },
-      get ready() { return mqtt.ready || !!(pMesh && pMesh.ready); },
-      get count() { return mqtt.count + (pMesh && pMesh.ready ? 1 : 0); }
-    };
+    return openMesh(topic, handlers);
   }
 
   window.TgSignal = {
     openRoom(room, handlers, opts) { return openMesh((opts && opts.topic) || roomTopic(room), handlers); },
-    openHybridRoom(room, handlers, opts) { return openHybridMesh((opts && opts.topic) || roomTopic(room), handlers); },
+    openHybridRoom(room, handlers, opts) { return openMesh((opts && opts.topic) || roomTopic(room), handlers, opts); },
     openMesh,
     openHybridMesh,
     openPresence(id, handlers) { return openMesh(presenceTopic(id), handlers); },

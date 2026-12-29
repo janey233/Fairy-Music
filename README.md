@@ -10,7 +10,7 @@ Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音�
 
 **下载：** [**Releases 最新版直达（Windows 安装包 + Android APK 同一页面发布）**](https://github.com/janey233/Fairy-Music/releases/latest)
 
-当前版本：**桌面端 v6.9.91 · 安卓端 v2.18.91**。电脑端与安卓安装包合并发布在同一个 [GitHub Release](https://github.com/janey233/Fairy-Music/releases)，项目代码以 [MIT License](LICENSE) 开源（第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
+当前版本：**桌面端 v6.9.92 · 安卓端 v2.18.92**。电脑端与安卓安装包合并发布在同一个 [GitHub Release](https://github.com/janey233/Fairy-Music/releases)，项目代码以 [MIT License](LICENSE) 开源（第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
 
 > 仅供个人学习、技术研究与体验；音乐版权归各平台与版权方所有，账号凭证只保存在本机。
 
@@ -27,7 +27,15 @@ Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音�
 | 外观主题 | 4 套按需加载的正式主题（液态玻璃、扁平风、墨黑声场 Hi-Fi、奶油纸感）+ 自定义主题色 | 通常 1～2 套浅色 / 深色界面 |
 | 跨端能力 | 桌面端 + 安卓端同源发布，支持网盘同步文件夹、跨设备备份导入与一起听 P2P 房间 | 跨端同步与一起听较少同时提供 |
 
-## 最近更新（v6.9.91）
+## 最近更新（v6.9.92）
+
+- 修复一起听掉线重连状态机在 `tgGuestDrop` 中提前引用 `const T` 抛 `ReferenceError` 导致永不重试的问题。
+- 将安卓打包内残留的 v5.91 旧版 `tg-signal.js` 统一到桌面新版连接池信令，杜绝旧版 PeerJS Hub 洪泛与多端 Broker 重复连接。
+- 在线邀请链路补齐 `roomKey` 加密密钥传递，好友点“邀请”加入直接进入加密频道。
+- 公共 MQTT 受阻约 9 秒或无应答 15 秒自动切换 PeerJS，PeerJS 单次预算放宽至 20 秒；ntfy 不可达自动熔断并去掉历史回放。
+- 对照 GitHub 开源实现 NeriPlayer-LTW 的房间密钥/成员重连边界核对协议，新增多环境（断 MQTT、断 PeerJS、纯 TURN 中继、强制掉线）模拟回归测试。
+
+### 上一版本：v6.9.91
 
 - 底层模块化解构：桌面主入口拆出歌曲信息与分享（`src/desktop/modules/song-info-share.js`）、听歌统计（`listen-stats.js`）与拟物调音台（`fx-deck-panel.js`）三个独立 ESM 模块，主入口减少约一千行耦合代码。
 - 一起听传输内核下沉：新增双端共用纯逻辑内核 `shared/together-transport.js`，统一 ICE/STUN/TURN 展开、低延迟 Opus SDP、远端候选去重队列与重连退避计算，消除双端逻辑漂移。
@@ -95,7 +103,7 @@ Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音�
 
 - **Windows 10 / 11 x64**：从 [Releases](https://github.com/janey233/Fairy-Music/releases/latest) 下载 `Fairy-Music-Setup-<版本>-x64.exe`。无需管理员权限，安装器内可选择安装磁盘、自定义文件夹、桌面快捷方式与安装后立即启动；升级安装会保留歌单、主题、插件与本地资料。应用内「设置 → 关于 → 检查并更新」支持一键下载并静默覆盖安装。
 - **Windows SmartScreen 提示**：开源版本没有购买商业代码签名证书，首次运行安装器时 Windows 可能弹出「Windows 已保护你的电脑」蓝色提示。请点击提示中的「更多信息」，再点击「仍要运行」即可继续安装；安装包来自本仓库 GitHub Releases，源码与构建脚本均公开可查。
-- **Android 8.0+**：在同一 Release 中下载 `FairyMusic-Android-v2.18.91.apk`。
+- **Android 8.0+**：在同一 Release 中下载 `FairyMusic-Android-v2.18.92.apk`。
 - **更新历史**：完整版本说明见 [Releases](https://github.com/janey233/Fairy-Music/releases) 与 [CHANGELOG.md](CHANGELOG.md)，构建产物对应的更新说明保存在 `release/notes/`。
 
 ## 本地开发
@@ -117,7 +125,7 @@ npm run installer         # 打包并生成独立安装器到 dist/installer/
 ```powershell
 $env:JAVA_HOME = "<JDK17 目录>"
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-pwsh -File .\android\build-apk.ps1 -VersionName 2.18.91 -VersionCode 38 -JdkBin "$env:JAVA_HOME\bin"
+pwsh -File .\android\build-apk.ps1 -VersionName 2.18.92 -VersionCode 39 -JdkBin "$env:JAVA_HOME\bin"
 ```
 
 详见 [android/README.md](android/README.md)。

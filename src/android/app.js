@@ -18,7 +18,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
 
 'use strict';
 /* ==========================================================================
-   Fairy Music Android 2.18.91
+   Fairy Music Android 2.18.92
    以桌面端 v5.77.0 为模板的移动端单页应用（竖屏手机 + 横屏模式自适应）
    原生桥：统一经 shared/platform.js 适配层封装（HTTP / 本地音乐 / 播放服务 / 系统栏）
    ========================================================================== */
@@ -129,7 +129,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
   let deviceState = { tablet: false, landscape: false, layout: 'portrait', sdk: 0, model: '', navMode: 'three', navModeCode: 0, gestureNav: false, insetTop: 0, insetBottom: 0, insetLeft: 0, insetRight: 0, imeBottom: 0 };
   let inputMode = 'mouse';
 
-  const APP_VERSION = '2.18.91';
+  const APP_VERSION = '2.18.92';
   const DESKTOP_VERSION = '5.80.0';
   const GITHUB_REPO = 'janey233/Fairy-Music';
   const RELEASE_API = 'https://api.github.com/repos/' + GITHUB_REPO + '/releases/latest';
@@ -2503,7 +2503,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       '<div class="about-grid">' +
         '<div><span>应用版本</span><b>v' + APP_VERSION + '</b></div>' +
         '<div><span>桌面模板</span><b>v' + DESKTOP_VERSION + '</b></div>' +
-        '<div><span>当前版本号</span><b>2.18.91 (38)</b></div>' +
+        '<div><span>当前版本号</span><b>2.18.92 (39)</b></div>' +
         '<div><span>开源仓库</span><b>janey233/Fairy-Music</b></div>' +
       '</div>' +
       '<p class="profile-note">' + icon('info', 14) + '<span>本版本新增：首页栏目自定义与播放倍速，并参考主流手机音乐软件重新打磨排版与视觉。</span></p>';
@@ -4927,7 +4927,7 @@ function togetherRandomSig() {
       if (finished || !isCur() || together.connected) return;
       together.guestFailCount = (together.guestFailCount || 0) + 1;
       failAll();
-    }, together.everConnected ? 45000 : 68000);
+    }, together.everConnected ? 42000 : 52000);
     tryNext();
     updateTogetherSubtitles();
     if (openSheetId === 'sheetTogether') renderTogetherSheet();
@@ -4965,11 +4965,11 @@ function togetherRandomSig() {
     together.conn = null;
     together.call = null;
     deadline = setTimeout(() => {
-      if (done || settled) return;
+      if (done || settled || together.connected) return;
       settled = true;
       cleanup();
       onFail(isReconnect ? '直连线路超时，正在切换备用线路…' : '直连线路未通，正在切换备用线路…');
-    }, 4500);
+    }, 20000);
     peer.on('open', () => {
       if (done || settled || !isCur()) return;
       try {
@@ -5076,7 +5076,7 @@ function togetherRandomSig() {
     together.call = null;
     const sig = togetherRandomSig();
     let bus = null, pc = null, conn = null, dc = null, deadline = 0, offerTimer = 0, done = false, settled = false, answerGot = false, offerSdp = '';
-    let recovering = false, restartTimer = 0, restartResendTimer = 0;
+    let recovering = false, restartTimer = 0, restartResendTimer = 0, answerFailTimer = 0, noBrokerFailTimer = 0;
     const sentCands = [], seenLocalIce = new Set();
     const iceInbox = new TogetherTransport.IceCandidateInbox({ maxSeen: 500, maxPending: 160 });
     const isCur = () => together.role === 'guest' && together.seq === seq && together.attempt === attempt;
@@ -5096,6 +5096,8 @@ function togetherRandomSig() {
       done = true;
       clearTimeout(deadline); deadline = 0;
       clearInterval(offerTimer); offerTimer = 0;
+      clearTimeout(answerFailTimer); answerFailTimer = 0;
+      clearTimeout(noBrokerFailTimer); noBrokerFailTimer = 0;
       clearTimeout(restartTimer); restartTimer = 0;
       clearInterval(restartResendTimer); restartResendTimer = 0;
       if (together.mqttBus === bus) together.mqttBus = null;
@@ -5208,7 +5210,15 @@ function togetherRandomSig() {
           addRemoteList(list);
         }
       },
-      onUnavailable: () => { if (!done && !settled && !together.connected) setSt('信令握手较慢，MQTT 与 HTTPS 双通道持续尝试中…'); },
+      onUnavailable: () => {
+        if (done || settled || answerGot || together.connected) return;
+        setSt('MQTT 公共总线在当前网络连接受阻，准备切换 PeerJS 直连…');
+        clearTimeout(noBrokerFailTimer);
+        noBrokerFailTimer = setTimeout(() => {
+          if (done || settled || answerGot || together.connected || !isCur()) return;
+          fail('MQTT 公共信令受阻，正在切换 PeerJS 直连…');
+        }, 1200);
+      },
       onDown: () => {}
     };
     if (together.roomKey) {
@@ -5313,7 +5323,12 @@ function togetherRandomSig() {
         offerSdp = pc.localDescription.sdp;
         sendOffer();
         offerTimer = setInterval(sendOffer, 3400);
-        setSt('正在发送加密连接请求，等待房主应答…');
+        setSt(together.roomKey ? '正在发送加密连接请求，等待房主应答…' : '正在呼叫房主，等待房主应答…');
+        clearTimeout(answerFailTimer);
+        answerFailTimer = setTimeout(() => {
+          if (done || settled || answerGot || together.connected || !isCur()) return;
+          fail('15 秒内未收到房主应答，正在切换 PeerJS 直连线路…');
+        }, 15000);
       } catch (e) {
         if (done || settled) return;
         settled = true; cleanup();

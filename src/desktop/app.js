@@ -15357,13 +15357,13 @@ let shareSong = null;
       P.mqttPending.clear();
     }
   }
-  function showTogetherInvite(rawFrom, rawRoom) {
+  function showTogetherInvite(rawFrom, rawRoom, rawKey) {
     const me = publicProfile();
     const from = cleanFriend(rawFrom) || { id: '', name: sanitizeProfileName(rawFrom && rawFrom.name) || '好友' };
     if (from.id && from.id === me.id) return;
     const room = String(rawRoom || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (room.length !== 6) return;
-    state.togetherInvite = { from, room, at: Date.now() };
+    state.togetherInvite = { from, room, key: String(rawKey || '').slice(0, 128), at: Date.now() };
     const T = state.together;
     const suffix = T.role ? '（退出当前房间后可加入）' : '';
     toast(`${from.name} 邀请你一起听${suffix}`, 'info', { text: '查看', fn: () => openTogetherModal() }, 7000);
@@ -15384,7 +15384,7 @@ let shareSong = null;
       const from = cleanFriend(msg.from) || { id: '', name: sanitizeProfileName(msg.from && msg.from.name) || '好友' };
       if (from.id && from.id === me.id) return;
       try { conn.send({ t: 'invite-ack', from: me }); } catch { /* ignore */ }
-      showTogetherInvite(from, msg.room);
+      showTogetherInvite(from, msg.room, msg.key);
     }
   }
   function presenceReqId() {
@@ -15429,7 +15429,7 @@ let shareSong = null;
       try { bus.publishTo(replyTopic, { t: 'pong', from: me, to: from.id, rid: msg.rid || '', ts: Date.now() }); } catch { /* ignore */ }
     } else if (msg.t === 'invite') {
       try { bus.publishTo(replyTopic, { t: 'invite-ack', from: me, to: from.id, rid: msg.rid || '', ts: Date.now() }); } catch { /* ignore */ }
-      showTogetherInvite(from, msg.room);
+      showTogetherInvite(from, msg.room, msg.key);
     }
   }
   function startPresenceMqtt() {
@@ -15641,6 +15641,7 @@ let shareSong = null;
             t: payload.t || 'ping',
             from: payload.from || publicProfile(),
             room: payload.room || '',
+            key: payload.key || '',
             rid,
             ts: Date.now(),
           });
@@ -15912,7 +15913,7 @@ let shareSong = null;
         return;
       }
       const room = state.together.room;
-      const res = await presenceProbeAny(friend, { t: 'invite', from: publicProfile(), room }, 9000);
+      const res = await presenceProbeAny(friend, { t: 'invite', from: publicProfile(), room, key: state.together.roomKey || '' }, 9000);
       const online = !!(res && res.online);
       const showName = sanitizeProfileName((res.profile && res.profile.name) || friend.name) || '好友';
       P.online[friend.id] = { online, at: Date.now(), name: online ? showName : '' };
@@ -19730,9 +19731,9 @@ let shareSong = null;
     renderTogetherModal();
   }
   function tgGuestDrop(reason) {
-    T.guestFailCount = (T.guestFailCount || 0) + 1;
     const T = state.together;
     if (T.role !== 'guest' || !T.gen || T.kicked || T.intentionalClose) return;
+    T.guestFailCount = (T.guestFailCount || 0) + 1;
     if (T.reconnecting) return;
     T.reconnecting = true;
     T.connected = false;
@@ -19745,8 +19746,9 @@ let shareSong = null;
     tgPauseGuestAudio();
     tgRetryLater(reason || '与房主的连接已断开，正在重新连接…');
   }
-  /* v6.9.9.5：房客连接编排 —— MQTT 连接池 + 443 HTTPS 双通道信令直连优先（覆盖跨运营商打洞与 TURN），
-     单次预算放宽到 45 秒，PeerJS 仅作串行后备；初次超时不再直接踢回大厅，而是自动退避重试。 */
+  /* v6.9.92：房客连接编排 —— 默认仍优先 MQTT 连接池 + HTTPS 信令直连，但取消 45 秒无应答死等：
+     总线全不可达约 9 秒切 PeerJS、总线通但 15 秒未获房主应答切 PeerJS；PeerJS 单次预算放宽到 20 秒，
+     外层单次总预算 52 秒，超时后继续自动退避重试不踢回大厅。 */
   function tgGuestStartAttempt(seq, isReconnect) {
     const T = state.together;
     if (T.role !== 'guest' || T.gen !== seq) return;
@@ -19804,7 +19806,7 @@ let shareSong = null;
         onTransportFail('连接失败：' + ((err && err.message) || '未知错误'));
       }
     };
-    const totalMs = T.everConnected ? 45000 : 68000;
+    const totalMs = T.everConnected ? 42000 : 52000;
     T.attemptTimeout = setTimeout(() => {
       if (finished || !isCur() || T.connected) return;
       finishFail(lastFail);
@@ -19872,9 +19874,9 @@ let shareSong = null;
     T.conn = null;
     T.call = null;
     deadline = setTimeout(() => {
-      if (T.connected) return;
+      if (T.connected || settled || done) return;
       fail(isReconnect ? '直连线路超时，正在切换备用线路…' : '直连线路未通，正在切换备用线路…');
-    }, 4800);
+    }, 20000);
     peer.on('open', () => {
       if (!isCur() || settled || done || T.peer !== peer) return;
       try {
@@ -19999,6 +20001,7 @@ let shareSong = null;
     T.call = null;
     tgUpdateLinkRow();
     let bus = null, pc = null, conn = null, dc = null, deadline = 0, settled = false, done = false;
+    let answerFailTimer = 0, noBrokerFailTimer = 0;
     let offerSdp = '', offerTimer = 0, answerGot = false, candCount = 0, lastStageAt = 0;
     let recovering = false, restartTimer = 0, restartResendTimer = 0;
     const sentCands = [], seenIce = new Set(), iceInbox = new TogetherTransport.IceCandidateInbox({ maxSeen: 500, maxPending: 160 });
@@ -20024,6 +20027,8 @@ let shareSong = null;
       done = true;
       clearTimeout(deadline); deadline = 0;
       clearInterval(offerTimer); offerTimer = 0;
+      clearTimeout(answerFailTimer); answerFailTimer = 0;
+      clearTimeout(noBrokerFailTimer); noBrokerFailTimer = 0;
       clearTimeout(restartTimer); restartTimer = 0;
       clearInterval(restartResendTimer); restartResendTimer = 0;
       if (T.mqttBus === bus) T.mqttBus = null;
@@ -20042,6 +20047,8 @@ let shareSong = null;
       settled = true;
       clearTimeout(deadline); deadline = 0;
       clearInterval(offerTimer); offerTimer = 0;
+      clearTimeout(answerFailTimer); answerFailTimer = 0;
+      clearTimeout(noBrokerFailTimer); noBrokerFailTimer = 0;
     };
     const fail = (msg) => {
       if (settled || done || !isCur() || T.connected) return;
@@ -20093,8 +20100,13 @@ let shareSong = null;
         try { sendOffer(); } catch { /* ignore */ }
       },
       onUnavailable: () => {
-        if (settled || done || T.connected || !isCur()) return;
-        setStage('信令握手较慢，MQTT 与 HTTPS 双通道持续尝试中…');
+        if (settled || done || answerGot || T.connected || !isCur()) return;
+        setStage('MQTT 公共总线在当前网络连接受阻，准备切换 PeerJS 直连…', true);
+        clearTimeout(noBrokerFailTimer);
+        noBrokerFailTimer = setTimeout(() => {
+          if (settled || done || answerGot || T.connected || !isCur()) return;
+          fail('MQTT 公共总线连接受阻，正在切换 PeerJS 直连通道…');
+        }, 1200);
       },
       onUp: () => {
         if (settled || done || answerGot || !bus || !bus.ready) return;
@@ -20238,7 +20250,12 @@ let shareSong = null;
         clearInterval(offerTimer);
         // 整包合并重发（仅 1 条消息，带全部已收集候选），避免逐候选刷屏触发公共 Broker 限流
         offerTimer = setInterval(sendOffer, 3400);
-        setStage('正在发送加密连接请求，等待房主应答…', true);
+        setStage(T.roomKey ? '正在发送加密连接请求，等待房主应答…' : '正在呼叫房主，等待房主应答…', true);
+        clearTimeout(answerFailTimer);
+        answerFailTimer = setTimeout(() => {
+          if (settled || done || answerGot || T.connected || !isCur()) return;
+          fail('15 秒内未收到房主应答，正在切换 PeerJS 直连线路…');
+        }, 15000);
       } catch {
         fail('连接请求构造失败，正在重试…');
       }
@@ -22111,7 +22128,7 @@ let shareSong = null;
             return;
           }
           state.togetherInvite = null;
-          togetherGuestJoin(inv.room);
+          togetherGuestJoin(inv.room, { roomKey: inv.key || '' });
           return;
         }
         if (t.id === 'tgCopy') {

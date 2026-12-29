@@ -1192,7 +1192,18 @@
                     <div class="set-grow">
                       <div class="about-changelog-head">
                         <div class="set-title">更新内容</div>
-                        <span class="about-ver-chip">v6.9.0</span>
+                        <span class="about-ver-chip">v6.9.92</span>
+                      </div>
+<ul class="about-changelog">
+                        <li><b>重连死循环修复</b>：修复断线重连入口变量提前引用抛错导致永远卡在重连界面的问题，断线后自动退避恢复并交替启用 TURN 中继。</li>
+                        <li><b>安卓信令同源</b>：修正安卓打包内残留的旧版信令脚本，安卓与电脑端统一使用 MQTT 共享连接池信令层，不再后台启动 PeerJS 房间 Hub。</li>
+                        <li><b>邀请密钥直通</b>：在线好友邀请现在携带房间密钥，好友点邀请加入即可直接进入加密频道。</li>
+                        <li><b>快速线路切换</b>：公共 MQTT 受阻约 9 秒或无应答 15 秒自动切换 PeerJS，PeerJS 握手预算放宽到 20 秒，跨网接入更稳。</li>
+                        <li><b>信令减负</b>：ntfy 备用通道不可达时自动熔断 5 分钟并加请求超时，去掉历史报文回放，减少后台无效重连与流量。</li>
+                      </ul>
+                      <div class="about-changelog-head about-changelog-sub">
+                        <div class="set-title">v6.9.0</div>
+                        <span class="about-ver-chip about-ver-chip-old">v6.9.0</span>
                       </div>
                       <ul class="about-changelog">
                         <li><b>排版 Token</b>：全局统一 9 级整数 UI 字号阶梯与配对行高，主窗口与独立窗口字号全部收敛为字体变量，中文界面字号不低于 11px。</li>

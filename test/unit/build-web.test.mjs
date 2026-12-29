@@ -52,6 +52,9 @@ test('build-web：当前仓库磁盘构建产物与源码完全同步（防漂�
   for (const f of ['app-icon.png', 'peerjs.min.js', 'tg-signal.js', 'vendor/qrcode.js']) {
     assert.ok(fs.existsSync(path.join(www, f)), `安卓原有静态文件 ${f} 必须保留`);
   }
+  const sigA = fs.readFileSync(path.join(www, 'tg-signal.js'), 'utf8').replace(/\r\n/g, '\n');
+  const sigB = fs.readFileSync(path.join(ROOT, 'renderer/js/tg-signal.js'), 'utf8').replace(/\r\n/g, '\n');
+  assert.equal(sigA, sigB, '安卓 assets/www/tg-signal.js 必须与桌面 renderer/js/tg-signal.js 同源一致，禁止再打包旧版 Hub Mesh 脚本');
   // sourcemap 文件生成在 .cache/sourcemaps 下，不进入 assets/www（避免打进 APK）
   assert.ok(!fs.existsSync(path.join(www, 'app.js.map')), 'assets/www 下不应存放 app.js.map');
 });
@@ -61,7 +64,7 @@ test('build-web：package.json / pack-release / build-apk.ps1 均已接入自动
   const pkgLock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
   const issSrc = fs.readFileSync(path.join(ROOT, 'installer/FairyMusic.iss'), 'utf8');
   const issVer = (issSrc.match(/#define AppVersion "([^"]+)"/) || [])[1];
-  assert.equal(pkg.version, '6.9.91');
+  assert.equal(pkg.version, '6.9.92');
   assert.equal(pkgLock.version, pkg.version, 'package-lock.json 顶层版本须与 package.json 同步');
   assert.equal(pkgLock.packages[''].version, pkg.version, 'package-lock.json packages[""] 版本须与 package.json 同步');
   assert.equal(issVer, pkg.version, 'Inno 安装脚本 AppVersion 须与 package.json 同步');

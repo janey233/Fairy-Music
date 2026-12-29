@@ -199,6 +199,7 @@ export async function buildWeb({ root = ROOT, target = 'all', write = true, mini
 
   if (target === 'all' || target === 'android') {
     const a = await buildAndroidWeb({ root, minify });
+    a.tgSignal = fs.readFileSync(path.join(root, 'renderer/js/tg-signal.js'), 'utf8');
     const wwwDir = path.join(root, 'android/app/src/main/assets/www');
     const mapDir = path.join(mapsRoot, 'android');
     summary.outputs.android = {
@@ -206,6 +207,7 @@ export async function buildWeb({ root = ROOT, target = 'all', write = true, mini
         html: path.join(wwwDir, 'index.html'),
         css: path.join(wwwDir, 'styles.css'),
         js: path.join(wwwDir, 'app.js'),
+        tgSignal: path.join(wwwDir, 'tg-signal.js'),
         mapCss: path.join(mapDir, 'styles.css.map'),
         mapJs: path.join(mapDir, 'app.js.map'),
       },
@@ -216,6 +218,7 @@ export async function buildWeb({ root = ROOT, target = 'all', write = true, mini
       [summary.outputs.android.files.html, a.html],
       [summary.outputs.android.files.css, a.css],
       [summary.outputs.android.files.js, a.js],
+      [summary.outputs.android.files.tgSignal, a.tgSignal],
       [summary.outputs.android.files.mapCss, a.mapCss],
       [summary.outputs.android.files.mapJs, a.mapJs],
     ]);
@@ -230,8 +233,8 @@ export async function checkWebBuildFresh({ root = ROOT, target = 'all' } = {}) {
   const mismatches = [];
   for (const k of Object.keys(res.outputs)) {
     const entry = res.outputs[k];
-    for (const file of [entry.files.html, entry.files.css, entry.files.js, entry.files.powerampCss, entry.files.hifiCss, entry.files.paperCss].filter(Boolean)) {
-      const contentMap = { [entry.files.html]: entry.content.html, [entry.files.css]: entry.content.css, [entry.files.js]: entry.content.js, [entry.files.powerampCss]: entry.content.powerampCss, [entry.files.hifiCss]: entry.content.studioCss && entry.content.studioCss.hifi, [entry.files.paperCss]: entry.content.studioCss && entry.content.studioCss.paper };
+    for (const file of [entry.files.html, entry.files.css, entry.files.js, entry.files.tgSignal, entry.files.powerampCss, entry.files.hifiCss, entry.files.paperCss].filter(Boolean)) {
+      const contentMap = { [entry.files.html]: entry.content.html, [entry.files.css]: entry.content.css, [entry.files.js]: entry.content.js, [entry.files.tgSignal]: entry.content.tgSignal, [entry.files.powerampCss]: entry.content.powerampCss, [entry.files.hifiCss]: entry.content.studioCss && entry.content.studioCss.hifi, [entry.files.paperCss]: entry.content.studioCss && entry.content.studioCss.paper };
       const expected = contentMap[file];
       const normLf = (s) => String(s).replace(/\r\n/g, '\n');
       if (!fs.existsSync(file)) mismatches.push(path.relative(root, file) + ' (missing)');

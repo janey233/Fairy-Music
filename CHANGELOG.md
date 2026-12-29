@@ -2,6 +2,13 @@
 
 本文件保存 Fairy Music 的历史版本更新说明。历史段落按原样从 README 迁移，未改动当时的文案与格式；最新版本亮点见 [README.md](README.md) 顶部。
 
+## v6.9.92 更新
+
+- **一起听重连修复**：修复桌面端 `tgGuestDrop` 在 `const T` 声明前访问 `T.guestFailCount` 的 TDZ `ReferenceError`，该异常会导致所有掉线/链路恢复失败触发的自动重连彻底中断；修复后掉线正常进入 `tgRetryLater` 且累加失败计数触发 TURN relay 交替重试。
+- **安卓信令脚本同源**：此前 `build-web.mjs` 未托管 `android/.../www/tg-signal.js`，APK 一直打包 v5.91 旧版信令（带已废弃的 `createPeerMesh` PeerJS Hub 选举洪泛与非池化 Broker 连接）；现纳入 `build-web.mjs` 构建与 `--check` 强校验，与桌面 `renderer/js/tg-signal.js` 完全一致。
+- **邀请密钥与链路切换**：好友邀请（PeerJS 与 MQTT presence 两条通道）携带 `roomKey`，点击邀请直接加入加密总线；MQTT 总线 8 秒不可达后 1.2 秒切换 PeerJS、15 秒无房主应答切换 PeerJS，PeerJS 单次超时从 4.5/4.8 秒提至 20 秒。
+- **信令抗抖与参考借鉴**：ntfy 桥增加全局不可达熔断（3 次失败熔断 5 分钟）、10 秒请求超时、队列上限 80 条，并移除 watchdog 重建 SSE 时的 `?since=2m` 旧报文回放；对照 NeriPlayer-LTW（Cloudflare Workers + Durable Objects）的邀请密钥与成员重连边界补充回归测试。
+
 ## v6.9.91 更新
 
 - **桌面模块化拆分**：`src/desktop/app.js` 外移歌曲信息与分享、听歌统计、音效调音台至 `src/desktop/modules/`（工厂函数 + deps getter 延迟注入，零调用点破坏），主入口由 24,985 行收敛至约 23,900 行。
