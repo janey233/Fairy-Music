@@ -730,11 +730,12 @@ html[data-motion="reduced"] #shareLayer .sh-dialog { transition: none; transform
 .tg-dj-bar { margin-top: 10px; padding: 9px 10px 9px 13px; border-radius: 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: rgba(var(--accent-rgb), 0.10); border: 1px solid rgba(var(--accent-rgb), 0.24); }
 .tg-dj-bar > span { flex: 1 1 auto; min-width: 0; font-size: var(--fs-12); line-height: 1.4; color: var(--text); }
 .tg-dj-bar .tg-btn { flex: 0 0 auto; height: 34px; padding: 0 13px; border-radius: 10px; font-size: var(--fs-12); white-space: nowrap; }
-#tgBody > .tg-block { animation: fm-v610-tg-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) both; }
-#tgBody > .tg-block:nth-child(2) { animation-delay: 35ms; }
-#tgBody > .tg-block:nth-child(3) { animation-delay: 70ms; }
-#tgBody > .tg-block:nth-child(4) { animation-delay: 105ms; }
-#tgBody > .tg-block:nth-child(n + 5) { animation-delay: 130ms; }
+#togetherLayer.tg-first-enter #tgBody > .tg-block { animation: fm-v610-tg-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) both; }
+#togetherLayer.tg-first-enter #tgBody > .tg-block:nth-child(2) { animation-delay: 35ms; }
+#togetherLayer.tg-first-enter #tgBody > .tg-block:nth-child(3) { animation-delay: 70ms; }
+#togetherLayer.tg-first-enter #tgBody > .tg-block:nth-child(4) { animation-delay: 105ms; }
+#togetherLayer.tg-first-enter #tgBody > .tg-block:nth-child(n + 5) { animation-delay: 130ms; }
+html[data-motion="reduced"] #togetherLayer.tg-first-enter #tgBody > .tg-block { animation: none !important; }
 .btn:active:not(:disabled), .tg-btn:active:not(:disabled) { transform: scale(0.97); }
 .tg-qrow-wrap { display: flex; align-items: stretch; gap: 6px; width: 100%; }
 .tg-qrow-wrap .tg-qrow { flex: 1 1 auto; min-width: 0; }

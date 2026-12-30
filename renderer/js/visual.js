@@ -63,49 +63,62 @@
     return d > 180 ? 360 - d : d;
   }
 
-  /** 从 48×48 像素里按 12 个色相桶找出主色 / 辅色 / 点缀色 */
+  /** 从 48×48 像素里按 24 个色相桶（桶内圆周加权平均色相，消除桶中心偏差）找出主色 / 辅色 / 点缀色 */
   function samplePixels(data) {
-    const BINS = 12;
-    const bins = Array.from({ length: BINS }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
-    let bright = null;
-    let brightW = 0;
+    const BINS = 24;
+    const step = 360 / BINS;
+    const bins = Array.from({ length: BINS }, () => ({ w: 0, r: 0, g: 0, b: 0, sin: 0, cos: 0 }));
     for (let i = 0; i < data.length; i += 4) {
       const a = data[i + 3];
       if (a < 128) continue;
       const r = data[i], g = data[i + 1], b = data[i + 2];
       const [h, s, l] = rgbToHsl(r, g, b);
-      if (l < 9 || l > 97) continue;
-      const w = 0.04 + (s / 100) * (l / 100) * (1 - Math.abs(l - 55) / 120);
-      const idx = Math.floor(h / (360 / BINS)) % BINS;
+      if (l < 8 || l > 97) continue;
+      // 饱和度权重优先于面积权重，防止灰墙/肤色/白底把主色稀释成中性色
+      const w = 0.012 + Math.pow(s / 100, 1.35) * (0.35 + 0.65 * Math.sin(Math.PI * l / 100));
+      const rad = h * Math.PI / 180;
+      const idx = Math.floor(h / step) % BINS;
       const bin = bins[idx];
       bin.w += w; bin.r += r * w; bin.g += g * w; bin.b += b * w;
-      // 高饱和且明亮的高光像素 → 点缀色候选
-      const bw = (s / 100) * (l / 100) * (l > 45 ? 1 : 0.3);
-      if (bw > brightW) { brightW = bw; bright = [h, s, l]; }
+      bin.sin += Math.sin(rad) * w; bin.cos += Math.cos(rad) * w;
     }
     const ranked = bins
-      .map((bin, i) => (bin.w > 0 ? { i, w: bin.w, h: (i + 0.5) * (360 / BINS), s: rgbToHsl(bin.r / bin.w, bin.g / bin.w, bin.b / bin.w)[1], l: rgbToHsl(bin.r / bin.w, bin.g / bin.w, bin.b / bin.w)[2] } : null))
+      .map((bin, i) => {
+        if (bin.w <= 0) return null;
+        const meanHue = ((Math.atan2(bin.sin, bin.cos) * 180 / Math.PI) % 360 + 360) % 360;
+        const hsl = rgbToHsl(bin.r / bin.w, bin.g / bin.w, bin.b / bin.w);
+        // 桶均色度比单像素更稳，但若桶内色相离散度大，用圆周平均色相 + 均饱和度
+        return { i, w: bin.w, h: meanHue, s: hsl[1], l: hsl[2] };
+      })
       .filter(Boolean)
       .sort((a, b) => b.w - a.w);
     if (!ranked.length) return null;
     const dom = ranked[0];
-    const c1 = { h: dom.h, s: clamp(dom.s * 1.3, 60, 92), l: clamp(dom.l * 0.94, 40, 54) };
+    const c1 = { h: dom.h, s: clamp(Math.max(dom.s * 1.25, 48), 46, 90), l: clamp(dom.l, 44, 58) };
+    // 辅色选色相差 >= 22° 的真实第二大色群，直接采用它的真实色相（不强行 ±14° 偏移）
     let sec = null;
     let secScore = -1;
     for (const r of ranked.slice(1)) {
       const d = hueDist(r.h, dom.h);
-      const score = (0.35 + d / 180) * Math.min(1, r.w / dom.w + 0.25);
-      if (d > 18 && score > secScore) { secScore = score; sec = r; }
+      if (d < 22) continue;
+      const score = (0.3 + d / 180) * Math.min(1.4, r.w / dom.w + 0.2);
+      if (score > secScore) { secScore = score; sec = r; }
     }
     const c2 = sec
-      ? { h: (sec.h + (sec.h > dom.h ? 14 : -14) + 360) % 360, s: clamp(Math.max(sec.s * 1.15, 66), 62, 94), l: clamp(sec.l, 42, 56) }
-      : { h: (dom.h + 42) % 360, s: clamp(dom.s * 0.95 + 10, 58, 86), l: clamp(dom.l + 5, 44, 58) };
-    let c3;
-    if (bright && brightW > 0.12) {
-      c3 = { h: bright[0], s: clamp(bright[1] + 14, 66, 100), l: clamp(bright[2] + 8, 62, 78) };
-    } else {
-      c3 = { h: (dom.h + (dom.h > 180 ? -32 : 32) + 360) % 360, s: clamp(dom.s * 0.85 + 18, 64, 96), l: 69 };
+      ? { h: sec.h, s: clamp(Math.max(sec.s * 1.12, 52), 50, 92), l: clamp(sec.l, 42, 58) }
+      : { h: (dom.h + (dom.h < 200 ? 36 : -36) + 360) % 360, s: clamp(dom.s * 0.96, 50, 86), l: clamp(dom.l + 3, 44, 58) };
+    // 点缀色：优先选与主色拉开色相差的高饱和像素群；单色封面则用邻近类比色，绝不默认套红/绿
+    let acc = null;
+    let accScore = -1;
+    for (const r of ranked) {
+      const d = hueDist(r.h, dom.h);
+      if (d < 16) continue;
+      const score = r.w * (r.s / 100) * (0.5 + d / 180);
+      if (score > accScore) { accScore = score; acc = r; }
     }
+    const c3 = acc
+      ? { h: acc.h, s: clamp(acc.s + 8, 62, 96), l: clamp(acc.l + 8, 58, 74) }
+      : { h: (dom.h + 52) % 360, s: clamp(dom.s * 0.9 + 8, 56, 90), l: 66 };
     return { c1, c2, c3 };
   }
 
@@ -114,9 +127,9 @@
     let h = 0;
     for (const ch of String(key || 'sona')) h = (h * 31 + ch.charCodeAt(0)) % 360;
     return {
-      c1: { h, s: 68, l: 48 },
-      c2: { h: (h + 48) % 360, s: 74, l: 50 },
-      c3: { h: (h + 300) % 360, s: 86, l: 68 },
+      c1: { h, s: 64, l: 50 },
+      c2: { h: (h + 34) % 360, s: 68, l: 52 },
+      c3: { h: (h + 66) % 360, s: 76, l: 62 },
     };
   }
 
@@ -179,6 +192,19 @@
     root.setProperty('--cover-c1', cur.c1.rgb.join(','));
     root.setProperty('--cover-c2', cur.c2.rgb.join(','));
     root.setProperty('--cover-c3', cur.c3.rgb.join(','));
+    emitCoverPalette(cur, false);
+  }
+
+  function emitCoverPalette(cur, finalFlag) {
+    if (!V._coverBased || !cur || !cur.c1) return;
+    const now = performance.now();
+    if (!finalFlag && now - (V._lastPalEmitAt || 0) < 90) return;
+    V._lastPalEmitAt = now;
+    try {
+      window.dispatchEvent(new CustomEvent('sona:cover-palette', {
+        detail: { c1: { ...cur.c1 }, c2: { ...cur.c2 }, c3: { ...cur.c3 }, final: !!finalFlag },
+      }));
+    } catch { /* ignore */ }
   }
 
   function reduceMotion() {
@@ -194,14 +220,16 @@
   }
 
   /** 应用新配色：沉浸页打开时在 0.9s 内从旧配色平滑过渡；关闭时一次性写入 */
-  function applyPalette(pal, immediate) {
+  function applyPalette(pal, immediate, fromCover = true) {
     const target = normalize(pal);
     V.palette = target;
+    if (fromCover) V._coverBased = true;
     if (!V.shown || immediate || V.reduced || reduceMotion() || !npOpen()) {
       stopTween();
       V._rootVars = false;
       V.shown = target;
       writeVars(target);
+      emitCoverPalette(target, true);
       return;
     }
     const from = V.shown;
@@ -216,6 +244,7 @@
         stopTween();
         V.shown = target;
         writeVars(target);
+        emitCoverPalette(target, true);
         return;
       }
       const k = clamp((now - start) / DUR, 0, 1);
@@ -224,6 +253,7 @@
         V._rootVars = false;
         V.shown = target;
         writeVars(target);
+        emitCoverPalette(target, true);
         V.tween = 0;
         return;
       }
@@ -274,7 +304,8 @@
     if (V.inited) return;
     V.inited = true;
     V.reduced = reduceMotion();
-    applyPalette(paletteFromKey('sona'), true);
+    V._coverBased = false;
+    applyPalette(paletteFromKey('sona'), true, false);
   }
 
   const Visual = {
@@ -284,13 +315,14 @@
     get colors() { return V.shown; },
     /** 从封面地址取色；取不到时按歌名生成一组稳定配色。换封面时颜色平滑过渡 */
     async setCover(src, key) {
-      applyPalette(paletteFromKey(key));
+      applyPalette(paletteFromKey(key), false, false);
       const token = ++V.coverToken;
       if (!src) return;
       const pal = await extractFromImage(src);
       if (token !== V.coverToken) return;
-      if (pal) applyPalette(pal);
+      if (pal) applyPalette(pal, false, true);
     },
+    _samplePixels: samplePixels,
     /** 播放状态：只用来控制顶栏小律动与播放页的呼吸，不再驱动任何光效 */
     setPlaying(on) {
       document.getElementById('nowplaying')?.classList.toggle('np-playing', !!on);

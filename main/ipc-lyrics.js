@@ -8,6 +8,7 @@ const fsp = require('node:fs/promises');
 const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { StreamServer } = require('./stream-server');
+const biliProvider = require('./providers/bilibili');
 const { Store, normalizeSettings, normalizeStats, DEFAULTS, normalizeLocalPlaylists } = require('./store');
 const { DownloadManager } = require('./downloader');
 const { providers } = require('./providers');
@@ -376,9 +377,13 @@ h('lyric', async (_e, song) => {
     }
     // v5.71：哔哩哔哩——优先取 B 站 AI 字幕 / 人工字幕；无字幕时只按可信的视频信息严格回退，宁缺毋滥
     if (song.platform === 'bilibili') {
+      // v6.9.93：B站歌词总开关（设置里可自主开启/关闭），关闭时不请求字幕也不走外部匹配，立即生效
+      let biliEnabled = true;
+      try { biliEnabled = !((ctx.store.get('settings') || {}).biliLyricEnabled === false); } catch { biliEnabled = true; }
+      if (!biliEnabled) return ctx.ok({ lyric: { lrc: '', tlyric: '', source: 'off', disabled: true } });
       const bvid = String((song.extra && song.extra.bvid) || song.id || '');
       const cidKey = String((song.extra && song.extra.cid) || '');
-      const cacheKey = `bili571:${bvid}:${cidKey}`;
+      const cacheKey = `bili6993:${bvid}:${cidKey}:${Number(song.duration) || 0}`;
       const cached = ctx.ipc.cacheGet(cacheKey, 30 * 60 * 1000);
       if (cached) return ctx.ok({ lyric: cached });
       const p = providers.bilibili;
@@ -386,12 +391,15 @@ h('lyric', async (_e, song) => {
       if (p && typeof p.lyric === 'function') {
         try { l = await p.lyric(song, { cookie: ctx.accounts.getCookie('bilibili') }) || l; } catch { /* ignore */ }
       }
-      if (l && l.lrc && l.lrc.trim()) {
+      const songDur = Number((l && l.duration) || song.duration) || 0;
+      const lastTime = (l && l.lrc && biliProvider && typeof biliProvider.parseLrcLastTime === 'function') ? biliProvider.parseLrcLastTime(l.lrc) : 0;
+      const timelineMismatch = !!(l && l.lrc && songDur > 20 && lastTime > songDur + 20);
+      if (l && l.lrc && l.lrc.trim() && !l.langMismatch && !timelineMismatch) {
         const out = { lrc: l.lrc, tlyric: l.tlyric || '', source: l.source || 'bilibili-ai', subtitleLang: l.subtitleLang || '' };
         ctx.ipc.cacheSet(cacheKey, out);
         return ctx.ok({ lyric: out });
       }
-      if (l && l.skipFallback) {
+      if (l && l.skipFallback && !l.langMismatch) {
         // 教程 / 解说 / 盘点 / 超长合集 / 多首串烧：主动放弃匹配，避免提取到无关歌曲
         const empty = { lrc: '', tlyric: '', source: '', skipped: l.bad ? 'bad-video' : 'compilation' };
         ctx.ipc.cacheSet(cacheKey, empty);

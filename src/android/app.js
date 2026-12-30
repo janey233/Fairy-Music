@@ -18,7 +18,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
 
 'use strict';
 /* ==========================================================================
-   Fairy Music Android 2.18.92
+   Fairy Music Android 2.18.93
    以桌面端 v5.77.0 为模板的移动端单页应用（竖屏手机 + 横屏模式自适应）
    原生桥：统一经 shared/platform.js 适配层封装（HTTP / 本地音乐 / 播放服务 / 系统栏）
    ========================================================================== */
@@ -129,7 +129,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
   let deviceState = { tablet: false, landscape: false, layout: 'portrait', sdk: 0, model: '', navMode: 'three', navModeCode: 0, gestureNav: false, insetTop: 0, insetBottom: 0, insetLeft: 0, insetRight: 0, imeBottom: 0 };
   let inputMode = 'mouse';
 
-  const APP_VERSION = '2.18.92';
+  const APP_VERSION = '2.18.93';
   const DESKTOP_VERSION = '5.80.0';
   const GITHUB_REPO = 'janey233/Fairy-Music';
   const RELEASE_API = 'https://api.github.com/repos/' + GITHUB_REPO + '/releases/latest';
@@ -2503,7 +2503,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
       '<div class="about-grid">' +
         '<div><span>应用版本</span><b>v' + APP_VERSION + '</b></div>' +
         '<div><span>桌面模板</span><b>v' + DESKTOP_VERSION + '</b></div>' +
-        '<div><span>当前版本号</span><b>2.18.92 (39)</b></div>' +
+        '<div><span>当前版本号</span><b>2.18.93 (40)</b></div>' +
         '<div><span>开源仓库</span><b>janey233/Fairy-Music</b></div>' +
       '</div>' +
       '<p class="profile-note">' + icon('info', 14) + '<span>本版本新增：首页栏目自定义与播放倍速，并参考主流手机音乐软件重新打磨排版与视觉。</span></p>';
@@ -4742,6 +4742,7 @@ import { IdentitySyncManager } from '../../shared/identity-sync.js';
         if (msg.queue) togetherApplyQueue(msg.queue, true);
       }
       if (msg.state) applyTogetherState(msg.state);
+      setTimeout(androidFlushOfflineNext, 240);
       return;
     }
     if (msg.t === 'queue') {
@@ -6081,6 +6082,25 @@ function togetherRandomSig() {
         togetherHostSendToGuest(g, { t: 'pong', cid: msg.cid, now: Date.now() });
       } else if (msg.t === 'bye') {
         togetherHostRemoveGuest(peerId, { silent: false });
+      } else if (msg.t === 'queue-add') {
+        const s = msg.song ? cleanTrack(msg.song) : null;
+        if (!s || !s.title) return;
+        const nowQ = Date.now();
+        if (g.lastQueueAddAt && nowQ - g.lastQueueAddAt < 600) return;
+        g.lastQueueAddAt = nowQ;
+        const stQ = togetherSettings(together.settings);
+        if (!msg.next && !stQ.shareQueue) {
+          try { if (g.conn && g.conn.open) g.conn.send({ t: 'queue-denied', id: msg.id || '', reason: '房主未开启共享歌单，可改用下一首插队' }); } catch (e) {}
+          return;
+        }
+        const insertAt = Math.max(Number(player.index || 0) + 1, Math.min(player.queue.length, Number.isFinite(Number(msg.pos)) ? Math.floor(Number(msg.pos)) : Number(player.index || 0) + 1));
+        s.uid = s.uid || ('tg-' + (s.platform || 'net') + '-' + (s.id || nowQ));
+        regTrack(s);
+        player.queue.splice(insertAt, 0, s);
+        try { saveState(); syncNativeQueue(); updateCurrentMarkers(); } catch (e) {}
+        try { togetherHostSendQueueNow(); } catch (e) {}
+        try { if (g.conn && g.conn.open) g.conn.send({ t: 'queue-ack', id: msg.id || '', kind: 'add' }); } catch (e) {}
+        toast('「' + (g.name || '听众') + '」把《' + s.title + '》点到了下一首', 2000);
       } else if (msg.t === 'cmd') {
         togetherHostCommand(msg, g);
       } else if (msg.t === 'dj-state') {
@@ -8209,8 +8229,9 @@ function togetherRandomSig() {
   async function playQueueAt(list, startIndex, opts) {
     if (together.role === 'guest' && !together.selfDj) {
       const st = togetherSettings(together.settings);
-      if (st.allowGuestSongs) { await togetherGuestPlayOwn(list, startIndex, opts); return; }
-      toast('正在一起听，先退出再播放本机歌曲'); return;
+      if (st.allowGuestSongs && together.connected && !together.hostOffline) { await togetherGuestPlayOwn(list, startIndex, opts); return; }
+      if (list[startIndex]) { androidGuestSendNextToHost(list[startIndex]); return; }
+      toast('正在一起听，歌曲已改为下一首插队'); return;
     }
     if (!Array.isArray(list) || !list.length) { toast('没有可播放的歌曲'); return; }
     const startMs = Math.max(0, Number(opts && opts.startMs) || 0);
@@ -8947,8 +8968,45 @@ function togetherRandomSig() {
     if (openSheetId === 'sheetList' && listSheetState && listSheetState.type === 'queue') renderListSheet();
     toast('已停止播放并清空队列');
   }
+  function androidGuestSendNextToHost(track, opts = {}) {
+    const copy = cleanTrack(track);
+    if (!copy) return false;
+    copy.uid = track.uid || copy.uid;
+    const msg = { t: 'queue-add', id: 'aq-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e4), song: copy, next: true, pos: Math.max(0, (Number(player.index) || 0) + 1) };
+    if (!together.connected || together.hostOffline || !together.conn || !together.conn.open) {
+      if (!Array.isArray(together.offlineNextQueue)) together.offlineNextQueue = [];
+      together.offlineNextQueue.push(copy);
+      if (together.offlineNextQueue.length > 40) together.offlineNextQueue.shift();
+      toast('已加入下一首待同步，重连后自动发给房主');
+      return true;
+    }
+    try {
+      together.conn.send(msg);
+      toast(opts.silent ? '已排到下一首播放' : '已请房主把《' + (copy.title || '歌曲') + '》排到下一首');
+      return true;
+    } catch {
+      if (!Array.isArray(together.offlineNextQueue)) together.offlineNextQueue = [];
+      together.offlineNextQueue.push(copy);
+      toast('线路波动，已暂存下一首稍后同步');
+      return true;
+    }
+  }
+  function androidFlushOfflineNext() {
+    if (together.role !== 'guest' || !Array.isArray(together.offlineNextQueue) || !together.offlineNextQueue.length) return;
+    if (!together.connected || together.hostOffline || !together.conn || !together.conn.open) return;
+    const items = together.offlineNextQueue.splice(0, together.offlineNextQueue.length);
+    items.forEach((song, i) => {
+      setTimeout(() => {
+        if (together.role !== 'guest' || !together.conn || !together.conn.open) { if (!Array.isArray(together.offlineNextQueue)) together.offlineNextQueue = []; together.offlineNextQueue.push(song); return; }
+        try { together.conn.send({ t: 'queue-add', id: 'aqo-' + Date.now().toString(36) + '-' + i, song, next: true, pos: Math.max(0, (Number(player.index) || 0) + 1) + i }); } catch (e) {}
+      }, 200 + i * 180);
+    });
+    if (items.length) toast('已把离线时点的 ' + items.length + ' 首歌同步到房主下一首');
+  }
   function queueAddTrack(track, where) {
-    if (together.role === 'guest' && !together.selfDj) { toast('正在一起听，暂不能修改本机播放队列'); return false; }
+    if (together.role === 'guest' && !together.selfDj) {
+      return androidGuestSendNextToHost(track, { where });
+    }
     if (!track) return false;
     const copy = cleanTrack(track);
     if (!copy) return false;

@@ -23,6 +23,8 @@ import { createNpFocusBarController } from './focus-bar.js';
 import { createSongInfoShareModule } from './modules/song-info-share.js';
 import { createListenStatsModule } from './modules/listen-stats.js';
 import { createFxDeckPanelModule } from './modules/fx-deck-panel.js';
+import { createSpeedSleepModule } from './modules/speed-sleep.js';
+import { createInitialState } from './modules/initial-state.js';
 
 /* ==========================================================================
    Fairy Music — 渲染进程主逻辑
@@ -199,284 +201,7 @@ import { createFxDeckPanelModule } from './modules/fx-deck-panel.js';
     }
   }
 
-  /* ------------------------------------------------------------------ 状态 */
-  const state = {
-    base: '',
-    port: 0,
-    version: '',
-    route: 'home',
-    scope: 'all',
-    keyword: '',
-    lastQuery: '',
-    resultsKey: '',
-    searching: false,
-    searchingScope: '',
-    // v5.64：聚合搜索逐平台流式到达
-    searchStreaming: false,
-    searchPending: 0,
-    results: null,
-    searchError: '',
-    searchType: 'all',
-    searchExt: { playlists: null, albums: null, artists: null },
-    extCache: new Map(),
-    extMeta: { playlist: new Map(), album: new Map(), artist: new Map() },
-    // v5.32：下载格式补丁（bootstrap 返回）与下载弹窗临时选择
-    formatPatch: null,
-    formatLabels: {},
-    formatAll: [],
-    dlPick: null,
-    // v5.32：我的音乐 → 歌手分类里的歌手搜索（本页歌单聚合 + 各平台歌手）
-    myArtistKw: '',
-    myArtistExt: null,
-    myArtistExtLoading: false,
-    myArtistExtError: '',
-    myArtistSeq: 0,
-    // v5.63：我的音乐 → 专辑搜索与专辑排序；我的歌收藏里的专辑视图
-    myAlbumKw: '',
-    myAlbumExt: null,
-    myAlbumExtLoading: false,
-    myAlbumExtError: '',
-    myAlbumSeq: 0,
-    myAlbumSort: 'count-desc',
-    favView: 'grid',
-    favAlbumKw: '',
-    favAlbumSort: 'count-desc',
-    searchSeq: 0,
-    searchPage: 1,
-    searchHasMore: false,
-    searchMoreLoading: false,
-    cache: new Map(),
-    // v5.33：首页 / 猜你喜欢 的歌曲列表缓存（wireLists 用 data-src 取对应歌曲数组）
-    customSongs: new Map(),
-    homeFeed: null,
-    homeLoading: false,
-    homeError: '',
-    homeSeq: 0,
-    // v5.49：首页「已同步的平台」默认收起，点击展开
-    homeSyncOpen: false,
-    maybeLike: null,
-    maybeLikeLoading: false,
-    maybeLikeError: '',
-    maybeLikeSeq: 0,
-    // v5.26：本次会话内已打开过的歌单快照（再次进入秒开，进入后台 / 切换账号时清空）
-    plCache: new Map(),
-    // v5.50：歌单卡片后层歌曲封面预览缓存 / 请求去重
-    plPreviewCache: new Map(),
-    plPreviewPending: new Set(),
-    songIndex: new Map(),
-    favorites: [],
-    // v5.59.3：本地自建歌单与「我的歌」多列歌单视图状态
-    localPlaylists: [],
-    favDetailId: '',
-    platformLikes: { netease: new Map(), qq: new Map(), kugou: new Map(), bilibili: new Map(), qishui: new Map(), youtube: new Map(), spotify: new Map(), apple: new Map() },
-    likeBusy: new Set(),
-    waveReady: false,
-    waveSeeking: false,
-    recent: [],
-    // v5.36：历史听歌 [{ uid, song, at, src:{ type, id, name, platform } }]
-    history: [],
-    historyFilter: 'all',
-    historyLimit: 120,
-    // v5.60：听歌统计（累计时长 / 次数 / 按天 / 时段 / 平台 / 单曲）
-    stats: { version: 1, totalMs: 0, totalPlays: 0, completedPlays: 0, firstAt: 0, lastAt: 0, songs: {}, daily: {}, platforms: {}, hoursMs: [], hoursPlays: [], updatedAt: 0 },
-    statsRange: '30d',
-    statsLoading: false,
-    // v5.36：多选模式 { on, sel:Set<uid>, src, label }
-    ms: { on: false, sel: new Set(), src: '', label: '' },
-    library: [],
-    libraryMap: {},
-    tasks: [],
-    notifiedDone: new Set(),
-    dlSignature: '',
-    dlTab: '',
-    settings: {
-      theme: 'dark',
-      downloadDir: '',
-      volume: 0.85,
-      recentSearches: [],
-      quality: { netease: 'auto', qq: 'auto', kugou: 'auto', bilibili: 'auto', qishui: 'auto', youtube: 'auto', spotify: 'auto', apple: 'auto' },
-      downloadQuality: { netease: 'same', qq: 'same', kugou: 'same', bilibili: 'same', qishui: 'same', youtube: 'same', spotify: 'same', apple: 'same' },
-      eq: { enabled: true, preset: 'flat', preamp: 0, bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], bass: 0, sub: 0, treble: 0, clarity: 0, air: 0, stereo: 0, reverb: 0, balance: 0, limiter: true },
-      outputDeviceId: '',
-      exclusive: false,
-      // v5.31：独占播放时保持壁纸引擎联动（系统媒体会话 + 音频镜像到虚拟输出设备）
-      weMirror: true,
-      mirrorDeviceId: '',
-      // v5.50：声道布局（auto 自动 / stereo 2.0 / quad 4.0 / surround51 5.1 / surround71 7.1）
-      channelLayout: 'auto',
-      // v6.6.1：无缝切歌时长（0=关闭，默认 4 秒等功率交叉淡化）
-      crossfadeSec: 4,
-      // v2 第二阶段：智能响度均衡（默认开启）与无缝专辑模式（默认关闭；开启后优先于 Crossfade）
-      loudnessNormalization: true,
-      gaplessEnabled: false,
-      motion: 'full',
-      // v5.53：全局界面字体（空字符串 = 默认系统字体）；桌面歌词默认跟随，可单独覆盖
-      uiFont: '',
-      lyricSize: 'md',
-      lyricScale: 0.9,
-      lyricTrans: true,
-      lyricKaraoke: true,
-      lyricRuby: 'off',
-      desktopLyric: false,
-      desktopLyricLock: false,
-      desktopLyricSize: 'md',
-      desktopLyricScale: 1,
-      desktopLyricOpacity: 1,
-      desktopLyricFont: '',
-      desktopLyricPlacement: 'bottom',
-      desktopLyricFixed: false,
-      desktopLyricColorMode: 'cover',
-      desktopLyricColor: '#ffffff',
-      updateFeed: '',
-      navOrder: NAV_DEFAULT_ORDER.slice(),
-      navHidden: [],
-      // v5.25：后台与托盘
-      closeToTray: true,
-      minimizeToTray: false,
-      backgroundLowMemory: true,
-      platformBackground: { netease: true, qq: true, kugou: true, bilibili: true, qishui: true, youtube: true, spotify: true, apple: true },
-      trayHintShown: false,
-      myView: 'grid',
-      myAlbumSort: 'count-desc',
-      // v5.32
-      lyricViewLines: 'one',
-      desktopLyricLines: 'three',
-      glassLevel: 'full',
-      startRoute: 'last',
-      lastRoute: 'home',
-      pluginsEnabled: {},
-      // v5.33：主题色（主色 / 副色）
-      accentPrimary: '#fa2d48',
-      accentSecondary: '#ff5f73',
-      // v5.59.3：保存的主题配色 / 歌词配色
-      savedThemeColors: [],
-      savedLyricColors: [],
-      // v5.38：主题风格（glass 默认液态玻璃，其余由主题插件注册）
-      themeStyle: 'glass',
-      // v5.52：本机身份（一起听昵称与在线发现 id）与历史一起听好友
-      profileId: '',
-      profileName: '',
-      togetherFriends: [],
-      // v5.59：悬浮小组件尺寸 / 歌曲界面封面形状 / 收起布局 / 超级性能模式
-      desktopWidget: false,
-      widgetOpacity: 1,
-      widgetW: 364,
-      widgetH: 174,
-      widgetStyle: 'card',
-      coverShape: 'square',
-      npFocusLayout: 'classic',
-      lyricsSpec: true,
-      lyricsSpecMode: 'bottom',
-      lyricsSpecOpacity: 0.92,
-      lyricsSpecHeight: 1,
-      lyricsSpecFocus: true,
-      superPerf: false,
-    reduceMotion: false,
-    },
-    // v5.38：本地音乐（主进程 LocalLibrary 的镜像）
-    local: { loaded: false, folders: [], songs: [], scanning: false, matching: false, progress: null, filter: '', folder: 'all', byUid: new Map() },
-    systemFonts: null,
-    npFocus: false,
-    npToolsOpen: false,
-    navEditing: false,
-    accounts: {},
-    myPlatform: 'netease',
-    myTab: 'playlists',
-    myView: 'grid',
-    platformSongs: {},
-    myPlaylists: null,
-    myLoading: false,
-    myError: '',
-    myRefreshing: false,
-    myLoadedAt: 0,
-    mySeq: 0,
-    plPrefetchSig: {},
-    playlist: null,
-    // v5.31：歌单视图的排序与「只看已下载」筛选（只影响显示顺序，不改 state.playlist.songs 原序）
-    plSort: 'default',
-    plOnlyDl: false,
-    paletteUid: '',
-    bgKey: '',
-    bgFront: 0,
-    lyricRaf: 0,
-    // v6.0：启动耗时 / 慢启动自适应标记（由主进程 bootStats 提供上次启动指标）
-    bootStats: null,
-    bootSlowLast: false,
-    bootCostMs: 0,
-    settingsTab: 'appearance',
-    qualityPlatform: 'netease',
-    lyricSegs: [],
-    rubyKey: '',
-    dlTimer: 0,
-    dlSig: '',
-    acctPlatform: '',
-    acctQrKey: '',
-    acctPollTimer: null,
-    acctMode: 'qr',
-    acctRelink: false,
-    muted: false,
-    resumeAt: 0,
-    devices: [],
-    devicesLoaded: false,
-    devicesError: '',
-    chromiumSinks: [],
-    exclusiveActive: false,
-    exInfo: null,
-    eqBuilt: false,
-    // v6.0：Peace 设备调音方案（扫描结果 / 当前生效方案 / 加载状态）
-    peace: {
-      presets: [], dirs: [], loading: false, loaded: false, error: '', resolvedId: '',
-      query: '', results: [], searchQuery: '', searchLoading: false, searchError: '', searchTotal: 0, searchSeq: 0, searchTimer: 0,
-    },
-    queue: [],
-    queueIndex: -1,
-    repeat: 'off',
-    shuffle: false,
-    current: null,
-    currentStream: null,
-    loading: false,
-    isPlaying: false,
-    recovering: false,
-    recoveredFor: '',
-    wantPlay: false,
-    autoSkip: 0,
-    duration: 0,
-    currentTime: 0,
-    seeking: false,
-    loadSeq: 0,
-    // v6.0 统一播放内核：会话历史、起播耗时、错误自愈计数与预取状态
-    playbackKernel: {
-      startedAt: Date.now(), loadStartAt: 0, lastStartMs: 0, lastStartAt: 0, lastMode: '',
-      errors: 0, lastError: '', recoveries: 0, history: [], prefetchAt: 0, prefetchUid: '',
-      stalls: 0, stallRecovered: 0,
-    },
-    lyricLines: [],
-    lyricIndex: -1,
-    lyricView: null,
-    npOpen: false,
-    queueOpen: false,
-    npToolsPanelOpen: false,
-    npToolsTab: 'lyric',
-    /* v5.51：一起听（host 房主 / guest 听众） */
-    together: {
-    role: '', room: '', peer: null, conn: null, call: null, calls: new Map(), guests: new Map(),
-    audio: null, silentStream: null, silentCtx: null, state: null, recvAt: 0, status: '', statusType: '',
-    connected: false, tick: 0, broadcast: 0, busy: false, peerName: '', settings: null, members: [],
-    queue: null, qRev: 0, rev: 0, votes: {}, chat: [], lastStateAt: 0, clockOffset: 0, clockSynced: false, rtt: 0,
-    pingTimer: 0, watchdog: 0, hostOffline: false, reconnectAttempt: 0, reconnectTimer: 0,
-    reconnecting: false, everConnected: false, gen: 0, linkGen: 0, hostId: '', selfId: '', selfName: '',
-    lastQSig: '', lastQSigAt: 0,
-  },
-    /* v5.52：本机昵称身份 / 在线状态 / 历史一起听好友 / 收到的邀请 */
-    profile: { id: '', name: '' },
-    togetherFriends: [],
-    presence: { peer: null, started: false, ready: false, online: {}, checking: false, checkedAt: 0, inviting: '', retry: 0, retryTimer: 0, pollTimer: 0, conns: new Set(), waiters: new Set(), dialer: null, dialerPromise: null, spawnSeq: 0, mqttBus: null, mqttReady: false, mqttStarted: false, mqttRetryTimer: 0, mqttPending: new Map() },
-    togetherInvite: null,
-    /* v5.51：封面查看器 */
-    coverViewer: { open: false },
-    /* v5.51：多设备登录配对 */
-    pairing: { role: '', code: '', peer: null, conn: null, timer: 0, tick: 0, status: '', type: '', platform: '', busy: false },
-  };
+  const state = createInitialState(NAV_DEFAULT_ORDER);
 
   /* v6.6.1：双 Deck 播放 —— 两个 <audio> 共用同一音效链，用于 Apple Music 风格的无缝交叉淡化切歌 */
   function makeAudioDeck() {
@@ -486,6 +211,7 @@ import { createFxDeckPanelModule } from './modules/fx-deck-panel.js';
     return a;
   }
   const audioDecks = [makeAudioDeck(), makeAudioDeck()];
+  let speedSleepApi = null;
   let audioIdx = 0;
   let audio = audioDecks[0];
   function otherAudioDeck() { return audioDecks[audioIdx === 0 ? 1 : 0]; }
@@ -4725,6 +4451,7 @@ import { createFxDeckPanelModule } from './modules/fx-deck-panel.js';
     state.waveReady = true;
   }
   function updateWaveProgress(p, t, d) {
+    if (npFocusBarCtrl) npFocusBarCtrl.updateProgress(p, t, d);
     if (!state.waveReady) buildNpWave();
     const rail = $('#npWaveRail');
     if (!rail) return;
@@ -4748,7 +4475,6 @@ import { createFxDeckPanelModule } from './modules/fx-deck-panel.js';
     const dur = $('#npWaveDur');
     if (cur) cur.textContent = U.fmtTime(t);
     if (dur) dur.textContent = d > 0 ? U.fmtTime(d) : '0:00';
-    if (npFocusBarCtrl) npFocusBarCtrl.updateProgress(p, t, d);
   }
   /* v5.19：按实际可用空间摆放波浪线旁的悬浮控制胶囊——默认竖排在波浪线左侧（不压歌词、远离封面）；
      若左侧会被歌词栏占用，则改为横置在波浪线下方；下方超出窗口时再翻到波浪线上方 */
@@ -5645,7 +5371,9 @@ import { createFxDeckPanelModule } from './modules/fx-deck-panel.js';
       tgHostEndGuestDj('host-takeover', { restoreHost: false, silent: true });
     }
     if (state.together.role === 'guest' && !opts.fromTogether && !opts.fromGuestDj && !state.together.selfDj) {
-      toast('正在一起听，播放由房主控制；等房主开启「允许听众播放自己的歌」后可以从自己的曲库点歌', 'info', null, 2800);
+      const clicked = state.queue[state.queueIndex];
+      if (clicked) quoteNextInQueue(clicked);
+      else toast('正在一起听，点歌已改为下一首播放', 'info', null, 2200);
       return;
     }
     const raw = state.queue[state.queueIndex];
@@ -5693,7 +5421,7 @@ import { createFxDeckPanelModule } from './modules/fx-deck-panel.js';
       state.currentStream = r.stream;
       renderLoudnessControls(); // 独占 / 原生直通自动旁路提示
       const nativeOnly = !!(r.stream && r.stream.nativeOnly && r.stream.localPath);
-      const exclusiveWanted = !!state.settings.exclusive && !(state.together.role === 'guest' && state.together.selfDj);
+      const exclusiveWanted = !!state.settings.exclusive && !(state.together.role === 'guest' && state.together.selfDj) && (Number(state.settings.playbackSpeed) || 1) === 1;
       if (exclusiveWanted || nativeOnly) {
         const hostMode = exclusiveWanted ? 'exclusive' : 'shared';
         const outcome = await startExclusive(seq, r.stream, autoplay, hostMode);
@@ -6798,11 +6526,21 @@ import { createFxDeckPanelModule } from './modules/fx-deck-panel.js';
   /* ----- 歌词 ----- */
   async function loadLyric(song, seq) {
     let data = { lrc: '', tlyric: '' };
+    const biliRevAt = Number(state.biliLyricToggleRev) || 0;
     try {
       const r = await api.getLyric(song);
       if (r && r.ok && r.lyric) data = r.lyric;
     } catch { /* ignore */ }
-    if (seq !== state.loadSeq || !state.current || state.current.uid !== song.uid) return;
+    if (seq !== state.loadSeq || !state.current || state.current.uid !== song.uid || biliRevAt !== (Number(state.biliLyricToggleRev) || 0)) return;
+    if (data && data.disabled) {
+      state.lyricLines = [];
+      state.lyricSegs = [];
+      state.rubyKey = '';
+      state.lyricIndex = -1;
+      state.lyricView.setMessage('已关闭 B站歌曲歌词（可在设置中重新开启）', '');
+      pushDesktopLyric(true);
+      return;
+    }
     const lines = window.Lyrics.parse(data.lrc, data.tlyric);
     state.lyricLines = lines;
     state.lyricSegs = [];
@@ -7083,6 +6821,7 @@ import { createFxDeckPanelModule } from './modules/fx-deck-panel.js';
     wakeNpChrome();
   }
   function closeNpMoreMenu() {
+    if (speedSleepApi) { try { speedSleepApi.closePanels(); } catch { /* ignore */ } }
     const menu = $('#npMoreMenu');
     const btn = $('#npMoreBtn');
     if (!menu) return;
@@ -10515,6 +10254,13 @@ let shareSong = null;
       t.classList.toggle('on', on);
       t.setAttribute('aria-checked', String(on));
     }
+    const bl = $('#setBiliLyricEnabled');
+    if (bl) {
+      const on = state.settings.biliLyricEnabled !== false;
+      bl.classList.toggle('on', on);
+      bl.setAttribute('aria-checked', String(on));
+    }
+    if (speedSleepApi) { try { speedSleepApi.applyFromSettings(); } catch { /* ignore */ } }
     const k = $('#setLyricKaraoke');
     if (k) {
       const on = state.settings.lyricKaraoke !== false;
@@ -11729,6 +11475,17 @@ let shareSong = null;
       state.dlTimer = 0;
       try { api.desktopLyric.update(buildDesktopPayload()); } catch { /* ignore */ }
     }, 60);
+  }
+
+  async function toggleBiliLyricEnabled(on) {
+    state.settings.biliLyricEnabled = !!on;
+    state.biliLyricToggleRev = (Number(state.biliLyricToggleRev) || 0) + 1;
+    renderLyricSettings();
+    await persistSettings({ biliLyricEnabled: !!on });
+    toast(on ? '已开启 B站歌曲歌词（按歌曲语言优先匹配原声字幕）' : '已关闭 B站歌曲歌词，B站视频歌曲不再显示歌词', 'ok', null, 2200);
+    if (state.current && state.current.platform === 'bilibili') {
+      try { loadLyric(state.current, state.loadSeq); } catch { /* ignore */ }
+    }
   }
 
   async function toggleLyricTrans(on) {
@@ -15935,12 +15692,12 @@ let shareSong = null;
 /* ================================================================== v5.71：一起听（多人房间 / 借鉴 NeriPlayer） */
   const TG_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const TG_MAX_GUESTS = 12;
-  const TG_WATCHDOG_PAUSE_MS = 15000;
-  const TG_WATCHDOG_DROP_MS = 32000;
+  const TG_WATCHDOG_PAUSE_MS = 25000;
+  const TG_WATCHDOG_DROP_MS = 60000;
   const TG_RECONNECT_MAX = 40;
   // v5.94：借鉴 NeriPlayer 的听众自检 / 请求确认 / 成员保活机制
-  const TG_GUEST_SEEN_TIMEOUT_MS = 14000;
-  const TG_AUDIO_STALL_MS = 15000;
+  const TG_GUEST_SEEN_TIMEOUT_MS = 60000;
+  const TG_AUDIO_STALL_MS = 30000;
   const TG_CMD_RETRY_MS = 1800;
   const TG_CMD_TTL_MS = 8500;
   function tgRandomCode(n = 6) {
@@ -17512,13 +17269,14 @@ let shareSong = null;
   function togetherGuestPlayOwn(list, index, opts = {}) {
     const T = state.together;
     if (T.role !== 'guest' || !list || !list[index]) return false;
-    if (!T.connected || T.hostOffline) {
-      toast('正在等待与房主重新同步，请稍候', 'info', null, 2200);
-      return false;
+    if ((!T.connected || T.hostOffline) && !T.selfDj) {
+      quoteNextInQueue(list[index]);
+      return true;
     }
-    if (!(T.settings && T.settings.allowGuestSongs)) {
-      toast('房主还没有开启「允许听众播放自己的歌」', 'info', null, 2800);
-      return false;
+    if (!T.selfDj && !(T.settings && T.settings.allowGuestSongs)) {
+      // v6.9.93：任何歌单/他人歌单点击歌曲都能插队到下一首，不再只弹拒绝提示
+      quoteNextInQueue(list[index]);
+      return true;
     }
     T.selfDj = true;
     T.selfDjRev = (Number(T.selfDjRev) || 0) + 1;
@@ -17843,7 +17601,7 @@ let shareSong = null;
       if (!T.connected) return;
       const now = Date.now();
       const stateIdle = now - (T.lastStateAt || now);
-      const hostIdle = now - Math.max(T.lastStateAt || 0, T.lastHostMsgAt || 0, now - 60000);
+      const hostIdle = now - Math.max(T.lastStateAt || 0, T.lastHostMsgAt || 0, Number(T.connEstablishedAt) || now);
       // 信令心跳 pong 正常到达说明房主在线，单纯快照漏包只请求补发，不误判房主离线暂停音频
       if (stateIdle > 4500 && stateIdle <= TG_WATCHDOG_PAUSE_MS && now - (Number(T.lastSyncReqAt) || 0) > 2400) {
         T.lastSyncReqAt = now;
@@ -18535,7 +18293,23 @@ let shareSong = null;
           <span class="tg-hint">播放、暂停、切歌、拖动进度都会实时同步；成员控制可在上方开关。退出即关闭房间。</span>
           <button class="tg-btn tg-btn-danger" id="tgLeave" type="button">关闭房间</button>
         </div>`;
+      const prevCodeEl = body.querySelector('#tgRoomCode');
+      const prevRoomBlock = prevCodeEl ? prevCodeEl.closest('.tg-block') : null;
       body.innerHTML = html;
+      if (prevRoomBlock) {
+        // v6.9.93：房间码、复制/二维码按钮与二维码容器节点跨刷新原样保留，只原位交换底部状态行，彻底杜绝闪烁与二维码收起
+        const newCodeEl = body.querySelector('#tgRoomCode');
+        const sameRoom = newCodeEl && String(newCodeEl.textContent || '').trim() === String(prevCodeEl.textContent || '').trim();
+        if (sameRoom) {
+          const newRoomBlock = newCodeEl.closest('.tg-block');
+          const oldSlot = prevRoomBlock.querySelector('#tgStatus') || prevRoomBlock.querySelector('.tg-waiting');
+          const newSlot = newRoomBlock ? (newRoomBlock.querySelector('#tgStatus') || newRoomBlock.querySelector('.tg-waiting')) : null;
+          if (newRoomBlock) {
+            newRoomBlock.replaceWith(prevRoomBlock);
+            if (oldSlot && newSlot && oldSlot.parentNode) oldSlot.parentNode.replaceChild(newSlot, oldSlot);
+          }
+        }
+      }
       hydrateIcons(body);
       tgAfterChatRender(chatDraft, chatFocus);
       hydrateTogetherInviteQr();
@@ -18553,7 +18327,7 @@ let shareSong = null;
           <div class="tg-block-title">${icon('cupPhone')}<span>房间 ${U.esc(T.room)}</span></div>
           <div class="tg-waiting">${icon('loader', 'spin')}<span>${isReconnect ? '正在恢复与房主的连接…' : '正在连接房主…'}</span></div>
           <div class="tg-status${togetherStatusClass()}" id="tgStatus">${U.esc(T.status || (isReconnect ? '正在重新连接房主…' : '正在连接房主…'))}</div>
-          ${isReconnect ? `<div class="tg-reconnect-note">${T.reconnectAttempt ? `第 ${T.reconnectAttempt} / ${TG_RECONNECT_MAX} 次重连 · ` : ''}连接期间已暂停声音，恢复后会按房主当前进度继续播放。</div>` : ''}
+          ${isReconnect ? `<div class="tg-reconnect-note">${T.reconnectAttempt ? `第 ${T.reconnectAttempt} 次自动重连（持续守护）· ` : ''}短暂波动优先保持音乐并原地恢复，重连成功后自动按房主进度同步。</div>` : ''}
         </div>
         ${state.current ? `<div style="margin-top:10px">${tgNowCard(state.current)}</div>` : ''}
         ${tgFriendsBlock()}
@@ -18603,6 +18377,11 @@ let shareSong = null;
     const dlg = $('#tgDialog');
     if (dlg) { dlg.dataset.sig = ''; }
     renderTogetherModal();
+    clearTimeout(state._tgFirstEnterTimer);
+    layer.classList.remove('tg-first-enter');
+    void layer.offsetWidth;
+    layer.classList.add('tg-first-enter');
+    state._tgFirstEnterTimer = setTimeout(() => { layer.classList.remove('tg-first-enter'); state._tgFirstEnterTimer = 0; }, 700);
     layer.classList.add('open');
     layer.setAttribute('aria-hidden', 'false');
     updateTogetherChrome();
@@ -18630,6 +18409,9 @@ let shareSong = null;
     // 关闭前先移走弹窗内的焦点，避免隐藏 aria-hidden 容器时浏览器报焦点可访问性警告
     const ae = document.activeElement;
     if (ae && layer.contains(ae) && typeof ae.blur === 'function') { try { ae.blur(); } catch { /* ignore */ } }
+    clearTimeout(state._tgFirstEnterTimer);
+    state._tgFirstEnterTimer = 0;
+    layer.classList.remove('tg-first-enter');
     layer.classList.remove('open');
     layer.setAttribute('aria-hidden', 'true');
     if (uiScheduler) uiScheduler.unregister('presence-poll');
@@ -18973,30 +18755,39 @@ let shareSong = null;
     if (!peerId) return;
     if (T.banKeys && T.banKeys.has(peerId)) { tgHostRefuse(conn, peerId, { t: 'kicked', reason: '你已被房主移出房间' }); return; }
     if (T.settings && T.settings.roomLocked) { tgHostRefuse(conn, peerId, { t: 'room-locked' }); return; }
-    const old = T.guests.get(peerId);
-    if (old) tgRemoveGuest(peerId, { silent: true });
-    if (T.guests.size >= TG_MAX_GUESTS) {
-      conn.on('open', () => {
-        try { conn.send({ t: 'busy', msg: '房间人数已满' }); } catch { /* ignore */ }
-        try { conn.close(); } catch { /* ignore */ }
-      });
-      return;
-    }
-    const g = { peerId, conn, call: T.calls.get(peerId) || null, remoteStream: null, id: '', name: '', joinedAt: Date.now(), lastSeenAt: Date.now(), hello: false, lastCmdAt: 0, seenCmdIds: new Set() };
-    if (g.call) {
-      if (g.call._tgStream) g.remoteStream = g.call._tgStream;
-      if (!g.remoteStream && g.call.peerConnection) {
-        try {
-          const rs = g.call.peerConnection.getRemoteStreams ? g.call.peerConnection.getRemoteStreams() : [];
-          if (rs && rs[0]) g.remoteStream = rs[0];
-        } catch { /* ignore */ }
+    let old = T.guests.get(peerId);
+    let g = null;
+    const isMqttGuest = peerId.indexOf('mqtt-') === 0;
+    if (old) {
+      // v6.9.93：同一听众的新数据通道（原地重连/换绑）直接原位绑定到旧成员记录，保留 DJ/成员列表/统计不闪断
+      const prevConn = old.conn;
+      if (prevConn && prevConn !== conn) {
+        try { prevConn._tgSuperseded = true; prevConn.close(); } catch { /* ignore */ }
       }
+      g = old;
+      g.conn = conn;
+      g.connDownAt = 0;
+      g.lastSeenAt = Date.now();
+      g.welcomed = false;
+      if (!g.remoteStream) {
+        const oldCall = old.call || T.calls.get(peerId) || null;
+        if (oldCall && oldCall._tgStream) g.remoteStream = oldCall._tgStream;
+      }
+    } else {
+      if (T.guests.size >= TG_MAX_GUESTS) {
+        conn.on('open', () => {
+          try { conn.send({ t: 'busy', msg: '房间人数已满' }); } catch { /* ignore */ }
+          try { conn.close(); } catch { /* ignore */ }
+        });
+        return;
+      }
+      g = { peerId, conn, call: T.calls.get(peerId) || null, remoteStream: null, id: '', name: '', joinedAt: Date.now(), lastSeenAt: Date.now(), hello: false, lastCmdAt: 0, seenCmdIds: new Set() };
+      T.guests.set(peerId, g);
     }
-    const mqttSess = peerId.indexOf('mqtt-') === 0 && T.mqttHostPcs ? T.mqttHostPcs.get(peerId.slice(5)) : null;
-    if (mqttSess && mqttSess.remoteStream) g.remoteStream = mqttSess.remoteStream;
-    T.guests.set(peerId, g);
+    const mqttSess = isMqttGuest && T.mqttHostPcs ? T.mqttHostPcs.get(peerId.slice(5)) : null;
+    if (mqttSess && mqttSess.remoteStream && !g.remoteStream) g.remoteStream = mqttSess.remoteStream;
     conn.on('open', () => {
-      if (T.guests.get(peerId) !== g || state.together.role !== 'host') return;
+      if (T.guests.get(peerId) !== g || g.conn !== conn || state.together.role !== 'host') return;
       g.lastSeenAt = Date.now();
       if (T.passHash) { try { conn.send({ t: 'room-auth-required' }); } catch { /* ignore */ } }
       else { tgSendWelcome(g); g.welcomed = true; }
@@ -19005,7 +18796,7 @@ let shareSong = null;
       renderTogetherModal();
     });
     conn.on('data', (msg) => {
-      if (!msg || typeof msg !== 'object' || T.guests.get(peerId) !== g || state.together.role !== 'host') return;
+      if (!msg || typeof msg !== 'object' || T.guests.get(peerId) !== g || g.conn !== conn || state.together.role !== 'host') return;
       g.lastSeenAt = Date.now();
       if (msg.t === 'hello') {
         const f = cleanFriend(msg.from);
@@ -19037,17 +18828,23 @@ let shareSong = null;
           }
         }
         if (duplicate) tgRemoveGuest(duplicate, { silent: true });
+        const wasHello = !!g.hello;
         g.id = id;
         g.name = name;
         g.hello = true;
         if (f) rememberTogetherFriend(f, false);
         tgUpdateHostConnected();
-        const autoPaused = !!(T.settings && T.settings.autoPauseOnMemberChange && state.isPlaying);
-        if (autoPaused) {
-          try { togglePlay(); } catch { /* ignore */ }
-          toast(`「${name}」加入了房间，已自动暂停`, 'info', null, 2400);
+        if (wasHello || old) {
+          // 重连补发 hello：只刷新会话，不重复触发「新成员加入自动暂停」与加入提示
+          if (!g.welcomed) { tgSendWelcome(g); g.welcomed = true; }
         } else {
-          toast(`「${name}」加入了房间`, 'ok', null, 2000);
+          const autoPaused = !!(T.settings && T.settings.autoPauseOnMemberChange && state.isPlaying);
+          if (autoPaused) {
+            try { togglePlay(); } catch { /* ignore */ }
+            toast(`「${name}」加入了房间，已自动暂停`, 'info', null, 2400);
+          } else {
+            toast(`「${name}」加入了房间`, 'ok', null, 2000);
+          }
         }
         tgBroadcastSoon();
         updateTogetherChrome();
@@ -19082,9 +18879,11 @@ let shareSong = null;
       }
     });
     conn.on('close', () => {
-      if (state.together.role === 'host' && state.together.guests.get(peerId) === g) {
-        tgRemoveGuest(peerId, { silent: false });
-      }
+      if (state.together.role !== 'host' || T.guests.get(peerId) !== g || g.conn !== conn || conn._tgSuperseded) return;
+      // v6.9.93：数据通道瞬断不立即踢人、不关房主侧 WebRTC 音频会话，保留 60 秒心跳宽限由 sweep 兜底清理
+      g.connDownAt = Date.now();
+      g.lastSeenAt = g.lastSeenAt || Date.now();
+      updateTogetherChrome();
     });
     conn.on('error', () => {});
   }
@@ -19260,12 +19059,16 @@ let shareSong = null;
   }
   function tgHostAddQueueSong(song, opts = {}) {
     const T = state.together;
-    if (T.role === 'host' && T.guestDj) return false;
+    if (T.role === 'host' && T.guestDj && !opts.next) return false;
     const src = opts.fromGuest ? tgSanitizeSong(song) : (song && typeof song === 'object' ? { ...song } : null);
     if (!src || !src.title) return false;
     src.uid = src.uid || `tg-${src.platform || ''}-${src.id || Date.now().toString(36)}`;
     let pos = state.queue.length;
-    if (opts.next) pos = state.current ? Math.min(state.queue.length, (Number(state.queueIndex) || 0) + 1) : Math.min(1, state.queue.length);
+    if (opts.next) {
+      const base = state.current ? Math.min(state.queue.length, (Number(state.queueIndex) || 0) + 1) : Math.min(1, state.queue.length);
+      const want = Number(opts.pos);
+      pos = Number.isFinite(want) ? Math.max(base, Math.min(state.queue.length, Math.floor(want))) : base;
+    }
     state.queue.splice(Math.max(0, Math.min(state.queue.length, pos)), 0, src);
     return true;
   }
@@ -19290,16 +19093,17 @@ let shareSong = null;
     const id = msg && msg.id ? String(msg.id).slice(0, 60) : '';
     const reply = (payload) => { try { if (g.conn && g.conn.open) g.conn.send(Object.assign({ t: 'queue-ack', id }, payload || {})); } catch { /* ignore */ } };
     const deny = (reason) => { try { if (g.conn && g.conn.open) g.conn.send({ t: 'queue-denied', id, reason }); } catch { /* ignore */ } };
-    if (T.guestDj) { deny('听众正在播放自己的歌，暂时只能由 TA 调整列表'); return; }
-    if (!T.settings || T.settings.shareQueue === false) { deny('房主未开启共享播放队列'); return; }
+    const wantNext = !!(msg && msg.next);
+    if (!wantNext && T.guestDj) { deny('听众正在播放自己的歌，暂时只能由 TA 调整列表'); return; }
+    if (!wantNext && (!T.settings || T.settings.shareQueue === false)) { deny('房主未开启共享播放队列，但你可以点「下一首播放」把单曲排到下一首'); return; }
     const song = tgSanitizeSong(msg && msg.song);
     if (!song || !song.title) { deny('歌曲信息不完整'); return; }
     const rl = T.rateLimiter || (T.rateLimiter = new TogetherCore.RoomRateLimiter());
     if (!rl.allowQueue(g.id || g.peerId, song.uid || song.id || song.title).ok) { deny('点歌过于频繁，或 30 秒内重复点了同一首歌，请稍后再试'); return; }
-    if (!tgHostAddQueueSong(song, { next: !!(msg && msg.next), fromGuest: true })) { deny('无法添加到播放列表'); return; }
+    if (!tgHostAddQueueSong(song, { next: wantNext, pos: msg && msg.pos, fromGuest: true })) { deny('无法添加到播放列表'); return; }
     reply({ kind: 'add' });
     tgHostQueueChanged();
-    toast(`「${g.name || '听众'}」向一起听列表添加了《${song.title}》`, 'info', null, 2000);
+    toast(wantNext ? `「${g.name || '听众'}」把《${song.title}》点到了下一首` : `「${g.name || '听众'}」向一起听列表添加了《${song.title}》`, 'info', null, 2000);
   }
   function tgHostOnQueueMove(g, msg) {
     const T = state.together;
@@ -19317,15 +19121,17 @@ let shareSong = null;
     try { if (g.conn && g.conn.open) g.conn.send({ t: 'queue-ack', id, kind: 'move' }); } catch { /* ignore */ }
     tgHostQueueChanged();
   }
+  function tgQueueOfflinePush(item) {
+    const T = state.together;
+    if (!Array.isArray(T.offlineNextQueue)) T.offlineNextQueue = [];
+    T.offlineNextQueue.push(item);
+    if (T.offlineNextQueue.length > 50) T.offlineNextQueue.splice(0, T.offlineNextQueue.length - 50);
+  }
   function tgGuestQueueAdd(song, opts = {}) {
     const T = state.together;
     if (T.role !== 'guest') return false;
-    if (!T.selfDj && T.settings && T.settings.shareQueue === false) {
-      toast('房主未开启共享播放队列，暂时不能添加歌曲', 'info', null, 2200);
-      return false;
-    }
-    if (!T.connected || T.hostOffline) {
-      toast('正在等待与房主重新同步，请稍候', 'info', null, 2000);
+    if (!opts.next && !T.selfDj && T.settings && T.settings.shareQueue === false) {
+      toast('房主未开启共享队列编辑，可改用「下一首播放」添加单曲', 'info', null, 2400);
       return false;
     }
     const clean = tgSanitizeSong(song);
@@ -19334,7 +19140,12 @@ let shareSong = null;
     let pos = state.queue.length;
     if (opts.next) pos = state.current ? Math.min(state.queue.length, (Number(state.queueIndex) || 0) + 1) : Math.min(1, state.queue.length);
     pos = Math.max(0, Math.min(state.queue.length, pos));
-    state.queue.splice(pos, 0, clean);
+    // 乐观插入本地视图让按钮立即有反馈（下次房主队列快照会校正为权威列表）
+    const alreadyNext = state.queue[pos] && String(state.queue[pos].uid) === String(clean.uid) && state.queue[pos - 1] && state.queue[pos - 1].uid !== clean.uid;
+    if (!alreadyNext || !state.queue.some((q, idx) => idx !== pos && q && q.uid === clean.uid && Math.abs(idx - pos) <= 1)) {
+      state.queue.splice(pos, 0, clean);
+      if (pos < state.queueIndex) state.queueIndex += 1;
+    }
     renderQueuePanel();
     if (T.selfDj) {
       tgGuestDjSendState('queue');
@@ -19342,15 +19153,41 @@ let shareSong = null;
       return true;
     }
     const id = `q${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    try {
-      T.conn.send({ t: 'queue-add', id, song: clean, next: !!opts.next });
-    } catch {
-      toast('当前线路不可用，添加请求未发出', 'err', null, 2200);
-      try { if (T.conn && T.conn.open) T.conn.send({ t: 'sync-req' }); } catch { /* ignore */ }
-      return false;
+    if (!T.connected || T.hostOffline || !T.conn || !T.conn.open) {
+      tgQueueOfflinePush({ song: clean, next: !!opts.next });
+      toast('已排入下一首，重连后自动同步给房主', 'ok', null, 2200);
+      return true;
     }
-    toast('已添加到一起听列表', 'ok', null, 1800);
+    try {
+      T.conn.send({ t: 'queue-add', id, song: clean, next: !!opts.next, pos });
+    } catch {
+      tgQueueOfflinePush({ song: clean, next: !!opts.next });
+      toast('线路短暂波动，已暂存并在重连后同步到下一首', 'info', null, 2400);
+      return true;
+    }
+    toast(opts.next ? '已排到下一首播放' : '已添加到一起听列表', 'ok', null, 1800);
     return true;
+  }
+  function tgFlushOfflineNext() {
+    const T = state.together;
+    if (T.role !== 'guest' || T.selfDj || !T.connected || T.hostOffline || !T.conn || !T.conn.open) return;
+    if (!Array.isArray(T.offlineNextQueue) || !T.offlineNextQueue.length) return;
+    const items = T.offlineNextQueue.splice(0, T.offlineNextQueue.length);
+    const base = Math.max(0, (Number(state.queueIndex) || 0) + 1);
+    items.forEach((it, i) => {
+      setTimeout(() => {
+        if (state.together !== T || T.role !== 'guest' || !T.conn || !T.conn.open) {
+          tgQueueOfflinePush(it);
+          return;
+        }
+        try {
+          T.conn.send({ t: 'queue-add', id: `off-${Date.now().toString(36)}-${i}`, song: it.song, next: it.next !== false, pos: base + i });
+        } catch {
+          tgQueueOfflinePush(it);
+        }
+      }, 200 + i * 160);
+    });
+    toast(`已把断线期间点的 ${items.length} 首歌同步到房主下一首`, 'ok', null, 2400);
   }
   function tgGuestQueueMove(fromLocal, toLocal) {
     const T = state.together;
@@ -19393,10 +19230,10 @@ let shareSong = null;
     const T = state.together;
     if (!song) return false;
     if (T.role === 'host') {
-      if (T.guestDj) { toast('听众正在播放自己的歌，暂时不能修改列表', 'info', null, 2200); return false; }
+      if (T.guestDj && !opts.next) { toast('听众正在播放自己的歌，暂时不能修改列表', 'info', null, 2200); return false; }
       if (!tgHostAddQueueSong(song, opts)) return false;
       tgHostQueueChanged();
-      toast('已添加到一起听列表', 'ok', null, 1800);
+      toast(opts.next ? '已添加到下一首播放' : '已添加到一起听列表', 'ok', null, 1800);
       return true;
     }
     if (T.role === 'guest') return tgGuestQueueAdd(song, opts);
@@ -19555,6 +19392,7 @@ let shareSong = null;
       if (Array.isArray(msg.chat)) T.chat = tgSanitizeChatList(msg.chat);
       if (msg.state) applyTogetherState(msg.state);
       updateTogetherChrome();
+      setTimeout(() => { try { tgFlushOfflineNext(); } catch { /* ignore */ } }, 220);
       return;
     }
     if (msg.t === 'state') {
@@ -19706,10 +19544,10 @@ let shareSong = null;
         const cur = state.together;
         if (cur && cur.role === 'guest' && cur.selfDj && !cur.connected && cur.gen === graceGen) {
           tgGuestAbortSelfDj(true);
-          toast('15 秒内未能恢复连接，已停止听众 DJ 播放', 'info', null, 2800);
+          toast('45 秒内未能恢复连接，已停止听众 DJ 播放', 'info', null, 2800);
         }
-      }, 15000);
-      toast('与房主连接中断，正在重连（你的听众 DJ 播放保留 15 秒）…', 'info', null, 2600);
+      }, 45000);
+      toast('与房主连接中断，正在后台重连（你的听众 DJ 播放保留 45 秒）…', 'info', null, 2600);
     }
     T.connected = false;
     T.reconnecting = true;
@@ -19835,7 +19673,7 @@ let shareSong = null;
     T.hostId = hostId;
     T.transport = 'peerjs';
     tgUpdateLinkRow();
-    let peer = null, conn = null, call = null, deadline = 0, settled = false, done = false;
+    let peer = null, conn = null, call = null, deadline = 0, settled = false, done = false, startPeerRecoveryBridge = null;
     const isCur = () => state.together === T && T.role === 'guest' && T.gen === seq && T.attempt === attempt;
     const cleanup = () => {
       if (done) return;
@@ -19855,10 +19693,11 @@ let shareSong = null;
       settled = true;
       clearTimeout(deadline);
       deadline = 0;
-      if (peer) { try { peer.destroy(); } catch { /* ignore */ } }
-      if (T.peer === peer) T.peer = null;
-      if (T.call === call) T.call = null;
-      conn = null; call = null; peer = null;
+      // v6.9.93 关键修复：绝不能在控制通道刚 open 时 peer.destroy()（PeerJS destroy 会关闭所有 DataConnection 与音频 MediaConnection），
+      // 也不能清空 T.peer / T.call / conn 引用——Peer 实例与音频 call 必须持续存活，断线时直接在同 peer 上原地恢复。
+      T.peer = peer;
+      if (T.call === call) T.call = call;
+      if (conn) T.conn = conn;
     };
     const fail = (msg) => {
       if (settled || !isCur() || T.connected) return;
@@ -19880,24 +19719,47 @@ let shareSong = null;
     peer.on('open', () => {
       if (!isCur() || settled || done || T.peer !== peer) return;
       try {
+        const bindPeerCall = (cl) => {
+          if (!cl) return;
+          call = cl;
+          T.call = cl;
+          tgBindCall(cl);
+          cl.on('stream', (remote) => {
+            if (!isCur() || done) return;
+            try {
+              const a = T.audio;
+              if (!a) return;
+              a.srcObject = remote;
+              tgRouteGuestAudio(a);
+              if (T.connected && T.state && T.state.playing && !T.hostOffline) tgSetGuestPlaying(true);
+            } catch { /* ignore */ }
+          });
+          cl.on('error', () => {});
+          cl.on('close', () => {
+            if (T.call === cl) T.call = null;
+            if (call === cl) call = null;
+          });
+        };
         const attachControl = (c, isRecovery) => {
+          if (!c) return;
+          const prev = T.conn;
           conn = c;
           T.conn = c;
+          if (prev && prev !== c) {
+            try { if (prev._tgMarkSuperseded) prev._tgMarkSuperseded(); } catch { /* ignore */ }
+            setTimeout(() => { try { prev.close(); } catch { /* ignore */ } }, 600);
+          }
           c.on('open', () => {
             if (!isCur() || done || T.conn !== c || T.kicked || T.intentionalClose) return;
-            // v5.93：数据通道已打开后不再让 6.5 秒切换计时器误判线路超时
             clearTimeout(deadline);
             deadline = 0;
             T._ctrlEpoch = (Number(T._ctrlEpoch) || 0) + 1;
             T.ctrlRecovering = false;
+            T.connEstablishedAt = Date.now();
+            T.lastHostMsgAt = Date.now();
             try { c.send(tgGuestHelloPayload(T)); } catch { /* ignore */ }
-            if (isRecovery) {
-              T.status = '';
-              tgStartGuestPing(seq, T.linkGen);
-            } else {
-              T.status = isReconnect && T.everConnected ? '已连接信令，正在恢复同步…' : '已连接信令，等待房主同步…';
-              tgStartGuestPing(seq, T.linkGen);
-            }
+            T.status = (isRecovery || isReconnect) && T.everConnected ? '' : '已连接信令，等待房主同步…';
+            tgStartGuestPing(seq, T.linkGen);
             updateTogetherChrome();
             renderTogetherModal();
           });
@@ -19908,73 +19770,64 @@ let shareSong = null;
           c.on('close', () => {
             if (!isCur() || done || T.conn !== c || T.kicked || T.intentionalClose) return;
             T.conn = null;
+            if (conn === c) conn = null;
             if (T.connected) {
-              markSettled();
-              const pc = T.call && T.call.peerConnection;
-              const ice = pc && (pc.iceConnectionState || pc.connectionState);
-              if ((ice === 'connected' || ice === 'completed') && !T.hostOffline) {
-                startCtrlRecovery();
-              } else tgGuestDrop('与房主的连接已断开，正在重新连接…');
+              startCtrlRecovery();
             } else fail('直连线路中断，正在切换备用线路…');
           });
           c.on('error', () => {});
         };
         const startCtrlRecovery = () => {
-          if (T.ctrlRecovering) return;
+          if (T.ctrlRecovering || !isCur() || done || T.kicked || T.intentionalClose) return;
           T.ctrlRecovering = true;
           T._ctrlEpoch = (Number(T._ctrlEpoch) || 0) + 1;
           const myEpoch = T._ctrlEpoch;
           const linkGen = T.linkGen;
-          T.status = '控制信道短暂波动，音乐保持播放并恢复信令…';
+          T.status = '信令通道短暂波动，音乐继续播放，正在原地恢复连接…';
           T.statusType = '';
           updateTogetherChrome();
-          renderTogetherModal();
+          if (isTogetherModalOpen()) renderTogetherModal();
           const tryAgain = (step) => {
-            if (!isCur() || T._ctrlEpoch !== myEpoch || T.linkGen !== linkGen || T.kicked || T.intentionalClose || !T.ctrlRecovering) return;
-            const pc = T.call && T.call.peerConnection;
-            const ice = pc && (pc.iceConnectionState || pc.connectionState);
-            if (!T.call || (ice !== 'connected' && ice !== 'completed') || step >= 4) {
-              T.ctrlRecovering = false;
-              tgGuestDrop('与房主的连接已断开，正在重新连接…');
+            if (!isCur() || done || T._ctrlEpoch !== myEpoch || T.linkGen !== linkGen || T.kicked || T.intentionalClose || !T.ctrlRecovering) return;
+            if (T.conn && T.conn.open) { T.ctrlRecovering = false; return; }
+            const p = T.peer || peer;
+            if (p && !p.destroyed && step < 20) {
+              try {
+                if (p.disconnected && typeof p.reconnect === 'function') p.reconnect();
+                if (p.open || !p.disconnected) {
+                  attachControl(p.connect(hostId, { reliable: true }), true);
+                  if (!T.call) {
+                    const st = tgEnsureGuestOutStream();
+                    if (st) bindPeerCall(p.call(hostId, st, { sdpTransform: tgLowLatencySdp }));
+                  }
+                }
+              } catch { /* ignore */ }
+              setTimeout(() => tryAgain(step + 1), Math.min(6000, 1000 + step * 600));
               return;
             }
-            try {
-              if (T.peer && T.peer.open && !T.peer.destroyed) attachControl(T.peer.connect(hostId, { reliable: true }), true);
-            } catch { /* ignore */ }
-            setTimeout(() => tryAgain(step + 1), [900, 1800, 3000, 4000][step] || 4000);
+            T.ctrlRecovering = false;
+            tgGuestDrop('与房主直连长时间未恢复，正在切换备用链路…');
           };
           setTimeout(() => tryAgain(0), 500);
         };
+        startPeerRecoveryBridge = startCtrlRecovery;
         attachControl(peer.connect(hostId, { reliable: true }), false);
         const stream = tgEnsureGuestOutStream();
-        if (stream) {
-          call = peer.call(hostId, stream, { sdpTransform: tgLowLatencySdp });
-          T.call = call;
-          if (call) {
-            tgBindCall(call);
-            call.on('stream', (remote) => {
-              if (!isCur() || done) return;
-              try {
-                const a = T.audio;
-                if (!a) return;
-                a.srcObject = remote;
-                tgRouteGuestAudio(a);
-                if (T.connected && T.state && T.state.playing && !T.hostOffline) tgSetGuestPlaying(true);
-              } catch { /* ignore */ }
-            });
-            call.on('error', () => {});
-            call.on('close', () => { if (T.call === call) T.call = null; });
-          }
-        }
+        if (stream) bindPeerCall(peer.call(hostId, stream, { sdpTransform: tgLowLatencySdp }));
       } catch (err) {
         fail(`无法连接房主：${(err && err.message) || '未知错误'}`);
       }
     });
     peer.on('error', (err) => {
-      if (!isCur() || settled || done || T.peer !== peer) return;
+      if (!isCur() || done || T.peer !== peer) return;
       const type = err && err.type;
-      // 会话已经建立时，主信令掉线不影响现有 WebRTC 连接
+      // 会话已经建立时，主信令掉线不影响现有 WebRTC 连接；即使控制通道暂断也在原地恢复，不整链重连
       if (T.connected && T.conn && T.conn.open) return;
+      if (T.connected && type !== 'peer-unavailable' && type !== 'room-auth-fail') {
+        try { if (peer.disconnected && !peer.destroyed) peer.reconnect(); } catch { /* ignore */ }
+        try { if (!T.conn || !T.conn.open) startPeerRecoveryBridge(); } catch { /* ignore */ }
+        return;
+      }
       const msg = type === 'peer-unavailable'
         ? '找不到这个房间：房间码不对，或房主已关闭房间'
         : type === 'network'
@@ -19983,9 +19836,11 @@ let shareSong = null;
       fail(msg);
     });
     peer.on('disconnected', () => {
-      if (!isCur() || done) return;
-      // 已建立 WebRTC 连接时，PeerJS 信令掉线不影响当前播放；尝试恢复信令即可
+      if (!isCur() || done || peer.destroyed) return;
       try { peer.reconnect(); } catch { /* ignore */ }
+      if (T.connected && (!T.conn || !T.conn.open) && !T.ctrlRecovering && startPeerRecoveryBridge) {
+        try { startPeerRecoveryBridge(); } catch { /* ignore */ }
+      }
     });
     return cleanup;
   }
@@ -20003,7 +19858,7 @@ let shareSong = null;
     let bus = null, pc = null, conn = null, dc = null, deadline = 0, settled = false, done = false;
     let answerFailTimer = 0, noBrokerFailTimer = 0;
     let offerSdp = '', offerTimer = 0, answerGot = false, candCount = 0, lastStageAt = 0;
-    let recovering = false, restartTimer = 0, restartResendTimer = 0;
+    let recovering = false, restartTimer = 0, restartResendTimer = 0, discTimer = 0, dcRecoverTimer = 0, dcRecovering = false;
     const sentCands = [], seenIce = new Set(), iceInbox = new TogetherTransport.IceCandidateInbox({ maxSeen: 500, maxPending: 160 });
     const sig = 'G' + tgRandomCode(8);
     const isCur = () => state.together === T && T.role === 'guest' && T.gen === seq && T.attempt === attempt;
@@ -20031,6 +19886,9 @@ let shareSong = null;
       clearTimeout(noBrokerFailTimer); noBrokerFailTimer = 0;
       clearTimeout(restartTimer); restartTimer = 0;
       clearInterval(restartResendTimer); restartResendTimer = 0;
+      clearTimeout(discTimer); discTimer = 0;
+      clearTimeout(dcRecoverTimer); dcRecoverTimer = 0;
+      dcRecovering = false;
       if (T.mqttBus === bus) T.mqttBus = null;
       if (T.mqttPc === pc) T.mqttPc = null;
       if (T.mqttGuestSig === sig) T.mqttGuestSig = '';
@@ -20061,7 +19919,6 @@ let shareSong = null;
     // 已连上后优先在现有 DataChannel 上做原地 ICE restart，不拆会话不暂停音频
     const tryInPlaceRestart = (reason) => {
       if (done || recovering || !T.connected || !pc || !bus || pc.connectionState === 'closed') return false;
-      if (!dc || dc.readyState !== 'open') return false;
       recovering = true;
       setStage('网络波动，正在原地恢复跨网链路（保留当前播放会话）…', true);
       const doRestartOffer = async () => {
@@ -20084,8 +19941,12 @@ let shareSong = null;
         if (!recovering || !isCur() || done) return;
         recovering = false;
         clearInterval(restartResendTimer); restartResendTimer = 0;
-        if (T.connected) tgGuestDrop('链路原地恢复超时，正在重新连接…');
-      }, 14000);
+        if (T.connected) {
+          // ICE 重启超时不立即放弃：尝试再建一条 DataChannel（覆盖 DataChannel 半开僵尸态），仍不行才重连
+          dcRecovering = false;
+          recoverMqttDataChannel();
+        }
+      }, 30000);
       return true;
     };
     T.mqttGuestSig = sig;
@@ -20165,32 +20026,78 @@ let shareSong = null;
     }
     T.mqttPc = pc;
     try { tgTunePeerConnection(pc); } catch { /* ignore */ }
+    const bindMqttConn = (targetConn, targetDc) => {
+      targetConn._bind(targetDc);
+      targetConn.on('open', () => {
+        if (!isCur() || done || T.conn !== targetConn) return;
+        markSettled();
+        T.connEstablishedAt = Date.now();
+        T.lastHostMsgAt = Date.now();
+        T.guestFailCount = 0;
+        recovering = false;
+        dcRecovering = false;
+        clearTimeout(restartTimer); restartTimer = 0;
+        clearInterval(restartResendTimer); restartResendTimer = 0;
+        clearTimeout(discTimer); discTimer = 0;
+        clearTimeout(dcRecoverTimer); dcRecoverTimer = 0;
+        try { targetConn.send(tgGuestHelloPayload(T)); } catch { /* ignore */ }
+        T.status = (isReconnect || T.everConnected) ? '' : '跨网链路已建立，正在同步房间状态…';
+        if (T.status && !T.status.includes('同步')) T.status = '';
+        updateTogetherChrome();
+        renderTogetherModal();
+        tgStartGuestPing(seq, T.linkGen);
+      });
+      targetConn.on('data', (msg) => {
+        if (!isCur() || done || T.conn !== targetConn) return;
+        tgGuestOnData(msg, targetConn);
+      });
+      targetConn.on('close', () => {
+        if (!isCur() || done || T.conn !== targetConn || T.kicked || T.intentionalClose) return;
+        T.conn = null;
+        if (conn === targetConn) conn = null;
+        if (T.connected) {
+          markSettled();
+          recoverMqttDataChannel();
+        } else fail('数据通道中断，正在重试…');
+      });
+    };
+    const recoverMqttDataChannel = () => {
+      if (dcRecovering || done || !isCur() || T.kicked || T.intentionalClose || !T.connected || !pc || pc.connectionState === 'closed') return;
+      dcRecovering = true;
+      setStage('数据通道短暂波动，音乐保持播放并原地重建控制通道…', true);
+      const prevConn = T.conn;
+      const prevDc = dc;
+      let openedOk = false;
+      try {
+        const nextDc = pc.createDataChannel('tg-r-' + Date.now().toString(36), { ordered: true });
+        const nextConn = tgConnShim('host');
+        conn = nextConn;
+        dc = nextDc;
+        T.conn = nextConn;
+        if (prevConn && prevConn !== nextConn) {
+          setTimeout(() => { try { prevConn.close(); } catch { /* ignore */ } if (prevDc && prevDc.readyState !== 'closed') { try { prevDc.close(); } catch { /* ignore */ } } }, 800);
+        }
+        bindMqttConn(nextConn, nextDc);
+        nextConn.on('open', () => { openedOk = true; });
+      } catch { /* ignore */ }
+      clearTimeout(dcRecoverTimer);
+      dcRecoverTimer = setTimeout(() => {
+        dcRecoverTimer = 0;
+        if (done || !isCur() || T.kicked || T.intentionalClose || openedOk || (T.conn && T.conn.open)) return;
+        dcRecovering = false;
+        if (!pc || pc.connectionState === 'closed') { tgGuestDrop('跨网连接已关闭，正在重新建立…'); return; }
+        if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected' || pc.iceConnectionState === 'disconnected') {
+          tryInPlaceRestart('dc-recover-fallback');
+        }
+        dcRecoverTimer = setTimeout(() => {
+          dcRecoverTimer = 0;
+          if (done || !isCur() || T.kicked || T.intentionalClose || (T.conn && T.conn.open)) return;
+          tgGuestDrop('数据通道恢复超时，正在重新连接…');
+        }, 18000);
+      }, 12000);
+    };
     dc = pc.createDataChannel('tg', { ordered: true });
-    conn._bind(dc);
-    conn.on('open', () => {
-      if (!isCur() || done || T.conn !== conn) return;
-      markSettled();
-      T.connEstablishedAt = Date.now();
-      T.guestFailCount = 0;
-      recovering = false;
-      clearTimeout(restartTimer); restartTimer = 0;
-      clearInterval(restartResendTimer); restartResendTimer = 0;
-      try { conn.send(tgGuestHelloPayload(T)); } catch { /* ignore */ }
-      T.status = isReconnect && T.everConnected ? '已重新连上房主，正在恢复同步…' : '跨网链路已建立，正在同步房间状态…';
-      updateTogetherChrome();
-      renderTogetherModal();
-      tgStartGuestPing(seq, T.linkGen);
-    });
-    conn.on('data', (msg) => {
-      if (!isCur() || done || T.conn !== conn) return;
-      tgGuestOnData(msg, conn);
-    });
-    conn.on('close', () => {
-      if (!isCur() || done || T.conn !== conn || T.kicked || T.intentionalClose) return;
-      T.conn = null;
-      if (T.connected) { markSettled(); tgGuestDrop('与房主的连接已断开，正在重新连接…'); }
-      else fail('数据通道中断，正在重试…');
-    });
+    bindMqttConn(conn, dc);
     const sstream = tgEnsureGuestOutStream();
     const strack = sstream && sstream.getAudioTracks()[0];
     if (strack) { try { pc.addTrack(strack, sstream); } catch { /* ignore */ } }
@@ -20223,6 +20130,8 @@ let shareSong = null;
       if (!isCur() || done || !pc) return;
       const st = pc.connectionState;
       if (st === 'connected') {
+        clearTimeout(discTimer); discTimer = 0;
+        if (T.conn && T.conn.open) { dcRecovering = false; clearTimeout(dcRecoverTimer); dcRecoverTimer = 0; }
         if (recovering) {
           recovering = false;
           clearTimeout(restartTimer); restartTimer = 0;
@@ -20237,7 +20146,16 @@ let shareSong = null;
         if (T.connected) { if (!tryInPlaceRestart()) { markSettled(); tgGuestDrop('跨网链路断开，正在重新连接…'); } }
         else fail('跨网 ICE 打洞未成功，正在更换候选重试…');
       } else if (st === 'disconnected' && T.connected && !recovering) {
-        // 短暂抖动给浏览器自恢复留时间；ICE 会在 failed 时触发原地 restart
+        // WebRTC 常长期卡在 disconnected 而不进入 failed：8 秒未自愈主动发起原地 ICE restart，不拆会话不暂停音乐
+        if (!discTimer) {
+          discTimer = setTimeout(() => {
+            discTimer = 0;
+            if (done || !isCur() || !T.connected || !pc || pc.connectionState === 'closed') return;
+            if (pc.connectionState === 'disconnected' || pc.iceConnectionState === 'disconnected') {
+              try { tryInPlaceRestart('disconnected-8s'); } catch { /* ignore */ }
+            }
+          }, 8000);
+        }
       }
     };
     (async () => {
@@ -20265,6 +20183,7 @@ let shareSong = null;
   async function togetherGuestJoin(rawCode, opts) {
     const T = state.together;
     opts = opts || {};
+    T.offlineNextQueue = [];
     if (T.busy || T.role) return;
     if (typeof window.Peer !== 'function' && !window.TgSignal) {
       T.status = '一起听组件未加载，请检查安装包是否完整';
@@ -21161,7 +21080,9 @@ let shareSong = null;
       return;
     }
     if (T.role === 'host' && T.guestDj) {
-      toast('听众正在播放自己的歌，暂时不能修改列表', 'info', null, 2200);
+      tgHostAddQueueSong(song, { next: true });
+      tgHostQueueChanged();
+      toast('已把这首歌排到下一首', 'ok', null, 1800);
       return;
     }
     if (!state.queue.length) {
@@ -21714,6 +21635,10 @@ let shareSong = null;
     $('#setLyricSizeDown').addEventListener('click', () => stepLyricSize(-1));
     $('#setLyricSizeUp').addEventListener('click', () => stepLyricSize(1));
     $('#setLyricTrans').addEventListener('click', () => toggleLyricTrans(state.settings.lyricTrans === false));
+    $('#setBiliLyricEnabled')?.addEventListener('click', () => toggleBiliLyricEnabled(state.settings.biliLyricEnabled === false));
+    if (!speedSleepApi) {
+      speedSleepApi = createSpeedSleepModule({ state, audioDecks, persistSettings, loadCurrent, currentPos, togglePlay, toast });
+    }
     $('#setLyricKaraoke').addEventListener('click', () => toggleLyricKaraoke(state.settings.lyricKaraoke === false));
     $('#setLyricRuby').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-ruby]');
@@ -21945,9 +21870,9 @@ let shareSong = null;
       e.stopPropagation();
       toggleNpMoreMenu();
     });
-    // 点击菜单内任一功能后收起菜单（具体功能的点击处理先执行，例如音质需要读取按钮位置）
+    // 点击菜单内任一功能后收起菜单（倍速/定时及其选项面板保持展开以便连续点选）
     $('#npMoreMenu')?.addEventListener('click', (e) => {
-      if (e.target.closest('button')) closeNpMoreMenu();
+      if (e.target.closest('button') && !e.target.closest('[data-keep-more]')) closeNpMoreMenu();
     });
     // 点击窗口内其余地方关闭「更多」菜单
     document.addEventListener('pointerdown', (e) => {

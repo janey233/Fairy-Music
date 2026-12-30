@@ -78,7 +78,48 @@ export function syncStudioStylesheet(doc) {
 
 /* ---------------- 极光液态玻璃 2.0：封面取色与 A/B 交叉淡化 ---------------- */
 const colorCache = new Map();
-let auroraState = { layerA: null, layerB: null, front: 'a', lastSrc: '', timer: 0 };
+let auroraState = { layerA: null, layerB: null, front: 'a', lastSrc: '', timer: 0, fromPalette: false };
+
+function coverHslCss(h, s, l, alpha) {
+  const hh = ((Number(h) || 0) % 360 + 360) % 360;
+  const ss = Math.max(20, Math.min(96, Number(s) || 50));
+  const ll = Math.max(20, Math.min(88, Number(l) || 55));
+  return `hsl(${hh.toFixed(1)} ${ss.toFixed(1)}% ${ll.toFixed(1)}% / ${alpha})`;
+}
+
+/** 把封面色板写到主界面四向环境光（#ambient 行内变量，仅覆盖本容器，不改主题强调色） */
+export function applyCoverPaletteToAmbient(detail, doc) {
+  const d = doc || (typeof document !== 'undefined' ? document : null);
+  if (!d || !d.getElementById || !detail || !detail.c1 || !detail.c2 || !detail.c3) return false;
+  const root = d.documentElement;
+  const kind = root.getAttribute('data-fairy-theme-kind') || '';
+  const amb = d.getElementById('ambient');
+  if (!amb) return false;
+  if (kind === 'poweramp') {
+    for (const k of ['--amb-1', '--amb-2', '--amb-3', '--amb-4', '--amb-glow']) amb.style.removeProperty(k);
+    return false;
+  }
+  const dark = root.getAttribute('data-theme') !== 'light' || kind === 'glass';
+  const c1 = detail.c1, c2 = detail.c2, c3 = detail.c3;
+  amb.style.setProperty('--amb-1', coverHslCss(c1.h, Math.max(50, c1.s), dark ? 50 : 62, dark ? 0.46 : 0.52));
+  amb.style.setProperty('--amb-2', coverHslCss(c3.h, Math.max(54, c3.s), dark ? 52 : 64, dark ? 0.4 : 0.46));
+  amb.style.setProperty('--amb-3', coverHslCss(c2.h, Math.max(48, c2.s), dark ? 46 : 60, dark ? 0.44 : 0.5));
+  amb.style.setProperty('--amb-4', coverHslCss(c1.h, Math.max(46, c1.s * 0.9), dark ? 48 : 62, dark ? 0.34 : 0.42));
+  amb.style.setProperty('--amb-glow', coverHslCss(c1.h, c1.s, dark ? 44 : 64, dark ? 0.22 : 0.26));
+  if (detail.final) {
+    auroraState.fromPalette = true;
+    applyAuroraPair(coverHslCss(c1.h, c1.s, 58, 1), coverHslCss(c3.h, c3.s, 60, 1));
+  }
+  return true;
+}
+
+export function clearCoverPaletteFromAmbient(doc) {
+  const d = doc || (typeof document !== 'undefined' ? document : null);
+  const amb = d && d.getElementById && d.getElementById('ambient');
+  if (!amb) return;
+  auroraState.fromPalette = false;
+  for (const k of ['--amb-1', '--amb-2', '--amb-3', '--amb-4', '--amb-glow']) amb.style.removeProperty(k);
+}
 
 function rgbStr(r, g, b) { return `${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}`; }
 
@@ -140,7 +181,9 @@ function syncAuroraFromCover() {
   const fallback2 = (rs.getPropertyValue('--accent-2-rgb') || '255,95,115').trim();
   if (!src || src === auroraState.lastSrc) return;
   auroraState.lastSrc = src;
+  auroraState.fromPalette = false;
   sampleCoverColors(img, (res) => {
+    if (auroraState.fromPalette) return;
     applyAuroraPair(res ? res.c1 : fallback1, res ? res.c2 : fallback2);
   });
 }
@@ -199,6 +242,24 @@ export function initStudioStylesheetLoader(doc, win) {
       const moTheme = new MO(() => { setTimeout(syncAuroraFromCover, 60); });
       moTheme.observe(d.documentElement, { attributes: true, attributeFilter: ['data-fairy-theme-kind', 'data-theme'] });
     }
+  }
+
+  let lastCoverPalette = null;
+  if (w && typeof w.addEventListener === 'function') {
+    w.addEventListener('sona:cover-palette', (ev) => {
+      if (ev && ev.detail) {
+        lastCoverPalette = ev.detail;
+        applyCoverPaletteToAmbient(ev.detail, d);
+      }
+    });
+    // 主题 / 明暗切换会由 applyAccentColors 重写根变量；下一帧重新叠回封面环境色
+    const moAmb = MO && d.documentElement ? new MO(() => {
+      clearTimeout(auroraState._reapplyT);
+      auroraState._reapplyT = setTimeout(() => {
+        if (lastCoverPalette) applyCoverPaletteToAmbient(lastCoverPalette, d);
+      }, 120);
+    }) : null;
+    if (moAmb) moAmb.observe(d.documentElement, { attributes: true, attributeFilter: ['data-fairy-theme-kind', 'data-theme'] });
   }
 
   const np = d.getElementById('nowplaying');

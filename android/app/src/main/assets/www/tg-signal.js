@@ -271,9 +271,9 @@
     };
     s.scheduleRetryAfterFail = () => {
       if (s.closed || s.destroyed || s.refCount <= 0) return;
-      // 熔断：连续握手失败 4 次后冷却 2 分钟（跨运营商网络下死 Broker 不再疯狂空转重连）
-      if (s.failStreak >= 4 && !s.cooldownUntil) s.cooldownUntil = Date.now() + 120000;
-      const base = Math.min(30000, 1200 * Math.pow(1.8, Math.min(8, s.failStreak - 1)));
+      // v6.9.93：连续握手失败 4 次后短暂冷却 20 秒（原 2 分钟会把校园网短时抖动放大成 2 分钟失联），死 Broker 仍限频
+      if (s.failStreak >= 4 && !s.cooldownUntil) s.cooldownUntil = Date.now() + 20000;
+      const base = Math.min(18000, 1200 * Math.pow(1.7, Math.min(8, s.failStreak - 1)));
       s.scheduleConnect(Math.round(base * (0.85 + Math.random() * 0.3)));
     };
     s.publishRaw = (destTopic, json) => {

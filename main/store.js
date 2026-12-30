@@ -228,6 +228,9 @@ const DEFAULTS = {
     lyricSize: 'md',
     lyricScale: 0.9,
     lyricTrans: true,
+    biliLyricEnabled: true,
+    playbackSpeed: 1,
+    sleepUntil: 0,
     lyricKaraoke: true,
     lyricRuby: 'off',
     desktopLyric: false,
@@ -488,6 +491,13 @@ function normalizeSettings(raw, base) {
     out.lyricScale = Math.round(Math.max(0.5, Math.min(1.4, sc)) * 100) / 100;
   }
   out.lyricTrans = out.lyricTrans !== false;
+  out.biliLyricEnabled = out.biliLyricEnabled !== false;
+  {
+    const sp = Number(out.playbackSpeed);
+    out.playbackSpeed = Number.isFinite(sp) && sp >= 0.5 && sp <= 3 ? Math.round(sp * 100) / 100 : 1;
+    const su = Number(out.sleepUntil);
+    out.sleepUntil = Number.isFinite(su) && su > 0 ? Math.floor(su) : 0;
+  }
   out.lyricKaraoke = out.lyricKaraoke !== false;
   if (!['off', 'ja', 'zh', 'both'].includes(out.lyricRuby)) out.lyricRuby = 'off';
   out.desktopLyric = out.desktopLyric === true;

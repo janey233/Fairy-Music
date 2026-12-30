@@ -241,31 +241,79 @@ function subtitleToLrc(items) {
   };
   const seen = new Set();
   const lines = [];
-  let prevText = '';
   for (const it of arr) {
-    const key = `${Math.round(it.from * 10)}|${it.content}`;
+    // v6.9.93：只去掉「同一时间点同一文本」的完全重复字幕，保留连续重复歌词（如「啊 / 啊」「la / la」），否则时间轴整体错位
+    const key = `${it.from.toFixed(2)}|${it.content}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    if (it.content === prevText) continue;
-    prevText = it.content;
     lines.push(`${fmt(it.from)}${it.content}`);
   }
   return lines.join('\n');
 }
 
-function pickBiliSubtitle(subs) {
+function parseLrcLastTime(lrc) {
+  let last = 0;
+  const re = /\[(\d+):(\d{1,2})(?:\.(\d{1,3}))?\]/g;
+  let m;
+  while ((m = re.exec(String(lrc || '')))) {
+    const frac = m[3] ? Number('0.' + m[3].slice(0, 2)) : 0;
+    const sec = Number(m[1]) * 60 + Number(m[2]) + frac;
+    if (sec > last) last = sec;
+  }
+  return last;
+}
+
+/** 根据歌名、歌手与分区标签推断 B 站歌曲的原语言（ja / en / zh） */
+function detectBiliLyricLang(song, tags) {
+  const title = String((song && song.title) || '');
+  const artist = String((song && song.artist) || '');
+  const tagText = (Array.isArray(tags) ? tags : []).map((t) => String(t || '')).join(' ');
+  const head = `${title} ${artist}`;
+  if (/[぀-ゟ゠-ヿ]/.test(title) || /[぀-ゟ゠-ヿ]/.test(artist)) return 'ja';
+  if (/(日语|日文|日本語|jpop|j-pop|日系|动漫歌曲|ACG)/i.test(tagText) || /日语|日文/.test(title)) return 'ja';
+  const latin = (head.match(/[a-zA-Z]/g) || []).length;
+  const cjk = (head.match(/[一-龥]/g) || []).length;
+  if ((/(英语|英文|欧美|English)/i.test(tagText) && latin >= 4) || (latin >= 8 && latin > cjk * 1.5)) return 'en';
+  return 'zh';
+}
+
+function isZhSubtitleLan(lan) {
+  return /^(ai-zh|zh)/i.test(String(lan || '').trim());
+}
+
+/**
+ * v6.9.93：按歌曲语言选择主字幕轨与中文翻译轨，不再无脑 ai-zh 优先把日语/英语歌强行配上中文字幕。
+ * 返回 { primary, trans, onlyZhFallback }：
+ *  - primary：主歌词轨（尽量与歌曲原语言一致）；
+ *  - trans：中文翻译轨（主轨为非中文时附带，供歌词页译文开关显示）；
+ *  - onlyZhFallback：歌曲是 ja/en 但 B 站只有中文字幕时为 true（上层优先走严格外部原语言歌词匹配，不拿中文字幕冒充原词）。
+ */
+function pickBiliSubtitle(subs, langHint = 'zh') {
   const usable = (Array.isArray(subs) ? subs : []).filter((s) => s && s.subtitle_url);
-  if (!usable.length) return null;
-  const pickBy = (re) => usable.find((s) => re.test(String(s.lan || '')));
-  return (
-    pickBy(/^ai-zh$/i) ||
-    pickBy(/^ai[-_]?zh/i) ||
-    pickBy(/^zh(-Hans|-CN)?$/i) ||
-    pickBy(/^zh/i) ||
-    pickBy(/^ai[-_]/i) ||
-    pickBy(/^en/i) ||
-    usable[0]
-  );
+  const isManual = (s) => !/^ai[-_]/i.test(String(s.lan || ''));
+  const zhSubs = usable.filter((s) => isZhSubtitleLan(s.lan));
+  const nonZh = usable.filter((s) => !isZhSubtitleLan(s.lan));
+  const byLan = (arr, re, manualFirst = true) => {
+    const list = arr.filter((s) => re.test(String(s.lan || '')));
+    if (!list.length) return null;
+    if (manualFirst) return list.find(isManual) || list[0];
+    return list[0];
+  };
+  const bestZh = byLan(zhSubs, /^zh/i, true) || zhSubs[0] || null;
+  const hint = String(langHint || 'zh').toLowerCase();
+  let primary = null;
+  let onlyZhFallback = false;
+  if (hint === 'ja') {
+    primary = byLan(nonZh, /ja|jp/i, true) || nonZh.find(isManual) || nonZh[0] || null;
+    if (!primary && zhSubs.length) onlyZhFallback = true;
+  } else if (hint === 'en') {
+    primary = byLan(nonZh, /^en|ai-en/i, true) || nonZh.find(isManual) || nonZh[0] || null;
+    if (!primary && zhSubs.length) onlyZhFallback = true;
+  } else {
+    primary = byLan(zhSubs, /^zh/i, true) || zhSubs[0] || nonZh[0] || null;
+  }
+  const trans = primary && !isZhSubtitleLan(primary.lan) ? bestZh : null;
+  return { primary, trans, onlyZhFallback };
 }
 
 /** 从视频信息判断是否适合提取 B 站字幕 / 回退匹配 */
@@ -379,31 +427,48 @@ async function lyric(song, opts = {}) {
       subs = (p && p.data && p.data.subtitle && Array.isArray(p.data.subtitle.subtitles)) ? p.data.subtitle.subtitles : [];
     } catch { subs = []; }
     const lanList = subs.map((s) => String((s && s.lan) || ''));
-    const pick = pickBiliSubtitle(subs);
-    if (pick && pick.subtitle_url) {
-      let url = String(pick.subtitle_url);
+    const langHint = detectBiliLyricLang({ title: String((song && song.title) || sourceTitle), artist: String((song && song.artist) || '') }, tags);
+    const choice = pickBiliSubtitle(subs, langHint);
+    const hdrSub = hdr;
+    const fetchSub = async (track) => {
+      if (!track || !track.subtitle_url) return null;
+      let url = String(track.subtitle_url);
       if (url.startsWith('//')) url = 'https:' + url;
       try {
-        const doc = await json(url, { headers: hdr, timeout: 12000 });
+        const doc = await json(url, { headers: hdrSub, timeout: 12000 });
         const lrc = subtitleToLrc((doc && doc.body) || []);
         const lineCount = lrc ? lrc.split('\n').filter(Boolean).length : 0;
-        if (lrc && lineCount >= 2 && lrc.replace(/\[[^\]]+\]/g, '').replace(/\s+/g, '').length >= 6) {
-          return {
-            lrc,
-            tlyric: '',
-            source: /^ai/i.test(String(pick.lan || '')) ? 'bilibili-ai' : 'bilibili-subtitle',
-            subtitleLang: String(pick.lan || ''),
-            ...meta,
-            subtitles: lanList,
-          };
-        }
-      } catch { /* 再试简介歌词 / 上层回退 */ }
+        if (!lrc || lineCount < 2 || lrc.replace(/\[[^\]]+\]/g, '').replace(/\s+/g, '').length < 6) return null;
+        return { lrc, lan: String(track.lan || ''), lastTime: parseLrcLastTime(lrc) };
+      } catch { return null; }
+    };
+    const validDur = Number(duration) || Number((song && song.duration) || 0) || 0;
+    const timeOk = (lastTime) => !(validDur > 20 && lastTime > validDur + 20);
+    const pick = choice.primary;
+    const transPick = choice.trans;
+    if (choice.onlyZhFallback) {
+      // 只有中文字幕但歌曲是日语/英语：不要直接拿中文字幕当原词（交由上层严格外部原语言歌词匹配）
+      return { ...empty, ...meta, subtitles: lanList, langMismatch: true, langHint };
+    }
+    if (pick && pick.subtitle_url) {
+      const [mainSub, transSub] = await Promise.all([fetchSub(pick), transPick ? fetchSub(transPick) : Promise.resolve(null)]);
+      if (mainSub && timeOk(mainSub.lastTime)) {
+        return {
+          lrc: mainSub.lrc,
+          tlyric: transSub ? transSub.lrc : '',
+          source: /^ai/i.test(String(pick.lan || '')) ? 'bilibili-ai' : 'bilibili-subtitle',
+          subtitleLang: mainSub.lan,
+          langHint,
+          ...meta,
+          subtitles: lanList,
+        };
+      }
     }
     const descLrc = extractDescLrc(desc);
     if (descLrc) {
       return { lrc: descLrc, tlyric: '', source: 'bilibili-desc', subtitleLang: '', ...meta, subtitles: lanList };
     }
-    return { ...empty, ...meta, subtitles: lanList };
+    return { ...empty, ...meta, subtitles: lanList, langHint };
   } catch {
     return empty;
   }
@@ -635,4 +700,4 @@ async function comments(song, { page = 1, limit = 20 } = {}) {
   return { hot, list, total: Number(d?.page?.count || 0) || 0, more: list.length >= size, source: 'bilibili' };
 }
 
-module.exports = { meta, search, resolveUrl, lyric, mapVideo, getCookie, dailyRecommend, related, searchExt, albumSongs, playlistDetail, searchArtists, artistSongs, comments };
+module.exports = { meta, search, resolveUrl, lyric, mapVideo, getCookie, dailyRecommend, related, searchExt, albumSongs, playlistDetail, searchArtists, artistSongs, comments, subtitleToLrc, parseLrcLastTime, detectBiliLyricLang, pickBiliSubtitle, isZhSubtitleLan };

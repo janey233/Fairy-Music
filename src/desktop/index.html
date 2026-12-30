@@ -825,6 +825,13 @@
                   </div>
                   <div class="set-row">
                     <div class="set-grow">
+                      <div class="set-title">B站歌曲歌词</div>
+                      <div class="set-desc">自动提取 B站字幕并按歌曲语言匹配；关闭后 B站歌曲不加载歌词</div>
+                    </div>
+                    <button class="switch on" id="setBiliLyricEnabled" role="switch" aria-checked="true" title="开启 / 关闭 B站歌曲歌词"><span class="switch-knob"></span></button>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-grow">
                       <div class="set-title">逐字点亮</div>
                       <div class="set-desc">随进度逐字点亮</div>
                     </div>
@@ -1192,9 +1199,18 @@
                     <div class="set-grow">
                       <div class="about-changelog-head">
                         <div class="set-title">更新内容</div>
-                        <span class="about-ver-chip">v6.9.92</span>
+                        <span class="about-ver-chip">v6.9.93</span>
                       </div>
-<ul class="about-changelog">
+<ul class="about-changelog">                        <li><b>一起听长稳在线</b>：不再在握手完成后销毁 PeerJS 实例，控制通道断开在原地自动重建；防休眠电源锁 + 房主 60 秒席位宽限，挂机数小时不离开房间也不掉线。</li>
+                        <li><b>下一首自由插队</b>：一起听随时可把自己的歌插到下一首播放（含他人歌单），未开放共享队列也可插队，断线补发不丢失。</li>
+                        <li><b>房间码不再闪烁</b>：房间码卡片不再随好友列表刷新反复重播入场动画，展开二维码与卡片节点原位保留。</li>
+                        <li><b>歌词页倍速与定时</b>：在「更多」菜单互动区新增倍速（0.75～2x 不变调）与定时暂停（15～60 分钟），样式与评论、一起听一致。</li>
+                        <li><b>唱针与圆环修复</b>：水瓶动画不再盖住黑胶唱针；围绕式环形播放条修正描边与圆角几何，实时显示进度。</li>
+                        <li><b>收起栏淡化与玻璃材质</b>：所有收起播放栏样式（含经典波浪）闲置平滑淡化，液态玻璃主题使用原生玻璃材质而非墨黑硬块。</li>
+                        <li><b>B站歌词开关与语种匹配</b>：设置中可独立开关 B站歌词；日英歌曲优先匹配原声字幕，不再被中文字幕顶掉；修复预缓冲 4 分钟误掐连接导致的卡顿与断流续传。</li>
+                        <li><b>封面色真实环境光</b>：24 桶圆周均值色相取色消除红绿偏色，封面主辅色平滑染色全局四向背景光晕与玻璃极光。</li></ul>
+                      <div class="about-changelog-head about-changelog-sub"><div class="set-title">v6.9.92</div><span class="about-ver-chip about-ver-chip-old">v6.9.92</span></div>
+                      <ul class="about-changelog">
                         <li><b>重连死循环修复</b>：修复断线重连入口变量提前引用抛错导致永远卡在重连界面的问题，断线后自动退避恢复并交替启用 TURN 中继。</li>
                         <li><b>安卓信令同源</b>：修正安卓打包内残留的旧版信令脚本，安卓与电脑端统一使用 MQTT 共享连接池信令层，不再后台启动 PeerJS 房间 Hub。</li>
                         <li><b>邀请密钥直通</b>：在线好友邀请现在携带房间密钥，好友点邀请加入即可直接进入加密频道。</li>
@@ -1621,6 +1637,32 @@
                   <button id="npTogether" class="np-more-item np-cup-btn" type="button" role="menuitem" title="一起听（纸杯电话）" aria-label="一起听">
                     <span class="np-more-ic" data-icon="cupPhone"></span><span class="np-more-t">一起听</span>
                   </button>
+                  <button id="npSpeedBtn" class="np-more-item" data-keep-more="1" type="button" role="menuitem" title="歌曲倍速" aria-label="歌曲倍速" aria-expanded="false" aria-controls="npSpeedPanel">
+                    <span class="np-more-ic" data-icon="bolt"></span><span class="np-more-t">倍速</span>
+                  </button>
+                  <button id="npSleepBtn" class="np-more-item" data-keep-more="1" type="button" role="menuitem" title="定时暂停播放" aria-label="定时暂停播放" aria-expanded="false" aria-controls="npSleepPanel">
+                    <span class="np-more-ic" data-icon="clock"></span><span class="np-more-t">定时</span>
+                  </button>
+                </div>
+              </div>
+              <div class="np-more-sub" id="npSpeedPanel" hidden>
+                <div class="np-more-label">播放倍速</div>
+                <div class="np-chip-row">
+                  <button type="button" class="np-chip" data-speed="0.75" data-keep-more="1">0.75x</button>
+                  <button type="button" class="np-chip is-on" data-speed="1" data-keep-more="1">1.0x</button>
+                  <button type="button" class="np-chip" data-speed="1.25" data-keep-more="1">1.25x</button>
+                  <button type="button" class="np-chip" data-speed="1.5" data-keep-more="1">1.5x</button>
+                  <button type="button" class="np-chip" data-speed="2" data-keep-more="1">2.0x</button>
+                </div>
+              </div>
+              <div class="np-more-sub" id="npSleepPanel" hidden>
+                <div class="np-more-label">定时暂停</div>
+                <div class="np-chip-row">
+                  <button type="button" class="np-chip is-on" data-sleep="0" data-keep-more="1">关闭</button>
+                  <button type="button" class="np-chip" data-sleep="15" data-keep-more="1">15分</button>
+                  <button type="button" class="np-chip" data-sleep="30" data-keep-more="1">30分</button>
+                  <button type="button" class="np-chip" data-sleep="45" data-keep-more="1">45分</button>
+                  <button type="button" class="np-chip" data-sleep="60" data-keep-more="1">60分</button>
                 </div>
               </div>
             </div>

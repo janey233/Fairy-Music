@@ -2,6 +2,13 @@
 
 本文件保存 Fairy Music 的历史版本更新说明。历史段落按原样从 README 迁移，未改动当时的文案与格式；最新版本亮点见 [README.md](README.md) 顶部。
 
+## v6.9.93 更新
+
+- **一起听长稳与插队**：PeerJS `markSettled` 不再销毁 peer 或清空 `T.peer`；MQTT 控制通道断开在 `pc` 内原地新建 DataChannel 换绑，断连宽限提升至 60s 并增加 `powerSaveBlocker` 防休眠锁；下一首插队与 `shareQueue` 解耦并支持离线队列重连补发（桌面 + 安卓同步实现）；房主席位原位替换防重连重复暂停/提示。
+- **房间码防闪与歌词页工具**：`#togetherLayer.tg-first-enter` 限定入场动画、同房间码卡片节点原位保留；歌词页 `#npMoreMenu` 新增倍速与定时模块 `src/desktop/modules/speed-sleep.js`，非 1 倍速自动从原生独占切共享输出原位续播并持久化。
+- **B站歌词与流稳定性**：设置新增 `biliLyricEnabled` 开关（主进程 `ipc-lyrics` 门禁与前端即时重载）；B站字幕按语言选轨并保留连续重复词、超时长时轴回退严格匹配；`stream-server.js` 修复预缓冲 4 分钟 TTL `dropPrefetch` 误杀在播流根因并支持最多 2 次按字节 Range 续传。
+- **播放条与封面色**：`.np-tonearm` 层级升至 30 盖过水面；修正 `hsl(var(--np-c1))` 非法拼接与百分比圆角解析，圆环进度实时驱动；收起栏全样式统一 opacity 闲置淡化并采用 `--lg-*` 玻璃材质 Token；`visual.js` 改为 24 桶圆周均值色相采样并派发 `sona:cover-palette` 驱动 `#ambient` 四向光晕与极光层。
+
 ## v6.9.92 更新
 
 - **一起听重连修复**：修复桌面端 `tgGuestDrop` 在 `const T` 声明前访问 `T.guestFailCount` 的 TDZ `ReferenceError`，该异常会导致所有掉线/链路恢复失败触发的自动重连彻底中断；修复后掉线正常进入 `tgRetryLater` 且累加失败计数触发 TURN relay 交替重试。

@@ -667,7 +667,7 @@ html[data-cover-shape="vinyl"] #nowplaying #npArt:hover .np-art-rim { box-shadow
 html[data-cover-shape="vinyl"] #nowplaying .np-art-shadow { width: 72%; margin-top: 20px; background: radial-gradient(closest-side, rgba(0, 0, 0, 0.55), rgba(var(--np-c1-rgb), 0.28) 48%, transparent); opacity: 0.72; }
 html[data-cover-shape="vinyl"] #nowplaying .np-art-open { left: 50%; right: auto; bottom: 9%; margin-left: -17px; }
 html[data-cover-shape="vinyl"] #nowplaying.np.open.np-playing .np-artwrap .np-disc { animation-play-state: running; }
-.np-tonearm { display: none; position: absolute; inset: 0; z-index: 5; pointer-events: none; --np-arm-accent: hsl(var(--np-c1, 38 72% 56%)); }
+.np-tonearm { display: none; position: absolute; inset: 0; z-index: 30; pointer-events: none; --np-arm-accent: hsl(var(--np-c1, 38 72% 56%)); }
 html[data-cover-shape="vinyl"] #nowplaying.np.open .np-tonearm { display: block; }
 .np-tonearm > svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .np-tonearm-swing { transform-origin: 88px 11px; transform-box: view-box; transform: rotate(-18deg); transition: transform var(--motion-slow) cubic-bezier(0.22, 0.86, 0.26, 1.06); }
@@ -778,9 +778,9 @@ html[data-cover-mode="mv"] #nowplaying .np-mv-shade { display: block; position: 
 html[data-cover-mode="mv"] #nowplaying .np-mv-badge { display: inline-flex; align-items: center; justify-content: center; gap: 5px; position: absolute; left: 12px; top: 12px; z-index: 6; height: 26px; margin: 0; padding: 0 10px 0 9px; box-sizing: border-box; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.26); font-family: inherit; font-size: var(--fs-11); font-weight: 700; font-style: normal; line-height: 1; letter-spacing: 0; white-space: nowrap; text-align: center; text-transform: none; -webkit-appearance: none; appearance: none; color: rgba(255, 255, 255, 0.95); background: rgba(12, 13, 18, 0.5); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.16); pointer-events: auto; cursor: pointer; user-select: none; transform: none !important; transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, color 0.18s ease; }
 html[data-cover-mode="mv"] #nowplaying .np-mv-badge:hover { background: rgba(12, 13, 18, 0.72); border-color: rgba(255, 255, 255, 0.52); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.24); color: #fff; }
 html[data-cover-mode="mv"] #nowplaying .np-mv-badge:active { background: rgba(12, 13, 18, 0.86); }
-html[data-cover-mode="mv"] #nowplaying .np-mv-badge:focus-visible { outline: 2px solid var(--np-accent-live, hsl(var(--np-c1) 90% 62%)); outline-offset: 2px; }
+html[data-cover-mode="mv"] #nowplaying .np-mv-badge:focus-visible { outline: 2px solid var(--np-accent-live, hsl(var(--np-c1, 345 78% 52%))); outline-offset: 2px; }
 html[data-cover-mode="mv"] #nowplaying .np-mv-badge[hidden] { display: none; }
-html[data-cover-mode="mv"] #nowplaying .np-mv-badge > i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--np-accent-live, hsl(var(--np-c1) 90% 62%)); box-shadow: 0 0 8px hsl(var(--np-c1) 90% 60% / 0.8); }
+html[data-cover-mode="mv"] #nowplaying .np-mv-badge > i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--np-accent-live, hsl(var(--np-c1, 345 78% 52%))); box-shadow: 0 0 8px hsl(var(--np-c1, 345 78% 52%) / 0.8); }
 html[data-cover-mode="mv"] #nowplaying .np-artwrap.np-mv-fallback .np-mv-badge > i { opacity: 0.55; box-shadow: none; animation: npMvPulse 2.2s ease-in-out infinite; }
 html[data-cover-mode="mv"] #nowplaying.np-focus .np-artwrap.np-mv-ready .np-mv-video { opacity: 1; }
 html[data-motion="reduced"] #nowplaying .np-mv-video, html[data-motion="reduced"] #nowplaying .np-mv-fallback .np-disc img { transition: none !important; animation: none !important; }
@@ -797,6 +797,12 @@ html[data-cover-mode="mv"] #nowplaying .np-mv-fallback .np-disc img { animation:
 #nowplaying .np-more-menu.open { opacity: 1; visibility: visible; pointer-events: auto; transform: translate(-50%, 0) scale(1); transition: opacity 0.16s var(--ease-standard, ease), transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.2), visibility 0s linear 0s; }
 #nowplaying .np-more-grp { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 #nowplaying .np-more-grp + .np-more-grp { padding-top: 9px; border-top: 1px solid rgba(255, 255, 255, 0.07); }
+#nowplaying .np-more-sub { display: flex; flex-direction: column; gap: 7px; padding-top: 9px; border-top: 1px solid rgba(255, 255, 255, 0.07); }
+#nowplaying .np-more-sub[hidden] { display: none !important; }
+#nowplaying .np-chip-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2, 8px); }
+#nowplaying .np-chip { min-width: 0; height: var(--ctrl-h-sm, 28px); padding: 0 var(--space-2, 8px); white-space: nowrap; text-align: center; border-radius: 8px; border: 1px solid var(--npm-line, rgba(255,255,255,0.12)); background: var(--npm-item, rgba(255,255,255,0.06)); color: var(--npm-fg, rgba(255,255,255,0.94)); font-size: var(--fs-12); font-weight: 600; line-height: 1; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; white-space: nowrap; transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease; }
+#nowplaying .np-chip:hover { background: var(--npm-hover, rgba(255,255,255,0.13)); }
+#nowplaying .np-chip.is-on { color: var(--accent, #fa2d48); border-color: color-mix(in srgb, var(--accent, #fa2d48) 52%, transparent); background: color-mix(in srgb, var(--accent, #fa2d48) 16%, transparent); }
 #nowplaying .np-more-label { padding: 0 4px; font-size: var(--fs-11); font-weight: 650; line-height: 14px; letter-spacing: 0.09em; color: var(--npm-sub); }
 #nowplaying .np-more-grid { display: flex; flex-wrap: wrap; gap: 6px; }
 #nowplaying .np-more-menu .np-more-item { position: relative; display: inline-flex; align-items: center; justify-content: flex-start; gap: 6px; width: auto; height: 34px; padding: 0 10px; border: 0; border-radius: 10px; background: var(--npm-item); color: var(--npm-fg); font-size: var(--fs-13); font-weight: 550; letter-spacing: 0.01em; white-space: nowrap; cursor: pointer; transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease; }
@@ -905,13 +911,6 @@ html[data-motion="reduced"] #nowplaying .lyric-line.active::after { animation: n
 #nowplaying.np.open.np-focus #npFocusBar.np-fb:not([data-style="wave"]):not([hidden]) {
   --fb-btn: 32px;
   --fb-play: 38px;
-  --fb-fg: rgba(255, 255, 255, 0.92);
-  --fb-fg-2: rgba(255, 255, 255, 0.66);
-  --fb-bg: rgba(22, 24, 33, 0.88);
-  --fb-bg-menu: rgba(24, 26, 36, 0.97);
-  --fb-border: rgba(255, 255, 255, 0.14);
-  --fb-hl: hsl(var(--np-c1, 210) 88% 72%);
-  --fb-track-bg: rgba(255, 255, 255, 0.2);
   position: absolute;
   z-index: 32;
   display: block;
@@ -922,8 +921,38 @@ html[data-motion="reduced"] #nowplaying .lyric-line.active::after { animation: n
   -webkit-user-select: none;
 }
 #nowplaying.np.open.np-focus #npFocusBar.np-fb[hidden] { display: none !important; }
+#nowplaying.np.open.np-focus {
+  --fb-fg: rgba(255, 255, 255, 0.94);
+  --fb-fg-2: rgba(255, 255, 255, 0.7);
+  --fb-bg: color-mix(in srgb, var(--surface-2, #1d1e23) 86%, hsl(var(--np-c1, 345 78% 52%)) 14%);
+  --fb-bg-menu: color-mix(in srgb, var(--surface-2, #1d1e23) 95%, hsl(var(--np-c1, 345 78% 52%)) 5%);
+  --fb-border: var(--surface-border, rgba(255, 255, 255, 0.16));
+  --fb-hl: hsl(var(--np-c1, 345 78% 52%));
+  --fb-track-bg: rgba(255, 255, 255, 0.22);
+  --fb-hover: rgba(255, 255, 255, 0.12);
+}
+/* 玻璃主题（默认主题，theme-sync 会删除 data-fairy-theme-kind）沿用歌词页玻璃 Token 的材质与阴影 */
+html:not([data-fairy-theme-kind]) #nowplaying.np.open.np-focus {
+  --fb-bg: rgba(18, 20, 27, 0.56);
+  --fb-bg-menu: rgba(18, 20, 27, 0.76);
+  --fb-border: var(--lg-line, rgba(255, 255, 255, 0.24));
+  --fb-track-bg: rgba(255, 255, 255, 0.24);
+  --fb-hover: rgba(255, 255, 255, 0.14);
+}
+html:not([data-fairy-theme-kind]) #nowplaying.np.open.np-focus #npFocusBar .np-fb-shell,
+html:not([data-fairy-theme-kind]) #nowplaying.np.open.np-focus #npFbWaveBtn.np-fb-wave-btn,
+html:not([data-fairy-theme-kind]) #nowplaying.np.open.np-focus #npFbWaveMenu.np-fb-style-menu {
+  background-image: var(--lg-edge-light, linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.02)));
+}
+html:not([data-fairy-theme-kind]) #nowplaying.np.open.np-focus #npFocusBar[data-style="capsule"] .np-fb-shell,
+html:not([data-fairy-theme-kind]) #nowplaying.np.open.np-focus #npFocusBar[data-style="cover-ring"] .np-fb-shell,
+html:not([data-fairy-theme-kind]) #nowplaying.np.open.np-focus #npFocusBar[data-style="bottle"] .np-fb-shell,
+html:not([data-fairy-theme-kind]) #nowplaying.np.open.np-focus #npFocusBar[data-style="horizon"] .np-fb-shell {
+  box-shadow: var(--lg-shadow-bar, 0 16px 38px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.4));
+}
 
-#nowplaying.np.open.np-focus #npFocusBar .np-fb-shell { position: relative; display: flex; align-items: center; box-sizing: border-box; }
+#nowplaying.np.open.np-focus #npFocusBar .np-fb-shell { position: relative; display: flex; align-items: center; box-sizing: border-box; background-clip: padding-box; transition: opacity 0.55s var(--ease-standard, ease); }
+#nowplaying.np.open.np-focus #npFocusBar .np-fb-shell:hover, #nowplaying.np.open.np-focus #npFocusBar .np-fb-shell:focus-within { transition-duration: 0.16s; }
 #nowplaying.np.open.np-focus #npFocusBar .np-fb-slot,
 #nowplaying.np.open.np-focus #npFocusBar .np-fb-vol-wrap { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 #nowplaying.np.open.np-focus #npFocusBar .np-fb-meta { display: none; }
@@ -996,17 +1025,12 @@ html[data-motion="reduced"] #nowplaying .lyric-line.active::after { animation: n
 #nowplaying.np.open.np-focus #npFocusBar .np-fb-vol-range { width: 100%; height: 18px; margin: 0; accent-color: var(--fb-hl); cursor: pointer; }
 
 #nowplaying.np.open.np-focus .np-fb-style-menu {
-  --fb-fg: rgba(255, 255, 255, 0.92);
-  --fb-fg-2: rgba(255, 255, 255, 0.66);
-  --fb-bg-menu: rgba(24, 26, 36, 0.97);
-  --fb-border: rgba(255, 255, 255, 0.14);
-  --fb-hl: hsl(var(--np-c1, 210) 88% 72%);
-  position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translateX(-50%); width: 286px; padding: var(--space-2); border-radius: var(--r-lg, 16px); background: var(--fb-bg-menu); border: 1px solid var(--fb-border); box-shadow: 0 20px 48px rgba(0, 0, 0, 0.46); z-index: 50; color: var(--fb-fg);
+  position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translateX(-50%); width: 286px; padding: var(--space-2); border-radius: var(--r-lg, 16px); background: var(--fb-bg-menu); background-clip: padding-box; border: 1px solid var(--fb-border); box-shadow: var(--lg-shadow-float, 0 20px 48px rgba(0, 0, 0, 0.46)); z-index: 50; color: var(--fb-fg);
 }
 #nowplaying.np.open.np-focus .np-fb-style-menu[hidden] { display: none !important; }
 #nowplaying.np.open.np-focus .np-fb-menu-head { padding: var(--space-1) var(--space-2) var(--space-2); font-size: var(--fs-12); font-weight: var(--fw-600, 600); color: var(--fb-fg-2); }
 #nowplaying.np.open.np-focus .np-fb-menu-item { width: 100%; display: grid; grid-template-columns: 26px minmax(0, 1fr) 18px; align-items: center; gap: var(--space-2); padding: var(--space-2); border: 0; border-radius: var(--r-sm, 8px); background: transparent; color: var(--fb-fg); text-align: left; cursor: pointer; font-family: inherit; }
-#nowplaying.np.open.np-focus .np-fb-menu-item:hover { background: rgba(255, 255, 255, 0.1); }
+#nowplaying.np.open.np-focus .np-fb-menu-item:hover { background: var(--fb-hover, rgba(128, 128, 128, 0.14)); }
 #nowplaying.np.open.np-focus .np-fb-menu-item.is-active { background: rgba(var(--accent-rgb, 120, 160, 255), 0.2); }
 #nowplaying.np.open.np-focus .np-fb-menu-ic { display: grid; place-items: center; color: var(--fb-fg-2); }
 #nowplaying.np.open.np-focus .np-fb-menu-ic svg { width: 16px; height: 16px; }
@@ -1018,8 +1042,8 @@ html[data-motion="reduced"] #nowplaying .lyric-line.active::after { animation: n
 #nowplaying.np.open.np-focus .np-fb-menu-check svg { width: 15px; height: 15px; }
 
 /* 经典波浪外置切换胶囊：常驻可见，不依赖悬停 #npWaveHud，也不随 #npFocusBar 隐藏 */
-#nowplaying.np.open.np-focus #npFbWaveBtn.np-fb-wave-btn { position: fixed; right: max(22px, 3vw); bottom: max(22px, 3vh); z-index: 44; display: inline-flex; align-items: center; gap: var(--space-2); height: 38px; padding: 0 14px; border-radius: var(--r-pill, 999px); border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(22, 24, 33, 0.92); color: rgba(255, 255, 255, 0.94); box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32); font-family: var(--font); font-size: var(--fs-12); font-weight: var(--fw-600, 600); line-height: 1; cursor: pointer; user-select: none; }
-#nowplaying.np.open.np-focus #npFbWaveBtn.np-fb-wave-btn:hover { background: rgba(38, 41, 56, 0.96); }
+#nowplaying.np.open.np-focus #npFbWaveBtn.np-fb-wave-btn { position: fixed; right: max(22px, 3vw); bottom: max(22px, 3vh); z-index: 44; display: inline-flex; align-items: center; gap: var(--space-2); height: 38px; padding: 0 14px; border-radius: var(--r-pill, 999px); border: 1px solid var(--fb-border); background: var(--fb-bg); background-clip: padding-box; color: var(--fb-fg); box-shadow: var(--lg-shadow-bar, 0 12px 28px rgba(0, 0, 0, 0.32)); font-family: var(--font); font-size: var(--fs-12); font-weight: var(--fw-600, 600); line-height: 1; cursor: pointer; user-select: none; transition: opacity 0.55s var(--ease-standard, ease); }
+#nowplaying.np.open.np-focus #npFbWaveBtn.np-fb-wave-btn:hover { background: var(--fb-bg-menu); transition-duration: 0.16s; }
 #nowplaying.np.open.np-focus #npFbWaveBtn.np-fb-wave-btn svg { width: 16px; height: 16px; flex: none; }
 #nowplaying.np.open.np-focus #npFbWaveBtn.np-fb-wave-btn[hidden] { display: none !important; }
 #nowplaying.np.open.np-focus #npFbWaveMenu.np-fb-style-menu { position: fixed; right: max(22px, 3vw); left: auto; bottom: calc(max(22px, 3vh) + 50px); top: auto; transform: none; z-index: 46; }
@@ -1028,14 +1052,11 @@ html[data-motion="reduced"] #nowplaying .lyric-line.active::after { animation: n
 #nowplaying.np.open.np-focus #npFocusBar[data-style="capsule"] { left: 50%; bottom: max(22px, 3vh); transform: translateX(-50%); max-width: 94vw; }
 #nowplaying.np.open.np-focus #npFocusBar[data-style="capsule"] .np-fb-shell { gap: 6px; padding: 7px 14px; border-radius: var(--r-pill, 999px); background: var(--fb-bg); border: 1px solid var(--fb-border); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.08); }
 #nowplaying.np.open.np-focus #npFocusBar[data-style="capsule"] .np-fb-seek { width: clamp(150px, 22vw, 240px); flex: 0 1 auto; }
-#nowplaying.np.open.np-focus #npFocusBar[data-style="capsule"].np-fb-idle:not(:hover) .np-fb-s-repeat,
-#nowplaying.np.open.np-focus #npFocusBar[data-style="capsule"].np-fb-idle:not(:hover) .np-fb-vol-wrap,
-#nowplaying.np.open.np-focus #npFocusBar[data-style="capsule"].np-fb-idle:not(:hover) .np-fb-s-queue { display: none; }
-#nowplaying.np.open.np-focus #npFocusBar[data-style="capsule"].np-fb-idle:not(:hover) .np-fb-seek { width: clamp(104px, 14vw, 160px); }
+/* 闲置淡化改为整栏透明度过渡（不隐藏按钮、不改宽度，避免布局抖动和二次重排） */
 
 /* 2) 地平线发丝线：常态细线 + 小圆播放键，悬停展开全部圆钮 */
 #nowplaying.np.open.np-focus #npFocusBar[data-style="horizon"] { left: 50%; bottom: max(18px, 2.4vh); transform: translateX(-50%); width: min(46vw, 560px); }
-#nowplaying.np.open.np-focus #npFocusBar[data-style="horizon"] .np-fb-shell { flex-wrap: wrap; justify-content: center; row-gap: var(--space-2); padding: var(--space-2) var(--space-3) 14px; border-radius: var(--r-lg, 16px); background: rgba(22, 24, 33, 0.76); border: 1px solid transparent; box-shadow: none; transition: background-color var(--dur-pop, 220ms) ease; }
+#nowplaying.np.open.np-focus #npFocusBar[data-style="horizon"] .np-fb-shell { flex-wrap: wrap; justify-content: center; row-gap: var(--space-2); padding: var(--space-2) var(--space-3) 14px; border-radius: var(--r-lg, 16px); background: var(--fb-bg); background-clip: padding-box; border: 1px solid var(--fb-border); box-shadow: none; transition: background-color var(--dur-pop, 220ms) ease; }
 #nowplaying.np.open.np-focus #npFocusBar[data-style="horizon"] .np-fb-seek { order: 99; flex: 1 1 100%; width: 100%; }
 #nowplaying.np.open.np-focus #npFocusBar[data-style="horizon"] .np-fb-rail { height: 2px; }
 #nowplaying.np.open.np-focus #npFocusBar[data-style="horizon"] .np-fb-rail-dot { width: 9px; height: 9px; }
@@ -1047,16 +1068,16 @@ html[data-motion="reduced"] #nowplaying .lyric-line.active::after { animation: n
 #nowplaying.np.open.np-focus #npFocusBar[data-style="horizon"] .np-fb-s-queue,
 #nowplaying.np.open.np-focus #npFocusBar[data-style="horizon"] .np-fb-style-btn,
 #nowplaying.np.open.np-focus #npFocusBar[data-style="horizon"] .np-fb-s-restore { transition: opacity var(--dur-hover, 140ms) ease; }
-#nowplaying.np.open.np-focus #npFocusBar[data-style="horizon"].np-fb-idle:not(:hover) { pointer-events: none; background: transparent; }
-#nowplaying.np.open.np-focus #npFocusBar[data-style="horizon"].np-fb-idle:not(:hover) .np-fb-s-prev,
-#nowplaying.np.open.np-focus #npFocusBar[data-style="horizon"].np-fb-idle:not(:hover) .np-fb-s-next,
-#nowplaying.np.open.np-focus #npFocusBar[data-style="horizon"].np-fb-idle:not(:hover) .np-fb-s-heart,
-#nowplaying.np.open.np-focus #npFocusBar[data-style="horizon"].np-fb-idle:not(:hover) .np-fb-s-repeat,
-#nowplaying.np.open.np-focus #npFocusBar[data-style="horizon"].np-fb-idle:not(:hover) .np-fb-vol-wrap,
-#nowplaying.np.open.np-focus #npFocusBar[data-style="horizon"].np-fb-idle:not(:hover) .np-fb-s-queue,
-#nowplaying.np.open.np-focus #npFocusBar[data-style="horizon"].np-fb-idle:not(:hover) .np-fb-style-btn,
-#nowplaying.np.open.np-focus #npFocusBar[data-style="horizon"].np-fb-idle:not(:hover) .np-fb-s-restore { opacity: 0 !important; }
-#nowplaying.np.open.np-focus #npFocusBar[data-style="horizon"].np-fb-idle:not(:hover) .np-fb-seek { pointer-events: auto; }
+/* 地平线/胶囊/圆环/水瓶闲置统一淡化整栏外壳，悬停或聚焦即刻恢复 */
+#nowplaying.np.open.np-focus #npFocusBar.np-fb:not([data-style="wave"]).np-fb-idle:not(:hover):not(:focus-within) .np-fb-shell { opacity: 0.16; }
+/* 经典波浪样式：无操作后淡化悬浮控制胶囊、波浪线与外置换样式按钮，悬停任意处立即恢复 */
+#nowplaying.np.open.np-focus.np-fb-idle[data-np-bar="wave"] #npWave .np-wave-hud { opacity: 0; pointer-events: none; }
+#nowplaying.np.open.np-focus.np-fb-idle[data-np-bar="wave"] #npWave .np-wave { transition: opacity 0.55s var(--ease-standard, ease); }
+#nowplaying.np.open.np-focus.np-fb-idle[data-np-bar="wave"] #npWave { opacity: 0.34; animation: none !important; transition: opacity 0.55s var(--ease-standard, ease); }
+#nowplaying.np.open.np-focus #npWave { transition: opacity 0.5s var(--ease-standard, ease); }
+#nowplaying.np.open.np-focus #npWave:hover, #nowplaying.np.open.np-focus #npWave:focus-within { opacity: 1 !important; }
+#nowplaying.np.open.np-focus #npWave:hover .np-wave-hud { opacity: 1 !important; }
+#nowplaying.np.open.np-focus.np-fb-idle #npFbWaveBtn.np-fb-wave-btn:not(:hover):not(:focus-within) { opacity: 0.18; }
 
 /* 3) 封面圆环：进度环长在封面上，底部仅留一枚轻量控制小胶囊 */
 #nowplaying.np.open.np-focus #npFocusBar[data-style="cover-ring"] { left: 50%; bottom: max(22px, 3vh); transform: translateX(-50%); max-width: 92vw; --fb-btn: 30px; --fb-play: 36px; }
@@ -1070,7 +1091,7 @@ html[data-motion="reduced"] #nowplaying .lyric-line.active::after { animation: n
 .np-fb-ring-svg { width: 100%; height: 100%; overflow: visible; display: block; pointer-events: none; }
 .np-fb-ring-base, .np-fb-ring-fill { fill: none; stroke-linecap: round; stroke-width: 3.4; }
 .np-fb-ring-base { stroke: rgba(255, 255, 255, 0.2); }
-.np-fb-ring-fill { stroke: hsl(var(--np-c1, 210) 90% 74%); }
+.np-fb-ring-fill { stroke: hsl(var(--np-c1, 345 78% 52%)); }
 .np-fb-ring-hit { fill: rgba(255, 255, 255, 0); pointer-events: all; cursor: pointer; }
 
 /* 4) 袖珍液柱轨：停靠右缘的竖向控制与液体进度柱 */
@@ -1137,6 +1158,7 @@ html[data-motion="reduced"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-tcur
 }
 
 .np-fb-bottle-layer { position: absolute; inset: 0; z-index: 9; pointer-events: none; overflow: hidden; border-radius: inherit; --bp: 0%; }
+html[data-cover-shape="vinyl"] #nowplaying .np-fb-bottle-layer { border-radius: 50%; }
 .np-fb-bottle-layer[hidden] { display: none !important; }
 .np-fb-bottle-water { position: absolute; left: 0; right: 0; top: 0; height: 100%; transform: translate3d(0, calc(100% - var(--bp, 0%)), 0); will-change: transform; pointer-events: none; }
 #nowplaying.np.open.np-focus #npFocusBar[data-style="bottle"][data-bottle-fallback="0"] .np-fb-seek .np-fb-tcur::after { content: '/'; margin-left: 5px; opacity: 0.42; }

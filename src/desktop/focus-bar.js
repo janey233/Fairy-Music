@@ -492,6 +492,14 @@ export function createNpFocusBarController(bridge) {
   }
 
   /* ---------------- 封面圆环 ---------------- */
+  function resolveRingCornerRadius(cs, w, h) {
+    const raw = String(cs && cs.borderTopLeftRadius || '');
+    const val = parseFloat(raw);
+    if (!Number.isFinite(val) || val <= 0) return Math.min(w, h) / 2;
+    if (raw.includes('%')) return Math.min(w, h) * Math.min(50, val) / 100;
+    return val;
+  }
+
   function updateRingGeometry() {
     if (!ringLayer || ringLayer.hidden) return;
     const wrap = document.getElementById('npArt');
@@ -500,12 +508,13 @@ export function createNpFocusBarController(bridge) {
     const h = wrap.clientHeight || wrap.getBoundingClientRect().height;
     if (w < 20 || h < 20) return;
     const cs = getComputedStyle(wrap);
-    let br = parseFloat(cs.borderTopLeftRadius);
-    if (!Number.isFinite(br) || br <= 0) br = cs.borderTopLeftRadius.includes('%') ? Math.min(w, h) / 2 : 24;
+    const isVinyl = document.documentElement.dataset.coverShape === 'vinyl';
+    const brPx = isVinyl ? Math.min(w, h) / 2 : resolveRingCornerRadius(cs, w, h);
     const pad = 6;
     const bw = Math.max(8, w - pad * 2);
     const bh = Math.max(8, h - pad * 2);
-    const rx = Math.max(6, Math.min(bw / 2, bh / 2, br - pad * 0.5));
+    const rx = Math.max(6, Math.min(bw / 2, brPx - pad * 0.5));
+    const ry = Math.max(6, Math.min(bh / 2, brPx - pad * 0.5));
     ringSvg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     for (const r of [ringBaseRect, ringFillRect]) {
       r.setAttribute('x', String(pad));
@@ -513,6 +522,7 @@ export function createNpFocusBarController(bridge) {
       r.setAttribute('width', String(bw));
       r.setAttribute('height', String(bh));
       r.setAttribute('rx', String(rx));
+      r.setAttribute('ry', String(ry));
     }
     // 命中区域只覆盖圆环外侧一圈环带（环内点击穿透到封面本身）
     const innerPad = pad + 10;
@@ -553,10 +563,10 @@ export function createNpFocusBarController(bridge) {
     const h = parseFloat(ringSvg.getAttribute('viewBox').split(' ')[3]) || wrap.clientHeight;
     const x = (e.clientX - r.left) * (w / r.width);
     const y = (e.clientY - r.top) * (h / r.height);
-    let br = parseFloat(getComputedStyle(wrap).borderTopLeftRadius);
-    if (!Number.isFinite(br) || br <= 0) br = Math.min(w, h) / 2;
+    const cs = getComputedStyle(wrap);
+    const brPx = document.documentElement.dataset.coverShape === 'vinyl' ? Math.min(w, h) / 2 : resolveRingCornerRadius(cs, w, h);
     const pad = 6;
-    const rx = Math.max(6, Math.min(w - 2 * pad, h - 2 * pad, Math.min(w, h) / 2, br - pad * 0.5));
+    const rx = Math.max(6, Math.min(w - 2 * pad, h - 2 * pad, Math.min(w, h) / 2, brPx - pad * 0.5));
     return rectRingSeekRatio(x, y, w, h, pad, rx);
   }
 
@@ -1015,7 +1025,9 @@ export function createNpFocusBarController(bridge) {
       syncRingVisibility();
       syncBottleVisibility();
       barEl.classList.remove('np-fb-idle');
+      rootEl.classList.remove('np-fb-idle');
       barEl.hidden = true;
+      pokeIdle();
     } else {
       barEl.hidden = false;
       mountSlots();
@@ -1077,6 +1089,7 @@ export function createNpFocusBarController(bridge) {
       syncRingVisibility();
       syncBottleVisibility();
       barEl.classList.remove('np-fb-idle');
+      rootEl.classList.remove('np-fb-idle');
       rootEl.dataset.npBar = styleKey;
       barEl.hidden = true;
       syncWaveSwitch();
@@ -1088,15 +1101,23 @@ export function createNpFocusBarController(bridge) {
   function pokeIdle() {
     if (!barEl) return;
     barEl.classList.remove('np-fb-idle');
+    rootEl.classList.remove('np-fb-idle');
     clearTimeout(idleTimer);
-    if (!active || styleKey === 'wave') return;
+    if (!active || !isFocusOpen()) return;
     idleTimer = setTimeout(() => {
-      if (!active) return;
-      if (barEl.matches(':hover') || barEl.contains(document.activeElement) || (styleMenu && !styleMenu.hidden) || (waveMenu && !waveMenu.hidden) || seekDrag || ringDrag || bottleDrag) {
+      if (!active || !isFocusOpen()) return;
+      const waveHud = document.getElementById('npWaveHud');
+      const waveRail = document.getElementById('npWaveRail');
+      if (barEl.matches(':hover') || barEl.contains(document.activeElement)
+        || (waveSwitch && waveSwitch.matches(':hover'))
+        || (waveHud && waveHud.matches(':hover')) || (waveRail && waveRail.matches(':hover'))
+        || (styleMenu && !styleMenu.hidden) || (waveMenu && !waveMenu.hidden)
+        || seekDrag || ringDrag || bottleDrag) {
         pokeIdle();
         return;
       }
       barEl.classList.add('np-fb-idle');
+      rootEl.classList.add('np-fb-idle');
     }, 3200);
   }
 
@@ -1246,12 +1267,18 @@ export function createNpFocusBarController(bridge) {
     // 鼠标活动唤回（节流，仅活动态监听）
     let lastPoke = 0;
     rootEl.addEventListener('pointermove', () => {
-      if (!active || styleKey === 'wave') return;
+      if (!active) return;
       const now = performance.now();
       if (now - lastPoke < 350) return;
       lastPoke = now;
-      if (barEl.classList.contains('np-fb-idle')) pokeIdle();
+      if (barEl.classList.contains('np-fb-idle') || rootEl.classList.contains('np-fb-idle')) pokeIdle();
     }, { passive: true });
+    rootEl.addEventListener('pointerdown', () => {
+      if (active && (barEl.classList.contains('np-fb-idle') || rootEl.classList.contains('np-fb-idle'))) pokeIdle();
+    }, { passive: true });
+    rootEl.addEventListener('keydown', () => {
+      if (active && (barEl.classList.contains('np-fb-idle') || rootEl.classList.contains('np-fb-idle'))) pokeIdle();
+    });
     barEl.addEventListener('pointerenter', pokeIdle, { passive: true });
     barEl.addEventListener('focusin', pokeIdle);
     barEl.addEventListener('pointerdown', (e) => {

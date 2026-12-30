@@ -1,7 +1,7 @@
 'use strict';
 // 第二阶段按 IPC 域行为等价拆分自 main/main.js registerIpc：TURN 中继凭证、平台账号登录与歌单、一起听与喜欢状态 IPC。
 // 通道注册数：18。原 registerIpc 的局部 helper 通过 ctx.ipc 共享，节流引用挂回 ctx。
-const { app, BrowserWindow, ipcMain, shell, dialog, Menu, session, screen, globalShortcut, Tray, nativeImage, nativeTheme, desktopCapturer, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, Menu, session, screen, globalShortcut, Tray, nativeImage, nativeTheme, desktopCapturer, clipboard, powerSaveBlocker } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -61,6 +61,20 @@ ipcMain.on('together:active', (ev, active) => {
     try {
       if (ctx.win && !ctx.win.isDestroyed() && ev.sender !== ctx.win.webContents) return;
       const on = !!active;
+      // v6.9.93：一起听期间持有 prevent-app-suspension 电源锁防止系统睡眠断网；退出房间释放（重复调用幂等，不受状态早退影响）
+      try {
+        if (powerSaveBlocker && typeof powerSaveBlocker.start === 'function') {
+          if (on) {
+            if (!ctx._tgPowerBlockerId || (typeof powerSaveBlocker.isStarted === 'function' && !powerSaveBlocker.isStarted(ctx._tgPowerBlockerId))) {
+              ctx._tgPowerBlockerId = powerSaveBlocker.start('prevent-app-suspension');
+            }
+          } else if (ctx._tgPowerBlockerId) {
+            const bid = ctx._tgPowerBlockerId;
+            ctx._tgPowerBlockerId = 0;
+            powerSaveBlocker.stop(bid);
+          }
+        }
+      } catch { ctx._tgPowerBlockerId = 0; }
       if (ctx.togetherActive === on) return;
       ctx.togetherActive = on;
       ctx.applyBackgroundThrottle();

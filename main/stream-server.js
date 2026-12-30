@@ -247,6 +247,13 @@ class StreamServer {
     const item = this.streams.get(token);
     const pre = item && item.pre;
     if (!pre) return;
+    // v6.9.93：已被真实播放消费的预缓冲属于当前播放连接，严禁因 4 分钟 TTL 或淘汰清理把它掐断（B站长音频中途卡顿/断流根因）
+    if (pre.consumed || pre.serving) {
+      try { clearTimeout(pre.timer); } catch { /* ignore */ }
+      pre.timer = null;
+      item.pre = null;
+      return;
+    }
     item.pre = null;
     try { clearTimeout(pre.timer); } catch { /* ignore */ }
     try { if (pre.abort) pre.abort(); } catch { /* ignore */ }
@@ -291,14 +298,20 @@ class StreamServer {
     }
     res.writeHead(status, out);
     pre.consumed = true; // 通知后台填充循环停止继续预读，后面的数据由本次播放请求直接消费
+    pre.serving = true;
+    if (pre.timer) { clearTimeout(pre.timer); pre.timer = null; }
+    if (item.pre !== pre) item.pre = pre;
     let cursor = 0;
+    let sentBytes = 0;
     let closed = false;
+    let resumes = 0;
     const onClose = () => { if (!res.writableEnded) closed = true; };
     res.on('close', onClose);
     try {
       while (!closed) {
         while (cursor < pre.chunks.length && !closed) {
           const chunk = pre.chunks[cursor++];
+          sentBytes += chunk.length;
           if (!res.write(chunk)) await waitDrainOrClose(res);
         }
         // 已缓冲数据全部写出后即可释放引用，避免长音频把整首缓冲留在内存里
@@ -307,7 +320,23 @@ class StreamServer {
           cursor = 0;
         }
         if (closed) break;
-        if (pre.done) break;
+        if (pre.done) {
+          // v6.9.93：上游 CDN 中途连接异常断开时，按已发送字节数 Range 续传剩余内容（最多 2 次），避免 <audio> 直接 EOF 卡住
+          if (pre.error && resumes < 2 && (!total || sentBytes < total)) {
+            resumes += 1;
+            pre.error = null;
+            pre.done = false;
+            try {
+              const upRes = await fetch(item.url, { headers: { ...(item.headers || {}), Range: `bytes=${sentBytes}-` } });
+              if (!upRes.ok || !upRes.body) throw new Error('resume http ' + upRes.status);
+              pre.reader = upRes.body.getReader();
+              continue;
+            } catch {
+              pre.done = true;
+            }
+          }
+          break;
+        }
         await this.pumpPrefetch(pre);
       }
       if (!closed) res.end();
@@ -315,6 +344,7 @@ class StreamServer {
       try { res.destroy(); } catch { /* ignore */ }
     } finally {
       res.removeListener('close', onClose);
+      pre.serving = false;
       if (item.pre === pre) item.pre = null;
       try { clearTimeout(pre.timer); } catch { /* ignore */ }
       if (closed) {
