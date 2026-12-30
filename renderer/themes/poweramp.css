@@ -132,7 +132,8 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying .np-artist { color: rgba(255,
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-album { color: rgba(255, 255, 255, 0.55) !important; }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-times span { color: rgba(255, 255, 255, 0.66) !important; }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-controls > button:not(.np-play) { color: rgba(255, 255, 255, 0.78) !important; background: transparent !important; }
-html[data-fairy-theme-kind="poweramp"] #nowplaying .np-controls > button:not(.np-play):hover { color: #fff !important; background: rgba(255, 255, 255, 0.14) !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-controls > button:not(.np-play):hover { color: #fff !important; background: transparent !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying .np-controls > button:not(.np-play):hover::before { background: rgba(255, 255, 255, 0.14); }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-controls .np-play { background: var(--pa-accent) !important; color: var(--pa-on-accent) !important; border-radius: 50% !important; box-shadow: none !important; transform: none !important; }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-controls .np-play::before, html[data-fairy-theme-kind="poweramp"] #nowplaying .np-controls .np-play::after { display: none !important; content: none !important; }
 html[data-fairy-theme-kind="poweramp"] #nowplaying .np-controls .np-play:hover { filter: brightness(1.08); transform: none !important; }

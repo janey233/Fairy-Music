@@ -2,6 +2,10 @@
 
 本文件保存 Fairy Music 的历史版本更新说明。历史段落按原样从 README 迁移，未改动当时的文案与格式；最新版本亮点见 [README.md](README.md) 顶部。
 
+## v6.9.94 更新
+
+- **控件排版阶段三收口**：歌词页 `.np-controls` 五个播放按钮统一为 58px 等高命中盒，上一首/下一首/随机/循环用 42px 内层圆盘保留主次层级；Glass/Flat/Hi-Fi/Paper 四主题同步适配并移除播放键 hover 缩放，layout-audit 同行控件不一致 24 → 0。
+
 ## v6.9.93 更新
 
 - **一起听长稳与插队**：PeerJS `markSettled` 不再销毁 peer 或清空 `T.peer`；MQTT 控制通道断开在 `pc` 内原地新建 DataChannel 换绑，断连宽限提升至 60s 并增加 `powerSaveBlocker` 防休眠锁；下一首插队与 `shareQueue` 解耦并支持离线队列重连补发（桌面 + 安卓同步实现）；房主席位原位替换防重连重复暂停/提示。

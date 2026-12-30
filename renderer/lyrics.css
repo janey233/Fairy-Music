@@ -1205,3 +1205,15 @@ html[data-motion="reduced"] .np-fb-bottle-sheen,
 html[data-perf="super"] .np-fb-bottle-sheen { animation: none !important; }
 html[data-motion="reduced"] .np-fb-bub,
 html[data-perf="super"] .np-fb-bub { animation: none !important; display: none; }
+
+/* ===== 排版阶段三收口：歌词页播放控件同高命中盒（58px 外盒 / 42px 内层圆盘保留主次层级） ===== */
+#nowplaying .np-controls { display: flex; align-items: center; justify-content: center; --np-ctrl-h: 58px; --np-ctrl-visual: 42px; gap: clamp(8px, 1.4vw, 18px); }
+#nowplaying .np-controls > button { width: var(--np-ctrl-h); height: var(--np-ctrl-h); min-width: var(--np-ctrl-h); padding: 0; box-sizing: border-box; display: grid; place-items: center; position: relative; }
+#nowplaying .np-controls > button:not(.np-play) { background: transparent !important; border: 0 !important; border-radius: 50%; }
+#nowplaying .np-controls > button:not(.np-play)::before { content: ""; position: absolute; inset: calc((var(--np-ctrl-h) - var(--np-ctrl-visual)) / 2); border-radius: 50%; background: var(--np-ctrl-bg, transparent); box-shadow: var(--np-ctrl-ring, none); pointer-events: none; transition: background var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard); }
+#nowplaying .np-controls > button:not(.np-play) > svg { position: relative; z-index: 1; }
+#nowplaying .np-controls > button:not(.np-play):hover { background: transparent !important; opacity: 0.9; transform: translateY(-1px); }
+#nowplaying .np-controls > button:not(.np-play):hover::before { background: var(--np-ctrl-hover, rgba(255, 255, 255, 0.11)); }
+#nowplaying .np-controls > button:not(.np-play):active { transform: scale(0.9); }
+#nowplaying .np-controls .np-play { width: var(--np-ctrl-h); height: var(--np-ctrl-h); min-width: var(--np-ctrl-h); }
+#nowplaying .np-controls .np-play:hover { transform: none; filter: brightness(1.06); }
