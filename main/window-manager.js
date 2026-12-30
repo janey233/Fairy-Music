@@ -65,7 +65,10 @@ function installWindowManager(ctx) {
   if (!ctx.win || ctx.win.isDestroyed()) return;
   const shown = ctx.isWinShown();
   const timerThrottle = shown ? false : !ctx.togetherActive;
-  ctx.setWinPaused(ctx.win, !shown, { throttle: timerThrottle });
+  // v6.9.95：最小化到任务栏时不再给页面打 win-anim-paused / 暂停全部 CSS 动画的标记，
+  // 避免再次点击恢复时整页重新合成造成一帧闪烁；隐藏到托盘仍正常暂停。最小化态由 Chromium 自动降帧。
+  const hiddenToTray = !ctx.win.isVisible();
+  ctx.setWinPaused(ctx.win, hiddenToTray, { throttle: timerThrottle });
   if (shown) ctx.flushMainUiThrottled();
 };
 
@@ -143,10 +146,10 @@ function installWindowManager(ctx) {
   ctx.widgetDismissed = false;
   // v5.81：不再在唤醒主界面时隐藏桌面悬浮小组件 —— 悬浮组件与桌面歌词都独立于主窗口，保持共存
   ctx.hideAllMiniPanels();
-  try { if (ctx.win.isMinimized()) ctx.win.restore(); } catch { /* ignore */ }
   try {
+    if (ctx.win.isMinimized()) ctx.win.restore();
+    // v6.9.95：仅在不可见时 show 一次，避免连续 show() 触发两次首帧合成造成点击恢复闪烁
     if (!ctx.win.isVisible()) ctx.win.show();
-    ctx.win.show();
     ctx.win.focus();
   } catch { /* ignore */ }
   ctx.exitBackground('show');
@@ -206,15 +209,23 @@ function installWindowManager(ctx) {
 };
 
   ctx.enterBackground = function enterBackground(reason) {
+  // 最小化到任务栏（非最小化进托盘）：只做定时器节流，不改视觉类、不释放图片/玻璃、不暂停渲染层状态，
+  // 恢复时窗口首帧直接以原样式呈现，彻底消除点击恢复时的重绘闪烁。
+  if ((reason || '') === 'minimize') {
+  ctx.applyMainWindowThrottle();
+  ctx.refreshTrayMenu();
+  return;
+  }
   if (ctx.inBackground) return;
   ctx.inBackground = true;
   const why = reason || 'background';
   ctx.bgReason = why;
   ctx.widgetDismissed = false;
   const s = (ctx.store && ctx.store.get('settings')) || {};
-  // 一起听进行中时保留界面与定时器：房主/听众在托盘里也要稳定广播状态与维持音频连接
-  const lowMemory = s.backgroundLowMemory !== false && !ctx.togetherActive;
-  // 只有收进托盘（窗口完全隐藏）才整页 display:none；最小化到任务栏时保留窗口缩略图，仅暂停动画 / 玻璃并清理缓存
+  // 只有收进托盘（窗口完全隐藏）才释放整页玻璃与缓存；最小化到任务栏保留玻璃特效与预模糊图，
+  // 避免恢复/点击窗口时整套 backdrop-filter 与图片重新构建造成肉眼可见的闪烁（v6.9.95）
+  const lowMemory = why === 'tray' && s.backgroundLowMemory !== false && !ctx.togetherActive;
+  // 只有收进托盘（窗口完全隐藏）才整页 display:none；最小化到任务栏时保留窗口缩略图，仅暂停动画 / 轻量清理
   const hidden = why === 'tray';
   ctx.applyBackgroundThrottle();
   ctx.sendToWin('bg:change', {

@@ -120,3 +120,27 @@ html[data-fairy-theme-kind="hifi"] #nowplaying.np.open.np-focus #npFocusBar.np-f
 html[data-fairy-theme-kind="hifi"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-shell { border-radius: 10px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06); }
 html[data-fairy-theme-kind="hifi"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-tcur,
 html[data-fairy-theme-kind="hifi"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-tdur { color: #e8b45a; font-variant-numeric: tabular-nums; }
+
+/* v6.9.95：收起歌词播控播放键改为炭灰金属旋钮 + 主题 LED 点缀，保留仪器感 */
+html[data-fairy-theme-kind="hifi"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-s-play > button,
+html[data-fairy-theme-kind="hifi"] #nowplaying .np-wave-hud .np-hud-play {
+  background: radial-gradient(circle at 36% 26%, #3b3e47 0%, #22242b 52%, #15161b 100%) !important;
+  color: var(--accent, #f4c264) !important;
+  box-shadow: 0 0 0 1px #32353e, 0 0 0 2px #0c0d10, 0 0 12px color-mix(in srgb, var(--accent, #f4c264) 42%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+  border-radius: 50% !important;
+}
+html[data-fairy-theme-kind="hifi"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-s-play > button svg,
+html[data-fairy-theme-kind="hifi"] #nowplaying .np-wave-hud .np-hud-play svg { color: var(--accent, #f4c264) !important; fill: currentColor; }
+
+/* 浅色歌词模式：暖银香槟仪器面板，深色刻度字与金属深色播放键 */
+html[data-fairy-theme-kind="hifi"] #nowplaying.np.np-tone-light { background: #eceae5 !important; color: #1d1b18 !important; --npm-bg: #f2f0ec; --npm-fg: rgba(29, 27, 24, 0.88); --npm-fg-strong: #1d1b18; --npm-sub: rgba(29, 27, 24, 0.54); --npm-item: #e4e1da; --npm-hover: rgba(29, 27, 24, 0.09); --npm-line: rgba(29, 27, 24, 0.12); --npm-shadow: 0 16px 36px rgba(40, 34, 24, 0.16); }
+html[data-fairy-theme-kind="hifi"] #nowplaying.np-tone-light .np-backdrop { background: linear-gradient(160deg, #f1efeb, #e7e4dd 60%, #eeece7) !important; }
+html[data-fairy-theme-kind="hifi"] #nowplaying.np-tone-light .np-veil { background: rgba(240, 238, 232, 0.84) !important; }
+html[data-fairy-theme-kind="hifi"] #nowplaying.np-tone-light :is(#npTitle, .np-left h2, #npArtist, .np-artist) { color: #1d1b18 !important; }
+html[data-fairy-theme-kind="hifi"] #nowplaying.np-tone-light .lyric-line { color: rgba(29, 27, 24, 0.36) !important; }
+html[data-fairy-theme-kind="hifi"] #nowplaying.np-tone-light .lyric-line.active { color: #171512 !important; }
+html[data-fairy-theme-kind="hifi"] #nowplaying.np-tone-light .np-controls > button:not(.np-play)::before { background: #f6f4ef !important; box-shadow: inset 0 0 0 1px rgba(40, 34, 24, 0.14) !important; }
+html[data-fairy-theme-kind="hifi"] #nowplaying.np-tone-light .np-controls .np-play { background: #2b2824 !important; color: #f4c264 !important; }
+html[data-fairy-theme-kind="hifi"] #nowplaying.np-tone-light .np-controls .np-play > svg { color: #f4c264 !important; }
+html[data-fairy-theme-kind="hifi"] #nowplaying.np.open.np-focus.np-tone-light #npFocusBar .np-fb-s-play > button { background: #2b2824 !important; color: #f4c264 !important; }
+html[data-fairy-theme-kind="hifi"] #nowplaying.np.open.np-focus.np-tone-light #npFocusBar .np-fb-s-play > button svg { color: #f4c264 !important; }

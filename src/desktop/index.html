@@ -857,6 +857,19 @@
                 <div class="set-group">
                   <div class="set-row">
                     <div class="set-grow">
+                      <div class="set-title">歌词界面配色 <span class="set-state" id="setNpToneState">跟随主题</span></div>
+                      <div class="set-desc">深色为原有样式；浅色为清透玻璃歌词页，各主题自动适配配色与控件</div>
+                    </div>
+                  </div>
+                  <div class="segmented" id="setNpTone" role="radiogroup" aria-label="歌词界面配色">
+                    <button type="button" data-np-tone="auto">跟随主题</button>
+                    <button type="button" data-np-tone="dark">深色</button>
+                    <button type="button" data-np-tone="light">浅色</button>
+                  </div>
+                </div>
+                <div class="set-group">
+                  <div class="set-row">
+                    <div class="set-grow">
                       <div class="set-title">读音注释（罗马音 / 拼音）</div>
                       <div class="set-desc">日文标罗马音，中文标拼音</div>
                     </div>
@@ -1446,18 +1459,43 @@
         <span class="pb-device-slot"><button class="pb-icon-btn pb-device" id="pbDevice" type="button" hidden title="当前输出设备" aria-label="输出设备与独占直通控制"><span class="pb-device-ic" id="pbDeviceIc"></span><span class="pb-device-name" id="pbDeviceName"></span></button></span>
       </div>
 
+      <div class="pb-arc" id="pbArc">
+        <svg class="pb-arc-svg" id="pbArcSvg" viewBox="0 0 1200 14" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="pbCardSurfaceGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0.5" x2="0" y2="5.9">
+              <stop class="cs1" offset="0" stop-color="rgba(255,255,255,0.88)"/>
+              <stop class="cs2" offset="0.45" stop-color="rgba(255,255,255,0.34)"/>
+              <stop class="cs3" offset="1" stop-color="rgba(255,255,255,0.2)"/>
+            </linearGradient>
+            <linearGradient id="pbLiquidGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="600" y2="0" spreadMethod="repeat">
+              <stop offset="0%" stop-color="rgb(var(--cover-c1, 250, 45, 72))"/>
+              <stop offset="33%" stop-color="rgb(var(--cover-c2, 120, 110, 245))"/>
+              <stop offset="67%" stop-color="rgb(var(--cover-c3, 80, 205, 185))"/>
+              <stop offset="100%" stop-color="rgb(var(--cover-c1, 250, 45, 72))"/>
+              <animateTransform attributeName="gradientTransform" type="translate" from="0 0" to="600 0" dur="6.5s" repeatCount="indefinite"/>
+            </linearGradient>
+          </defs>
+          <path class="pb-card-plate" d="M -1.58 10.19 L -1.33 9.42 L -0.95 8.54 L -0.48 7.71 L 0.08 6.94 L 0.72 6.21 L 1.42 5.55 L 2.19 4.94 L 3.02 4.38 L 3.90 3.87 L 4.84 3.40 L 5.83 2.98 L 6.88 2.59 L 7.99 2.25 L 9.15 1.93 L 10.36 1.65 L 11.64 1.41 L 12.97 1.19 L 14.37 1.01 L 15.82 0.85 L 17.33 0.72 L 18.91 0.63 L 20.54 0.56 L 22.24 0.51 L 24.00 0.50 L 600.00 0.50 L 1176.00 0.50 L 1177.76 0.51 L 1179.46 0.56 L 1181.09 0.63 L 1182.67 0.72 L 1184.18 0.85 L 1185.63 1.01 L 1187.03 1.19 L 1188.36 1.41 L 1189.64 1.65 L 1190.85 1.93 L 1192.01 2.25 L 1193.12 2.59 L 1194.17 2.98 L 1195.16 3.40 L 1196.10 3.87 L 1196.98 4.38 L 1197.81 4.94 L 1198.58 5.55 L 1199.28 6.21 L 1199.92 6.94 L 1200.48 7.71 L 1200.95 8.54 L 1201.33 9.42 L 1201.58 10.19 L 1196.42 11.81 L 1196.27 11.31 L 1196.12 10.96 L 1195.93 10.63 L 1195.69 10.30 L 1195.40 9.96 L 1195.04 9.63 L 1194.62 9.29 L 1194.13 8.96 L 1193.56 8.63 L 1192.91 8.31 L 1192.18 8.00 L 1191.38 7.71 L 1190.50 7.43 L 1189.55 7.17 L 1188.52 6.94 L 1187.42 6.73 L 1186.24 6.53 L 1184.99 6.37 L 1183.67 6.23 L 1182.28 6.11 L 1180.81 6.02 L 1179.28 5.95 L 1177.67 5.91 L 1176.00 5.90 L 600.00 5.90 L 24.00 5.90 L 22.33 5.91 L 20.72 5.95 L 19.19 6.02 L 17.72 6.11 L 16.33 6.23 L 15.01 6.37 L 13.76 6.53 L 12.58 6.73 L 11.48 6.94 L 10.45 7.17 L 9.50 7.43 L 8.62 7.71 L 7.82 8.00 L 7.09 8.31 L 6.44 8.63 L 5.87 8.96 L 5.38 9.29 L 4.96 9.63 L 4.60 9.96 L 4.31 10.30 L 4.07 10.63 L 3.88 10.96 L 3.73 11.31 L 3.58 11.81 Z"/>
+          <path class="pb-card-rim-bottom" d="M 1.00 13.05 L 1.20 12.41 L 1.47 11.80 L 1.80 11.22 L 2.19 10.67 L 2.66 10.14 L 3.19 9.64 L 3.78 9.16 L 4.44 8.72 L 5.17 8.30 L 5.97 7.90 L 6.82 7.54 L 7.75 7.20 L 8.74 6.89 L 9.80 6.60 L 10.92 6.35 L 12.11 6.12 L 13.37 5.91 L 14.69 5.74 L 16.07 5.59 L 17.53 5.47 L 19.05 5.37 L 20.63 5.30 L 22.28 5.26 L 24.00 5.25 L 600.00 5.25 L 1176.00 5.25 L 1177.72 5.26 L 1179.37 5.30 L 1180.95 5.37 L 1182.47 5.47 L 1183.93 5.59 L 1185.31 5.74 L 1186.63 5.91 L 1187.89 6.12 L 1189.08 6.35 L 1190.20 6.60 L 1191.26 6.89 L 1192.25 7.20 L 1193.18 7.54 L 1194.03 7.90 L 1194.83 8.30 L 1195.56 8.72 L 1196.22 9.16 L 1196.81 9.64 L 1197.34 10.14 L 1197.81 10.67 L 1198.20 11.22 L 1198.53 11.80 L 1198.80 12.41 L 1199.00 13.05"/>
+          <path class="pb-crys-socket" d="M 1 11 Q 3 3.2 24 3.2 L 1176 3.2 Q 1197 3.2 1199 11"/>
+          <path class="pb-arc-fill" id="pbArcFill" d="M 1 11 Q 3 3.2 24 3.2 L 1176 3.2 Q 1197 3.2 1199 11" pathLength="1000"/>
+        </svg>
+        <span class="pb-arc-thumb" id="pbArcDot" aria-hidden="true"></span>
+        <input type="range" id="pbSeek" class="pb-arc-range" min="0" max="1000" value="0" aria-label="播放进度">
+        <span class="pb-arc-tip" id="pbArcTip" aria-hidden="true"></span>
+      </div>
+
       <div class="pb-center">
-        <div class="pb-controls">
-          <button id="pbShuffle" title="随机播放" data-icon="shuffle"></button>
-          <button id="pbPrev" title="上一首" data-icon="prev"></button>
-          <button id="pbPlay" class="pb-play" title="播放 / 暂停" data-icon="play"></button>
-          <button id="pbNext" title="下一首" data-icon="next"></button>
-          <button id="pbRepeat" title="循环模式" data-icon="repeat"></button>
-        </div>
-        <div class="pb-progress">
-          <span id="pbCur">0:00</span>
-          <input type="range" class="range" id="pbSeek" min="0" max="1000" value="0" aria-label="播放进度">
-          <span id="pbDur">0:00</span>
+        <div class="pb-controls-row">
+          <span class="pb-time" id="pbCur">0:00</span>
+          <div class="pb-controls">
+            <button id="pbShuffle" title="随机播放" data-icon="shuffle"></button>
+            <button id="pbPrev" title="上一首" data-icon="prev"></button>
+            <button id="pbPlay" class="pb-play" title="播放 / 暂停" data-icon="play"></button>
+            <button id="pbNext" title="下一首" data-icon="next"></button>
+            <button id="pbRepeat" title="循环模式" data-icon="repeat"></button>
+          </div>
+          <span class="pb-time" id="pbDur">0:00</span>
         </div>
       </div>
 
@@ -1469,10 +1507,17 @@
         <button class="pb-icon-btn" id="pbDeskLyric" title="桌面歌词" data-icon="desktop-lyrics"></button>
         <button class="pb-icon-btn" id="pbWidgetBtn" title="桌面悬浮小组件" aria-pressed="false" data-icon="widget"></button>
         <button class="pb-icon-btn" id="pbQueueBtn" title="播放队列" data-icon="queue"></button>
+        <button class="pb-icon-btn" id="pbMoreBtn" title="更多：定时、倍速、评论、歌曲信息" aria-haspopup="menu" aria-expanded="false" data-icon="more"></button>
         <button class="pb-icon-btn" id="pbVolBtn" title="静音" data-icon="volume"></button>
         <span class="pb-volume-slot"><input type="range" class="range pb-volume" id="pbVolume" min="0" max="100" value="85" aria-label="音量"></span>
       </div>
     </footer>
+      <div class="pb-more-menu" id="pbMoreMenu" role="menu" hidden>
+        <button type="button" class="pb-more-item" data-pbm="sleep" role="menuitem"><span class="pb-more-ic" data-icon="clock"></span><span class="pb-more-t">定时暂停</span></button>
+        <button type="button" class="pb-more-item" data-pbm="speed" role="menuitem"><span class="pb-more-ic" data-icon="bolt"></span><span class="pb-more-t">播放倍速</span></button>
+        <button type="button" class="pb-more-item" data-pbm="comments" role="menuitem"><span class="pb-more-ic" data-icon="comment"></span><span class="pb-more-t">歌曲评论</span></button>
+        <button type="button" class="pb-more-item" data-pbm="info" role="menuitem"><span class="pb-more-ic" data-icon="info"></span><span class="pb-more-t">歌曲信息</span></button>
+      </div>
   </div>
 
   <!-- ======================= 沉浸式正在播放（覆盖整个窗口） ======================= -->
@@ -1642,6 +1687,17 @@
                   </button>
                   <button id="npSleepBtn" class="np-more-item" data-keep-more="1" type="button" role="menuitem" title="定时暂停播放" aria-label="定时暂停播放" aria-expanded="false" aria-controls="npSleepPanel">
                     <span class="np-more-ic" data-icon="clock"></span><span class="np-more-t">定时</span>
+                  </button>
+                </div>
+              </div>
+              <div class="np-more-grp">
+                <div class="np-more-label">歌词配色</div>
+                <div class="np-more-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+                  <button id="npToneLightBtn" class="np-more-item" data-keep-more="1" type="button" role="menuitem" aria-pressed="false" title="切换为浅色歌词界面与控件">
+                    <span class="np-more-ic" data-icon="sun"></span><span class="np-more-t">浅色歌词</span>
+                  </button>
+                  <button id="npToneDarkBtn" class="np-more-item" data-keep-more="1" type="button" role="menuitem" aria-pressed="true" title="切换为深色歌词界面与控件">
+                    <span class="np-more-ic" data-icon="moon"></span><span class="np-more-t">深色歌词</span>
                   </button>
                 </div>
               </div>

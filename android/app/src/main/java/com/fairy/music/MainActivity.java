@@ -1805,7 +1805,7 @@ public class MainActivity extends Activity {
                 }
                 if ("device".equals(method)) {
                     JSONObject o = new JSONObject();
-                    o.put("version", "2.18.94");
+                    o.put("version", "2.18.95");
                     o.put("sdk", Build.VERSION.SDK_INT);
                     o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
                     int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;

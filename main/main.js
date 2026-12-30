@@ -248,6 +248,7 @@ const { installWidgetManager } = require('./widget-manager');
 const { installLyricWindow } = require('./lyric-window');
 const { installPlatformLogin } = require('./platform-login');
 const { installDevHooks } = require('./dev-hooks');
+const { installTogetherLan } = require('./together-lan');
 const { initIpcShared } = require('./ipc-shared');
 const { registerSystemIpc } = require('./ipc-system');
 const { registerAccountIpc } = require('./ipc-account');
@@ -446,6 +447,7 @@ async function bootstrap() {
 
   ctx.setupPermissions();
   registerAllIpc();
+  installTogetherLan(ctx);
   ctx.createWindow();
   try { if (ctx.governor) ctx.governor.start(); } catch { /* ignore */ }
   ctx.createTray();
@@ -489,7 +491,28 @@ if (!gotLock) {
   app.on('second-instance', () => {
     const go = () => {
       if (!ctx.win || ctx.win.isDestroyed()) return;
+      // 首次启动尚未 reveal 时，等窗口真正显示后再唤起（避免第二实例早于首实例加载完成被忽略）
+      if (!ctx.mainWindowRevealed) {
+        let tries = 0;
+        const retry = () => {
+          if (!ctx.win || ctx.win.isDestroyed()) return;
+          if (ctx.mainWindowRevealed) { go(); return; }
+          if (++tries <= 30) setTimeout(retry, 200);
+        };
+        setTimeout(retry, 160);
+        return;
+      }
+      // 统一走 showMainWindow 单次 restore/show/focus，不再叠加置顶切换与 moveTop，避免二次闪烁
       ctx.showMainWindow();
+      if (!ctx.isWinShown() && ctx.mainWindowRevealed) {
+        let n = 0;
+        const retryShow = () => {
+          if (!ctx.win || ctx.win.isDestroyed() || ctx.isWinShown() || ++n > 8) return;
+          ctx.showMainWindow();
+          setTimeout(retryShow, 200);
+        };
+        setTimeout(retryShow, 200);
+      }
     };
     if (app.isReady()) go();
     else app.whenReady().then(go);

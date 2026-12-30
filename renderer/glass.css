@@ -993,3 +993,25 @@ body > svg.ink-defs, body > svg.lg-defs, body > svg.sg-defs { position: absolute
 
 /* ===== 沉浸式顶栏：关闭顶栏玻璃模糊，透出页面底色 ===== */
 #topbar { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+
+
+/* ==================== v6.9.95 主界面水彩淡背景：随封面色晕染，淡然不抢内容 ==================== */
+:is(html:not([data-fairy-theme-kind]), html[data-fairy-theme-kind="glass"]) #ambient::before {
+  inset: -8% !important;
+  background:
+    radial-gradient(38% 36% at 14% 16%, rgba(var(--cover-c2, 120, 140, 220), 0.14) 0%, transparent 72%),
+    radial-gradient(34% 32% at 86% 18%, rgba(var(--cover-c1, 210, 100, 140), 0.12) 0%, transparent 74%),
+    radial-gradient(44% 40% at 76% 84%, rgba(var(--cover-c3, 220, 170, 100), 0.11) 0%, transparent 74%),
+    radial-gradient(38% 36% at 18% 82%, rgba(var(--cover-c2, 120, 140, 220), 0.11) 0%, transparent 74%),
+    var(--canvas-shapes, none) !important;
+  background-repeat: no-repeat !important;
+}
+html:not([data-fairy-theme-kind])[data-theme="light"] #ambient::before,
+html[data-fairy-theme-kind="glass"][data-theme="light"] #ambient::before {
+  background:
+    radial-gradient(38% 36% at 14% 16%, rgba(var(--cover-c2, 120, 140, 220), 0.15) 0%, transparent 72%),
+    radial-gradient(34% 32% at 86% 18%, rgba(var(--cover-c1, 210, 100, 140), 0.13) 0%, transparent 74%),
+    radial-gradient(44% 40% at 76% 84%, rgba(var(--cover-c3, 220, 170, 100), 0.12) 0%, transparent 74%),
+    radial-gradient(38% 36% at 18% 82%, rgba(var(--cover-c2, 120, 140, 220), 0.11) 0%, transparent 74%),
+    var(--canvas-shapes, none) !important;
+}

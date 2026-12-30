@@ -842,3 +842,83 @@ html[data-fairy-theme-tone="light"] .tg-chat-msg.me .tg-chat-bubble { color: var
 html[data-fairy-theme-tone="light"] .tg-chat-input { color: var(--text); border-color: color-mix(in srgb, var(--text) 15%, transparent); background: color-mix(in srgb, var(--text) 4%, transparent); }
 html[data-fairy-theme-tone="light"] .tg-chat-input::placeholder { color: color-mix(in srgb, var(--text) 40%, transparent); }
 html[data-fairy-theme-tone="light"] .tg-chat-empty { color: color-mix(in srgb, var(--text) 48%, transparent); }
+
+
+/* ==================== v6.9.95 一起听浅色主题防过曝 + 底部绑定面板不闪烁 ==================== */
+html[data-theme="light"] #togetherLayer.open .tg-dialog,
+html[data-fairy-theme-tone="light"] #togetherLayer.open .tg-dialog {
+  background: #fbfbfe !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border-color: rgba(28, 34, 52, 0.10) !important;
+  box-shadow: 0 24px 64px rgba(28, 34, 58, 0.18), 0 3px 10px rgba(28, 34, 58, 0.07), inset 0 1px 0 #ffffff !important;
+  color: #1d1f26 !important;
+}
+html[data-theme="light"] .tg-dialog .tg-block,
+html[data-fairy-theme-tone="light"] .tg-dialog .tg-block {
+  background: rgba(20, 24, 40, 0.035) !important;
+  border-color: rgba(20, 24, 40, 0.085) !important;
+}
+html[data-theme="light"] .tg-invite,
+html[data-fairy-theme-tone="light"] .tg-invite {
+  background: color-mix(in srgb, var(--accent, #3b82f6) 8%, #ffffff) !important;
+  border-color: color-mix(in srgb, var(--accent, #3b82f6) 24%, transparent) !important;
+  animation: none !important;
+}
+html[data-theme="light"] .tg-invite-ic,
+html[data-theme="light"] .tg-head-ic,
+html[data-theme="light"] .tg-avatar,
+html[data-fairy-theme-tone="light"] .tg-invite-ic,
+html[data-fairy-theme-tone="light"] .tg-head-ic,
+html[data-fairy-theme-tone="light"] .tg-avatar {
+  filter: saturate(0.92) brightness(0.94);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3) !important;
+}
+html[data-theme="light"] .tg-now,
+html[data-fairy-theme-tone="light"] .tg-now {
+  background: rgba(20, 24, 40, 0.04) !important;
+  border-color: rgba(20, 24, 40, 0.08) !important;
+}
+html[data-theme="light"] .tg-now-live,
+html[data-fairy-theme-tone="light"] .tg-now-live { color: #1f7a4d; }
+html[data-theme="light"] .tg-now-live i,
+html[data-fairy-theme-tone="light"] .tg-now-live i { background: #23a55a; box-shadow: none; }
+html[data-theme="light"] .tg-waiting,
+html[data-fairy-theme-tone="light"] .tg-waiting { color: rgba(29, 31, 38, 0.62); }
+html[data-theme="light"] .tg-status.ok,
+html[data-fairy-theme-tone="light"] .tg-status.ok { color: #1f7a4d; }
+html[data-theme="light"] .tg-pulse-dot i,
+html[data-fairy-theme-tone="light"] .tg-pulse-dot i { background: var(--accent, #3b82f6); opacity: 0.72; box-shadow: none; }
+html[data-theme="light"] .tg-code,
+html[data-fairy-theme-tone="light"] .tg-code { color: #1d1f26; }
+html[data-theme="light"] .tg-code-row,
+html[data-fairy-theme-tone="light"] .tg-code-row { background: rgba(20, 24, 40, 0.025); border-radius: 12px; }
+html[data-theme="light"] .tg-hint,
+html[data-fairy-theme-tone="light"] .tg-hint { color: rgba(29, 31, 38, 0.58); }
+html[data-theme="light"] .tg-lead,
+html[data-fairy-theme-tone="light"] .tg-lead { color: rgba(29, 31, 38, 0.68); }
+/* 底部绑定面板：禁止任何入场动效重放，避免重绘闪烁 */
+#tgIdentityBlock { animation: none !important; transition: none !important; }
+#tgIdentityBlock .tg-block { animation: none !important; }
+#tgIdentityBlock .tg-btn, #tgIdentityBlock .tg-code-input { transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease !important; }
+@media (prefers-reduced-motion: reduce) { #tgIdentityBlock, #tgIdentityBlock * { animation: none !important; } }
+
+/* v6.9.95 一起听 云端/局域网 滑块切换 */
+.tg-mode-block { margin: 0 0 12px; padding: 12px 14px; border-radius: 14px; background: rgba(128, 138, 165, 0.1); border: 1px solid rgba(128, 138, 165, 0.18); }
+.tg-mode-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; }
+.tg-mode-title { font-weight: 600; font-size: var(--fs-13); color: inherit; }
+.tg-mode-badge { font-size: var(--fs-11); padding: 2px 9px; border-radius: 999px; background: var(--accent, #e0446c); color: #fff; font-weight: 600; }
+.tg-mode-switch { position: relative; display: grid; grid-template-columns: 1fr 1fr; width: 100%; padding: 3px; border-radius: 11px; background: rgba(120, 130, 155, 0.18); box-sizing: border-box; }
+.tg-mode-thumb { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 9px; background: var(--accent, #e0446c); box-shadow: 0 2px 8px rgba(20, 28, 50, 0.22); transform: translateX(0); transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1); pointer-events: none; }
+.tg-mode-switch.is-lan .tg-mode-thumb { transform: translateX(100%); }
+.tg-mode-switch button { position: relative; z-index: 1; appearance: none; border: 0; background: transparent; padding: 8px 6px; border-radius: 9px; font-size: var(--fs-12); font-weight: 600; color: inherit; opacity: 0.74; cursor: pointer; transition: opacity 0.2s ease, color 0.2s ease; }
+.tg-mode-switch button.is-on { color: #ffffff !important; opacity: 1; }
+.tg-mode-switch button:disabled { cursor: not-allowed; }
+.tg-mode-switch.is-locked { opacity: 0.78; }
+.tg-mode-desc { margin-top: 8px; line-height: 1.55; }
+.tg-mode-ips { margin-top: 6px; font-size: var(--fs-11); color: var(--accent, #e0446c); font-weight: 600; }
+html[data-fairy-theme-kind="poweramp"] .tg-mode-block, html[data-fairy-theme-kind="poweramp"] .tg-mode-switch, html[data-fairy-theme-kind="poweramp"] .tg-mode-switch button { border-radius: 4px !important; box-shadow: none !important; backdrop-filter: none !important; }
+html[data-fairy-theme-kind="poweramp"] .tg-mode-thumb { background: var(--pa-accent, var(--accent, #e0446c)) !important; border-radius: 2px !important; box-shadow: none !important; }
+html[data-fairy-theme-kind="poweramp"] .tg-mode-badge { background: var(--pa-accent, var(--accent, #e0446c)); border-radius: 4px; }
+html[data-fairy-theme-kind="paper"] .tg-mode-block { background: rgba(90, 70, 50, 0.05); border-color: rgba(90, 70, 50, 0.12); }
+html[data-fairy-theme-kind="paper"] .tg-mode-switch { background: rgba(90, 70, 50, 0.09); }

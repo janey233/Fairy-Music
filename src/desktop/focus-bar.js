@@ -1108,7 +1108,7 @@ export function createNpFocusBarController(bridge) {
       if (!active || !isFocusOpen()) return;
       const waveHud = document.getElementById('npWaveHud');
       const waveRail = document.getElementById('npWaveRail');
-      if (barEl.matches(':hover') || barEl.contains(document.activeElement)
+      if (barEl.matches(':hover') || barEl.querySelector(':focus-visible')
         || (waveSwitch && waveSwitch.matches(':hover'))
         || (waveHud && waveHud.matches(':hover')) || (waveRail && waveRail.matches(':hover'))
         || (styleMenu && !styleMenu.hidden) || (waveMenu && !waveMenu.hidden)
@@ -1118,7 +1118,7 @@ export function createNpFocusBarController(bridge) {
       }
       barEl.classList.add('np-fb-idle');
       rootEl.classList.add('np-fb-idle');
-    }, 3200);
+    }, 4200);
   }
 
   /* ---------------- 样式菜单（收起栏内菜单 + 经典波浪外置菜单共用一套逻辑） ---------------- */
@@ -1266,12 +1266,17 @@ export function createNpFocusBarController(bridge) {
 
     // 鼠标活动唤回（节流，仅活动态监听）
     let lastPoke = 0;
-    rootEl.addEventListener('pointermove', () => {
-      if (!active) return;
+    rootEl.addEventListener('pointermove', (e) => {
+      if (!active || !barEl) return;
+      const isIdle = barEl.classList.contains('np-fb-idle') || rootEl.classList.contains('np-fb-idle');
+      if (!isIdle) return;
       const now = performance.now();
-      if (now - lastPoke < 350) return;
+      if (now - lastPoke < 120) return;
+      const r = barEl.getBoundingClientRect();
+      const pad = 56;
+      if (e.clientX < r.left - pad || e.clientX > r.right + pad || e.clientY < r.top - pad || e.clientY > r.bottom + pad) return;
       lastPoke = now;
-      if (barEl.classList.contains('np-fb-idle') || rootEl.classList.contains('np-fb-idle')) pokeIdle();
+      pokeIdle();
     }, { passive: true });
     rootEl.addEventListener('pointerdown', () => {
       if (active && (barEl.classList.contains('np-fb-idle') || rootEl.classList.contains('np-fb-idle'))) pokeIdle();

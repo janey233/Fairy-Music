@@ -270,6 +270,9 @@ contextBridge.exposeInMainWorld('sona', {
   // v5.93：一起听激活状态通知主进程，避免后台节流影响房间同步
   together: {
     setActive: (on) => ipcRenderer.send('together:active', !!on),
+    lanStartHost: (room) => ipcRenderer.invoke('tg-lan:start-host', room),
+    lanStopHost: () => ipcRenderer.invoke('tg-lan:stop-host'),
+    lanDiscover: (room, timeoutMs) => ipcRenderer.invoke('tg-lan:discover', room, timeoutMs),
   },
 
   // v5.25：后台低内存模式

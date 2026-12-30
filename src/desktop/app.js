@@ -20,6 +20,7 @@ import * as IdentityCore from '../../shared/identity-core.js';
 import { IdentitySyncManager } from '../../shared/identity-sync.js';
 import * as SharedLoudness from '../../shared/loudness.js';
 import { createNpFocusBarController } from './focus-bar.js';
+import * as TogetherLan from './modules/together-lan.js';
 import { createSongInfoShareModule } from './modules/song-info-share.js';
 import { createListenStatsModule } from './modules/listen-stats.js';
 import { createFxDeckPanelModule } from './modules/fx-deck-panel.js';
@@ -856,14 +857,7 @@ import { createInitialState } from './modules/initial-state.js';
     box.innerHTML = list.map((t) => {
       const sw = (Array.isArray(t.swatch) && t.swatch.length ? t.swatch : ['#1a1a1e', '#2a2a30']).slice(0, 4)
         .map((c) => `<i style="background:${U.esc(String(c))}"></i>`).join('');
-      return `<button type="button" class="ts-card${t.active ? ' is-active' : ''}" data-theme-style="${U.esc(t.id)}" role="radio" aria-checked="${t.active ? 'true' : 'false'}">
-        <span class="ts-sw" aria-hidden="true">${sw}</span>
-        <span class="ts-tx">
-          <span class="ts-head"><b>${U.esc(t.name || t.id)}</b><em class="ts-kind">${kindLabel(t)}</em></span>
-          <i>${U.esc(t.description || '')}</i>
-        </span>
-        <span class="ts-check" aria-hidden="true">${icon('check')}</span>
-      </button>`;
+      return `<button type="button" class="ts-card${t.active ? ' is-active' : ''}" data-theme-style="${U.esc(t.id)}" role="radio" aria-checked="${t.active ? 'true' : 'false'}"> <span class="ts-sw" aria-hidden="true">${sw}</span> <span class="ts-tx"> <span class="ts-head"><b>${U.esc(t.name || t.id)}</b><em class="ts-kind">${kindLabel(t)}</em></span> <i>${U.esc(t.description || '')}</i> </span> <span class="ts-check" aria-hidden="true">${icon('check')}</span> </button>`;
     }).join('');
     hydrateIcons(box);
     const active = list.find((t) => t.active) || list[0];
@@ -883,9 +877,7 @@ import { createInitialState } from './modules/initial-state.js';
     const cards = list.map((sk) => {
       const on = !!(cur && cur.id === sk.id);
       const sub = sk.imported ? `导入皮肤${sk.author ? ' · ' + sk.author : ''}` : (sk.description || '内置皮肤');
-      return `<div class="pa-skin${on ? ' is-active' : ''}" data-flat-skin="${U.esc(sk.id)}" role="button" tabindex="0" aria-pressed="${on ? 'true' : 'false'}" title="${U.esc(sk.description || sk.name)}">
-        <span class="pa-skin-sw" aria-hidden="true"><i style="background:${U.esc(sk.bg)}"></i><i style="background:${U.esc(sk.card)}"></i><i style="background:${U.esc(sk.accent)}"></i></span>
-        <span class="pa-skin-tx"><b>${U.esc(sk.name)}${on ? '<span class="fs-cur">当前</span>' : ''}</b><i>${U.esc(sub)}</i></span>
+      return `<div class="pa-skin${on ? ' is-active' : ''}" data-flat-skin="${U.esc(sk.id)}" role="button" tabindex="0" aria-pressed="${on ? 'true' : 'false'}" title="${U.esc(sk.description || sk.name)}"> <span class="pa-skin-sw" aria-hidden="true"><i style="background:${U.esc(sk.bg)}"></i><i style="background:${U.esc(sk.card)}"></i><i style="background:${U.esc(sk.accent)}"></i></span> <span class="pa-skin-tx"><b>${U.esc(sk.name)}${on ? '<span class="fs-cur">当前</span>' : ''}</b><i>${U.esc(sub)}</i></span>
         ${sk.imported ? `<span class="pa-skin-act"><button type="button" class="pa-btn is-danger" data-flat-remove="${U.esc(sk.id)}" title="移除这个导入的皮肤">移除</button></span>` : ''}
       </div>`;
     }).join('');
@@ -1069,12 +1061,9 @@ import { createInitialState } from './modules/initial-state.js';
     const cur = accentColors();
     box.innerHTML = list.map((it) => {
       const on = cur.primary === it.primary && cur.secondary === it.secondary;
-      return `<div class="color-chip${on ? ' is-active' : ''}" role="button" tabindex="0" data-saved-theme="${U.esc(it.id)}" title="套用「${U.esc(it.name)}」">
-        <span class="color-chip-sw"><i style="background:${U.esc(it.primary)}"></i><i style="background:${U.esc(it.secondary)}"></i></span>
-        <span class="color-chip-name">${U.esc(it.name)}</span>
+      return `<div class="color-chip${on ? ' is-active' : ''}" role="button" tabindex="0" data-saved-theme="${U.esc(it.id)}" title="套用「${U.esc(it.name)}」"> <span class="color-chip-sw"><i style="background:${U.esc(it.primary)}"></i><i style="background:${U.esc(it.secondary)}"></i></span> <span class="color-chip-name">${U.esc(it.name)}</span>
         ${on ? '<span class="color-chip-on">当前</span>' : ''}
-        <button class="color-chip-x" type="button" data-del-theme-color="${U.esc(it.id)}" title="删除这个配色">${icon('close')}</button>
-      </div>`;
+        <button class="color-chip-x" type="button" data-del-theme-color="${U.esc(it.id)}" title="删除这个配色">${icon('close')}</button> </div>`;
     }).join('');
   }
   function renderSavedLyricColors() {
@@ -1089,12 +1078,9 @@ import { createInitialState } from './modules/initial-state.js';
     const col = dlColorValue();
     box.innerHTML = list.map((it) => {
       const on = mode === 'custom' && col === it.color;
-      return `<div class="color-chip${on ? ' is-active' : ''}" role="button" tabindex="0" data-saved-lyric="${U.esc(it.id)}" title="套用「${U.esc(it.name)}」">
-        <span class="color-chip-sw is-one"><i style="background:${U.esc(it.color)}"></i></span>
-        <span class="color-chip-name">${U.esc(it.name)}</span>
+      return `<div class="color-chip${on ? ' is-active' : ''}" role="button" tabindex="0" data-saved-lyric="${U.esc(it.id)}" title="套用「${U.esc(it.name)}」"> <span class="color-chip-sw is-one"><i style="background:${U.esc(it.color)}"></i></span> <span class="color-chip-name">${U.esc(it.name)}</span>
         ${on ? '<span class="color-chip-on">当前</span>' : ''}
-        <button class="color-chip-x" type="button" data-del-lyric-color="${U.esc(it.id)}" title="删除这个配色">${icon('close')}</button>
-      </div>`;
+        <button class="color-chip-x" type="button" data-del-lyric-color="${U.esc(it.id)}" title="删除这个配色">${icon('close')}</button> </div>`;
     }).join('');
   }
   function openSaveThemeColorDialog() {
@@ -1269,24 +1255,18 @@ import { createInitialState } from './modules/initial-state.js';
     const remove = editing
       ? `<span class="nav-edit-remove" role="button" data-nav-remove="${d.key}" title="从侧边栏移除" aria-label="移除 ${U.esc(d.label)}">${icon('x')}</span>`
       : '';
-    return `<button class="nav-item" type="button" data-nav-key="${d.key}" data-route="${d.route}"${d.platform ? ` data-platform="${d.platform}"` : ''}>
-      <span class="nav-edit-grip" aria-hidden="true">${icon('grip')}</span>
-      <span class="nav-ic${d.plat ? ' nav-plat' : ''}"${d.plat ? ` style="--pc:${d.color}"` : ''}>${icon(d.icon)}</span>
-      <span class="nav-text">${U.esc(d.label)}</span>${badge}${remove}
+    return `<button class="nav-item" type="button" data-nav-key="${d.key}" data-route="${d.route}"${d.platform ? ` data-platform="${d.platform}"` : ''}> <span class="nav-edit-grip" aria-hidden="true">${icon('grip')}</span> <span class="nav-ic${d.plat ? ' nav-plat' : ''}"${d.plat ? ` style="--pc:${d.color}"` : ''}>${icon(d.icon)}</span> <span class="nav-text">${U.esc(d.label)}</span>${badge}${remove}
     </button>`;
   }
 
   function navHiddenTrayHTML(order, hidden) {
     const items = order.filter((k) => hidden.has(k)).map((k) => NAV_DEF_MAP[k]).filter((d) => navRenderable(d));
     if (!items.length) return '';
-    return `<div class="nav-hidden" id="navHidden">
-      <div class="nav-hidden-head"><span>已移除</span><span class="nav-hidden-tip">点按恢复到侧边栏</span></div>
-      <div class="nav-hidden-list">${items
+    return `<div class="nav-hidden" id="navHidden"> <div class="nav-hidden-head"><span>已移除</span><span class="nav-hidden-tip">点按恢复到侧边栏</span></div> <div class="nav-hidden-list">${items
         .map(
           (d) => `<button class="nav-hidden-chip" type="button" data-nav-restore="${d.key}" title="恢复「${U.esc(d.label)}」到侧边栏">${icon(d.icon)}<span class="nav-hidden-name">${U.esc(d.label)}</span><span class="nav-hidden-plus" aria-hidden="true">+</span></button>`
         )
-        .join('')}</div>
-    </div>`;
+        .join('')}</div> </div>`;
   }
 
   function renderNav() {
@@ -1882,27 +1862,13 @@ import { createInitialState } from './modules/initial-state.js';
           ? `<img class="hs-ava-img" src="${U.esc(U.imgProxy(a.avatar, p))}" alt="" data-fallback="1" draggable="false">`
           : `<span class="hs-ava-ph">${U.esc((a.nickname || info.name || '?').slice(0, 1))}</span>`;
         const subTxt = [a.nickname || '已同步', a.vip && a.vipLabel ? a.vipLabel : ''].filter(Boolean).join(' · ');
-        return `<div class="hs-card is-on" style="--pc:${info.color}">
-          <button class="hs-card-main" type="button" data-act="home-open-plat" data-platform="${p}" title="进入${U.esc(info.name)} · 我的音乐">
-            <span class="hs-ava">${av}<span class="hs-plat">${icon(p)}</span></span>
-            <span class="hs-tx"><span class="hs-name">${U.esc(info.name)}</span><span class="hs-sub">${U.esc(subTxt)}</span></span>
-          </button>
-          <span class="hs-on-dot" title="已同步" aria-label="已同步"></span>
-        </div>`;
+        return `<div class="hs-card is-on" style="--pc:${info.color}"> <button class="hs-card-main" type="button" data-act="home-open-plat" data-platform="${p}" title="进入${U.esc(info.name)} · 我的音乐"> <span class="hs-ava">${av}<span class="hs-plat">${icon(p)}</span></span> <span class="hs-tx"><span class="hs-name">${U.esc(info.name)}</span><span class="hs-sub">${U.esc(subTxt)}</span></span> </button> <span class="hs-on-dot" title="已同步" aria-label="已同步"></span> </div>`;
       }
       const offLabel = (PLATFORM_ACCOUNT_INFO[p]?.methods || []).includes('enable') ? '未启用 · 点击启用' : '未关联 · 点击关联';
-      return `<button class="hs-card is-off" type="button" data-act="acct-open" data-platform="${p}" style="--pc:${info.color}" title="关联${U.esc(info.name)}账号">
-        <span class="hs-ava hs-ava-off">${icon(p)}</span>
-        <span class="hs-tx"><span class="hs-name">${U.esc(info.name)}</span><span class="hs-sub">${offLabel}</span></span>
-        <span class="hs-plus">${icon('plus')}</span>
-      </button>`;
+      return `<button class="hs-card is-off" type="button" data-act="acct-open" data-platform="${p}" style="--pc:${info.color}" title="关联${U.esc(info.name)}账号"> <span class="hs-ava hs-ava-off">${icon(p)}</span> <span class="hs-tx"><span class="hs-name">${U.esc(info.name)}</span><span class="hs-sub">${offLabel}</span></span> <span class="hs-plus">${icon('plus')}</span> </button>`;
     }).join('');
-    box.innerHTML = `<div class="hs-head"><button class="hs-toggle" id="homeSyncToggle" type="button" data-act="home-sync-toggle" aria-expanded="${open}" title="${open ? '收起已同步的平台' : '展开已同步的平台'}">
-        <span class="hs-title">已同步的平台</span>${peek}
-        <span class="hs-count">${logged.length ? `已关联 ${logged.length} / ${PLATFORM_ORDER.length}` : '还没有关联平台账号'}</span>
-        <span class="hs-toggle-tx">${open ? '收起' : '展开'}</span>
-        <span class="hs-chev">${icon('chevron-right')}</span>
-      </button></div><div class="hs-collapse"><div class="hs-collapse-inner"><div class="hs-grid">${cards}</div></div></div>`;
+    box.innerHTML = `<div class="hs-head"><button class="hs-toggle" id="homeSyncToggle" type="button" data-act="home-sync-toggle" aria-expanded="${open}" title="${open ? '收起已同步的平台' : '展开已同步的平台'}"> <span class="hs-title">已同步的平台</span>${peek}
+        <span class="hs-count">${logged.length ? `已关联 ${logged.length} / ${PLATFORM_ORDER.length}` : '还没有关联平台账号'}</span> <span class="hs-toggle-tx">${open ? '收起' : '展开'}</span> <span class="hs-chev">${icon('chevron-right')}</span> </button></div><div class="hs-collapse"><div class="hs-collapse-inner"><div class="hs-grid">${cards}</div></div></div>`;
   }
   /* v5.49：展开 / 收起首页「已同步的平台」 */
   function toggleHomeSync() {
@@ -1920,18 +1886,13 @@ import { createInitialState } from './modules/initial-state.js';
     }
   }
   function homeSecHTML(ic, title, sub, inner, cls = '') {
-    return `<section class="home-sec ${cls}">
-      <div class="home-sec-head"><div class="home-sec-title"><span class="home-sec-ic">${icon(ic)}</span><h2>${title}</h2></div>${sub ? `<span class="home-sec-sub">${sub}</span>` : ''}</div>
+    return `<section class="home-sec ${cls}"> <div class="home-sec-head"><div class="home-sec-title"><span class="home-sec-ic">${icon(ic)}</span><h2>${title}</h2></div>${sub ? `<span class="home-sec-sub">${sub}</span>` : ''}</div>
       ${inner}
     </section>`;
   }
   /* v5.48：首页横向滑动栏目（继续播放 / 雷达歌单）统一使用左右两侧的毛玻璃箭头 */
   function homeCarouselHTML(trackCls, inner, extraCls = '', label = '横向列表') {
-    return `<div class="home-carousel${extraCls ? ` ${extraCls}` : ''}">
-      <button class="home-car-btn car-prev" type="button" data-act="home-carousel-scroll" data-dir="-1" title="向左滑动" aria-label="${U.esc(label)}向左滑动">${icon('chevron-right')}</button>
-      <div class="${trackCls} home-car-track">${inner}</div>
-      <button class="home-car-btn car-next" type="button" data-act="home-carousel-scroll" data-dir="1" title="向右滑动" aria-label="${U.esc(label)}向右滑动">${icon('chevron-right')}</button>
-    </div>`;
+    return `<div class="home-carousel${extraCls ? ` ${extraCls}` : ''}"> <button class="home-car-btn car-prev" type="button" data-act="home-carousel-scroll" data-dir="-1" title="向左滑动" aria-label="${U.esc(label)}向左滑动">${icon('chevron-right')}</button> <div class="${trackCls} home-car-track">${inner}</div> <button class="home-car-btn car-next" type="button" data-act="home-carousel-scroll" data-dir="1" title="向右滑动" aria-label="${U.esc(label)}向右滑动">${icon('chevron-right')}</button> </div>`;
   }
   function updateHomeCarousel(car) {
     if (!car) return;
@@ -2000,27 +1961,11 @@ import { createInitialState } from './modules/initial-state.js';
       const pct = state.duration > 0 ? Math.min(100, Math.max(0, ((state.currentTime || 0) / state.duration) * 100)) : 0;
       const cover = U.coverSrc(cur);
       const playLabel = state.isPlaying ? '暂停' : ((state.currentTime || 0) > 1 ? '继续播放' : '播放');
-      hero = `<div class="hc-card${state.isPlaying ? ' is-playing' : ''}" style="--pc:${U.platformColor(cur.platform)}">
-        <button class="hc-cover" type="button" data-act="home-open-np" title="打开播放界面"><img src="${U.esc(cover)}" alt="" decoding="async" data-fallback="1" draggable="false"><span class="hc-cover-veil"></span><span class="hc-cover-play">${icon('play')}</span></button>
-        <div class="hc-main">
-          <div class="hc-kicker"><span class="hc-eq" aria-hidden="true"><i></i><i></i><i></i></span>${state.isPlaying ? '正在播放' : '上次听到这里'}</div>
-          <div class="hc-title">${U.esc(cur.title || '未知歌曲')}</div>
-          <div class="hc-sub">${U.esc(cur.artist || '未知歌手')}</div>
-          <div class="hc-progress"><div class="hc-bar"><i style="width:${pct.toFixed(2)}%"></i></div><div class="hc-times"><span>${U.fmtTime(state.currentTime || 0)}</span><span>${state.duration > 0 ? U.fmtTime(state.duration) : '--:--'}</span></div></div>
-          <div class="hc-actions">
-            <button class="btn btn-accent btn-sm" type="button" data-act="home-continue-toggle">${icon(state.isPlaying ? 'pause' : 'play')}<span>${playLabel}</span></button>
-            <button class="btn btn-sm" type="button" data-act="home-next" data-icon="next">下一首</button>
-            <button class="btn btn-sm btn-quiet" type="button" data-act="home-open-np" data-icon="lyrics">歌词界面</button>
-          </div>
-        </div>
-      </div>`;
+      hero = `<div class="hc-card${state.isPlaying ? ' is-playing' : ''}" style="--pc:${U.platformColor(cur.platform)}"> <button class="hc-cover" type="button" data-act="home-open-np" title="打开播放界面"><img src="${U.esc(cover)}" alt="" decoding="async" data-fallback="1" draggable="false"><span class="hc-cover-veil"></span><span class="hc-cover-play">${icon('play')}</span></button> <div class="hc-main"> <div class="hc-kicker"><span class="hc-eq" aria-hidden="true"><i></i><i></i><i></i></span>${state.isPlaying ? '正在播放' : '上次听到这里'}</div> <div class="hc-title">${U.esc(cur.title || '未知歌曲')}</div> <div class="hc-sub">${U.esc(cur.artist || '未知歌手')}</div> <div class="hc-progress"><div class="hc-bar"><i style="width:${pct.toFixed(2)}%"></i></div><div class="hc-times"><span>${U.fmtTime(state.currentTime || 0)}</span><span>${state.duration > 0 ? U.fmtTime(state.duration) : '--:--'}</span></div></div> <div class="hc-actions"> <button class="btn btn-accent btn-sm" type="button" data-act="home-continue-toggle">${icon(state.isPlaying ? 'pause' : 'play')}<span>${playLabel}</span></button> <button class="btn btn-sm" type="button" data-act="home-next" data-icon="next">下一首</button> <button class="btn btn-sm btn-quiet" type="button" data-act="home-open-np" data-icon="lyrics">歌词界面</button> </div> </div> </div>`;
     }
     rememberSongs(rec);
     const recentHtml = rec.length
-      ? homeCarouselHTML('hc-recent', rec.map((s, i) => `<button class="hc-mini" type="button" data-act="home-recent-play" data-index="${i}" style="--pc:${U.platformColor(s.platform)}" title="${U.esc(s.title)} — ${U.esc(s.artist || '')}">
-          <span class="hc-mini-cover"><img src="${U.esc(U.coverSrc(s, 96))}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false"><span class="hc-mini-play">${icon('play')}</span></span>
-          <span class="hc-mini-tx"><b>${U.esc(s.title)}</b><i>${U.esc(s.artist || '未知歌手')}</i></span>
-        </button>`).join(''), 'hc-recent-car', '继续播放')
+      ? homeCarouselHTML('hc-recent', rec.map((s, i) => `<button class="hc-mini" type="button" data-act="home-recent-play" data-index="${i}" style="--pc:${U.platformColor(s.platform)}" title="${U.esc(s.title)} — ${U.esc(s.artist || '')}"> <span class="hc-mini-cover"><img src="${U.esc(U.coverSrc(s, 96))}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false"><span class="hc-mini-play">${icon('play')}</span></span> <span class="hc-mini-tx"><b>${U.esc(s.title)}</b><i>${U.esc(s.artist || '未知歌手')}</i></span> </button>`).join(''), 'hc-recent-car', '继续播放')
       : '';
     return homeSecHTML('clock', '继续播放', rec.length ? `最近听过 · ${rec.length} 首` : '', `${hero}${recentHtml}`, 'hc-sec');
   }
@@ -2063,25 +2008,11 @@ import { createInitialState } from './modules/initial-state.js';
     const dateTxt = r.date ? String(r.date).replace(/^\d{4}-(\d{2})-(\d{2})$/, '$1月$2日') : '';
     const preview = songs.slice(0, 3).map((s, i) => `<li><span class="hr-idx">${String(i + 1).padStart(2, '0')}</span><span class="hr-pv-tx"><b>${U.esc(s.title)}</b><i>${U.esc(s.artist || '')}</i></span></li>`).join('');
     const p = r.platform || 'netease';
-    return `<section class="home-sec hr-sec">
-      <div class="hr-card" style="--pc:${U.platformColor(p)}">
-        <button class="hr-cover" type="button" data-act="home-radar-open" title="打开私人雷达">
+    return `<section class="home-sec hr-sec"> <div class="hr-card" style="--pc:${U.platformColor(p)}"> <button class="hr-cover" type="button" data-act="home-radar-open" title="打开私人雷达">
           ${cover ? `<img src="${U.esc(U.imgProxy(cover, p, 240))}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">` : `<span class="hr-cover-ph">${icon('radar')}</span>`}
-          <span class="hr-cover-veil"></span>
-          <span class="hr-cover-play">${icon('play')}</span>
-        </button>
-        <div class="hr-main">
-          <div class="hr-kicker">${icon('radar')}<span>私人雷达${dateTxt ? ` · ${dateTxt}` : ''}</span></div>
-          <h2 class="hr-title">${U.esc(r.title || '私人雷达')}</h2>
-          <div class="hr-sub">${U.esc(r.subtitle || '根据你的听歌记录为你打造')}</div>
+          <span class="hr-cover-veil"></span> <span class="hr-cover-play">${icon('play')}</span> </button> <div class="hr-main"> <div class="hr-kicker">${icon('radar')}<span>私人雷达${dateTxt ? ` · ${dateTxt}` : ''}</span></div> <h2 class="hr-title">${U.esc(r.title || '私人雷达')}</h2> <div class="hr-sub">${U.esc(r.subtitle || '根据你的听歌记录为你打造')}</div>
           ${preview ? `<ul class="hr-preview">${preview}</ul>` : ''}
-          <div class="hr-actions">
-            <button class="btn btn-accent btn-sm" type="button" data-act="home-radar-play">${icon('play')}<span>播放雷达</span></button>
-            <button class="btn btn-sm" type="button" data-act="home-radar-open">${icon('list')}<span>查看 ${songs.length || r.total || 0} 首</span></button>
-          </div>
-        </div>
-      </div>
-    </section>`;
+          <div class="hr-actions"> <button class="btn btn-accent btn-sm" type="button" data-act="home-radar-play">${icon('play')}<span>播放雷达</span></button> <button class="btn btn-sm" type="button" data-act="home-radar-open">${icon('list')}<span>查看 ${songs.length || r.total || 0} 首</span></button> </div> </div> </div> </section>`;
   }
   /* v5.49：每日推荐改为整宽栏目，框内用横向堆叠的歌曲封面展示，点击封面直接播放 */
   function homeDailyHTML(feed) {
@@ -2093,10 +2024,7 @@ import { createInitialState } from './modules/initial-state.js';
       const p = d.platform;
       const info = PLATFORM_ACCOUNT_INFO[p] || { name: U.platformName(p), color: U.platformColor(p) };
       if (d.error || !(d.songs && d.songs.length)) {
-        return `<div class="hd-row is-error" style="--pc:${info.color}">
-          <span class="hd-mark">${icon(p)}</span>
-          <span class="hd-info-tx"><span class="hd-plat">${U.esc(info.name)}</span><b>每日推荐</b><i>${U.esc(d.error || '暂时没有内容')}</i></span>
-        </div>`;
+        return `<div class="hd-row is-error" style="--pc:${info.color}"> <span class="hd-mark">${icon(p)}</span> <span class="hd-info-tx"><span class="hd-plat">${U.esc(info.name)}</span><b>每日推荐</b><i>${U.esc(d.error || '暂时没有内容')}</i></span> </div>`;
       }
       const dateTxt = d.date ? String(d.date).replace(/^\d{4}-(\d{2})-(\d{2})$/, '$1月$2日') : '';
       const total = d.total || d.songs.length;
@@ -2105,20 +2033,12 @@ import { createInitialState } from './modules/initial-state.js';
         const src = U.coverSrc(s, 224);
         return `<button class="hd-stk" type="button" data-act="home-daily-track" data-platform="${p}" data-index="${i}" style="--i:${i};z-index:${i + 1}" title="${U.esc(s.title || '未知歌曲')} — ${U.esc(s.artist || '')}（点击播放）">
           ${src ? `<img src="${U.esc(src)}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">` : `<span class="hd-stk-ph">${icon(p)}</span>`}
-          <span class="hd-stk-play">${icon('play')}</span>
-        </button>`;
+          <span class="hd-stk-play">${icon('play')}</span> </button>`;
       }).join('');
       const more = d.songs.length > stack.length
         ? `<button class="hd-more" type="button" data-act="home-daily-open" data-platform="${p}" title="查看全部 ${total} 首">+${total - stack.length}</button>`
         : '';
-      return `<div class="hd-row" style="--pc:${info.color}">
-        <button class="hd-info" type="button" data-act="home-daily-open" data-platform="${p}" title="打开${U.esc(info.name)}每日推荐">
-          <span class="hd-mark">${icon(p)}</span>
-          <span class="hd-info-tx"><span class="hd-plat">${U.esc(info.name)}</span><b>每日推荐</b><i>${dateTxt ? dateTxt + ' · ' : ''}${total} 首</i></span>
-        </button>
-        <div class="hd-stack" aria-label="${U.esc(info.name)}每日推荐歌曲封面">${covers}${more}</div>
-        <button class="hd-play" type="button" data-act="home-daily-play" data-platform="${p}" title="播放${U.esc(info.name)}每日推荐" aria-label="播放${U.esc(info.name)}每日推荐">${icon('play')}</button>
-      </div>`;
+      return `<div class="hd-row" style="--pc:${info.color}"> <button class="hd-info" type="button" data-act="home-daily-open" data-platform="${p}" title="打开${U.esc(info.name)}每日推荐"> <span class="hd-mark">${icon(p)}</span> <span class="hd-info-tx"><span class="hd-plat">${U.esc(info.name)}</span><b>每日推荐</b><i>${dateTxt ? dateTxt + ' · ' : ''}${total} 首</i></span> </button> <div class="hd-stack" aria-label="${U.esc(info.name)}每日推荐歌曲封面">${covers}${more}</div> <button class="hd-play" type="button" data-act="home-daily-play" data-platform="${p}" title="播放${U.esc(info.name)}每日推荐" aria-label="播放${U.esc(info.name)}每日推荐">${icon('play')}</button> </div>`;
     }).join('');
     return homeSecHTML('sparkle', '每日推荐', '各平台今天为你准备的歌 · 点击封面直接播放', `<div class="hd-panel">${rows}</div>`, 'hd-sec');
   }
@@ -2136,19 +2056,7 @@ import { createInitialState } from './modules/initial-state.js';
     // 平滑弧线波浪（每个波段都是圆弧过渡，无尖角）
     const wave = 'M0 17 C 12 3 28 3 40 17 S 68 31 80 17 S 108 3 120 17 S 148 31 160 17 S 188 3 200 17 S 228 31 240 17 S 268 3 280 17 S 308 31 320 17 S 348 3 360 17 S 388 31 400 17 S 428 3 440 17 S 468 31 480 17 S 508 3 520 17 S 548 31 560 17 S 588 3 600 17';
     const ring = '<svg class="hw-ring-svg" viewBox="0 0 24 24" aria-hidden="true"><circle class="hw-ring-track" cx="12" cy="12" r="8.2"/><circle class="hw-ring-arc" cx="12" cy="12" r="8.2" pathLength="100"/><circle class="hw-ring-core" cx="12" cy="12" r="2.1"/></svg>';
-    return `<button class="hw-line hw-arc-line" type="button" data-act="home-radio-open" data-platform="${p}" style="--pc:${info.color}" title="心动电波 · ${U.esc(info.name)}｜点击接收今日电波" aria-label="心动电波：${U.esc(info.name)}，点击接收今日电波">
-      <span class="hw-line-head">
-        <span class="hw-line-ic hw-arc-ic">${ring}</span>
-        <span class="hw-line-tx"><b>心动电波</b><i>${U.esc(info.name)} · 点击接收</i></span>
-      </span>
-      <span class="hw-line-wave" aria-hidden="true">
-        <svg class="hw-ecg hw-arc-wave" viewBox="0 0 600 34" preserveAspectRatio="none">
-          <path class="hw-ecg-base" pathLength="600" d="${wave}"/>
-          <path class="hw-ecg-live" pathLength="600" d="${wave}"/>
-        </svg>
-      </span>
-      <span class="hw-line-go">${icon('chevron-right')}</span>
-    </button>`;
+    return `<button class="hw-line hw-arc-line" type="button" data-act="home-radio-open" data-platform="${p}" style="--pc:${info.color}" title="心动电波 · ${U.esc(info.name)}｜点击接收今日电波" aria-label="心动电波：${U.esc(info.name)}，点击接收今日电波"> <span class="hw-line-head"> <span class="hw-line-ic hw-arc-ic">${ring}</span> <span class="hw-line-tx"><b>心动电波</b><i>${U.esc(info.name)} · 点击接收</i></span> </span> <span class="hw-line-wave" aria-hidden="true"> <svg class="hw-ecg hw-arc-wave" viewBox="0 0 600 34" preserveAspectRatio="none"> <path class="hw-ecg-base" pathLength="600" d="${wave}"/> <path class="hw-ecg-live" pathLength="600" d="${wave}"/> </svg> </span> <span class="hw-line-go">${icon('chevron-right')}</span> </button>`;
   }
   function homeRadarPlsHTML(feed) {
     const list = (feed && feed.radarPlaylists) || [];
@@ -2156,11 +2064,7 @@ import { createInitialState } from './modules/initial-state.js';
     const cards = list.map((pl, i) => {
       const cover = pl.cover ? U.imgProxy(pl.cover, 'netease') : '';
       const meta = [pl.creator || '网易云音乐', pl.songCount ? `${pl.songCount} 首` : ''].filter(Boolean).join(' · ');
-      return `<button class="hr-pl" type="button" data-act="home-radar-pl" data-index="${i}" style="--pc:${U.platformColor('netease')}" title="${U.esc(pl.name)}">
-        <span class="hr-pl-cover">${cover ? `<img src="${U.esc(cover)}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">` : `<span class="hr-pl-ph">${icon('radar')}</span>`}<span class="hr-pl-play">${icon('play')}</span></span>
-        <span class="hr-pl-name">${U.esc(pl.name)}</span>
-        <span class="hr-pl-meta">${U.esc(meta)}</span>
-      </button>`;
+      return `<button class="hr-pl" type="button" data-act="home-radar-pl" data-index="${i}" style="--pc:${U.platformColor('netease')}" title="${U.esc(pl.name)}"> <span class="hr-pl-cover">${cover ? `<img src="${U.esc(cover)}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">` : `<span class="hr-pl-ph">${icon('radar')}</span>`}<span class="hr-pl-play">${icon('play')}</span></span> <span class="hr-pl-name">${U.esc(pl.name)}</span> <span class="hr-pl-meta">${U.esc(meta)}</span> </button>`;
     }).join('');
     return homeSecHTML('wave', '雷达歌单', '顺着你的口味蔓延出的歌单', homeCarouselHTML('hr-pl-row', cards, '', '雷达歌单'), 'hpl-sec');
   }
@@ -2177,21 +2081,11 @@ import { createInitialState } from './modules/initial-state.js';
       const info = PLATFORM_ACCOUNT_INFO[p];
       return `<button class="hg-plat" type="button" data-act="acct-open" data-platform="${p}" style="--pc:${info.color}"><span class="hg-plat-ic">${icon(p)}</span><span class="hg-plat-tx"><b>${U.esc(info.name)}</b><i>点击关联账号</i></span><span class="hg-plat-go">${icon('chevron-right')}</span></button>`;
     }).join('');
-    return `<section class="home-sec hg-sec">
-      <div class="hg-head"><span class="hg-ic">${icon('sparkle')}</span><div><h2>关联账号后解锁全部推荐</h2><p>每日推荐、私人雷达、雷达歌单与为你推荐会按你关联的平台自动同步，不需要手动刷新。</p></div></div>
-      <div class="hg-grid">${cards}</div>
-    </section>`;
+    return `<section class="home-sec hg-sec"> <div class="hg-head"><span class="hg-ic">${icon('sparkle')}</span><div><h2>关联账号后解锁全部推荐</h2><p>每日推荐、私人雷达、雷达歌单与为你推荐会按你关联的平台自动同步，不需要手动刷新。</p></div></div> <div class="hg-grid">${cards}</div> </section>`;
   }
   function homeSkeletonHTML() {
     const skRow = Array.from({ length: 5 }, () => '<div class="skel-row"><i class="skel sq"></i><i class="skel-line"></i><i class="skel-line short"></i></div>').join('');
-    return `<div class="home-skel">
-      <div class="home-skel-grid">
-        <div class="skel hs-skel-radar"></div>
-        <div class="skel hs-skel-radio"></div>
-      </div>
-      <div class="skel hs-skel-daily-row"></div>
-      <div class="skel-rows">${skRow}</div>
-    </div>`;
+    return `<div class="home-skel"> <div class="home-skel-grid"> <div class="skel hs-skel-radar"></div> <div class="skel hs-skel-radio"></div> </div> <div class="skel hs-skel-daily-row"></div> <div class="skel-rows">${skRow}</div> </div>`;
   }
   async function loadHomeFeed(force) {
     if (state.homeLoading) return;
@@ -2418,9 +2312,7 @@ import { createInitialState } from './modules/initial-state.js';
           const ic = isDirect ? 'search' : it.type === 'artist' ? 'user' : it.type === 'song' ? 'note' : 'search';
           const label = isDirect ? `搜索 “${U.esc(q)}”` : hlMatch(it.text, q);
           const tag = isDirect ? '' : it.tag || (it.type === 'song' ? '单曲' : it.type === 'artist' ? '歌手' : '');
-          return `<button type="button" class="sug-row${i === sug.index ? ' active' : ''}" role="option" id="sugOpt${i}" aria-selected="${i === sug.index}" data-sug-index="${i}">
-            <span class="sug-ic">${icon(ic)}</span>
-            <span class="sug-text">${label}</span>
+          return `<button type="button" class="sug-row${i === sug.index ? ' active' : ''}" role="option" id="sugOpt${i}" aria-selected="${i === sug.index}" data-sug-index="${i}"> <span class="sug-ic">${icon(ic)}</span> <span class="sug-text">${label}</span>
             ${tag ? `<span class="sug-tag">${U.esc(tag)}</span>` : ''}
           </button>`;
         })
@@ -2977,11 +2869,7 @@ import { createInitialState } from './modules/initial-state.js';
         ? `已关联${a.vipLabel ? ' · ' + U.esc(a.vipLabel) : ''}`
         : '未关联账号 · 点击搜索';
       const cur = state.scope === p ? ' is-cur' : '';
-      return `<button class="browse-tile${cur}" data-act="scope-pick" data-platform="${p}" style="--pc:${U.platformColor(p)}">
-        <span class="bt-ic">${icon(p)}</span>
-        <span class="bt-main"><span class="bt-name">${U.esc(U.platformName(p))}</span><span class="bt-sub"><span class="bt-dot${a.loggedIn ? ' is-on' : ''}"></span><span class="bt-sub-text">${sub}</span></span></span>
-        <span class="bt-go">${icon('chevron-right')}</span>
-      </button>`;
+      return `<button class="browse-tile${cur}" data-act="scope-pick" data-platform="${p}" style="--pc:${U.platformColor(p)}"> <span class="bt-ic">${icon(p)}</span> <span class="bt-main"><span class="bt-name">${U.esc(U.platformName(p))}</span><span class="bt-sub"><span class="bt-dot${a.loggedIn ? ' is-on' : ''}"></span><span class="bt-sub-text">${sub}</span></span></span> <span class="bt-go">${icon('chevron-right')}</span> </button>`;
     }).join('');
     let html = '<div class="idle">';
     html += `<div class="browse"><h2>音乐平台</h2><div class="browse-grid">${tiles}</div></div>`;
@@ -3006,11 +2894,7 @@ import { createInitialState } from './modules/initial-state.js';
       ? `<img src="${U.esc(cover)}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">`
       : `<span class="ma-ph">${icon('user')}</span>`;
     const sub = a.alias ? String(a.alias).slice(0, 16) : (a.songCount ? `${fmtCount(a.songCount)} 首歌曲` : '歌手');
-    return `<button class="maybe-artist" type="button" data-act="maybe-artist" data-name="${U.esc(a.name)}" data-platform="${U.esc(p)}" data-id="${U.esc(a.id || '')}" data-cover="${U.esc(a.cover || '')}" data-alias="${U.esc(a.alias || '')}" data-songcount="${Number(a.songCount) || 0}" data-albumcount="${Number(a.albumCount) || 0}" style="--pc:${U.platformColor(p)}" title="打开歌手：${U.esc(a.name)}">
-      <span class="ma-avatar">${avatar}<span class="ma-plat">${icon(p)}</span></span>
-      <span class="ma-name">${U.esc(a.name)}</span>
-      <span class="ma-sub">${U.esc(sub)}</span>
-    </button>`;
+    return `<button class="maybe-artist" type="button" data-act="maybe-artist" data-name="${U.esc(a.name)}" data-platform="${U.esc(p)}" data-id="${U.esc(a.id || '')}" data-cover="${U.esc(a.cover || '')}" data-alias="${U.esc(a.alias || '')}" data-songcount="${Number(a.songCount) || 0}" data-albumcount="${Number(a.albumCount) || 0}" style="--pc:${U.platformColor(p)}" title="打开歌手：${U.esc(a.name)}"> <span class="ma-avatar">${avatar}<span class="ma-plat">${icon(p)}</span></span> <span class="ma-name">${U.esc(a.name)}</span> <span class="ma-sub">${U.esc(sub)}</span> </button>`;
   }
   function maybeLikeHTML() {
     const logged = loggedPlatforms();
@@ -3195,11 +3079,7 @@ import { createInitialState } from './modules/initial-state.js';
       if (type === 'playlist' && item.playCount) metaParts.push(`${fmtCount(item.playCount)} 播放`);
     }
     const act = isArtist ? 'ext-artist' : type === 'album' ? 'ext-album' : 'ext-playlist';
-    return `<button class="pl-card ext-card${type === 'album' ? ' is-album' : ''}${isArtist ? ' is-artist' : ''}" type="button" data-act="${act}" data-ext="${U.esc(k)}" style="--pc:${U.platformColor(p)}" title="${U.esc(item.name)}">
-      <div class="pl-card-cover">${cover}<span class="pl-card-play">${icon(isArtist ? 'play' : 'play')}</span><span class="ext-badge" title="${U.esc(U.platformName(p))}">${icon(p)}</span></div>
-      <div class="pl-card-name">${U.esc(item.name)}</div>
-      <div class="pl-card-meta">${U.esc(metaParts.join(' · ') || (isArtist ? '歌手' : type === 'album' ? '专辑' : '歌单'))}</div>
-    </button>`;
+    return `<button class="pl-card ext-card${type === 'album' ? ' is-album' : ''}${isArtist ? ' is-artist' : ''}" type="button" data-act="${act}" data-ext="${U.esc(k)}" style="--pc:${U.platformColor(p)}" title="${U.esc(item.name)}"> <div class="pl-card-cover">${cover}<span class="pl-card-play">${icon(isArtist ? 'play' : 'play')}</span><span class="ext-badge" title="${U.esc(U.platformName(p))}">${icon(p)}</span></div> <div class="pl-card-name">${U.esc(item.name)}</div> <div class="pl-card-meta">${U.esc(metaParts.join(' · ') || (isArtist ? '歌手' : type === 'album' ? '专辑' : '歌单'))}</div> </button>`;
   }
 
   function extPlatformBlock(type, id, r) {
@@ -3352,25 +3232,9 @@ import { createInitialState } from './modules/initial-state.js';
       : (localMusic && song.ext && ['ape', 'wv', 'aiff', 'aif', 'alac', 'mka', 'tak', 'tta', 'mpc'].includes(String(song.ext).toLowerCase())
         ? `<span class="fmt-tag">${U.esc(String(song.ext).toUpperCase())}</span>` : '');
     const dlBtn = localMusic ? '' : `<button data-act="dl" data-mode="idle" title="下载">${icon('download')}</button>`;
-    return `<div class="song-row" data-uid="${U.esc(song.uid)}" data-index="${index}" data-local="${opts.local ? '1' : '0'}" data-local-music="${localMusic ? '1' : '0'}" role="button">
-      <button class="ms-check" data-act="ms-check" tabindex="-1" aria-label="选择"><span class="ms-box">${icon('check')}</span></button>
-      <button class="row-play" data-act="row-play" title="播放">
-        <span class="idx">${index + 1}</span>
-        <span class="rp-play" data-state="play">${icon('play')}</span>
-        <span class="rp-eq"><span class="eq"><i></i><i></i><i></i></span></span>
-      </button>
-      <img class="row-cover" src="${U.esc(cover)}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">
-      <div class="row-main">
-        <div class="row-title"><span class="row-title-text">${U.esc(song.title)}</span>${vip}</div>
-        <div class="row-sub">${sub}</div>
-      </div>
-      <div class="row-meta">${fmtTag}${dlTag}${pill}<span class="dur">${U.fmtTime(song.duration)}</span></div>
-      <div class="row-actions">
-        <button data-act="fav" class="row-fav" data-on="false" title="短按收藏（黄）· 双击平台喜欢（红）· 长按两者（绿）">${icon('heart')}</button>
+    return `<div class="song-row" data-uid="${U.esc(song.uid)}" data-index="${index}" data-local="${opts.local ? '1' : '0'}" data-local-music="${localMusic ? '1' : '0'}" role="button"> <button class="ms-check" data-act="ms-check" tabindex="-1" aria-label="选择"><span class="ms-box">${icon('check')}</span></button> <button class="row-play" data-act="row-play" title="播放"> <span class="idx">${index + 1}</span> <span class="rp-play" data-state="play">${icon('play')}</span> <span class="rp-eq"><span class="eq"><i></i><i></i><i></i></span></span> </button> <img class="row-cover" src="${U.esc(cover)}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false"> <div class="row-main"> <div class="row-title"><span class="row-title-text">${U.esc(song.title)}</span>${vip}</div> <div class="row-sub">${sub}</div> </div> <div class="row-meta">${fmtTag}${dlTag}${pill}<span class="dur">${U.fmtTime(song.duration)}</span></div> <div class="row-actions"> <button data-act="fav" class="row-fav" data-on="false" title="短按收藏（黄）· 双击平台喜欢（红）· 长按两者（绿）">${icon('heart')}</button>
         ${dlBtn}
-        <button data-act="more" title="更多">${icon('more')}</button>
-      </div>
-    </div>`;
+        <button data-act="more" title="更多">${icon('more')}</button> </div> </div>`;
   }
 
   function wireLists(container) {
@@ -4393,6 +4257,73 @@ import { createInitialState } from './modules/initial-state.js';
 
   let lastPosStateAt = 0;
   let lastTrayProgAt = 0;
+  /* v6.9.95：主界面播放栏顶部沉浸式圆弧进度条（二次贝塞尔 M 6 25 Q 260 -6 514 25） */
+  let lastPbArcV = 0;
+  const pbArcCurve = (() => {
+    const pts = [];
+    const cub = (p0, p1, p2, p3, t) => { const u = 1 - t; return [u*u*u*p0[0] + 3*u*u*t*p1[0] + 3*u*t*t*p2[0] + t*t*t*p3[0], u*u*u*p0[1] + 3*u*u*t*p1[1] + 3*u*t*t*p2[1] + t*t*t*p3[1]]; };
+    const quad = (p0, p1, p2, t) => { const u = 1 - t; return [u*u*p0[0] + 2*u*t*p1[0] + t*t*p2[0], u*u*p0[1] + 2*u*t*p1[1] + t*t*p2[1]]; };
+    for (let i = 0; i <= 20; i++) { const u = i / 20; const a = [1, 11], b = [3, 3.2], c = [24, 3.2]; pts.push([(1-u)*(1-u)*a[0] + 2*(1-u)*u*b[0] + u*u*c[0], (1-u)*(1-u)*a[1] + 2*(1-u)*u*b[1] + u*u*c[1]]); }
+    for (let i = 1; i <= 280; i++) pts.push([24 + (1176 - 24) * (i / 280), 3.2]);
+    for (let i = 1; i <= 20; i++) { const u = i / 20; const a = [1176, 3.2], b = [1197, 3.2], c = [1199, 11]; pts.push([(1-u)*(1-u)*a[0] + 2*(1-u)*u*b[0] + u*u*c[0], (1-u)*(1-u)*a[1] + 2*(1-u)*u*b[1] + u*u*c[1]]); }
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    return { pts, cum, total: cum[cum.length - 1] || 1 };
+  })();
+  function pbArcPointAt(frac) {
+    const { pts, cum, total } = pbArcCurve;
+    const target = Math.max(0, Math.min(1, frac)) * total;
+    let lo = 0, hi = cum.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid] <= target) lo = mid; else hi = mid; }
+    const k = Math.max(0, Math.min(1, (target - cum[lo]) / ((cum[hi] - cum[lo]) || 1)));
+    return [pts[lo][0] + (pts[hi][0] - pts[lo][0]) * k, pts[lo][1] + (pts[hi][1] - pts[lo][1]) * k];
+  }
+  function updatePbArc(p) {
+    const v = Math.max(0, Math.min(1000, Number(p) || 0));
+    lastPbArcV = v;
+    const off = String(1000 - v);
+    const fill = $('#pbArcFill');
+    if (fill) fill.style.strokeDashoffset = off;
+    const sheen = $('#pbArcSheen');
+    if (sheen) sheen.style.strokeDashoffset = off;
+    const arc = $('#pbArc');
+    if (arc) {
+      const dot = $('#pbArcDot');
+      if (dot) {
+        const pt = pbArcPointAt(v / 1000);
+        dot.style.left = ((pt[0] / 1200) * (arc.clientWidth || 360)).toFixed(2) + 'px';
+        dot.style.top = ((pt[1] / 14) * (arc.clientHeight || 13)).toFixed(2) + 'px';
+      }
+    }
+  }
+  (function initPbArcHover() {
+    const arc = $('#pbArc');
+    const tip = $('#pbArcTip');
+    const seek = $('#pbSeek');
+    if (!arc || !tip || !seek) return;
+    const svg = $('#pbArcSvg');
+    const syncSvgMotion = () => { if (!svg) return; try { if (document.documentElement.dataset.motion === 'reduced') svg.pauseAnimations(); else svg.unpauseAnimations(); } catch { /* ignore */ } };
+    syncSvgMotion();
+    new MutationObserver(syncSvgMotion).observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] });
+    if (tip.parentElement !== document.body) document.body.appendChild(tip);
+    const fmt = (sec) => { const s2 = Math.max(0, Math.floor(sec || 0)); return Math.floor(s2 / 60) + ':' + String(s2 % 60).padStart(2, '0'); };
+    const updateTip = (clientX) => {
+      const r = arc.getBoundingClientRect();
+      if (!r.width) return;
+      const ratio = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+      const x = Math.max(40, Math.min(window.innerWidth - 40, clientX));
+      tip.style.left = x.toFixed(1) + 'px';
+      tip.style.top = (r.top - 4).toFixed(1) + 'px';
+      tip.textContent = fmt(ratio * (state.duration || 0)) + ' / ' + fmt(state.duration || 0);
+      tip.classList.add('show');
+    };
+    arc.addEventListener('pointermove', (e) => updateTip(e.clientX), { passive: true });
+    arc.addEventListener('pointerdown', (e) => { arc.classList.add('is-dragging'); updateTip(e.clientX); }, { passive: true });
+    window.addEventListener('pointerup', () => { arc.classList.remove('is-dragging'); if (!arc.matches(':hover')) tip.classList.remove('show'); }, { passive: true });
+    window.addEventListener('pointercancel', () => { arc.classList.remove('is-dragging'); tip.classList.remove('show'); }, { passive: true });
+    arc.addEventListener('pointerleave', () => { if (!arc.classList.contains('is-dragging')) tip.classList.remove('show'); }, { passive: true });
+  })();
+  window.addEventListener('resize', () => updatePbArc(lastPbArcV), { passive: true });
   function updateProgressUI() {
     const d = state.duration || 0;
     const t = state.currentTime || 0;
@@ -4407,6 +4338,7 @@ import { createInitialState } from './modules/initial-state.js';
       slider.style.setProperty('--p', `${p / 10}%`);
       $(curId).textContent = U.fmtTime(t);
       $(durId).textContent = d > 0 ? U.fmtTime(d) : '0:00';
+      if (seekId === '#pbSeek') updatePbArc(p);
     }
     if (!state.waveSeeking) updateWaveProgress(p, t, d);
     if (state.route === 'home') syncHomeProgress(t, d);
@@ -5265,6 +5197,7 @@ import { createInitialState } from './modules/initial-state.js';
         state.isPlaying = false;
         statsMarkComplete();
         renderExclusiveUi();
+        if (speedSleepApi && speedSleepApi.afterTrackEnded()) { updatePlayUI(); return; }
         nextTrack({ auto: true });
         return;
       }
@@ -5897,6 +5830,8 @@ import { createInitialState } from './modules/initial-state.js';
   /** 由活动 deck 的 timeupdate 驱动：进入倒计时窗口时预载下一首，时间到点触发交叉淡化 */
   function driveCrossfade(deck, dur) {
     if (deck !== audio || !state.isPlaying || state.loading || state.seeking) return;
+    // v6.9.95：「播完此歌后暂停」启用时不预载下一首、不启动交叉淡化/无缝衔接
+    if (state.settings && state.settings.sleepMode === 'song') { if (XF.armed && !XF.active) cancelCrossfade(); return; }
     if (!Number.isFinite(dur) || dur <= 0) return;
     const remain = dur - (deck.currentTime || 0);
     if (!remain) return;
@@ -6431,6 +6366,14 @@ import { createInitialState } from './modules/initial-state.js';
       return;
     }
     if (!state.queue.length) return;
+    if (opts.auto && state.settings && state.settings.sleepMode === 'playlist' && !state.shuffle && state.queueIndex >= state.queue.length - 1) {
+      state.isPlaying = false;
+      if (speedSleepApi) { try { speedSleepApi.afterPlaylistEnded(); } catch { /* ignore */ } }
+      updatePlayUI();
+      if (state.together.role === 'guest' && state.together.selfDj) tgGuestDjSendState('ended');
+      else if (state.together.role === 'host' && !state.together.guestDj) tgBroadcastSoon();
+      return;
+    }
     if (state.repeat === 'one' && opts.auto) {
       restartCurrent();
       return;
@@ -6440,6 +6383,7 @@ import { createInitialState } from './modules/initial-state.js';
       if (opts.auto) {
         state.isPlaying = false;
         updatePlayUI();
+        try { if (speedSleepApi && speedSleepApi.afterPlaylistEnded()) { /* toast handled */ } } catch { /* ignore */ }
         if (state.together.role === 'guest' && state.together.selfDj) tgGuestDjSendState('ended');
         else if (state.together.role === 'host' && !state.together.guestDj) tgBroadcastSoon();
       }
@@ -6703,6 +6647,13 @@ import { createInitialState } from './modules/initial-state.js';
       });
       deck.addEventListener('ended', () => {
         if (deck !== audio || state.exclusiveActive) return;
+        // v6.9.95：设置了「播完此歌后暂停」时优先拦截，避免交叉淡化 / 无缝预载抢先切到下一首
+        if (speedSleepApi && typeof speedSleepApi.sleepBlocksSeamless === 'function' && speedSleepApi.sleepBlocksSeamless()) {
+          cancelCrossfade();
+          state.isPlaying = false;
+          statsMarkComplete();
+          if (speedSleepApi.afterTrackEnded()) { updatePlayUI(); return; }
+        }
         // v6.6.1：交叉淡化进行中旧曲先播完 —— 直接收尾交给下一首（新曲已在淡入），不中断声音
         if (XF.active) { finalizeCrossfade(); return; }
         // v2 第二阶段：Gapless 预缓冲已就绪 —— 曲末立刻接力下一首（零淡化、最低切换耗时）
@@ -6712,6 +6663,7 @@ import { createInitialState } from './modules/initial-state.js';
         cancelCrossfade();
         state.isPlaying = false;
         statsMarkComplete();
+        if (speedSleepApi && speedSleepApi.afterTrackEnded()) { updatePlayUI(); return; }
         nextTrack({ auto: true });
       });
       deck.addEventListener('error', () => {
@@ -7306,8 +7258,7 @@ import { createInitialState } from './modules/initial-state.js';
     }
     return `<button class="qp-item${cur ? ' current' : ''}" data-act="queue-jump" data-index="${i}" data-abs="${abs}"${canDrag ? ' draggable="true"' : ''}>
       ${canDrag ? `<span class="qp-grip" aria-hidden="true">${icon('grip')}</span>` : ''}
-      <img src="${U.esc(U.coverSrc(s, 112))}" data-fallback="1" alt="" loading="lazy" decoding="async" draggable="false">
-      <div class="qp-info"><div class="qp-name">${U.esc(s.title)}</div><div class="qp-artist">${U.esc(s.artist)}</div></div>
+      <img src="${U.esc(U.coverSrc(s, 112))}" data-fallback="1" alt="" loading="lazy" decoding="async" draggable="false"> <div class="qp-info"><div class="qp-name">${U.esc(s.title)}</div><div class="qp-artist">${U.esc(s.artist)}</div></div>
       ${vote}
       ${eq}
     </button>`;
@@ -7454,13 +7405,9 @@ let shareSong = null;
     const liked = c.liked ? ' is-liked' : '';
     return `<div class="cmt-item${liked}">
       ${av}
-      <div class="cmt-main">
-        <div class="cmt-user">${U.esc(c.user || '用户')}<span class="cmt-time">${U.esc(fmtCmtTime(c.time))}</span></div>
-        <div class="cmt-text">${U.esc(c.content || '')}</div>
+      <div class="cmt-main"> <div class="cmt-user">${U.esc(c.user || '用户')}<span class="cmt-time">${U.esc(fmtCmtTime(c.time))}</span></div> <div class="cmt-text">${U.esc(c.content || '')}</div>
         ${reply}
-      </div>
-      <div class="cmt-like" title="点赞数"><span class="cmt-like-ic">${icon('heart')}</span><span>${cmtNumText(c.likes)}</span></div>
-    </div>`;
+      </div> <div class="cmt-like" title="点赞数"><span class="cmt-like-ic">${icon('heart')}</span><span>${cmtNumText(c.likes)}</span></div> </div>`;
   }
   function cmtListForTab() {
     const d = cmtState.data || {};
@@ -7660,9 +7607,7 @@ let shareSong = null;
         const on = t.id === d.tier;
         const fmts = dlpTierFormats(p, t.id).map(dlpFmtLabel).join(' / ');
         const badge = t.badge ? `<span class="dlp-badge${/SVIP/i.test(t.badge) ? ' is-svip' : ''}">${U.esc(t.badge)}</span>` : '';
-        return `<button class="dlp-tier${on ? ' is-on' : ''}" type="button" role="radio" aria-checked="${on}" data-dlp-tier="${U.esc(t.id)}">
-          <span class="dlp-radio" aria-hidden="true"></span>
-          <span class="dlp-tier-main"><b>${U.esc(t.name)}</b><small>${U.esc(t.sub || '')}${fmts ? ` · ${U.esc(fmts)}` : ''}</small></span>
+        return `<button class="dlp-tier${on ? ' is-on' : ''}" type="button" role="radio" aria-checked="${on}" data-dlp-tier="${U.esc(t.id)}"> <span class="dlp-radio" aria-hidden="true"></span> <span class="dlp-tier-main"><b>${U.esc(t.name)}</b><small>${U.esc(t.sub || '')}${fmts ? ` · ${U.esc(fmts)}` : ''}</small></span>
           ${badge}
         </button>`;
       }).join('');
@@ -7676,9 +7621,7 @@ let shareSong = null;
         const lossless = dlpIsLossless(f);
         const tierName = (d.tiers.find((x) => x.id === d.tier) || {}).name || '';
         const tip = ok ? `${dlpFmtLabel(f)} · 与「${tierName}」匹配` : `${dlpFmtLabel(f)} 与「${tierName}」不匹配，不可选择`;
-        return `<button class="dlp-fmt${on ? ' is-on' : ''}${ok ? '' : ' is-off'}${lossless ? ' is-lossless' : ''}" type="button" role="radio" aria-checked="${on}" aria-disabled="${!ok}" ${ok ? '' : 'disabled'} data-dlp-fmt="${U.esc(f)}" title="${U.esc(tip)}">
-          <b>${U.esc(dlpFmtLabel(f))}</b><small>${ok ? (lossless ? '无损' : '有损') : '不匹配'}</small>
-        </button>`;
+        return `<button class="dlp-fmt${on ? ' is-on' : ''}${ok ? '' : ' is-off'}${lossless ? ' is-lossless' : ''}" type="button" role="radio" aria-checked="${on}" aria-disabled="${!ok}" ${ok ? '' : 'disabled'} data-dlp-fmt="${U.esc(f)}" title="${U.esc(tip)}"> <b>${U.esc(dlpFmtLabel(f))}</b><small>${ok ? (lossless ? '无损' : '有损') : '不匹配'}</small> </button>`;
       }).join('');
     }
     const fn = $('#dlpFmtNote');
@@ -7902,16 +7845,7 @@ let shareSong = null;
       btns.push(['task-open', 'folder', '打开所在文件夹']);
       btns.push(['task-remove', 'trash', '移除记录']);
     }
-    return `<div class="dl-item${cls}" data-task="${t.id}">
-      <img class="dl-cover" src="${U.esc(U.coverSrc(s, 128))}" data-fallback="1" alt="" loading="lazy" decoding="async" draggable="false">
-      <div class="dl-main">
-        <div class="dl-title"><span class="src-pill" style="--c:${U.platformColor(s.platform)}">${U.esc(U.platformShort(s.platform))}</span><span class="dl-title-text">${U.esc(s.title || '未知歌曲')}</span></div>
-        <div class="dl-sub">${U.esc(s.artist || '')}${t.quality ? `<span class="dl-q">${U.esc(t.quality)}</span>` : ''}</div>
-        <div class="dl-bar"><div class="dl-bar-in" style="width:${pct}%"></div></div>
-        <div class="dl-status">${U.esc(dlStatusText(t))}</div>
-      </div>
-      <div class="dl-side">${btns.map(([act, ic, title]) => `<button class="icon-btn" data-act="${act}" data-id="${t.id}" title="${title}">${icon(ic)}</button>`).join('')}</div>
-    </div>`;
+    return `<div class="dl-item${cls}" data-task="${t.id}"> <img class="dl-cover" src="${U.esc(U.coverSrc(s, 128))}" data-fallback="1" alt="" loading="lazy" decoding="async" draggable="false"> <div class="dl-main"> <div class="dl-title"><span class="src-pill" style="--c:${U.platformColor(s.platform)}">${U.esc(U.platformShort(s.platform))}</span><span class="dl-title-text">${U.esc(s.title || '未知歌曲')}</span></div> <div class="dl-sub">${U.esc(s.artist || '')}${t.quality ? `<span class="dl-q">${U.esc(t.quality)}</span>` : ''}</div> <div class="dl-bar"><div class="dl-bar-in" style="width:${pct}%"></div></div> <div class="dl-status">${U.esc(dlStatusText(t))}</div> </div> <div class="dl-side">${btns.map(([act, ic, title]) => `<button class="icon-btn" data-act="${act}" data-id="${t.id}" title="${title}">${icon(ic)}</button>`).join('')}</div> </div>`;
   }
 
   /* ------------------------------------------------------------------ 已下载 / 我的歌 */
@@ -8179,12 +8113,7 @@ let shareSong = null;
     const folders = L.folders || [];
     const total = (L.songs || []).length;
     if (!folders.length) {
-      box.innerHTML = `<div class="loc-empty">
-        <div class="loc-empty-ic">${icon('folder')}</div>
-        <div class="loc-empty-title">还没有添加本地音乐文件夹</div>
-        <div class="loc-empty-desc">选择电脑里的音乐文件夹，软件会扫描其中的 MP3 / FLAC / WAV / M4A / AAC / OGG / OPUS 音频。<br>没有封面和歌词的歌曲会自动去网易云、QQ音乐、酷狗匹配补全。</div>
-        <div class="loc-empty-acts"><button type="button" class="btn btn-primary" data-act="local-add">${icon('plus')}选择音乐文件夹</button></div>
-      </div>`;
+      box.innerHTML = `<div class="loc-empty"> <div class="loc-empty-ic">${icon('folder')}</div> <div class="loc-empty-title">还没有添加本地音乐文件夹</div> <div class="loc-empty-desc">选择电脑里的音乐文件夹，软件会扫描其中的 MP3 / FLAC / WAV / M4A / AAC / OGG / OPUS 音频。<br>没有封面和歌词的歌曲会自动去网易云、QQ音乐、酷狗匹配补全。</div> <div class="loc-empty-acts"><button type="button" class="btn btn-primary" data-act="local-add">${icon('plus')}选择音乐文件夹</button></div> </div>`;
       hydrateIcons(box);
       return;
     }
@@ -8548,15 +8477,9 @@ let shareSong = null;
     lpSetHeader(opts.title || '保存配色', opts.icon || 'palette');
     body.innerHTML = `<div class="lp-form">
       ${opts.desc ? `<p class="tg-lead">${U.esc(opts.desc)}</p>` : ''}
-      <label class="lp-field" for="lpTextInput"><span>${U.esc(opts.label || '名称')}</span>
-        <input class="lp-input" id="lpTextInput" type="text" maxlength="${Number(opts.maxLength) || 24}" placeholder="${U.esc(opts.placeholder || '')}" autocomplete="off" spellcheck="false" value="${U.esc(opts.value || '')}">
-      </label>
+      <label class="lp-field" for="lpTextInput"><span>${U.esc(opts.label || '名称')}</span> <input class="lp-input" id="lpTextInput" type="text" maxlength="${Number(opts.maxLength) || 24}" placeholder="${U.esc(opts.placeholder || '')}" autocomplete="off" spellcheck="false" value="${U.esc(opts.value || '')}"> </label>
       ${opts.note ? `<div class="lp-note">${U.esc(opts.note)}</div>` : ''}
-      <div class="lp-actions">
-        <button class="btn" id="lpCancel" type="button">取消</button>
-        <button class="btn btn-accent" id="lpConfirm" type="button">${U.esc(opts.confirmText || '保存')}</button>
-      </div>
-    </div>`;
+      <div class="lp-actions"> <button class="btn" id="lpCancel" type="button">取消</button> <button class="btn btn-accent" id="lpConfirm" type="button">${U.esc(opts.confirmText || '保存')}</button> </div> </div>`;
     const inp = $('#lpTextInput');
     const submit = () => {
       const v = String(inp.value || '').trim();
@@ -8585,13 +8508,7 @@ let shareSong = null;
     const body = $('#lpBody');
     if (!body) return;
     lpSetHeader(opts.title || '请确认', opts.icon || 'trash');
-    body.innerHTML = `<div class="lp-form">
-      <p class="tg-lead">${U.esc(opts.desc || '')}</p>
-      <div class="lp-actions">
-        <button class="btn" id="lpCancel" type="button">${U.esc(opts.cancelText || '取消')}</button>
-        <button class="btn lp-danger" id="lpConfirm" type="button">${U.esc(opts.confirmText || '删除')}</button>
-      </div>
-    </div>`;
+    body.innerHTML = `<div class="lp-form"> <p class="tg-lead">${U.esc(opts.desc || '')}</p> <div class="lp-actions"> <button class="btn" id="lpCancel" type="button">${U.esc(opts.cancelText || '取消')}</button> <button class="btn lp-danger" id="lpConfirm" type="button">${U.esc(opts.confirmText || '删除')}</button> </div> </div>`;
     const cancel = $('#lpCancel');
     if (cancel) cancel.onclick = closeLpDialog;
     const ok = $('#lpConfirm');
@@ -8606,21 +8523,9 @@ let shareSong = null;
     const pl = opts.pl || null;
     const adding = Array.isArray(opts.songsToAdd) ? opts.songsToAdd : null;
     lpSetHeader(editing ? '编辑歌单' : '新建歌单', editing ? 'edit' : 'plus');
-    body.innerHTML = `<div class="lp-form">
-      <p class="tg-lead">${editing
+    body.innerHTML = `<div class="lp-form"> <p class="tg-lead">${editing
         ? '修改歌单名称和简介，里面的歌曲不会受影响。'
-        : (adding && adding.length ? `新建一个空白歌单，并把所选的 ${adding.length} 首歌一起放进去。` : '给新歌单起个名字，创建后可以在歌曲的「更多」菜单或多选栏里添加歌曲。')}</p>
-      <label class="lp-field" for="lpPlName"><span>歌单名称</span>
-        <input class="lp-input" id="lpPlName" type="text" maxlength="40" placeholder="例如：深夜循环 / 通勤歌单" autocomplete="off" spellcheck="false" value="${U.esc(pl ? pl.name : '')}">
-      </label>
-      <label class="lp-field" for="lpPlDesc"><span>简介 <em>可选</em></span>
-        <input class="lp-input" id="lpPlDesc" type="text" maxlength="160" placeholder="写一句这个歌单的心情或场景" autocomplete="off" spellcheck="false" value="${U.esc(pl ? (pl.desc || '') : '')}">
-      </label>
-      <div class="lp-actions">
-        <button class="btn" id="lpCancel" type="button">取消</button>
-        <button class="btn btn-accent" id="lpConfirm" type="button">${editing ? '保存修改' : '创建歌单'}</button>
-      </div>
-    </div>`;
+        : (adding && adding.length ? `新建一个空白歌单，并把所选的 ${adding.length} 首歌一起放进去。` : '给新歌单起个名字，创建后可以在歌曲的「更多」菜单或多选栏里添加歌曲。')}</p> <label class="lp-field" for="lpPlName"><span>歌单名称</span> <input class="lp-input" id="lpPlName" type="text" maxlength="40" placeholder="例如：深夜循环 / 通勤歌单" autocomplete="off" spellcheck="false" value="${U.esc(pl ? pl.name : '')}"> </label> <label class="lp-field" for="lpPlDesc"><span>简介 <em>可选</em></span> <input class="lp-input" id="lpPlDesc" type="text" maxlength="160" placeholder="写一句这个歌单的心情或场景" autocomplete="off" spellcheck="false" value="${U.esc(pl ? (pl.desc || '') : '')}"> </label> <div class="lp-actions"> <button class="btn" id="lpCancel" type="button">取消</button> <button class="btn btn-accent" id="lpConfirm" type="button">${editing ? '保存修改' : '创建歌单'}</button> </div> </div>`;
     const nameInp = $('#lpPlName');
     const descInp = $('#lpPlDesc');
     const submit = () => {
@@ -8655,22 +8560,14 @@ let shareSong = null;
     if (!body) return;
     const pls = state.localPlaylists || [];
     lpSetHeader(list.length === 1 ? '加入歌单' : `加入歌单（${list.length} 首）`, 'list');
-    body.innerHTML = `<div class="lp-form">
-      <p class="tg-lead">${list.length === 1 ? `把「${U.esc(list[0].title)}」加入哪个歌单？` : `把所选的 ${list.length} 首歌一起加入哪个歌单？`}</p>
-      <div class="lp-pick-list">
-        <button class="lp-pick lp-pick-new" type="button" data-lp-pick="__new__"><span class="lp-pick-ic">${icon('plus')}</span><span class="lp-pick-tx"><b>新建歌单</b><i>创建一个新歌单并立刻加入所选歌曲</i></span></button>
+    body.innerHTML = `<div class="lp-form"> <p class="tg-lead">${list.length === 1 ? `把「${U.esc(list[0].title)}」加入哪个歌单？` : `把所选的 ${list.length} 首歌一起加入哪个歌单？`}</p> <div class="lp-pick-list"> <button class="lp-pick lp-pick-new" type="button" data-lp-pick="__new__"><span class="lp-pick-ic">${icon('plus')}</span><span class="lp-pick-tx"><b>新建歌单</b><i>创建一个新歌单并立刻加入所选歌曲</i></span></button>
         ${pls.length ? pls.map((p) => {
           const have = new Set((p.songs || []).map((s) => String(s.uid)));
           const dup = list.filter((s) => have.has(String(s.uid))).length;
           const allDup = dup === list.length;
-          return `<button class="lp-pick${allDup ? ' is-dup' : ''}" type="button" data-lp-pick="${U.esc(p.id)}">
-            <span class="lp-pick-ic">${icon('list')}</span>
-            <span class="lp-pick-tx"><b>${U.esc(p.name)}</b><i>${(p.songs || []).length} 首${dup ? ` · 其中 ${dup} 首已在歌单` : ''}</i></span>
-          </button>`;
+          return `<button class="lp-pick${allDup ? ' is-dup' : ''}" type="button" data-lp-pick="${U.esc(p.id)}"> <span class="lp-pick-ic">${icon('list')}</span> <span class="lp-pick-tx"><b>${U.esc(p.name)}</b><i>${(p.songs || []).length} 首${dup ? ` · 其中 ${dup} 首已在歌单` : ''}</i></span> </button>`;
         }).join('') : `<div class="lp-empty">还没有自建歌单，点上面的「新建歌单」创建一个。</div>`}
-      </div>
-      <div class="lp-actions"><button class="btn" id="lpCancel" type="button">取消</button></div>
-    </div>`;
+      </div> <div class="lp-actions"><button class="btn" id="lpCancel" type="button">取消</button></div> </div>`;
     body.querySelectorAll('[data-lp-pick]').forEach((b) => {
       b.onclick = () => {
         const id = b.dataset.lpPick;
@@ -8802,11 +8699,7 @@ let shareSong = null;
     if (view === 'list') {
       box.innerHTML = `<div class="pl-list">${cards.map((pl) => plRowHTML(pl)).join('')}</div>`;
     } else {
-      const createCard = `<button class="pl-card lp-create-card" type="button" data-act="lp-new" title="新建歌单">
-        <span class="pl-card-cover lp-create-cover"><span class="lp-create-ic">${icon('plus')}</span></span>
-        <span class="pl-card-name">新建歌单</span>
-        <span class="pl-card-meta">创建空白歌单，再往里面添歌</span>
-      </button>`;
+      const createCard = `<button class="pl-card lp-create-card" type="button" data-act="lp-new" title="新建歌单"> <span class="pl-card-cover lp-create-cover"><span class="lp-create-ic">${icon('plus')}</span></span> <span class="pl-card-name">新建歌单</span> <span class="pl-card-meta">创建空白歌单，再往里面添歌</span> </button>`;
       box.innerHTML = `<div class="pl-grid pl-stack-grid">${cards.map((pl) => plCardHTML(pl)).join('')}${createCard}</div>`;
     }
     hydrateIcons(box);
@@ -9425,15 +9318,7 @@ let shareSong = null;
         const status = a.loggedIn
           ? `${a.nickname || '已关联'}${a.vip || a.svip ? ` · ${a.vipLabel || (a.svip ? 'SVIP' : 'VIP')}` : ''}`
           : '未关联账号';
-        return `<div class="bg-plat-row${on ? '' : ' is-off'}" data-bgp="${p.id}" style="--pc:${p.color}">
-          <span class="bg-plat-ic">${icon(p.icon)}</span>
-          <span class="bg-plat-tx">
-            <span class="bg-plat-name"><b>${U.esc(p.name)}</b><em class="bg-plat-status${a.loggedIn ? ' is-on' : ''}">${U.esc(status)}</em></span>
-            <span class="bg-plat-desc">后台保持：歌单与歌曲缓存</span>
-          </span>
-          <span class="bg-plat-keep">后台保持</span>
-          <button class="switch${on ? ' on' : ''}" data-bgpf="${p.id}" role="switch" aria-checked="${on}" title="后台保持${U.esc(p.name)}"><span class="switch-knob"></span></button>
-        </div>`;
+        return `<div class="bg-plat-row${on ? '' : ' is-off'}" data-bgp="${p.id}" style="--pc:${p.color}"> <span class="bg-plat-ic">${icon(p.icon)}</span> <span class="bg-plat-tx"> <span class="bg-plat-name"><b>${U.esc(p.name)}</b><em class="bg-plat-status${a.loggedIn ? ' is-on' : ''}">${U.esc(status)}</em></span> <span class="bg-plat-desc">后台保持：歌单与歌曲缓存</span> </span> <span class="bg-plat-keep">后台保持</span> <button class="switch${on ? ' on' : ''}" data-bgpf="${p.id}" role="switch" aria-checked="${on}" title="后台保持${U.esc(p.name)}"><span class="switch-knob"></span></button> </div>`;
       }).join('');
       hydrateIcons(box);
     }
@@ -9776,6 +9661,19 @@ let shareSong = null;
   /* v5.59：歌曲界面收起布局（classic / left / axis / corner / stage） */
   const FOCUS_LAYOUT_KEYS = ['classic', 'left', 'axis', 'corner', 'stage'];
   const FOCUS_LAYOUT_LABEL = { classic: '经典', left: '封左词右', axis: '中轴', corner: '角落沉浸', stage: '舞台' };
+  function applyNpTone(pref) {
+    if (pref !== undefined) { state.settings.npTone = pref === 'light' || pref === 'dark' ? pref : ''; persistSettings({ npTone: state.settings.npTone }).catch(() => {}); }
+    const cur = state.settings.npTone || '';
+    const kind = document.documentElement.dataset.fairyThemeKind || 'glass';
+    const eff = cur || (kind === 'paper' ? 'native' : 'dark');
+    const np = $('#nowplaying');
+    if (np) { np.dataset.npTone = eff; np.classList.toggle('np-tone-light', eff === 'light'); }
+    const st = $('#setNpToneState'); if (st) st.textContent = !cur ? '跟随主题' : (eff === 'light' ? '浅色' : '深色');
+    Array.from(document.querySelectorAll('#setNpTone button')).forEach((b) => { const on = b.dataset.npTone === (cur || 'auto'); b.classList.toggle('is-active', on); b.classList.toggle('active', on); b.setAttribute('aria-checked', String(on)); });
+    const bl = $('#npToneLightBtn'), bd = $('#npToneDarkBtn');
+    if (bl) { bl.classList.toggle('is-on', eff === 'light'); bl.setAttribute('aria-pressed', String(eff === 'light')); }
+    if (bd) { bd.classList.toggle('is-on', eff !== 'light'); bd.setAttribute('aria-pressed', String(eff !== 'light')); }
+  }
   function applyNpFocusLayout(layout, opts = {}) {
     const key = FOCUS_LAYOUT_KEYS.includes(layout) ? layout : 'classic';
     state.settings.npFocusLayout = key;
@@ -9811,8 +9709,8 @@ let shareSong = null;
   function syncFocusLyricMode() {
     if (!state.lyricView || typeof state.lyricView.setMode !== 'function') return;
     const key = (state.settings.npFocusLayout || 'classic');
-    if (key === 'axis' || key === 'corner') state.lyricView.setMode('one');
-    else if (key === 'stage') state.lyricView.setMode('multi');
+    if (key === 'axis') state.lyricView.setMode('one');
+    else if (key === 'stage' || key === 'corner') state.lyricView.setMode('multi');
     else state.lyricView.setMode(lyricViewLines());
   }
 
@@ -11530,9 +11428,7 @@ let shareSong = null;
   function qOptionHTML(id, name, sub, badge, attr) {
     let bc = '';
     if (badge) bc = /SVIP/i.test(badge) ? ' q-badge-svip' : ' q-badge-vip';
-    return `<button class="q-opt" role="radio" aria-checked="false" ${attr}="${U.esc(id)}">
-      <span class="q-radio" aria-hidden="true"></span>
-      <span class="q-opt-main"><span class="q-opt-name">${U.esc(name)}</span><span class="q-opt-sub">${U.esc(sub)}</span></span>
+    return `<button class="q-opt" role="radio" aria-checked="false" ${attr}="${U.esc(id)}"> <span class="q-radio" aria-hidden="true"></span> <span class="q-opt-main"><span class="q-opt-name">${U.esc(name)}</span><span class="q-opt-sub">${U.esc(sub)}</span></span>
       ${badge ? `<span class="q-badge${bc}">${U.esc(badge)}</span>` : ''}
     </button>`;
   }
@@ -11548,11 +11444,7 @@ let shareSong = null;
         kugou: '按曲目与账号权限取最高',
         bilibili: '按曲目取最高，大会员可到 Hi-Res',
       }[p];
-      const auto = `<button class="q-opt q-opt-auto" role="radio" aria-checked="false" data-quality="auto">
-        <span class="q-radio" aria-hidden="true"></span>
-        <span class="q-opt-main"><span class="q-opt-name">自动（最高可用）<span class="q-auto-tag">默认</span></span><span class="q-opt-sub">${U.esc(autoTip)}</span></span>
-        <span class="q-badge q-badge-auto">AUTO</span>
-      </button>`;
+      const auto = `<button class="q-opt q-opt-auto" role="radio" aria-checked="false" data-quality="auto"> <span class="q-radio" aria-hidden="true"></span> <span class="q-opt-main"><span class="q-opt-name">自动（最高可用）<span class="q-auto-tag">默认</span></span><span class="q-opt-sub">${U.esc(autoTip)}</span></span> <span class="q-badge q-badge-auto">AUTO</span> </button>`;
       box.innerHTML = auto + tiers.slice().reverse().map((t) => qOptionHTML(t.id, t.name, t.sub, t.badge, 'data-quality')).join('');
     }
     const dbox = $('#setDownloadQuality');
@@ -11821,10 +11713,7 @@ let shareSong = null;
   }
   function peaceResultRow(x, appliedId) {
     const active = appliedId && x.id === appliedId;
-    return `<button type="button" class="peace-result${active ? ' active' : ''}" data-peace-apply="${U.esc(x.id)}" title="${U.esc(x.name)} · ${U.esc(peaceResultMeta(x))}">
-      <span class="peace-res-main"><b class="peace-res-name">${U.esc(x.name)}</b><small class="peace-res-meta">${U.esc(peaceResultMeta(x))}</small></span>
-      <span class="peace-res-go">${active ? '已应用' : '应用'}</span>
-    </button>`;
+    return `<button type="button" class="peace-result${active ? ' active' : ''}" data-peace-apply="${U.esc(x.id)}" title="${U.esc(x.name)} · ${U.esc(peaceResultMeta(x))}"> <span class="peace-res-main"><b class="peace-res-name">${U.esc(x.name)}</b><small class="peace-res-meta">${U.esc(peaceResultMeta(x))}</small></span> <span class="peace-res-go">${active ? '已应用' : '应用'}</span> </button>`;
   }
   function peaceResultsMarkup() {
     const p = ensurePeace();
@@ -11894,44 +11783,17 @@ let shareSong = null;
     const manual = p.mode === 'manual';
     const q = String(state.peace.query || '');
     return `
-      <div class="peace-head">
-        <div class="peace-title">
-          <b>设备音效特调</b>
-          <small>搜索耳机型号选择方案并应用，或读取本机 Peace / Equalizer APO 配置自动匹配</small>
-        </div>
-        <button class="fx-switch${p.enabled ? ' on' : ''}" data-peace-toggle type="button" role="switch" aria-checked="${p.enabled}" aria-label="开启或关闭设备音效特调"><span></span></button>
-      </div>
-      <div class="peace-grid">
-        <div class="peace-row"><span class="peace-k">当前输出</span><b class="peace-v" title="${U.esc(devName)}">${U.esc(devName)}</b></div>
-        <div class="peace-row"><span class="peace-k">匹配模式</span>
-          <div class="peace-seg" role="tablist" aria-label="设备音效特调模式">
-            <button type="button" class="${!manual ? 'active' : ''}" data-peace-mode="auto" role="tab" aria-selected="${!manual}">自动匹配设备</button>
-            <button type="button" class="${manual ? 'active' : ''}" data-peace-mode="manual" role="tab" aria-selected="${manual}">自选方案</button>
-          </div>
-        </div>
-        <div class="peace-row"><span class="peace-k">生效方案</span><b class="peace-v peace-active${resolved ? '' : ' off'}">${U.esc(activeName)}</b></div>
+      <div class="peace-head"> <div class="peace-title"> <b>设备音效特调</b> <small>搜索耳机型号选择方案并应用，或读取本机 Peace / Equalizer APO 配置自动匹配</small> </div> <button class="fx-switch${p.enabled ? ' on' : ''}" data-peace-toggle type="button" role="switch" aria-checked="${p.enabled}" aria-label="开启或关闭设备音效特调"><span></span></button> </div> <div class="peace-grid"> <div class="peace-row"><span class="peace-k">当前输出</span><b class="peace-v" title="${U.esc(devName)}">${U.esc(devName)}</b></div> <div class="peace-row"><span class="peace-k">匹配模式</span> <div class="peace-seg" role="tablist" aria-label="设备音效特调模式"> <button type="button" class="${!manual ? 'active' : ''}" data-peace-mode="auto" role="tab" aria-selected="${!manual}">自动匹配设备</button> <button type="button" class="${manual ? 'active' : ''}" data-peace-mode="manual" role="tab" aria-selected="${manual}">自选方案</button> </div> </div> <div class="peace-row"><span class="peace-k">生效方案</span><b class="peace-v peace-active${resolved ? '' : ' off'}">${U.esc(activeName)}</b></div>
         ${resolved ? `<div class="peace-row"><span class="peace-k">方案参数</span><span class="peace-meta">${U.esc(peacePresetMeta(resolved))}</span></div>` : ''}
         ${!manual && bound ? `<div class="peace-row"><span class="peace-k">设备绑定</span><span class="peace-meta">${U.esc(bound.name)}</span></div>` : ''}
       </div>
-      ${manual ? `<div class="peace-picker">
-        <div class="peace-search-row">
-          <span class="peace-search-ic">${icon('search')}</span>
-          <input class="peace-search" data-peace-search type="search" autocomplete="off" spellcheck="false" placeholder="搜索耳机型号，如 HD 650 / AirPods / 水月雨" value="${U.esc(q)}" aria-label="搜索耳机调音方案">
-          <button type="button" class="peace-btn ghost peace-search-cur" data-peace-search-device title="用当前输出设备名称搜索">搜当前设备</button>
-        </div>
-        <div class="peace-results" id="peaceResults">${peaceResultsMarkup()}</div>
-      </div>` : ''}
+      ${manual ? `<div class="peace-picker"> <div class="peace-search-row"> <span class="peace-search-ic">${icon('search')}</span> <input class="peace-search" data-peace-search type="search" autocomplete="off" spellcheck="false" placeholder="搜索耳机型号，如 HD 650 / AirPods / 水月雨" value="${U.esc(q)}" aria-label="搜索耳机调音方案"> <button type="button" class="peace-btn ghost peace-search-cur" data-peace-search-device title="用当前输出设备名称搜索">搜当前设备</button> </div> <div class="peace-results" id="peaceResults">${peaceResultsMarkup()}</div> </div>` : ''}
       ${filterLine ? `<div class="peace-filters" title="${U.esc(filters.map(fmtPeaceFilter).join(' · '))}">${U.esc(filterLine)}</div>` : ''}
-      <div class="peace-foot">
-        <div class="peace-actions">
+      <div class="peace-foot"> <div class="peace-actions">
           ${!manual && resolved ? `<button type="button" class="peace-btn" data-peace-bind title="把这套方案固定绑定给当前输出设备">绑定到当前设备</button>` : ''}
           ${!manual ? `<button type="button" class="peace-btn" data-peace-browse>搜索并自选方案</button>` : ''}
           ${!manual && bound ? `<button type="button" class="peace-btn ghost" data-peace-unbind>解除绑定</button>` : ''}
-          <button type="button" class="peace-btn ghost" data-peace-rescan>${state.peace.loading ? '读取中…' : '重新扫描'}</button>
-          <button type="button" class="peace-btn ghost" data-peace-import>导入方案</button>
-        </div>
-        <div class="peace-status">${U.esc(statusBits.join(' · '))}${p.enabled && resolved ? ' · 参数均衡已接管音色 EQ（十段均衡与音调增强暂时让位）' : ''}${!p.enabled && resolved ? ' · 开关打开后生效' : ''}</div>
-      </div>`;
+          <button type="button" class="peace-btn ghost" data-peace-rescan>${state.peace.loading ? '读取中…' : '重新扫描'}</button> <button type="button" class="peace-btn ghost" data-peace-import>导入方案</button> </div> <div class="peace-status">${U.esc(statusBits.join(' · '))}${p.enabled && resolved ? ' · 参数均衡已接管音色 EQ（十段均衡与音调增强暂时让位）' : ''}${!p.enabled && resolved ? ' · 开关打开后生效' : ''}</div> </div>`;
   }
   function renderPeaceCard() {
     const el = $('#setPeaceCard');
@@ -13071,36 +12933,13 @@ let shareSong = null;
       const badges = [];
       if (a.vip) badges.push(`<span class="acct-vip"><span class="acct-vip-ic">${icon('crown')}</span>${U.esc(a.vipLabel || '会员')}</span>`);
       if (a.verified === false) badges.push('<span class="acct-vip acct-vip-soft">凭证已保存</span>');
-      return `<div class="acct-card is-on" data-platform="${p}" style="--pc:${info.color}">
-        <div class="acct-card-top">
-          <span class="acct-dot"></span><span class="acct-card-name">${U.esc(info.name)}</span>
-          <span class="acct-on-tag">已关联</span>
-        </div>
-        <div class="acct-profile">
+      return `<div class="acct-card is-on" data-platform="${p}" style="--pc:${info.color}"> <div class="acct-card-top"> <span class="acct-dot"></span><span class="acct-card-name">${U.esc(info.name)}</span> <span class="acct-on-tag">已关联</span> </div> <div class="acct-profile">
           ${avatar}
-          <div class="acct-profile-main">
-            <div class="acct-nick">${U.esc(a.nickname || '已关联账号')}</div>
-            <div class="acct-badges">${badges.join('')}</div>
-          </div>
-        </div>
-        <div class="acct-actions">
-          <button class="btn btn-sm" data-act="acct-open" data-platform="${p}" data-icon="link">切换账号</button>
-          <button class="btn btn-sm btn-quiet" data-act="acct-logout" data-platform="${p}" data-icon="logout">断开</button>
-        </div>
-      </div>`;
+          <div class="acct-profile-main"> <div class="acct-nick">${U.esc(a.nickname || '已关联账号')}</div> <div class="acct-badges">${badges.join('')}</div> </div> </div> <div class="acct-actions"> <button class="btn btn-sm" data-act="acct-open" data-platform="${p}" data-icon="link">切换账号</button> <button class="btn btn-sm btn-quiet" data-act="acct-logout" data-platform="${p}" data-icon="logout">断开</button> </div> </div>`;
     }
     const methodLabel = info.methods.includes('enable') ? '启用' : info.methods.includes('web') ? '官方登录 / Cookie 关联' : info.methods.includes('qr') ? '扫码或 Cookie 关联' : 'Cookie 关联';
     const methodIcon = info.methods.includes('enable') ? 'check' : info.methods.includes('qr') ? 'qr' : 'link';
-    return `<div class="acct-card" data-platform="${p}" style="--pc:${info.color}">
-      <div class="acct-card-top">
-        <span class="acct-dot"></span><span class="acct-card-name">${U.esc(info.name)}</span>
-        <span class="acct-off-tag">未关联</span>
-      </div>
-      <div class="acct-card-desc">${U.esc(info.hint)}</div>
-      <div class="acct-actions">
-        <button class="btn btn-accent btn-sm" data-act="acct-open" data-platform="${p}" data-icon="${methodIcon}">${methodLabel}</button>
-      </div>
-    </div>`;
+    return `<div class="acct-card" data-platform="${p}" style="--pc:${info.color}"> <div class="acct-card-top"> <span class="acct-dot"></span><span class="acct-card-name">${U.esc(info.name)}</span> <span class="acct-off-tag">未关联</span> </div> <div class="acct-card-desc">${U.esc(info.hint)}</div> <div class="acct-actions"> <button class="btn btn-accent btn-sm" data-act="acct-open" data-platform="${p}" data-icon="${methodIcon}">${methodLabel}</button> </div> </div>`;
   }
 
   /* 心动电波目前支持的平台（QQ 音乐暂无稳定接口） */
@@ -13496,16 +13335,7 @@ let shareSong = null;
     const sheetAHtml = layers.near ? plPreviewImgHTML(layers.near, pl.platform) : '';
     const sheetBHtml = layers.far ? plPreviewImgHTML(layers.far, pl.platform) : '';
     const act = pl.local ? 'lp-open' : 'pl-open';
-    return `<button class="pl-card${layers.songDriven || layers.near || layers.far ? ' has-song-covers' : ''}" data-act="${act}" data-platform="${U.esc(pl.platform || 'local')}" data-id="${U.esc(pl.id)}" data-pl-cover="${U.esc(pl.cover || '')}" data-special="${pl.special ? '1' : '0'}" data-local-fav="${pl.localFav ? '1' : '0'}" title="${U.esc(pl.name)}">
-      <div class="pl-card-cover">
-        <span class="pl-card-sheet sheet-b${layers.far ? '' : ' is-empty'}" data-cover="${U.esc(layers.far || '')}" aria-hidden="true">${sheetBHtml}</span>
-        <span class="pl-card-sheet sheet-a${layers.near ? '' : ' is-empty'}" data-cover="${U.esc(layers.near || '')}" aria-hidden="true">${sheetAHtml}</span>
-        <span class="pl-card-front" data-cover="${U.esc(layers.front || '')}" aria-hidden="true">${frontHTML}</span>
-        <span class="pl-card-play">${icon('play')}</span>
-      </div>
-      <div class="pl-card-name">${U.esc(pl.name)}</div>
-      <div class="pl-card-meta">${U.esc(tags.join(' · ') || '歌单')}</div>
-    </button>`;
+    return `<button class="pl-card${layers.songDriven || layers.near || layers.far ? ' has-song-covers' : ''}" data-act="${act}" data-platform="${U.esc(pl.platform || 'local')}" data-id="${U.esc(pl.id)}" data-pl-cover="${U.esc(pl.cover || '')}" data-special="${pl.special ? '1' : '0'}" data-local-fav="${pl.localFav ? '1' : '0'}" title="${U.esc(pl.name)}"> <div class="pl-card-cover"> <span class="pl-card-sheet sheet-b${layers.far ? '' : ' is-empty'}" data-cover="${U.esc(layers.far || '')}" aria-hidden="true">${sheetBHtml}</span> <span class="pl-card-sheet sheet-a${layers.near ? '' : ' is-empty'}" data-cover="${U.esc(layers.near || '')}" aria-hidden="true">${sheetAHtml}</span> <span class="pl-card-front" data-cover="${U.esc(layers.front || '')}" aria-hidden="true">${frontHTML}</span> <span class="pl-card-play">${icon('play')}</span> </div> <div class="pl-card-name">${U.esc(pl.name)}</div> <div class="pl-card-meta">${U.esc(tags.join(' · ') || '歌单')}</div> </button>`;
   }
 
   /* v5.59：列表形式歌单的横向重叠封面 —— 每日推荐同款排列
@@ -13553,12 +13383,7 @@ let shareSong = null;
     const stackCovers = plRowDisplayCovers(pl, songCovers);
     const stack = plRowStackHTML(pl, stackCovers, false);
     const act = pl.local ? 'lp-open' : 'pl-open';
-    return `<div class="pl-row${stack ? ' has-row-stack' : ''}" role="button" tabindex="0" data-act="${act}" data-platform="${U.esc(pl.platform || 'local')}" data-id="${U.esc(pl.id)}" data-fav="${pl.isFav ? '1' : '0'}" data-pl-cover="${U.esc(pl.cover || '')}" title="${U.esc(pl.name)}">
-      <span class="pl-row-cover">${cover}<span class="pl-row-play">${icon('play')}</span></span>
-      <span class="pl-row-main"><span class="pl-row-name">${U.esc(pl.name)}</span><span class="pl-row-meta">${U.esc(tags.join(' · ') || '歌单')}</span></span>
-      <span class="pl-row-stack hd-stack${stack ? '' : ' is-empty'}" aria-hidden="true">${stack}</span>
-      <span class="pl-row-go">${icon('chevron-right')}</span>
-    </div>`;
+    return `<div class="pl-row${stack ? ' has-row-stack' : ''}" role="button" tabindex="0" data-act="${act}" data-platform="${U.esc(pl.platform || 'local')}" data-id="${U.esc(pl.id)}" data-fav="${pl.isFav ? '1' : '0'}" data-pl-cover="${U.esc(pl.cover || '')}" title="${U.esc(pl.name)}"> <span class="pl-row-cover">${cover}<span class="pl-row-play">${icon('play')}</span></span> <span class="pl-row-main"><span class="pl-row-name">${U.esc(pl.name)}</span><span class="pl-row-meta">${U.esc(tags.join(' · ') || '歌单')}</span></span> <span class="pl-row-stack hd-stack${stack ? '' : ' is-empty'}" aria-hidden="true">${stack}</span> <span class="pl-row-go">${icon('chevron-right')}</span> </div>`;
   }
 
   /* v5.21：切换歌单 / 歌手 / 专辑分类时，读取该平台歌单里的全部歌曲并聚合成歌手与专辑 */
@@ -13686,11 +13511,7 @@ let shareSong = null;
     const cover = a.cover
       ? `<img src="${U.esc(U.imgProxy(a.cover, state.myPlatform, 240))}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">`
       : `<span class="artist-ph" style="background:${U.gradientFor(state.myPlatform + a.name)}">${U.esc(a.name.slice(0, 1))}</span>`;
-    return `<button class="artist-card" type="button" data-act="my-artist" data-name="${U.esc(a.name)}" title="${U.esc(a.name)}">
-      <span class="artist-avatar">${cover}</span>
-      <span class="artist-name">${U.esc(a.name)}</span>
-      <span class="artist-meta">${a.count} 首歌曲</span>
-    </button>`;
+    return `<button class="artist-card" type="button" data-act="my-artist" data-name="${U.esc(a.name)}" title="${U.esc(a.name)}"> <span class="artist-avatar">${cover}</span> <span class="artist-name">${U.esc(a.name)}</span> <span class="artist-meta">${a.count} 首歌曲</span> </button>`;
   }
 
   function albumCardHTML(a, opts = {}) {
@@ -13700,11 +13521,7 @@ let shareSong = null;
       ? `<img src="${U.esc(coverSrc)}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">`
       : `<span class="pl-ph" style="background:${U.gradientFor(platform + a.name)}">${icon('album')}</span>`;
     const act = opts.act || 'my-album';
-    return `<button class="pl-card album-card" type="button" data-act="${act}" data-name="${U.esc(a.name)}" data-platform="${U.esc(platform)}" title="${U.esc(a.name)}">
-      <div class="pl-card-cover">${cover}<span class="pl-card-play">${icon('play')}</span></div>
-      <div class="pl-card-name">${U.esc(a.name)}</div>
-      <div class="pl-card-meta">${U.esc([a.artist, `${a.count} 首`].filter(Boolean).join(' · '))}</div>
-    </button>`;
+    return `<button class="pl-card album-card" type="button" data-act="${act}" data-name="${U.esc(a.name)}" data-platform="${U.esc(platform)}" title="${U.esc(a.name)}"> <div class="pl-card-cover">${cover}<span class="pl-card-play">${icon('play')}</span></div> <div class="pl-card-name">${U.esc(a.name)}</div> <div class="pl-card-meta">${U.esc([a.artist, `${a.count} 首`].filter(Boolean).join(' · '))}</div> </button>`;
   }
 
   const MY_AGG_PAGE = 96;
@@ -14959,29 +14776,9 @@ let shareSong = null;
     layer.id = 'profileLayer';
     layer.className = 'pf-layer';
     const initial = first ? profileRandomName() : (state.profile.name || profileRandomName());
-    layer.innerHTML = `<div class="pf-backdrop"></div>
-      <div class="pf-dialog" role="dialog" aria-modal="true" aria-label="${first ? '设置一起听昵称' : '修改昵称'}">
-        <div class="pf-head">
-          <span class="pf-ic">${icon('sparkle')}</span>
-          <div class="pf-head-tx">
-            <div class="pf-title">${first ? '怎么称呼你？' : '修改昵称'}</div>
-            <div class="pf-sub">这个名字会显示在一起听房间里，方便好友认出你</div>
-          </div>
-        </div>
-        <div class="pf-preview">
-          <span class="pf-avatar" id="pfAvatar"></span>
-          <div class="pf-preview-tx"><b id="pfPreviewName"></b><small>一起听中好友看到的名字</small></div>
-        </div>
-        <div class="pf-input-row">
-          <input class="pf-input" id="pfInput" name="fairy-nickname" type="text" maxlength="16" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="输入 1–16 个字符">
-          <button class="pf-random" id="pfRandom" type="button" title="随机生成一个名字">${icon('retry')}<span>随机</span></button>
-        </div>
-        <div class="pf-meta"><span>${first ? '可以用默认的随机名，也可以改成你喜欢的称呼' : '修改后，新邀请与在线状态里会显示新名字'}</span><span class="pf-count" id="pfCount">0/16</span></div>
-        <div class="pf-foot">
+    layer.innerHTML = `<div class="pf-backdrop"></div> <div class="pf-dialog" role="dialog" aria-modal="true" aria-label="${first ? '设置一起听昵称' : '修改昵称'}"> <div class="pf-head"> <span class="pf-ic">${icon('sparkle')}</span> <div class="pf-head-tx"> <div class="pf-title">${first ? '怎么称呼你？' : '修改昵称'}</div> <div class="pf-sub">这个名字会显示在一起听房间里，方便好友认出你</div> </div> </div> <div class="pf-preview"> <span class="pf-avatar" id="pfAvatar"></span> <div class="pf-preview-tx"><b id="pfPreviewName"></b><small>一起听中好友看到的名字</small></div> </div> <div class="pf-input-row"> <input class="pf-input" id="pfInput" name="fairy-nickname" type="text" maxlength="16" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="输入 1–16 个字符"> <button class="pf-random" id="pfRandom" type="button" title="随机生成一个名字">${icon('retry')}<span>随机</span></button> </div> <div class="pf-meta"><span>${first ? '可以用默认的随机名，也可以改成你喜欢的称呼' : '修改后，新邀请与在线状态里会显示新名字'}</span><span class="pf-count" id="pfCount">0/16</span></div> <div class="pf-foot">
           ${first ? '' : '<button class="tg-btn tg-btn-ghost" id="pfCancel" type="button">取消</button>'}
-          <button class="tg-btn tg-btn-primary" id="pfSave" type="button">${first ? '开始使用' : '保存'}</button>
-        </div>
-      </div>`;
+          <button class="tg-btn tg-btn-primary" id="pfSave" type="button">${first ? '开始使用' : '保存'}</button> </div> </div>`;
     document.body.appendChild(layer);
     const inp = $('#pfInput');
     const avatar = $('#pfAvatar');
@@ -15549,11 +15346,7 @@ let shareSong = null;
   function tgMeStrip() {
     const me = publicProfile();
     const name = sanitizeProfileName(me.name) || '未命名听众';
-    return `<div class="tg-me">
-      <span class="tg-avatar" aria-hidden="true">${U.esc(profileInitial(name))}</span>
-      <div class="tg-me-main"><b>${U.esc(name)}</b><small>你的昵称 · 好友会在邀请里看到</small></div>
-      <button class="tg-me-edit" id="tgRename" type="button" title="修改昵称">${icon('sparkle')}<span>改名</span></button>
-    </div>`;
+    return `<div class="tg-me"> <span class="tg-avatar" aria-hidden="true">${U.esc(profileInitial(name))}</span> <div class="tg-me-main"><b>${U.esc(name)}</b><small>你的昵称 · 好友会在邀请里看到</small></div> <button class="tg-me-edit" id="tgRename" type="button" title="修改昵称">${icon('sparkle')}<span>改名</span></button> </div>`;
   }
   function tgFriendsSig() {
     const P = state.presence;
@@ -15598,23 +15391,12 @@ let shareSong = null;
             : known
               ? (online ? `在线 · 上次一起听 ${tgRelTime(f.lastAt)}` : `离线 · 上次一起听 ${tgRelTime(f.lastAt)}`)
               : `上次一起听 ${tgRelTime(f.lastAt)}`;
-        return `<div class="tg-friend${online ? ' is-online' : ''}${disabled && !online ? ' is-off' : ''}" data-fid="${U.esc(f.id)}">
-          <span class="tg-avatar" aria-hidden="true">${U.esc(profileInitial(showName))}<i class="tg-presence-dot" aria-hidden="true"></i></span>
-          <div class="tg-friend-main"><b>${U.esc(showName)}</b><small>${U.esc(sub)}</small></div>
-          <button class="tg-friend-btn" type="button" data-invite-fid="${U.esc(f.id)}" ${disabled ? 'disabled' : ''} title="${U.esc(tip)}">
+        return `<div class="tg-friend${online ? ' is-online' : ''}${disabled && !online ? ' is-off' : ''}" data-fid="${U.esc(f.id)}"> <span class="tg-avatar" aria-hidden="true">${U.esc(profileInitial(showName))}<i class="tg-presence-dot" aria-hidden="true"></i></span> <div class="tg-friend-main"><b>${U.esc(showName)}</b><small>${U.esc(sub)}</small></div> <button class="tg-friend-btn" type="button" data-invite-fid="${U.esc(f.id)}" ${disabled ? 'disabled' : ''} title="${U.esc(tip)}">
             ${inviting ? `${icon('loader', 'spin')}<span>${label}</span>` : `<span>${label}</span>`}
-          </button>
-        </div>`;
+          </button> </div>`;
       }).join('');
     }
-    return `<div class="tg-block tg-recent">
-      <div class="tg-block-title tg-recent-head">
-        <span class="tg-recent-title">${icon('history')}<span>以前一起听过</span></span>
-        <button class="tg-recent-refresh${P.checking ? ' is-busy' : ''}" id="tgRefreshPresence" type="button" title="重新检测好友在线状态" ${P.checking ? 'disabled' : ''}>${icon('retry')}<span>刷新</span></button>
-      </div>
-      <div class="tg-recent-list">${rows}</div>
-      <div class="tg-recent-tip">只有对方也在线（打开着 Fairy Music）时才能发送邀请；点击在线好友的「邀请」即可一键邀请进入你的一起听房间。</div>
-    </div>`;
+    return `<div class="tg-block tg-recent"> <div class="tg-block-title tg-recent-head"> <span class="tg-recent-title">${icon('history')}<span>以前一起听过</span></span> <button class="tg-recent-refresh${P.checking ? ' is-busy' : ''}" id="tgRefreshPresence" type="button" title="重新检测好友在线状态" ${P.checking ? 'disabled' : ''}>${icon('retry')}<span>刷新</span></button> </div> <div class="tg-recent-list">${rows}</div> <div class="tg-recent-tip">只有对方也在线（打开着 Fairy Music）时才能发送邀请；点击在线好友的「邀请」即可一键邀请进入你的一起听房间。</div> </div>`;
   }
   function waitPeerOpen(peer, ms = 6000) {
     return new Promise((resolve) => {
@@ -15744,7 +15526,7 @@ let shareSong = null;
     try { return await iceTurnState.inflight; } finally { iceTurnState.inflight = null; }
   }
   function expandTurnIceServers(list) { return TogetherTransport.expandTurnServers(list); }
-  function iceOptions(policy) { return TogetherTransport.buildIceOptions(iceTurnState.servers, policy); }
+  function iceOptions(policy) { if (state.together && state.together.netMode === 'lan') return { config: { iceServers: [] }, iceServers: [] }; return TogetherTransport.buildIceOptions(iceTurnState.servers, policy); }
   /* ---------- v5.71：一起听低延迟管线（同省目标 < 300ms） ---------- */
   // 1) SDP 调整 Opus：10ms 帧、关闭 DTX、开启带内 FEC、立体声 160kbps，降低打包 / 静音等待延迟
   function tgLowLatencySdp(sdp) { return TogetherTransport.tuneOpusLowLatencySdp(sdp); }
@@ -15895,6 +15677,12 @@ let shareSong = null;
     return !!T && state.together === T && T.role === 'host' && T.room === code;
   }
   function tgOpenRoomSignal(code, handlers, opts) {
+    const TLan = state.together;
+    if (TLan && TLan.netMode === 'lan' && typeof window.WebSocket === 'function') {
+      const lo = opts || {};
+      const url = TLan.role === 'host' ? (TLan.lanHostInfo ? 'ws://127.0.0.1:' + TLan.lanHostInfo.wsPort : '') : (TLan.lanWsUrl || '');
+      return TogetherLan.openLanBus({ url, topic: lo.topic || code, cryptoKey: lo.cryptoKey || '', allowPlain: lo.allowPlain !== false, TogetherCore }, handlers || {});
+    }
     const S = window.TgSignal;
     const o = opts || {};
     if (S && typeof S.openMesh === 'function' && typeof S.roomTopic === 'function') {
@@ -15941,6 +15729,7 @@ let shareSong = null;
   }
   function tgHostMqttStop(T, graceMs) {
     if (!T) return;
+    if (T.netMode === 'lan' && api && api.together && api.together.lanStopHost) setTimeout(() => { try { api.together.lanStopHost(); } catch { /* ignore */ } }, 650);
     clearTimeout(T.peerRetryTimer);
     T.peerRetryTimer = 0;
     const bus = T.mqttHostBus;
@@ -16193,7 +15982,7 @@ let shareSong = null;
     }
   }
   function tgHostMqttStart(T, code) {
-    if (!window.TgSignal) return;
+    if (!window.TgSignal && T.netMode !== 'lan') return;
     const old = T.mqttHostBus;
     if (old) { try { old.close(); } catch { /* ignore */ } T.mqttHostBus = null; }
     const oldSec = T.mqttSecureHostBus;
@@ -16553,10 +16342,7 @@ let shareSong = null;
     const mm = String(d.getMinutes()).padStart(2, '0');
     const roleTag = m.role === 'host' ? '房主' : '听众';
     const name = String(m.name || roleTag);
-    return `<div class="tg-chat-msg${mine ? ' me' : ''}" data-chat-id="${U.esc(m.id)}">
-      <div class="tg-chat-meta"><b>${U.esc(name)}</b>${name !== roleTag ? `<span class="tg-chat-role">${roleTag}</span>` : ''}<time>${hh}:${mm}</time></div>
-      <div class="tg-chat-bubble">${U.esc(m.text)}</div>
-    </div>`;
+    return `<div class="tg-chat-msg${mine ? ' me' : ''}" data-chat-id="${U.esc(m.id)}"> <div class="tg-chat-meta"><b>${U.esc(name)}</b>${name !== roleTag ? `<span class="tg-chat-role">${roleTag}</span>` : ''}<time>${hh}:${mm}</time></div> <div class="tg-chat-bubble">${U.esc(m.text)}</div> </div>`;
   }
   function tgChatInnerHTML() {
     const msgs = tgSanitizeChatList(state.together.chat);
@@ -16565,14 +16351,7 @@ let shareSong = null;
   }
   function tgChatBlock() {
     const msgs = tgSanitizeChatList(state.together.chat);
-    return `<div class="tg-block tg-chat" id="tgChatBlock">
-      <div class="tg-block-title">${icon('comment')}<span>房间聊天</span><small class="tg-count">${msgs.length ? `${msgs.length} 条` : '说句话吧'}</small></div>
-      <div class="tg-chat-list" id="tgChatList" role="log" aria-live="polite">${tgChatInnerHTML()}</div>
-      <div class="tg-chat-input-row">
-        <input class="tg-chat-input" id="tgChatInput" type="text" maxlength="240" placeholder="和房间里的人说点什么…" autocomplete="off" spellcheck="false" aria-label="聊天内容">
-        <button class="tg-btn tg-btn-primary tg-chat-send" id="tgChatSend" type="button">发送</button>
-      </div>
-    </div>`;
+    return `<div class="tg-block tg-chat" id="tgChatBlock"> <div class="tg-block-title">${icon('comment')}<span>房间聊天</span><small class="tg-count">${msgs.length ? `${msgs.length} 条` : '说句话吧'}</small></div> <div class="tg-chat-list" id="tgChatList" role="log" aria-live="polite">${tgChatInnerHTML()}</div> <div class="tg-chat-input-row"> <input class="tg-chat-input" id="tgChatInput" type="text" maxlength="240" placeholder="和房间里的人说点什么…" autocomplete="off" spellcheck="false" aria-label="聊天内容"> <button class="tg-btn tg-btn-primary tg-chat-send" id="tgChatSend" type="button">发送</button> </div> </div>`;
   }
   function tgAfterChatRender(draft, focus) {
     const list = $('#tgChatList');
@@ -17724,28 +17503,14 @@ let shareSong = null;
     if (T.role === 'host' && T.guestDj) live = `${T.guestDj.name || '听众'}直播`;
     else if (T.role === 'guest' && T.selfDj) live = '我在唱';
     else if (T.role === 'guest' && T.state && T.state.dj) live = `${T.state.dj.name || '听众'}直播`;
-    return `<div class="tg-now">
-      <img src="${U.esc(cover)}" alt="" decoding="async" draggable="false">
-      <div class="tg-now-main">
-        <div class="tg-now-title">${U.esc(s.title || '—')}</div>
-        <div class="tg-now-sub">${U.esc(s.artist || '未知歌手')}${s.album ? ' · ' + U.esc(s.album) : ''}</div>
-      </div>
-      <span class="tg-now-live"><i></i>${U.esc(live)}</span>
-    </div>`;
+    return `<div class="tg-now"> <img src="${U.esc(cover)}" alt="" decoding="async" draggable="false"> <div class="tg-now-main"> <div class="tg-now-title">${U.esc(s.title || '—')}</div> <div class="tg-now-sub">${U.esc(s.artist || '未知歌手')}${s.album ? ' · ' + U.esc(s.album) : ''}</div> </div> <span class="tg-now-live"><i></i>${U.esc(live)}</span> </div>`;
   }
   function tgInviteBanner() {
     const inv = state.togetherInvite;
     if (!inv || !inv.room) return '';
     if (Date.now() - (inv.at || 0) > 10 * 60 * 1000) { state.togetherInvite = null; return ''; }
     const name = sanitizeProfileName(inv.from && inv.from.name) || '好友';
-    return `<div class="tg-invite" role="status">
-      <span class="tg-invite-ic">${icon('cupPhone')}</span>
-      <div class="tg-invite-tx"><b>${U.esc(name)} 邀请你一起听</b><small>房间码 ${U.esc(inv.room)}</small></div>
-      <div class="tg-invite-act">
-        <button class="tg-btn tg-btn-primary" id="tgInviteJoin" type="button">加入</button>
-        <button class="tg-invite-x" id="tgInviteDismiss" type="button">忽略</button>
-      </div>
-    </div>`;
+    return `<div class="tg-invite" role="status"> <span class="tg-invite-ic">${icon('cupPhone')}</span> <div class="tg-invite-tx"><b>${U.esc(name)} 邀请你一起听</b><small>房间码 ${U.esc(inv.room)}</small></div> <div class="tg-invite-act"> <button class="tg-btn tg-btn-primary" id="tgInviteJoin" type="button">加入</button> <button class="tg-invite-x" id="tgInviteDismiss" type="button">忽略</button> </div> </div>`;
   }
   function bindTgJoinInput() {
     const inp = $('#tgJoinCode');
@@ -17774,8 +17539,7 @@ let shareSong = null;
     const v = identityMgr.getViewState();
     const myId = v.deviceId;
     const peers = Object.values(v.members || {}).filter((m) => m && m.deviceId !== myId).map((m) => {
-      const lastSeen = Number(m.lastSeenAt) || 0;
-      const online = (Date.now() - lastSeen) < 45000;
+        const online = !!m.online; // v6.9.95：以基于心跳 seenAt 的在线态为准，防止底部绑定面板闪烁
       const sess = m.session || null;
       const songTitle = sess && sess.song && sess.song.title ? String(sess.song.title) : '';
       const tgRoom = sess && sess.together && sess.together.room ? String(sess.together.room) : '';
@@ -17791,10 +17555,7 @@ let shareSong = null;
     const idShort = esc(st.identityId.slice(0, 12));
     const pair = st.pairHost;
     const pairBox = pair
-      ? `<div class="tg-block" style="margin-top:8px;background:rgba(90,160,255,0.08)">
-          <div class="tg-hint">${pair.role === 'joiner' ? '正在用以下配对码请求绑定（每 2.8 秒自动重发，最长 90 秒）：' : '本机绑定码（3 分钟内有效，在另一台设备输入即可统一凭证）：'}</div>
-          <div style="font-size:26px;font-weight:700;letter-spacing:6px;margin:6px 0;font-variant-numeric:tabular-nums">${esc(pair.code)}</div>
-        </div>`
+      ? `<div class="tg-block" style="margin-top:8px;background:rgba(90,160,255,0.08)"> <div class="tg-hint">${pair.role === 'joiner' ? '正在用以下配对码请求绑定（每 2.8 秒自动重发，最长 90 秒）：' : '本机绑定码（3 分钟内有效，在另一台设备输入即可统一凭证）：'}</div> <div style="font-size:26px;font-weight:700;letter-spacing:6px;margin:6px 0;font-variant-numeric:tabular-nums">${esc(pair.code)}</div> </div>`
       : '';
     const membersHtml = st.peers.length
       ? st.peers.map((m) => {
@@ -17802,43 +17563,17 @@ let shareSong = null;
           const dot = m.online ? '● 在线' : '○ 离线';
           const sub = m.songTitle ? `正在听：《${esc(m.songTitle)}》` : (m.tgRoom ? `正在一起听房间 ${esc(m.tgRoom)}` : '跨设备凭证已统一');
           const tgBtn = m.tgRoom ? `<button class="tg-btn" type="button" data-tg-id-act="take-otg" data-dev="${esc(m.deviceId)}" style="padding:3px 9px;font-size:11px">接力 TA 的一起听</button>` : '';
-          return `<div class="tg-member" style="flex-wrap:wrap;gap:6px;margin-bottom:6px">
-            <span class="tg-member-av tg-avatar" aria-hidden="true">${esc((m.name || '设').slice(0, 1))}</span>
-            <div style="flex:1;min-width:130px">
-              <div class="tg-member-name">${esc(m.name || '未命名设备')} <small style="opacity:0.65;font-weight:400">· ${kindLabel} · ${dot}</small></div>
-              <div class="tg-hint" style="font-size:11px">${sub}</div>
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap">
-              <button class="tg-btn" type="button" data-tg-id-act="push-play" data-dev="${esc(m.deviceId)}" style="padding:3px 9px;font-size:11px">推送到此设备继续听</button>
+          return `<div class="tg-member" style="flex-wrap:wrap;gap:6px;margin-bottom:6px"> <span class="tg-member-av tg-avatar" aria-hidden="true">${esc((m.name || '设').slice(0, 1))}</span> <div style="flex:1;min-width:130px"> <div class="tg-member-name">${esc(m.name || '未命名设备')} <small style="opacity:0.65;font-weight:400">· ${kindLabel} · ${dot}</small></div> <div class="tg-hint" style="font-size:11px">${sub}</div> </div> <div style="display:flex;gap:6px;flex-wrap:wrap"> <button class="tg-btn" type="button" data-tg-id-act="push-play" data-dev="${esc(m.deviceId)}" style="padding:3px 9px;font-size:11px">推送到此设备继续听</button>
               ${tgBtn}
-            </div>
-          </div>`;
+            </div> </div>`;
         }).join('')
       : '<div class="tg-hint">暂无其他已统一凭证的设备。两台设备绑定后，可双向同步平台登录与收藏歌单，并跨设备接力播放。</div>';
-    return `<div class="tg-block" id="tgIdentityBlock">
-      <div class="tg-block-title">${icon('cupPhone')}<span>跨设备身份与继续听</span></div>
-      <div class="tg-hint" style="line-height:1.6">
+    return `<div class="tg-block" id="tgIdentityBlock"> <div class="tg-block-title">${icon('cupPhone')}<span>跨设备身份与继续听</span></div> <div class="tg-hint" style="line-height:1.6">
         本机设备：<b>${esc(st.deviceName)}</b>（设备 ID ${myShort}）<br>
         身份凭证：${st.bound ? '<b>已与手机/电脑统一</b>' : '独立凭证（本机专属）'} · 凭证号 ${idShort}
-      </div>
-      <div class="tg-input-row" style="margin-top:8px;gap:6px">
-        <input class="tg-code-input" id="tgDeviceNameInput" type="text" maxlength="24" placeholder="给本设备起个名字" value="${esc(st.deviceName)}" style="flex:1;letter-spacing:normal">
-        <button class="tg-btn" type="button" data-tg-id-act="save-name" style="padding:6px 10px;font-size:12px">改名</button>
-      </div>
+      </div> <div class="tg-input-row" style="margin-top:8px;gap:6px"> <input class="tg-code-input" id="tgDeviceNameInput" type="text" maxlength="24" placeholder="给本设备起个名字" value="${esc(st.deviceName)}" style="flex:1;letter-spacing:normal"> <button class="tg-btn" type="button" data-tg-id-act="save-name" style="padding:6px 10px;font-size:12px">改名</button> </div>
       ${pairBox}
-      <div class="tg-input-row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
-        <button class="tg-btn" type="button" data-tg-id-act="pair-host" style="font-size:12px">生成配对码（本机为主设备）</button>
-        <input class="tg-code-input" id="tgPairCodeInput" type="text" maxlength="40" placeholder="6 位配对码或配对链接" style="flex:1;min-width:140px;letter-spacing:2px">
-        <button class="tg-btn tg-btn-primary" type="button" data-tg-id-act="pair-join" style="font-size:12px">绑定统一</button>
-      </div>
-      <div class="tg-input-row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
-        <button class="tg-btn" type="button" data-tg-id-act="sync-now" style="font-size:12px">同步平台账号与收藏歌单</button>
-        <button class="tg-btn" type="button" data-tg-id-act="unbind" style="font-size:12px">解绑恢复独立凭证</button>
-      </div>
-      <div class="tg-hint" style="margin-top:8px">已统一凭证的设备（对方点「推送到此设备」可把本机播放发到对方）：</div>
-      <div style="margin-top:6px">${membersHtml}</div>
-      <div class="tg-hint" id="tgIdSyncLast" style="margin-top:6px;font-size:11px">${st.lastSyncAt ? '上次同步：' + new Date(st.lastSyncAt).toLocaleTimeString() : '同步经端到端加密传输，Broker 无法读取账号与歌单内容'}</div>
-    </div>`;
+      <div class="tg-input-row" style="margin-top:8px;gap:6px;flex-wrap:wrap"> <button class="tg-btn" type="button" data-tg-id-act="pair-host" style="font-size:12px">生成配对码（本机为主设备）</button> <input class="tg-code-input" id="tgPairCodeInput" type="text" maxlength="40" placeholder="6 位配对码或配对链接" style="flex:1;min-width:140px;letter-spacing:2px"> <button class="tg-btn tg-btn-primary" type="button" data-tg-id-act="pair-join" style="font-size:12px">绑定统一</button> </div> <div class="tg-input-row" style="margin-top:8px;gap:6px;flex-wrap:wrap"> <button class="tg-btn" type="button" data-tg-id-act="sync-now" style="font-size:12px">同步平台账号与收藏歌单</button> <button class="tg-btn" type="button" data-tg-id-act="unbind" style="font-size:12px">解绑恢复独立凭证</button> </div> <div class="tg-hint" style="margin-top:8px">已统一凭证的设备（对方点「推送到此设备」可把本机播放发到对方）：</div> <div style="margin-top:6px">${membersHtml}</div> <div class="tg-hint" id="tgIdSyncLast" style="margin-top:6px;font-size:11px">${st.lastSyncAt ? '上次同步：' + new Date(st.lastSyncAt).toLocaleTimeString() : '同步经端到端加密传输，Broker 无法读取账号与歌单内容'}</div> </div>`;
   }
   function tgBindIdentityDirty(block) {
     if (!block) return;
@@ -17867,6 +17602,16 @@ let shareSong = null;
     // v6.9.9：只有内容真正变化才替换 DOM，避免每 2.5 秒整块重建导致闪烁、焦点丢失
     const html = tgIdentitySyncPanelHTML();
     if (!html || block._fmHtml === html) return;
+    const normalize = (x) => String(x).replace(/上次同步：[^<]*/g, '上次同步：*');
+    if (block._fmHtml && normalize(block._fmHtml) === normalize(html)) {
+      const oldLast = block.querySelector('#tgIdSyncLast');
+      const tmpA = document.createElement('div');
+      tmpA.innerHTML = html;
+      const newLast = tmpA.querySelector('#tgIdSyncLast');
+      if (oldLast && newLast && oldLast.textContent !== newLast.textContent) oldLast.textContent = newLast.textContent;
+      block._fmHtml = html;
+      return;
+    }
     const dirtyValue = (id) => {
       const old = block.querySelector('#' + id);
       return old && old.dataset && old.dataset.fmDirty === '1' ? old.value : null;
@@ -18141,45 +17886,24 @@ let shareSong = null;
         const g = [...state.together.guests.values()].find((x) => (x.id || x.peerId) === m.id && x.hello);
         if (g) kickBtn = `<button class="tg-btn" type="button" data-tg-kick="${U.esc(g.peerId)}" title="移出该成员并阻止自动重连" style="padding:2px 8px;font-size:11px;line-height:1.4;margin-left:6px">移出</button>`;
       }
-      return `<div class="tg-member${isMe ? ' is-me' : ''}">
-        <span class="tg-avatar tg-member-av" aria-hidden="true">${U.esc(profileInitial(name))}</span>
-        <span class="tg-member-name">${U.esc(name)}${isMe ? '<em>我</em>' : ''}</span>
-        <span class="tg-member-role ${role}">${role === 'host' ? '房主' : '听众'}</span>
+      return `<div class="tg-member${isMe ? ' is-me' : ''}"> <span class="tg-avatar tg-member-av" aria-hidden="true">${U.esc(profileInitial(name))}</span> <span class="tg-member-name">${U.esc(name)}${isMe ? '<em>我</em>' : ''}</span> <span class="tg-member-role ${role}">${role === 'host' ? '房主' : '听众'}</span>
         ${kickBtn}
       </div>`;
     }).join('');
-    return `<div class="tg-block">
-      <div class="tg-block-title">${icon('user')}<span>${U.esc(title || '房间成员')}</span><small class="tg-count">${list.length} 人</small></div>
-      <div class="tg-members">${rows}</div>
-    </div>`;
+    return `<div class="tg-block"> <div class="tg-block-title">${icon('user')}<span>${U.esc(title || '房间成员')}</span><small class="tg-count">${list.length} 人</small></div> <div class="tg-members">${rows}</div> </div>`;
   }
   function tgSettingRow(key, title, desc, checked) {
-    return `<label class="tg-switch-row">
-      <span class="tg-switch-tx"><b>${U.esc(title)}</b><small>${U.esc(desc)}</small></span>
-      <input type="checkbox" data-tg-setting="${key}" ${checked ? 'checked' : ''}>
-      <span class="tg-switch-ui" aria-hidden="true"></span>
-    </label>`;
+    return `<label class="tg-switch-row"> <span class="tg-switch-tx"><b>${U.esc(title)}</b><small>${U.esc(desc)}</small></span> <input type="checkbox" data-tg-setting="${key}" ${checked ? 'checked' : ''}> <span class="tg-switch-ui" aria-hidden="true"></span> </label>`;
   }
   function tgHostSettingsBlock() {
     const s = tgSanitizeSettings(state.together.settings);
-    return `<div class="tg-block">
-      <div class="tg-block-title">${icon('sliders')}<span>房间设置</span></div>
-      <div class="tg-switch-list">
+    return `<div class="tg-block"> <div class="tg-block-title">${icon('sliders')}<span>房间设置</span></div> <div class="tg-switch-list">
         ${tgSettingRow('allowMemberControl', '允许成员控制播放', '关闭后只有房主能播放、切歌和拖动进度', s.allowMemberControl)}
         ${tgSettingRow('autoPauseOnMemberChange', '成员进出时自动暂停', '有听众加入或离开房间时自动暂停，避免错过歌曲', s.autoPauseOnMemberChange)}
         ${tgSettingRow('shareQueue', '共享播放队列', '成员可以在主播放队列里看歌、添加任意歌曲、拖动排序和点歌', s.shareQueue)}
         ${tgSettingRow('allowGuestSongs', '允许听众播放自己的歌', '打开后，听众可以从自己的曲库点歌，声音实时传给房间里所有人', s.allowGuestSongs)}
         ${tgSettingRow('roomLocked', '锁定房间（拒绝新听众加入）', '已在房间的成员不受影响，新加入请求会收到房间已锁定提示', s.roomLocked)}
-      </div>
-      <div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(127,127,127,0.14)">
-        <div class="tg-hint" style="margin-bottom:6px">房间密码 ${state.together.passHash ? '<b>（当前已启用）</b>' : '（未启用）'}：设置后听众需输入密码通过校验才能同步</div>
-        <div class="tg-input-row" style="gap:6px">
-          <input class="tg-code-input" id="tgRoomPassInput" type="password" maxlength="32" placeholder="输入 2–32 位密码" style="flex:1;letter-spacing:normal">
-          <button class="tg-btn" type="button" data-tg-pass-act="set">保存</button>
-          <button class="tg-btn" type="button" data-tg-pass-act="clear">清除</button>
-        </div>
-      </div>
-    </div>`;
+      </div> <div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(127,127,127,0.14)"> <div class="tg-hint" style="margin-bottom:6px">房间密码 ${state.together.passHash ? '<b>（当前已启用）</b>' : '（未启用）'}：设置后听众需输入密码通过校验才能同步</div> <div class="tg-input-row" style="gap:6px"> <input class="tg-code-input" id="tgRoomPassInput" type="password" maxlength="32" placeholder="输入 2–32 位密码" style="flex:1;letter-spacing:normal"> <button class="tg-btn" type="button" data-tg-pass-act="set">保存</button> <button class="tg-btn" type="button" data-tg-pass-act="clear">清除</button> </div> </div> </div>`;
   }
   function tgGuestSettingsBlock() {
     const s = tgSanitizeSettings(state.together.settings);
@@ -18210,36 +17934,22 @@ let shareSong = null;
     const oldChatInp = $('#tgChatInput');
     const chatDraft = oldChatInp ? oldChatInp.value : '';
     const chatFocus = !!(oldChatInp && document.activeElement === oldChatInp);
+    const prevIdentityBlock = body.querySelector('#tgIdentityBlock'); // 保留底部绑定面板 DOM 防止闪烁
     if (!T.role) {
       const inv = state.togetherInvite;
       const invSig = inv ? `${inv.from && inv.from.id}:${inv.from && inv.from.name}:${inv.room}:${Math.floor((inv.at || 0) / 30000)}` : '';
-      sig = `idle|${T.status || ''}|${T.statusType || ''}|${T.busy ? 1 : 0}|${meSig}|${friendsSig}|${invSig}`;
+      sig = `idle|${state.settings.tgNetMode || 'cloud'}|${T.status || ''}|${T.statusType || ''}|${T.busy ? 1 : 0}|${meSig}|${friendsSig}|${invSig}`;
       if (dlg.dataset.sig !== sig) {
         const oldInp = $('#tgJoinCode');
         const keepVal = oldInp ? oldInp.value : '';
         const keepFocus = !!(oldInp && document.activeElement === oldInp);
-        html = `${tgInviteBanner()}${tgMeStrip()}
-          <p class="tg-lead">把纸杯电话递给好友：一方创建房间，另一方输入 6 位房间码，就能听到同一首歌。歌曲由房主的电脑实时传给你，房主有会员时，没有会员的好友也能一起听 VIP 歌曲。</p>
-          <div class="tg-block">
-            <div class="tg-block-title">${icon('wave')}<span>我是房主 · 创建房间</span></div>
-            <div class="tg-hint" style="margin-bottom:10px">你播放什么，房间里的好友就同步听到什么。现在支持多位好友同时加入、房间权限、共享歌单和断线自动重连；开启后会自动改用共享音频输出，独占直通会暂时关闭。</div>
-            <button class="tg-btn tg-btn-primary" id="tgCreate" type="button" style="width:100%" ${T.busy ? 'disabled' : ''}>${T.busy ? '正在准备…' : '创建一起听房间'}</button>
-          </div>
-          <div class="tg-block">
-            <div class="tg-block-title">${icon('cupPhone')}<span>我是听众 · 输入房间码加入</span></div>
-            <div class="tg-input-row">
-              <input class="tg-code-input" id="tgJoinCode" type="text" maxlength="220" spellcheck="false" autocomplete="off" placeholder="6 位房间码，或粘贴 fairymusic:// 邀请链接" aria-label="房间码或邀请链接" style="letter-spacing:normal">
-              <button class="tg-btn tg-btn-primary" id="tgJoin" type="button">加入</button>
-            </div>
-            <div class="tg-input-row" style="margin-top:8px;gap:8px">
-              <input class="tg-code-input" id="tgJoinPass" type="password" maxlength="32" placeholder="房间密码（如房主设置了密码）" style="flex:1;letter-spacing:normal">
-              <button class="tg-btn" id="tgPasteInvite" type="button">粘贴链接加入</button>
-            </div>
-          </div>
+        html = `${tgInviteBanner()}${tgMeStrip()}${TogetherLan.switchHtml(state.settings.tgNetMode === 'lan' ? 'lan' : 'cloud', false, !!(api && api.together && api.together.lanStartHost), null)}
+          <p class="tg-lead">把纸杯电话递给好友：一方创建房间，另一方输入 6 位房间码，就能听到同一首歌。歌曲由房主的电脑实时传给你，房主有会员时，没有会员的好友也能一起听 VIP 歌曲。</p> <div class="tg-block"> <div class="tg-block-title">${icon('wave')}<span>我是房主 · 创建房间</span></div> <div class="tg-hint" style="margin-bottom:10px">你播放什么，房间里的好友就同步听到什么。现在支持多位好友同时加入、房间权限、共享歌单和断线自动重连；开启后会自动改用共享音频输出，独占直通会暂时关闭。</div> <button class="tg-btn tg-btn-primary" id="tgCreate" type="button" style="width:100%" ${T.busy ? 'disabled' : ''}>${T.busy ? '正在准备…' : '创建一起听房间'}</button> </div> <div class="tg-block"> <div class="tg-block-title">${icon('cupPhone')}<span>我是听众 · 输入房间码加入</span></div> <div class="tg-input-row"> <input class="tg-code-input" id="tgJoinCode" type="text" maxlength="220" spellcheck="false" autocomplete="off" placeholder="6 位房间码，或粘贴 fairymusic:// 邀请链接" aria-label="房间码或邀请链接" style="letter-spacing:normal"> <button class="tg-btn tg-btn-primary" id="tgJoin" type="button">加入</button> </div> <div class="tg-input-row" style="margin-top:8px;gap:8px"> <input class="tg-code-input" id="tgJoinPass" type="password" maxlength="32" placeholder="房间密码（如房主设置了密码）" style="flex:1;letter-spacing:normal"> <button class="tg-btn" id="tgPasteInvite" type="button">粘贴链接加入</button> </div> </div>
           ${tgFriendsBlock()}
           <div class="tg-status${togetherStatusClass()}" id="tgStatus">${U.esc(T.status || '')}</div>`;
         dlg.dataset.sig = sig;
         body.innerHTML = html;
+      if (prevIdentityBlock) { body.appendChild(prevIdentityBlock); }
         hydrateIcons(body);
         bindTgJoinInput();
         const newInp = $('#tgJoinCode');
@@ -18258,44 +17968,25 @@ let shareSong = null;
       const guests = [...T.guests.values()].filter((g) => g.hello);
       const djSig = T.guestDj ? `dj:${T.guestDj.peerId}:${T.guestDj.song && T.guestDj.song.uid}:${T.guestDj.playing ? 1 : 0}:${T.guestDj.name || ''}` : '';
       const guestSig = guests.map((g) => `${g.id || g.peerId}:${g.name || ''}${T.guestDj && T.guestDj.peerId === g.peerId ? '*' : ''}`).join(',');
-      sig = `host|${T.room}|${guests.length}|${guestSig}|${curSig}|${T.status || ''}|${T.statusType || ''}|${T.busy ? 1 : 0}|${setSig}|${meSig}|${friendsSig}|${djSig}`;
+      sig = `host|${T.netMode || 'cloud'}|${T.room}|${guests.length}|${guestSig}|${curSig}|${T.status || ''}|${T.statusType || ''}|${T.busy ? 1 : 0}|${setSig}|${meSig}|${friendsSig}|${djSig}`;
       if (dlg.dataset.sig === sig) return;
       dlg.dataset.sig = sig;
       const guestText = guests.length
         ? `${guests.length} 位好友正在一起听${guests.length === 1 ? `：${U.esc(guests[0].name || '听众')}` : ''}`
         : '';
-      html = `${tgMeStrip()}<p class="tg-lead">房间已开启。把下面的 6 位房间码告诉好友，或直接在「以前一起听过」里一键邀请在线好友；最多可同时容纳 ${TG_MAX_GUESTS} 位听众。</p>
-        <div class="tg-block">
-          <div class="tg-block-title">${icon('cupPhone')}<span>房间码</span></div>
-          <div class="tg-code-row">
-            <span class="tg-code" id="tgRoomCode">${U.esc(T.room)}</span>
-            <button class="tg-copy" id="tgCopy" type="button" title="复制房间码">${icon('copy')}</button>
-          </div>
-          <div class="tg-input-row" style="margin-top:10px;gap:8px">
-            <button class="tg-btn" id="tgCopyInvite" type="button" style="flex:1">复制邀请链接</button>
-            <button class="tg-btn" id="tgToggleInviteQr" type="button" style="flex:1">二维码邀请</button>
-          </div>
-          <div id="tgInviteQrWrap" style="display:none;margin-top:10px;text-align:center">
-            <img id="tgInviteQr" width="168" height="168" alt="房间邀请二维码" style="border-radius:12px;background:#fff;padding:8px">
-            <div class="tg-hint" style="margin-top:4px">${T.roomKey ? '邀请链接已内嵌加密密钥（MQTT 信令全程加密，Topic 不含房间号）' : '扫码或点链接即可加入本房间'}</div>
-          </div>
+      html = `${tgMeStrip()}${TogetherLan.switchHtml(T.netMode === 'lan' ? 'lan' : 'cloud', true, !!(api && api.together && api.together.lanStartHost), T.lanHostInfo || null)}<p class="tg-lead">房间已开启。把下面的 6 位房间码告诉好友，或直接在「以前一起听过」里一键邀请在线好友；最多可同时容纳 ${TG_MAX_GUESTS} 位听众。</p> <div class="tg-block"> <div class="tg-block-title">${icon('cupPhone')}<span>房间码</span></div> <div class="tg-code-row"> <span class="tg-code" id="tgRoomCode">${U.esc(T.room)}</span> <button class="tg-copy" id="tgCopy" type="button" title="复制房间码">${icon('copy')}</button> </div> <div class="tg-input-row" style="margin-top:10px;gap:8px"> <button class="tg-btn" id="tgCopyInvite" type="button" style="flex:1">复制邀请链接</button> <button class="tg-btn" id="tgToggleInviteQr" type="button" style="flex:1">二维码邀请</button> </div> <div id="tgInviteQrWrap" style="display:none;margin-top:10px;text-align:center"> <img id="tgInviteQr" width="168" height="168" alt="房间邀请二维码" style="border-radius:12px;background:#fff;padding:8px"> <div class="tg-hint" style="margin-top:4px">${T.roomKey ? '邀请链接已内嵌加密密钥（MQTT 信令全程加密，Topic 不含房间号）' : '扫码或点链接即可加入本房间'}</div> </div>
           ${guests.length
             ? `<div class="tg-status ok" id="tgStatus">${guestText ? U.esc(guestText) + '，' : ''}实时同步中</div>`
             : `<div class="tg-waiting"><span class="tg-pulse-dot"><i></i><i></i><i></i></span><span>等待好友输入房间码或接收邀请…</span></div>`}
-        </div>
-        <div style="margin-top:10px">${tgNowCard(state.current)}</div>
+        </div> <div style="margin-top:10px">${tgNowCard(state.current)}</div>
         ${T.guestDj ? `<div class="tg-dj-bar"><span>${U.esc(T.guestDj.name || '听众')} 正在播放自己的歌</span><button class="tg-btn" id="tgTakeBack" type="button">收回播放权</button></div>` : ''}
-        <div style="margin-top:10px">${tgMembersBlock('房间成员')}</div>
-        <div style="margin-top:10px">${tgChatBlock()}</div>
-        <div style="margin-top:10px">${tgHostSettingsBlock()}</div>
+        <div style="margin-top:10px">${tgMembersBlock('房间成员')}</div> <div style="margin-top:10px">${tgChatBlock()}</div> <div style="margin-top:10px">${tgHostSettingsBlock()}</div>
         ${tgFriendsBlock()}
-        <div class="tg-foot">
-          <span class="tg-hint">播放、暂停、切歌、拖动进度都会实时同步；成员控制可在上方开关。退出即关闭房间。</span>
-          <button class="tg-btn tg-btn-danger" id="tgLeave" type="button">关闭房间</button>
-        </div>`;
+        <div class="tg-foot"> <span class="tg-hint">播放、暂停、切歌、拖动进度都会实时同步；成员控制可在上方开关。退出即关闭房间。</span> <button class="tg-btn tg-btn-danger" id="tgLeave" type="button">关闭房间</button> </div>`;
       const prevCodeEl = body.querySelector('#tgRoomCode');
       const prevRoomBlock = prevCodeEl ? prevCodeEl.closest('.tg-block') : null;
       body.innerHTML = html;
+      if (prevIdentityBlock) { body.appendChild(prevIdentityBlock); }
       if (prevRoomBlock) {
         // v6.9.93：房间码、复制/二维码按钮与二维码容器节点跨刷新原样保留，只原位交换底部状态行，彻底杜绝闪烁与二维码收起
         const newCodeEl = body.querySelector('#tgRoomCode');
@@ -18323,19 +18014,14 @@ let shareSong = null;
       if (dlg.dataset.sig === sig) return;
       dlg.dataset.sig = sig;
       html = `${tgMeStrip()}
-        <div class="tg-block">
-          <div class="tg-block-title">${icon('cupPhone')}<span>房间 ${U.esc(T.room)}</span></div>
-          <div class="tg-waiting">${icon('loader', 'spin')}<span>${isReconnect ? '正在恢复与房主的连接…' : '正在连接房主…'}</span></div>
-          <div class="tg-status${togetherStatusClass()}" id="tgStatus">${U.esc(T.status || (isReconnect ? '正在重新连接房主…' : '正在连接房主…'))}</div>
+        <div class="tg-block"> <div class="tg-block-title">${icon('cupPhone')}<span>房间 ${U.esc(T.room)}</span></div> <div class="tg-waiting">${icon('loader', 'spin')}<span>${isReconnect ? '正在恢复与房主的连接…' : '正在连接房主…'}</span></div> <div class="tg-status${togetherStatusClass()}" id="tgStatus">${U.esc(T.status || (isReconnect ? '正在重新连接房主…' : '正在连接房主…'))}</div>
           ${isReconnect ? `<div class="tg-reconnect-note">${T.reconnectAttempt ? `第 ${T.reconnectAttempt} 次自动重连（持续守护）· ` : ''}短暂波动优先保持音乐并原地恢复，重连成功后自动按房主进度同步。</div>` : ''}
         </div>
         ${state.current ? `<div style="margin-top:10px">${tgNowCard(state.current)}</div>` : ''}
         ${tgFriendsBlock()}
-        <div class="tg-foot">
-          <span class="tg-hint">${isReconnect ? '也可以直接退出，回到本机播放。' : '请确认房主已创建房间，且 6 位房间码正确。'}</span>
-          <button class="tg-btn tg-btn-danger" id="tgLeave" type="button">${isReconnect ? '退出一起听' : '取消连接'}</button>
-        </div>`;
+        <div class="tg-foot"> <span class="tg-hint">${isReconnect ? '也可以直接退出，回到本机播放。' : '请确认房主已创建房间，且 6 位房间码正确。'}</span> <button class="tg-btn tg-btn-danger" id="tgLeave" type="button">${isReconnect ? '退出一起听' : '取消连接'}</button> </div>`;
       body.innerHTML = html;
+      if (prevIdentityBlock) { body.appendChild(prevIdentityBlock); }
       hydrateIcons(body);
       return;
     }
@@ -18347,27 +18033,15 @@ let shareSong = null;
     sig = `guest|${T.room}|${T.connected ? 1 : 0}|${T.hostOffline ? 1 : 0}|${hostName}|${curSig}|${T.state ? (T.state.playing ? 1 : 0) : -1}|${T.status || ''}|${T.statusType || ''}|${setSig}|${(T.members || []).length}|${meSig}|${friendsSig}|${djStateSig}`;
     if (dlg.dataset.sig === sig) return;
     dlg.dataset.sig = sig;
-    html = `${tgMeStrip()}<p class="tg-lead">你正在通过纸杯电话听${hostName ? `「${U.esc(hostName)}」` : '房主'}播放的歌。${s.allowMemberControl ? '播放、暂停、切歌、拖动进度和点歌都可以由你控制，' : '房主已关闭成员控制，播放由房主掌握，'}音乐会实时从房主那边传过来。${s.allowGuestSongs ? '房主已开启「允许听众播放自己的歌」：你在搜索、歌单或本地音乐里点歌，声音会实时传给房间里所有人，其他听众的播控也会同步到你的播放。' : ''}</p>
-      <div class="tg-block">
-        <div class="tg-block-title">${icon('cupPhone')}<span>房间 ${U.esc(T.room)}</span></div>
-        <div class="tg-status${T.hostOffline ? '' : ' ok'}" id="tgStatus">${U.esc(T.hostOffline ? (T.status || '已暂停等待房主恢复同步…') : (T.status || (T.state && !T.state.playing ? '已连接房主 · 已暂停' : '已连接房主，正在同步播放')))}</div>
-        <div class="tg-link-row ${lq.cls}" id="tgLinkRow">
-          <span class="tg-link-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-          <span class="tg-link-label">线路 ${lq.label}${lq.ms ? ` · ${lq.ms} ms` : ''} · ${lq.transport}</span>
-          <button class="tg-link-sync" id="tgSyncNow" type="button" title="请房主补发当前歌曲与进度">重新同步</button>
-        </div>
+    html = `${tgMeStrip()}<p class="tg-lead">你正在通过纸杯电话听${hostName ? `「${U.esc(hostName)}」` : '房主'}播放的歌。${s.allowMemberControl ? '播放、暂停、切歌、拖动进度和点歌都可以由你控制，' : '房主已关闭成员控制，播放由房主掌握，'}音乐会实时从房主那边传过来。${s.allowGuestSongs ? '房主已开启「允许听众播放自己的歌」：你在搜索、歌单或本地音乐里点歌，声音会实时传给房间里所有人，其他听众的播控也会同步到你的播放。' : ''}</p> <div class="tg-block"> <div class="tg-block-title">${icon('cupPhone')}<span>房间 ${U.esc(T.room)}</span></div> <div class="tg-status${T.hostOffline ? '' : ' ok'}" id="tgStatus">${U.esc(T.hostOffline ? (T.status || '已暂停等待房主恢复同步…') : (T.status || (T.state && !T.state.playing ? '已连接房主 · 已暂停' : '已连接房主，正在同步播放')))}</div> <div class="tg-link-row ${lq.cls}" id="tgLinkRow"> <span class="tg-link-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span> <span class="tg-link-label">线路 ${lq.label}${lq.ms ? ` · ${lq.ms} ms` : ''} · ${lq.transport}</span> <button class="tg-link-sync" id="tgSyncNow" type="button" title="请房主补发当前歌曲与进度">重新同步</button> </div>
         ${tgGuestSettingsBlock()}
-      </div>
-      <div style="margin-top:10px">${tgNowCard(state.current)}</div>
+      </div> <div style="margin-top:10px">${tgNowCard(state.current)}</div>
       ${T.selfDj ? `<div class="tg-dj-bar"><span>你正在播放自己的歌，房间里的人都在听</span><button class="tg-btn tg-btn-primary" id="tgStopOwn" type="button">结束播放，切回房主</button></div>` : ''}
-      <div style="margin-top:10px">${tgMembersBlock('房间成员')}</div>
-      <div style="margin-top:10px">${tgChatBlock()}</div>
+      <div style="margin-top:10px">${tgMembersBlock('房间成员')}</div> <div style="margin-top:10px">${tgChatBlock()}</div>
       ${tgFriendsBlock()}
-      <div class="tg-foot">
-        <span class="tg-hint">声音来自房主实时传过来的音频流，音量跟随本机音量滑杆；断线时会自动暂停并重连。</span>
-        <button class="tg-btn tg-btn-danger" id="tgLeave" type="button">退出一起听</button>
-      </div>`;
+      <div class="tg-foot"> <span class="tg-hint">声音来自房主实时传过来的音频流，音量跟随本机音量滑杆；断线时会自动暂停并重连。</span> <button class="tg-btn tg-btn-danger" id="tgLeave" type="button">退出一起听</button> </div>`;
     body.innerHTML = html;
+      if (prevIdentityBlock) { body.appendChild(prevIdentityBlock); }
     hydrateIcons(body);
     tgAfterChatRender(chatDraft, chatFocus);
   }
@@ -18424,6 +18098,7 @@ let shareSong = null;
     T.attempt = (Number(T.attempt) || 0) + 1;
     clearTimeout(T.attemptTimeout);
     T.attemptTimeout = 0;
+    if (typeof T._raceCancel === 'function') { const fn = T._raceCancel; T._raceCancel = null; try { fn(); } catch { /* ignore */ } }
     T._ctrlEpoch = (Number(T._ctrlEpoch) || 0) + 1;
     T.ctrlRecovering = false;
     const bus = T.mqttBus;
@@ -18470,6 +18145,7 @@ let shareSong = null;
     clearTimeout(T.joinTimer);
     clearTimeout(T.reconnectTimer);
     clearTimeout(T.attemptTimeout);
+    if (typeof T._raceCancel === 'function') { const fn = T._raceCancel; T._raceCancel = null; try { fn(); } catch { /* ignore */ } }
     clearTimeout(tgBcastTimer);
     clearInterval(T.broadcast);
     clearInterval(T.tick);
@@ -18890,6 +18566,7 @@ let shareSong = null;
   async function togetherHostStart() {
     const T = state.together;
     if (T.busy || T.role) return;
+    const hostNetMode = (state.settings.tgNetMode === 'lan' && api && api.together && api.together.lanStartHost) ? 'lan' : 'cloud';
     if (typeof window.Peer !== 'function' && !window.TgSignal) {
       T.status = '一起听组件未加载，请检查安装包是否完整';
       T.statusType = 'err';
@@ -18901,7 +18578,7 @@ let shareSong = null;
     T.statusType = '';
     renderTogetherModal();
     try {
-      await ensureIceServers(true).catch(() => {});
+      if (hostNetMode !== 'lan') await ensureIceServers(true).catch(() => {});
       if (!T.busy) return;
       // 独占直通下无法捕获 WebAudio 引擎输出：自动切回共享输出（保留当前歌曲与进度）
       // v5.76：记住进入房间前的独占设置，退出房间后恢复
@@ -18966,9 +18643,17 @@ let shareSong = null;
       T.statusType = '';
       T.peerDown = false;
       T.mqttHostReady = false;
-      // 房主同时监听主信令（PeerJS，兼容旧版与安卓端）与备用信令（MQTT），听众从任一通道进入都能连上
-      tgHostMqttStart(T, code);
-      tgHostStartPeer(T, code, 0);
+      T.netMode = hostNetMode;
+      if (hostNetMode === 'lan') {
+        const info = await api.together.lanStartHost(code);
+        if (!info || !info.ok || !info.wsPort) throw new Error((info && info.error) || '局域网服务启动失败，请检查系统防火墙权限');
+        if (!T.busy && T.role === 'host' && T.room === code) T.lanHostInfo = info;
+        tgHostMqttStart(T, code);
+      } else {
+        // 房主同时监听主信令（PeerJS，兼容旧版与安卓端）与备用信令（MQTT），听众从任一通道进入都能连上
+        tgHostMqttStart(T, code);
+        tgHostStartPeer(T, code, 0);
+      }
       updateTogetherChrome();
       renderTogetherModal();
       renderSettingsOutput();
@@ -19584,9 +19269,7 @@ let shareSong = null;
     tgPauseGuestAudio();
     tgRetryLater(reason || '与房主的连接已断开，正在重新连接…');
   }
-  /* v6.9.92：房客连接编排 —— 默认仍优先 MQTT 连接池 + HTTPS 信令直连，但取消 45 秒无应答死等：
-     总线全不可达约 9 秒切 PeerJS、总线通但 15 秒未获房主应答切 PeerJS；PeerJS 单次预算放宽到 20 秒，
-     外层单次总预算 52 秒，超时后继续自动退避重试不踢回大厅。 */
+  /* v6.9.92：房客连接编排：MQTT 池 + HTTPS 双通道与 PeerJS 竞速，失败自动退避重试不踢回大厅。 */
   function tgGuestStartAttempt(seq, isReconnect) {
     const T = state.together;
     if (T.role !== 'guest' || T.gen !== seq) return;
@@ -19597,59 +19280,98 @@ let shareSong = null;
     T.transport = '';
     T.connected = false;
     if (!isReconnect) T.reconnecting = false;
-    T.status = isReconnect ? (T.status || '正在重新连接房主…') : '正在通过公共信令连接房主…';
+    T.status = isReconnect ? (T.status || '正在重新连接房主…') : (T.netMode === 'lan' ? '正在通过局域网直连房主…' : '正在通过公共信令连接房主…');
     T.statusType = '';
     const isCur = () => state.together === T && T.role === 'guest' && T.gen === seq && T.attempt === attempt;
     let order = T.prefTransport === 'peerjs' ? ['peerjs', 'mqtt'] : ['mqtt', 'peerjs'];
     order = order.filter((k) => (k === 'peerjs' ? typeof window.Peer === 'function' : !!window.TgSignal));
-    let idx = 0, finished = false, cleanup = null, lastFail = '';
+    if (T.netMode === 'lan') order = ['mqtt'];
+    // v6.9.95：双通道竞速（400ms 对冲），失败过/已记住通道时抢跑。
+    if (T.prefTransport === 'peerjs' || (!T.prefTransport && (T.guestFailCount || 0) >= 1 && order[0] === 'mqtt')) order = order.slice().reverse();
+    let finished = false, lastFail = '', parallelTimer = 0;
+    const race = { owner: '', cleanups: new Map() };
+    const cleanupAll = () => {
+      clearTimeout(parallelTimer); parallelTimer = 0;
+      for (const [, fn] of [...race.cleanups]) { try { fn(); } catch { /* ignore */ } }
+      race.cleanups.clear();
+    };
+    const claim = (kind) => {
+      if (finished || !isCur() || T.kicked || T.intentionalClose) return false;
+      if (race.owner) return race.owner === kind;
+      race.owner = kind;
+      T.transport = kind;
+      try { tgUpdateLinkRow(); } catch { /* ignore */ }
+      T.status = kind === 'mqtt' ? '公共信令直连已建立，正在同步房间状态…' : 'PeerJS 直连已建立，正在同步房间状态…';
+      T.statusType = '';
+      clearTimeout(parallelTimer); parallelTimer = 0;
+      for (const [k, fn] of [...race.cleanups]) {
+        if (k === kind) continue;
+        race.cleanups.delete(k);
+        try { fn(); } catch { /* ignore */ }
+      }
+      updateTogetherChrome();
+      if (isTogetherModalOpen()) renderTogetherModal();
+      return true;
+    };
     const finishFail = (msg) => {
       if (finished || !isCur() || T.kicked || T.intentionalClose) return;
       finished = true;
       clearTimeout(T.attemptTimeout);
       T.attemptTimeout = 0;
-      if (cleanup) { try { cleanup(); } catch { /* ignore */ } cleanup = null; }
-      if (T.conn) T.conn = null;
+      if (T._raceCancel === cleanupAll) T._raceCancel = null;
+      cleanupAll();
+      if (T.conn && !T.connected) T.conn = null;
       T.statusType = '';
       const reason = msg || (T.everConnected
         ? '重新连接超时，正在自动重试…'
         : '暂未连上房主，正在自动重试（请确认房主房间仍在且房间码正确）…');
       tgRetryLater(reason);
     };
-    const tryNext = (prevMsg) => {
-      if (finished || !isCur() || T.connected) return;
-      if (cleanup) { try { cleanup(); } catch { /* ignore */ } cleanup = null; }
-      if (prevMsg) lastFail = prevMsg;
-      if (idx >= order.length) {
-        finishFail(lastFail);
-        return;
-      }
-      const kind = order[idx++];
-      if (idx > 1) {
-        T.status = kind === 'mqtt' ? 'PeerJS 备用通道未通，切回公共信令直连（MQTT + HTTPS）…' : '公共信令直连暂未通，正在尝试 PeerJS 备用通道…';
-        T.statusType = '';
-        updateTogetherChrome();
-        renderTogetherModal();
-      }
+    const startKind = (kind) => {
+      if (finished || !isCur() || race.owner || race.cleanups.has(kind)) return;
       const onTransportFail = (msg) => {
         if (finished || !isCur()) return;
-        cleanup = null;
-        tryNext(msg || lastFail);
+        if (msg) lastFail = msg;
+        race.cleanups.delete(kind);
+        if (race.owner && race.owner !== kind) return;
+        if (race.owner === kind) {
+          race.owner = '';
+          finishFail(msg || lastFail);
+          return;
+        }
+        if (race.cleanups.size === 0 && !parallelTimer) finishFail(lastFail);
       };
       try {
-        cleanup = kind === 'peerjs'
-          ? tgGuestTryPeer(seq, attempt, isReconnect, onTransportFail)
-          : tgGuestTryMqtt(seq, attempt, isReconnect, onTransportFail);
+        const cl = kind === 'peerjs'
+          ? tgGuestTryPeer(seq, attempt, isReconnect, onTransportFail, claim)
+          : tgGuestTryMqtt(seq, attempt, isReconnect, onTransportFail, claim);
+        race.cleanups.set(kind, cl);
       } catch (err) {
         onTransportFail('连接失败：' + ((err && err.message) || '未知错误'));
       }
     };
-    const totalMs = T.everConnected ? 42000 : 52000;
+    if (!order.length) {
+      finishFail('一起听连接组件不可用，请检查安装包是否完整');
+      return;
+    }
+    startKind(order[0]);
+    if (order.length > 1 && T.netMode !== 'lan') {
+      parallelTimer = setTimeout(() => {
+        parallelTimer = 0;
+        if (finished || !isCur() || race.owner) return;
+        T.status = order[0] === 'mqtt' ? '公共信令应答较慢，已同时启动 PeerJS 直连加速连接…' : 'PeerJS 直连较慢，已同时启动公共信令直连加速连接…';
+        T.statusType = '';
+        updateTogetherChrome();
+        if (isTogetherModalOpen()) renderTogetherModal();
+        startKind(order[1]);
+      }, 400);
+    }
+    const totalMs = T.netMode === 'lan' ? 26000 : (T.everConnected ? 30000 : 36000);
     T.attemptTimeout = setTimeout(() => {
       if (finished || !isCur() || T.connected) return;
       finishFail(lastFail);
     }, totalMs);
-    tryNext();
+    T._raceCancel = cleanupAll;
     updateTogetherChrome();
     renderTogetherModal();
   }
@@ -19666,13 +19388,11 @@ let shareSong = null;
       passHash: T.roomPassHash || '',
     };
   }
-  function tgGuestTryPeer(seq, attempt, isReconnect, onFail) {
+  function tgGuestTryPeer(seq, attempt, isReconnect, onFail, claim) {
     const T = state.together;
     if (!iceTurnState.servers.length) ensureIceServers().catch(() => {});
     const hostId = `fairylisten-v1-${T.room}`;
     T.hostId = hostId;
-    T.transport = 'peerjs';
-    tgUpdateLinkRow();
     let peer = null, conn = null, call = null, deadline = 0, settled = false, done = false, startPeerRecoveryBridge = null;
     const isCur = () => state.together === T && T.role === 'guest' && T.gen === seq && T.attempt === attempt;
     const cleanup = () => {
@@ -19710,8 +19430,6 @@ let shareSong = null;
       return () => clearTimeout(t);
     }
     T.peer = peer;
-    T.conn = null;
-    T.call = null;
     deadline = setTimeout(() => {
       if (T.connected || settled || done) return;
       fail(isReconnect ? '直连线路超时，正在切换备用线路…' : '直连线路未通，正在切换备用线路…');
@@ -19722,10 +19440,9 @@ let shareSong = null;
         const bindPeerCall = (cl) => {
           if (!cl) return;
           call = cl;
-          T.call = cl;
           tgBindCall(cl);
           cl.on('stream', (remote) => {
-            if (!isCur() || done) return;
+            if (!isCur() || done || (T.conn && T.conn !== conn)) return;
             try {
               const a = T.audio;
               if (!a) return;
@@ -19742,15 +19459,22 @@ let shareSong = null;
         };
         const attachControl = (c, isRecovery) => {
           if (!c) return;
-          const prev = T.conn;
           conn = c;
-          T.conn = c;
-          if (prev && prev !== c) {
-            try { if (prev._tgMarkSuperseded) prev._tgMarkSuperseded(); } catch { /* ignore */ }
-            setTimeout(() => { try { prev.close(); } catch { /* ignore */ } }, 600);
-          }
           c.on('open', () => {
-            if (!isCur() || done || T.conn !== c || T.kicked || T.intentionalClose) return;
+            if (!isCur() || done || conn !== c || T.kicked || T.intentionalClose) return;
+            if (!isRecovery && !T.connected && typeof claim === 'function' && !claim('peerjs')) {
+              try { c.close(); } catch { /* ignore */ }
+              if (conn === c) conn = null;
+              return;
+            }
+            T.peer = peer;
+            if (call) T.call = call;
+            const prev = T.conn;
+            T.conn = c;
+            if (prev && prev !== c) {
+              try { if (prev._tgMarkSuperseded) prev._tgMarkSuperseded(); } catch { /* ignore */ }
+              setTimeout(() => { try { prev.close(); } catch { /* ignore */ } }, 600);
+            }
             clearTimeout(deadline);
             deadline = 0;
             T._ctrlEpoch = (Number(T._ctrlEpoch) || 0) + 1;
@@ -19768,12 +19492,15 @@ let shareSong = null;
             tgGuestOnData(msg, c);
           });
           c.on('close', () => {
-            if (!isCur() || done || T.conn !== c || T.kicked || T.intentionalClose) return;
-            T.conn = null;
+            if (!isCur() || done || T.kicked || T.intentionalClose) return;
             if (conn === c) conn = null;
-            if (T.connected) {
-              startCtrlRecovery();
-            } else fail('直连线路中断，正在切换备用线路…');
+            if (T.conn === c) {
+              T.conn = null;
+              if (T.connected) startCtrlRecovery();
+              else fail('直连线路中断，正在切换备用线路…');
+            } else if (!T.connected && !conn) {
+              fail('直连线路中断，正在切换备用线路…');
+            }
           });
           c.on('error', () => {});
         };
@@ -19844,20 +19571,16 @@ let shareSong = null;
     });
     return cleanup;
   }
-  function tgGuestTryMqtt(seq, attempt, isReconnect, onFail) {
+  function tgGuestTryMqtt(seq, attempt, isReconnect, onFail, claim) {
     const T = state.together;
-    if (!window.TgSignal) {
+    if (!window.TgSignal && T.netMode !== 'lan') {
       const t = setTimeout(() => onFail('公共信令组件不可用'), 0);
       return () => clearTimeout(t);
     }
     if (!iceTurnState.servers.length) ensureIceServers(true).catch(() => {});
-    T.transport = 'mqtt';
-    T.peer = null;
-    T.call = null;
-    tgUpdateLinkRow();
     let bus = null, pc = null, conn = null, dc = null, deadline = 0, settled = false, done = false;
     let answerFailTimer = 0, noBrokerFailTimer = 0;
-    let offerSdp = '', offerTimer = 0, answerGot = false, candCount = 0, lastStageAt = 0;
+    let offerSdp = '', offerTimer = 0, answerGot = false, candCount = 0, lastStageAt = 0, helloTimer = 0, helloTries = 0;
     let recovering = false, restartTimer = 0, restartResendTimer = 0, discTimer = 0, dcRecoverTimer = 0, dcRecovering = false;
     const sentCands = [], seenIce = new Set(), iceInbox = new TogetherTransport.IceCandidateInbox({ maxSeen: 500, maxPending: 160 });
     const sig = 'G' + tgRandomCode(8);
@@ -19882,6 +19605,7 @@ let shareSong = null;
       done = true;
       clearTimeout(deadline); deadline = 0;
       clearInterval(offerTimer); offerTimer = 0;
+      clearInterval(helloTimer); helloTimer = 0;
       clearTimeout(answerFailTimer); answerFailTimer = 0;
       clearTimeout(noBrokerFailTimer); noBrokerFailTimer = 0;
       clearTimeout(restartTimer); restartTimer = 0;
@@ -19953,7 +19677,7 @@ let shareSong = null;
     deadline = setTimeout(() => {
       if (T.connected || done || settled) return;
       fail(isReconnect ? '跨网重连暂未成功，正在自动退避重试…' : '信令或 NAT 穿透暂未成功，正在自动重试…');
-    }, isReconnect ? 28000 : 45000);
+    }, isReconnect ? 34000 : 52000);
     bus = tgOpenRoomSignal(T.room, {
       onReady: () => {
         if (settled || done || answerGot || !bus || !bus.ready) return;
@@ -20018,7 +19742,6 @@ let shareSong = null;
     }, T.roomKey ? { topic: TogetherCore.secureRoomTopic(T.room, T.roomKey), cryptoKey: T.roomKey, allowPlain: false } : undefined);
     T.mqttBus = bus;
     conn = tgConnShim('host');
-    T.conn = conn;
     const relayPolicy = !T.connected && ((T.guestFailCount || 0) % 2 === 1) ? 'relay' : null;
     try { pc = new RTCPeerConnection(iceOptions(relayPolicy).config); } catch (err) {
       fail('WebRTC 初始化失败，正在重试…');
@@ -20029,7 +19752,13 @@ let shareSong = null;
     const bindMqttConn = (targetConn, targetDc) => {
       targetConn._bind(targetDc);
       targetConn.on('open', () => {
-        if (!isCur() || done || T.conn !== targetConn) return;
+        if (!isCur() || done || conn !== targetConn) return;
+        if (!T.connected && typeof claim === 'function' && !claim('mqtt')) {
+          try { targetConn.close(); } catch { /* ignore */ }
+          return;
+        }
+        T.conn = targetConn;
+        try { tgUpdateLinkRow(); } catch { /* ignore */ }
         markSettled();
         T.connEstablishedAt = Date.now();
         T.lastHostMsgAt = Date.now();
@@ -20041,6 +19770,14 @@ let shareSong = null;
         clearTimeout(discTimer); discTimer = 0;
         clearTimeout(dcRecoverTimer); dcRecoverTimer = 0;
         try { targetConn.send(tgGuestHelloPayload(T)); } catch { /* ignore */ }
+        // v6.9.95：欢迎帧未到时每 2.4 秒补发 hello（最多 5 次），房主后绑定 / 瞬时抖动也能自愈进房
+        clearInterval(helloTimer); helloTries = 0;
+        helloTimer = setInterval(() => {
+          if (done || !isCur() || conn !== targetConn) { clearInterval(helloTimer); helloTimer = 0; return; }
+          if (T.connected) { clearInterval(helloTimer); helloTimer = 0; return; }
+          if (++helloTries > 5) { clearInterval(helloTimer); helloTimer = 0; return; }
+          try { targetConn.send(tgGuestHelloPayload(T)); } catch { /* ignore */ }
+        }, 2400);
         T.status = (isReconnect || T.everConnected) ? '' : '跨网链路已建立，正在同步房间状态…';
         if (T.status && !T.status.includes('同步')) T.status = '';
         updateTogetherChrome();
@@ -20052,9 +19789,11 @@ let shareSong = null;
         tgGuestOnData(msg, targetConn);
       });
       targetConn.on('close', () => {
-        if (!isCur() || done || T.conn !== targetConn || T.kicked || T.intentionalClose) return;
-        T.conn = null;
+        if (!isCur() || done || T.kicked || T.intentionalClose) return;
         if (conn === targetConn) conn = null;
+        const wasActive = T.conn === targetConn;
+        if (wasActive) T.conn = null;
+        if (!wasActive && T.conn) return;
         if (T.connected) {
           markSettled();
           recoverMqttDataChannel();
@@ -20116,7 +19855,7 @@ let shareSong = null;
       }
     };
     pc.ontrack = (ev) => {
-      if (!isCur() || done) return;
+      if (!isCur() || done || (T.conn && T.conn !== conn)) return;
       try {
         const remote = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
         const a = T.audio;
@@ -20167,7 +19906,7 @@ let shareSong = null;
         sendOffer();
         clearInterval(offerTimer);
         // 整包合并重发（仅 1 条消息，带全部已收集候选），避免逐候选刷屏触发公共 Broker 限流
-        offerTimer = setInterval(sendOffer, 3400);
+        offerTimer = setInterval(sendOffer, 2600);
         setStage(T.roomKey ? '正在发送加密连接请求，等待房主应答…' : '正在呼叫房主，等待房主应答…', true);
         clearTimeout(answerFailTimer);
         answerFailTimer = setTimeout(() => {
@@ -20183,6 +19922,7 @@ let shareSong = null;
   async function togetherGuestJoin(rawCode, opts) {
     const T = state.together;
     opts = opts || {};
+    const guestNetMode = (state.settings.tgNetMode === 'lan' && api && api.together && api.together.lanDiscover) ? 'lan' : 'cloud';
     T.offlineNextQueue = [];
     if (T.busy || T.role) return;
     if (typeof window.Peer !== 'function' && !window.TgSignal) {
@@ -20208,7 +19948,17 @@ let shareSong = null;
     T.statusType = '';
     renderTogetherModal();
     try {
-      await ensureIceServers(true).catch(() => {});
+      if (guestNetMode === 'lan') {
+        T.status = '正在局域网搜索房间 ' + code + '…';
+        T.statusType = '';
+        renderTogetherModal();
+        const found = await api.together.lanDiscover(code, 9000);
+        if (!T.busy || T.role) return;
+        if (!found || !found.ok || !found.wsUrl) throw new Error('未在局域网内找到房间 ' + code + '，请确认房主已开启局域网模式且双方在同一网络');
+        T.lanWsUrl = found.wsUrl;
+      } else {
+        await ensureIceServers(true).catch(() => {});
+      }
       if (!T.busy) return;
       // 停止本机播放，避免两路声音叠加；一起听统一使用共享输出
       // v5.76：记住进入房间前的独占设置，退出房间后恢复
@@ -20269,6 +20019,7 @@ let shareSong = null;
       T.peerName = '';
       T.prefTransport = '';
       T.transport = '';
+      T.netMode = guestNetMode;
       T.busy = false;
       state.togetherInvite = null;
       T.status = '正在连接房主…';
@@ -20734,21 +20485,13 @@ let shareSong = null;
     const a = acctOf(platform);
     const mode = state.acctMode;
     const canQr = info.methods.includes('qr');
-    const head = `<div class="acct-head">
-        <div class="acct-head-title"><span class="res-dot" style="background:${info.color}"></span><span>关联${U.esc(info.name)}账号</span></div>
-        <button class="acct-close" data-act="acct-close" title="关闭" data-icon="x"></button>
-      </div>`;
+    const head = `<div class="acct-head"> <div class="acct-head-title"><span class="res-dot" style="background:${info.color}"></span><span>关联${U.esc(info.name)}账号</span></div> <button class="acct-close" data-act="acct-close" title="关闭" data-icon="x"></button> </div>`;
     if (a.loggedIn && !state.acctRelink && mode !== 'share' && mode !== 'recv') {
       const avatar = a.avatar ? `<img class="acct-avatar lg" src="${U.esc(U.imgProxy(a.avatar, platform))}" alt="" data-fallback="1" draggable="false">` : `<span class="acct-avatar acct-avatar-ph lg" style="--pc:${info.color}">${U.esc((a.nickname || info.name).slice(0, 1))}</span>`;
       dlg.innerHTML = `${head}
         <div class="acct-current">
           ${avatar}
-          <div>
-            <div class="acct-nick">${U.esc(a.nickname || '已关联账号')}</div>
-            <div class="acct-badges">${a.vip ? `<span class="acct-vip"><span class="acct-vip-ic">${icon('crown')}</span>${U.esc(a.vipLabel || '会员')}</span>` : ''}${a.verified === false ? '<span class="acct-vip acct-vip-soft">凭证已保存</span>' : ''}</div>
-          </div>
-        </div>
-        <div class="acct-status">当前已关联。重新关联会覆盖旧凭证：</div>
+          <div> <div class="acct-nick">${U.esc(a.nickname || '已关联账号')}</div> <div class="acct-badges">${a.vip ? `<span class="acct-vip"><span class="acct-vip-ic">${icon('crown')}</span>${U.esc(a.vipLabel || '会员')}</span>` : ''}${a.verified === false ? '<span class="acct-vip acct-vip-soft">凭证已保存</span>' : ''}</div> </div> </div> <div class="acct-status">当前已关联。重新关联会覆盖旧凭证：</div>
         ${info.methods.includes('enable')
           ? `<div class="acct-methods"><button class="btn btn-accent" data-act="acct-enable" data-platform="${platform}" data-icon="check">重新启用</button></div>`
           : canQr ? `<div class="acct-methods"><button class="btn btn-accent" data-act="acct-mode" data-mode="${info.web ? 'web' : 'qr'}" data-icon="${info.web ? 'link' : 'qr'}">${info.web ? '重新官方登录' : '重新扫码'}</button><button class="btn" data-act="acct-mode" data-mode="cookie" data-icon="link">重新粘贴 Cookie</button></div>` : `<div class="acct-methods"><button class="btn btn-accent" data-act="acct-mode" data-mode="cookie" data-icon="link">重新粘贴 Cookie</button></div>`}
@@ -20763,90 +20506,30 @@ let shareSong = null;
       if (P.role === 'send') {
         const left = Math.max(0, 180 - Math.floor((Date.now() - (P.startedAt || Date.now())) / 1000));
         const leftTxt = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
-        body = `<div class="pair-box">
-            <div style="text-align:center;font-size:12px;color:var(--text-2);margin-bottom:4px">在新设备的「多设备登录」里输入这个设备码</div>
-            <div class="pair-code-lg">${U.esc(P.code)}</div>
-            <div class="pair-wait">${icon('clock')}<span>有效期剩余 <b id="pairCountdown">${leftTxt}</b></span></div>
-          </div>
-          <div class="acct-status${P.statusType === 'ok' ? ' ok' : P.statusType === 'err' ? ' err' : ''}" id="acctStatus">${U.esc(P.status || '正在建立加密通道…')}</div>
-          <div class="pair-note">${icon('shield')}<span>登录凭证会用设备码派生的 AES-256-GCM 密钥加密后，点对点直接发送给新设备，不经过服务器保存，本窗口也不会显示凭证内容。</span></div>
-          <div class="acct-methods"><button class="btn" data-act="pair-cancel" data-icon="x">取消配对</button></div>`;
+        body = `<div class="pair-box"> <div style="text-align:center;font-size:12px;color:var(--text-2);margin-bottom:4px">在新设备的「多设备登录」里输入这个设备码</div> <div class="pair-code-lg">${U.esc(P.code)}</div> <div class="pair-wait">${icon('clock')}<span>有效期剩余 <b id="pairCountdown">${leftTxt}</b></span></div> </div> <div class="acct-status${P.statusType === 'ok' ? ' ok' : P.statusType === 'err' ? ' err' : ''}" id="acctStatus">${U.esc(P.status || '正在建立加密通道…')}</div> <div class="pair-note">${icon('shield')}<span>登录凭证会用设备码派生的 AES-256-GCM 密钥加密后，点对点直接发送给新设备，不经过服务器保存，本窗口也不会显示凭证内容。</span></div> <div class="acct-methods"><button class="btn" data-act="pair-cancel" data-icon="x">取消配对</button></div>`;
       } else {
-        body = `<ol class="pair-steps">
-            <li>在新设备的 Fairy Music 里打开 <b>${U.esc(info.name)}</b> 的关联账号窗口</li>
-            <li>点击「多设备登录」，再点「从旧设备接收登录」</li>
-            <li>输入这里生成的 6 位设备码，凭证会加密传到新设备并自动登录</li>
-          </ol>
-          <div class="pair-note">${icon('shield')}<span>仅把本机已保存的 ${U.esc(info.name)} 登录凭证加密传给自己的另一台设备；凭证不上传服务器，新设备无需再次扫码或输入密码。</span></div>
-          <div class="acct-status${P.statusType === 'err' ? ' err' : P.statusType === 'ok' ? ' ok' : ''}" id="acctStatus">${U.esc(P.status || '点击下方按钮生成一次性设备码')}</div>
-          <div class="acct-methods">
-            <button class="btn btn-accent" data-act="pair-send" data-icon="devices">生成设备码</button>
-            <button class="link-btn" data-act="acct-mode" data-mode="back">返回账号页</button>
-          </div>`;
+        body = `<ol class="pair-steps"> <li>在新设备的 Fairy Music 里打开 <b>${U.esc(info.name)}</b> 的关联账号窗口</li> <li>点击「多设备登录」，再点「从旧设备接收登录」</li> <li>输入这里生成的 6 位设备码，凭证会加密传到新设备并自动登录</li> </ol> <div class="pair-note">${icon('shield')}<span>仅把本机已保存的 ${U.esc(info.name)} 登录凭证加密传给自己的另一台设备；凭证不上传服务器，新设备无需再次扫码或输入密码。</span></div> <div class="acct-status${P.statusType === 'err' ? ' err' : P.statusType === 'ok' ? ' ok' : ''}" id="acctStatus">${U.esc(P.status || '点击下方按钮生成一次性设备码')}</div> <div class="acct-methods"> <button class="btn btn-accent" data-act="pair-send" data-icon="devices">生成设备码</button> <button class="link-btn" data-act="acct-mode" data-mode="back">返回账号页</button> </div>`;
       }
     } else if (mode === 'recv') {
       const P = state.pairing;
       if (P.role === 'recv') {
-        body = `<div class="pair-box">
-            <div class="pair-code-lg">${U.esc(P.code)}</div>
-            <div class="pair-wait">${icon('loader', 'spin')}<span>${U.esc(P.status || '正在连接旧设备…')}</span></div>
-            <div class="pair-wait"><span>剩余 <b id="pairCountdown">60 秒</b></span></div>
-          </div>
-          <div class="pair-note">${icon('shield')}<span>正在点对点接收旧设备加密发来的登录凭证，请保持两台设备上的窗口打开。</span></div>
-          <div class="acct-methods"><button class="btn" data-act="pair-cancel" data-icon="x">取消</button></div>`;
+        body = `<div class="pair-box"> <div class="pair-code-lg">${U.esc(P.code)}</div> <div class="pair-wait">${icon('loader', 'spin')}<span>${U.esc(P.status || '正在连接旧设备…')}</span></div> <div class="pair-wait"><span>剩余 <b id="pairCountdown">60 秒</b></span></div> </div> <div class="pair-note">${icon('shield')}<span>正在点对点接收旧设备加密发来的登录凭证，请保持两台设备上的窗口打开。</span></div> <div class="acct-methods"><button class="btn" data-act="pair-cancel" data-icon="x">取消</button></div>`;
       } else {
-        body = `<ol class="pair-steps">
-            <li>在已登录 <b>${U.esc(info.name)}</b> 的旧设备上打开 Fairy Music → 关联账号 → 多设备登录</li>
-            <li>旧设备会显示一个 6 位一次性设备码（180 秒内有效）</li>
-            <li>在下面输入设备码，凭证加密传到本机后会自动完成登录</li>
-          </ol>
-          <div class="pair-field">
-            <input class="pair-input" id="pairCodeInput" type="text" maxlength="6" spellcheck="false" autocomplete="off" placeholder="输入 6 位设备码" aria-label="设备码">
-            <button class="btn btn-accent" data-act="pair-recv" data-icon="link">连接并登录</button>
-          </div>
-          <div class="acct-status${P.statusType === 'ok' ? ' ok' : P.statusType === 'err' ? ' err' : ''}" id="acctStatus">${U.esc(P.status || '')}</div>
-          <div class="acct-methods">
+        body = `<ol class="pair-steps"> <li>在已登录 <b>${U.esc(info.name)}</b> 的旧设备上打开 Fairy Music → 关联账号 → 多设备登录</li> <li>旧设备会显示一个 6 位一次性设备码（180 秒内有效）</li> <li>在下面输入设备码，凭证加密传到本机后会自动完成登录</li> </ol> <div class="pair-field"> <input class="pair-input" id="pairCodeInput" type="text" maxlength="6" spellcheck="false" autocomplete="off" placeholder="输入 6 位设备码" aria-label="设备码"> <button class="btn btn-accent" data-act="pair-recv" data-icon="link">连接并登录</button> </div> <div class="acct-status${P.statusType === 'ok' ? ' ok' : P.statusType === 'err' ? ' err' : ''}" id="acctStatus">${U.esc(P.status || '')}</div> <div class="acct-methods">
             ${P.statusType === 'ok' ? '<button class="btn btn-accent" data-act="acct-close" data-icon="check">完成</button>' : ''}
             ${a.loggedIn && state.acctRelink ? '<button class="link-btn" data-act="acct-mode" data-mode="back">取消重新关联</button>' : '<button class="link-btn" data-act="acct-mode" data-mode="back">返回登录方式</button>'}
           </div>`;
       }
     } else if (mode === 'enable') {
-      body = `<div class="acct-web">
-          <div class="acct-web-ic">${icon('check')}</div>
-          <div class="acct-web-title">${U.esc(info.name)} 免登录启用</div>
-          <ul class="acct-web-list">
-            <li>${U.esc(info.hint)}</li>
-            <li>启用后会在左侧栏显示入口，并在首页搜索与首页「已同步的平台」里出现。</li>
-          </ul>
-          <button class="btn btn-accent acct-web-btn" data-act="acct-enable" data-platform="${platform}" data-icon="check">启用 ${U.esc(info.name)}</button>
-        </div>
-        <div class="acct-status" id="acctStatus">点击上方按钮启用</div>`;
+      body = `<div class="acct-web"> <div class="acct-web-ic">${icon('check')}</div> <div class="acct-web-title">${U.esc(info.name)} 免登录启用</div> <ul class="acct-web-list"> <li>${U.esc(info.hint)}</li> <li>启用后会在左侧栏显示入口，并在首页搜索与首页「已同步的平台」里出现。</li> </ul> <button class="btn btn-accent acct-web-btn" data-act="acct-enable" data-platform="${platform}" data-icon="check">启用 ${U.esc(info.name)}</button> </div> <div class="acct-status" id="acctStatus">点击上方按钮启用</div>`;
     } else if (mode === 'web' && info.web) {
       const webName = platform === 'qishui' ? '抖音 / 汽水音乐' : info.name;
-      body = `<div class="acct-web">
-          <div class="acct-web-ic">${icon('link')}</div>
-          <div class="acct-web-title">用${U.esc(webName)}官方网页登录</div>
-          <ul class="acct-web-list">
-            <li>点击下方按钮，软件会弹出${U.esc(webName)}的官方登录窗口。</li>
-            <li>在窗口里像平时一样用手机扫码或验证码登录（登录过程发生在官方自己的页面上）。</li>
-            <li>登录成功后窗口自动关闭，登录凭证自动保存并关联账号，不需要手动复制任何东西。</li>
-          </ul>
-          <button class="btn btn-accent acct-web-btn" data-act="acct-web-login" data-platform="${platform}" data-icon="link">打开${U.esc(webName)}官方登录窗口</button>
-        </div>
-        <div class="acct-status" id="acctStatus">点上方按钮开始</div>
-        <div class="acct-methods">${canQr ? '<button class="link-btn" data-act="acct-mode" data-mode="qr">仍要尝试软件内扫码</button>' : ''}<button class="link-btn" data-act="acct-mode" data-mode="cookie">改用粘贴 Cookie</button></div>`;
+      body = `<div class="acct-web"> <div class="acct-web-ic">${icon('link')}</div> <div class="acct-web-title">用${U.esc(webName)}官方网页登录</div> <ul class="acct-web-list"> <li>点击下方按钮，软件会弹出${U.esc(webName)}的官方登录窗口。</li> <li>在窗口里像平时一样用手机扫码或验证码登录（登录过程发生在官方自己的页面上）。</li> <li>登录成功后窗口自动关闭，登录凭证自动保存并关联账号，不需要手动复制任何东西。</li> </ul> <button class="btn btn-accent acct-web-btn" data-act="acct-web-login" data-platform="${platform}" data-icon="link">打开${U.esc(webName)}官方登录窗口</button> </div> <div class="acct-status" id="acctStatus">点上方按钮开始</div> <div class="acct-methods">${canQr ? '<button class="link-btn" data-act="acct-mode" data-mode="qr">仍要尝试软件内扫码</button>' : ''}<button class="link-btn" data-act="acct-mode" data-mode="cookie">改用粘贴 Cookie</button></div>`;
     } else if (mode === 'qr' && canQr) {
-      body = `<div class="acct-qr" id="acctQr" title="点击刷新二维码"></div>
-        <div class="acct-status" id="acctStatus">正在生成二维码…</div>
-        <div class="acct-tip">打开${U.esc(info.name)} App，使用「扫一扫」扫描上方二维码并确认登录</div>
-        <div class="acct-methods">${info.web ? `<button class="btn btn-accent" id="acctGoWeb" data-act="acct-web-login" data-platform="${platform}" data-icon="link" hidden>用官方网页登录（自动关联）</button>` : ''}<button class="link-btn" data-act="acct-mode" data-mode="cookie">改用 Cookie 关联</button>${info.web ? `<button class="link-btn" data-act="acct-mode" data-mode="web">改用官方网页登录</button>` : ''}</div>`;
+      body = `<div class="acct-qr" id="acctQr" title="点击刷新二维码"></div> <div class="acct-status" id="acctStatus">正在生成二维码…</div> <div class="acct-tip">打开${U.esc(info.name)} App，使用「扫一扫」扫描上方二维码并确认登录</div> <div class="acct-methods">${info.web ? `<button class="btn btn-accent" id="acctGoWeb" data-act="acct-web-login" data-platform="${platform}" data-icon="link" hidden>用官方网页登录（自动关联）</button>` : ''}<button class="link-btn" data-act="acct-mode" data-mode="cookie">改用 Cookie 关联</button>${info.web ? `<button class="link-btn" data-act="acct-mode" data-mode="web">改用官方网页登录</button>` : ''}</div>`;
     } else {
       const steps = (COOKIE_STEPS[platform] || []).map((s, i) => `<li>${U.esc(s)}</li>`).join('');
-      body = `<ol class="acct-steps">${steps}</ol>
-        <textarea class="acct-input" id="acctCookieInput" spellcheck="false" autocomplete="off" placeholder="把复制到的 Cookie 整串粘贴到这里…"></textarea>
-        <div class="acct-status" id="acctStatus">${U.esc(info.hint)}</div>
-        <div class="acct-methods">
-          <button class="btn btn-accent" data-act="acct-cookie-submit" data-icon="check">完成关联</button>
+      body = `<ol class="acct-steps">${steps}</ol> <textarea class="acct-input" id="acctCookieInput" spellcheck="false" autocomplete="off" placeholder="把复制到的 Cookie 整串粘贴到这里…"></textarea> <div class="acct-status" id="acctStatus">${U.esc(info.hint)}</div> <div class="acct-methods"> <button class="btn btn-accent" data-act="acct-cookie-submit" data-icon="check">完成关联</button>
           ${canQr ? '<button class="link-btn" data-act="acct-mode" data-mode="qr" data-icon="qr">改用扫码关联</button>' : ''}
         </div>`;
     }
@@ -21637,7 +21320,7 @@ let shareSong = null;
     $('#setLyricTrans').addEventListener('click', () => toggleLyricTrans(state.settings.lyricTrans === false));
     $('#setBiliLyricEnabled')?.addEventListener('click', () => toggleBiliLyricEnabled(state.settings.biliLyricEnabled === false));
     if (!speedSleepApi) {
-      speedSleepApi = createSpeedSleepModule({ state, audioDecks, persistSettings, loadCurrent, currentPos, togglePlay, toast });
+      speedSleepApi = createSpeedSleepModule({ state, audioDecks, persistSettings, loadCurrent, currentPos, togglePlay, toast, cancelSeamless: () => { try { cancelCrossfade(); } catch { /* ignore */ } } });
     }
     $('#setLyricKaraoke').addEventListener('click', () => toggleLyricKaraoke(state.settings.lyricKaraoke === false));
     $('#setLyricRuby').addEventListener('click', (e) => {
@@ -21880,6 +21563,60 @@ let shareSong = null;
       if (e.target.closest('#npMoreMenu, #npMoreBtn')) return;
       closeNpMoreMenu();
     }, true);
+    // v6.9.95：主界面播放栏「更多」按钮 —— 定时 / 倍速 / 评论 / 歌曲信息
+    {
+      const pbMoreBtn = $('#pbMoreBtn');
+      const pbMoreMenu = $('#pbMoreMenu');
+      const closePbMore = () => {
+        if (!pbMoreMenu) return;
+        pbMoreMenu.classList.remove('open');
+        pbMoreMenu.hidden = true;
+        pbMoreBtn?.setAttribute('aria-expanded', 'false');
+      };
+      const openPbMore = () => {
+        if (!pbMoreMenu || !pbMoreBtn) return;
+        pbMoreMenu.hidden = false;
+        pbMoreMenu.classList.add('open');
+        pbMoreBtn.setAttribute('aria-expanded', 'true');
+        // 固定定位到按钮上方，右侧与按钮右缘对齐；空间不足时向下展开
+        const r = pbMoreBtn.getBoundingClientRect();
+        const mw = pbMoreMenu.offsetWidth || 196;
+        const mh = pbMoreMenu.offsetHeight || 196;
+        let left = r.right - mw;
+        let top = r.top - mh - 10;
+        if (top < 12) top = r.bottom + 10;
+        left = Math.max(12, Math.min((window.innerWidth || 1200) - mw - 12, left));
+        pbMoreMenu.style.left = Math.round(left) + 'px';
+        pbMoreMenu.style.top = Math.round(top) + 'px';
+      };
+      pbMoreBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (pbMoreMenu && pbMoreMenu.classList.contains('open')) closePbMore();
+        else openPbMore();
+      });
+      pbMoreMenu?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const b = e.target.closest('[data-pbm]');
+        if (!b) return;
+        const act = b.dataset.pbm;
+        closePbMore();
+        if (act === 'speed' || act === 'sleep') {
+          try { speedSleepApi?.openPopover(act, pbMoreBtn); } catch { /* ignore */ }
+          return;
+        }
+        if (act === 'comments') { if (state.current) openComments(state.current); return; }
+        if (act === 'info') { if (state.current) openSongInfo(state.current); return; }
+      });
+      document.addEventListener('pointerdown', (e) => {
+        if (!pbMoreMenu || !pbMoreMenu.classList.contains('open')) return;
+        if (e.target.closest('#pbMoreMenu, #pbMoreBtn')) return;
+        closePbMore();
+      }, true);
+      window.addEventListener('resize', () => { if (pbMoreMenu && pbMoreMenu.classList.contains('open')) closePbMore(); }, { passive: true });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && pbMoreMenu && pbMoreMenu.classList.contains('open')) closePbMore();
+      }, true);
+    }
     $('#npToolsBtn')?.addEventListener('click', () => toggleNpToolsPanel(undefined));
     $('#npToolsClose')?.addEventListener('click', () => toggleNpToolsPanel(false));
     $('#npToolsBackdrop')?.addEventListener('click', () => toggleNpToolsPanel(false));
@@ -22016,6 +21753,20 @@ let shareSong = null;
             const d = $('#tgDialog'); if (d) d.dataset.sig = '';
             renderTogetherModal();
           }
+          return;
+        }
+        const modeBtn = e.target.closest('[data-tg-net-mode]');
+        if (modeBtn) {
+          if (state.together.role) { toast('请先退出当前一起听房间，再切换云端或局域网模式', 'info', null, 2600); return; }
+          if (modeBtn.disabled) return;
+          const nextMode = modeBtn.dataset.tgNetMode === 'lan' ? 'lan' : 'cloud';
+          if (nextMode === 'lan' && !(api && api.together && api.together.lanStartHost)) { toast('当前设备暂不支持局域网模式，请使用电脑端', 'info', null, 2600); return; }
+          if (state.settings.tgNetMode !== nextMode) {
+            state.settings = { ...state.settings, tgNetMode: nextMode };
+            persistSettings({ tgNetMode: nextMode }).catch(() => {});
+          }
+          const dlgM = $('#tgDialog'); if (dlgM) dlgM.dataset.sig = '';
+          renderTogetherModal();
           return;
         }
         const t = e.target.closest('#tgCreate, #tgJoin, #tgLeave, #tgCopy, #tgRename, #tgRefreshPresence, #tgInviteJoin, #tgInviteDismiss, #tgTakeBack, #tgStopOwn, #tgSyncNow');
@@ -22352,6 +22103,7 @@ let shareSong = null;
         state.seeking = true;
         const p = Number(el.value);
         el.style.setProperty('--p', `${p / 10}%`);
+        if (seekId === '#pbSeek') try { updatePbArc(p); } catch { /* ignore */ }
         $(curId).textContent = U.fmtTime((p / 1000) * (state.duration || 0));
       });
       el.addEventListener('change', () => {
@@ -23589,6 +23341,11 @@ let shareSong = null;
     wireResourceScheduler();
     applyCoverShape();
     applyNpFocusLayout(state.settings.npFocusLayout || 'classic', { silent: true });
+  $('#npToneLightBtn')?.addEventListener('click', () => applyNpTone('light'));
+  $('#npToneDarkBtn')?.addEventListener('click', () => applyNpTone('dark'));
+  $('#setNpTone')?.addEventListener('click', (e) => { const b = e.target.closest('button[data-np-tone]'); if (b) applyNpTone(b.dataset.npTone); });
+  new MutationObserver(() => applyNpTone()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-fairy-theme-kind'] });
+  applyNpTone();
     npFocusBarCtrl = createNpFocusBarController({
       rootEl: $('#nowplaying'),
       getSettings: () => state.settings,

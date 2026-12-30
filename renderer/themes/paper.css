@@ -101,6 +101,8 @@ html[data-fairy-theme-kind="paper"] #nowplaying .lyric-line.active { color: #1d1
 html[data-fairy-theme-kind="paper"] #nowplaying .lyric-line.active .trans { color: rgba(38, 34, 28, 0.64) !important; }
 html[data-fairy-theme-kind="paper"] #nowplaying .lyric-line.active .ch { color: #1d1a15; }
 html[data-fairy-theme-kind="paper"] #nowplaying .lyric-line .ch { color: inherit; }
+html[data-fairy-theme-kind="paper"] #nowplaying .lyric-line.active .ch.on,
+html[data-fairy-theme-kind="paper"] #nowplaying.no-karaoke .lyric-line.active .ch { color: #1d1a15 !important; }
 html[data-fairy-theme-kind="paper"] #nowplaying .np-controls button { color: var(--paper-ink) !important; }
 html[data-fairy-theme-kind="paper"] #nowplaying .np-controls > button:not(.np-play)::before { background: rgba(38, 34, 28, 0.045); }
 html[data-fairy-theme-kind="paper"] #nowplaying .np-controls > button:not(.np-play):hover::before { background: rgba(38, 34, 28, 0.095); }
@@ -174,3 +176,25 @@ html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus .np-fb-menu-ite
 html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus .np-fb-menu-item:hover { background: rgba(43, 39, 34, 0.08); }
 html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus #npFbWaveBtn.np-fb-wave-btn { background: rgba(247, 242, 232, 0.96); color: #2b2722; border-color: rgba(43, 39, 34, 0.16); box-shadow: 0 10px 24px rgba(30, 22, 12, 0.14); }
 html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-slot > button:hover { background: rgba(43, 39, 34, 0.09) !important; color: #2b2722 !important; }
+
+/* v6.9.95：收起歌词播控播放键改为奶油纸感朱砂主题色（原墨黑改为呼应主题） */
+html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-s-play > button,
+html[data-fairy-theme-kind="paper"] #nowplaying .np-wave-hud .np-hud-play {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent, #b5563a) 88%, #fff 12%), color-mix(in srgb, var(--accent, #b5563a) 82%, #000 18%)) !important;
+  color: #fbf6ec !important;
+  box-shadow: 0 4px 12px rgba(120, 48, 26, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.32) !important;
+}
+html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-s-play > button svg,
+html[data-fairy-theme-kind="paper"] #nowplaying .np-wave-hud .np-hud-play svg { color: #fbf6ec !important; }
+
+
+/* v6.9.95：奶油纸感主界面淡彩水彩晕染（#app 背景层直接可见，极轻不抢纸面留白） */
+html[data-fairy-theme-kind="paper"] #ambient { opacity: 0.28 !important; }
+html[data-fairy-theme-kind="paper"] #app {
+  background:
+    radial-gradient(40% 36% at 16% 18%, rgba(var(--cover-c2, 120, 140, 180), 0.065) 0%, transparent 72%),
+    radial-gradient(38% 34% at 84% 20%, rgba(var(--cover-c1, 181, 86, 58), 0.055) 0%, transparent 74%),
+    radial-gradient(44% 40% at 70% 84%, rgba(var(--cover-c3, 196, 150, 90), 0.05) 0%, transparent 76%),
+    var(--paper-bg, #f3efe6) !important;
+  background-repeat: no-repeat !important;
+}

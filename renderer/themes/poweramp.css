@@ -393,3 +393,29 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus #npFocusBar 
 html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-s-heart > .np-hud-heart.is-platform { color: var(--like-color, var(--pa-accent)) !important; }
 html[data-fairy-theme-kind="poweramp"] .np-fb-ring-fill { stroke: var(--pa-accent); }
 html[data-fairy-theme-kind="poweramp"] .np-fb-ring-base { stroke: var(--pa-border); }
+/* 浅色歌词模式：浅灰硬件面板，扁平直角无阴影，主题强调色不变 */
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np.np-tone-light {
+  --pa-bg: #dfe2e8; --pa-bg2: #cfd4de; --pa-card: #eef0f4; --pa-text: #171920; --pa-text2: #575d6b; --pa-border: rgba(20, 24, 32, 0.16);
+  --pa-accent-soft: color-mix(in srgb, var(--pa-accent, #e85d3a) 14%, transparent);
+  --npm-bg: #eef0f4; --npm-fg: rgba(23, 25, 32, 0.88); --npm-fg-strong: #171920; --npm-sub: rgba(23, 25, 32, 0.55); --npm-item: #dfe3eb; --npm-hover: rgba(23, 25, 32, 0.1); --npm-line: rgba(20, 24, 32, 0.14); --npm-shadow: 0 10px 24px rgba(20, 24, 32, 0.16);
+  background: #dfe2e8 !important; color: #171920 !important; backdrop-filter: none !important;
+}
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-backdrop, html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-veil { background: #dfe2e8 !important; opacity: 1 !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-backdrop .np-bg { opacity: 0 !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-top { background: #e9ebf0 !important; border-bottom: 1px solid rgba(20, 24, 32, 0.14) !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light :is(#npTitle, .np-titles h2, .np-artist, .np-album, .np-times span, #npCur, #npDur) { color: #171920 !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .lyric-line, html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-lyrics .lyric-line { color: rgba(23, 25, 32, 0.52) !important; opacity: 0.85 !important; text-shadow: none !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .lyric-line.active, html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .lyric-line.active .lrc-text { color: var(--pa-accent) !important; opacity: 1 !important; text-shadow: none !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .lyric-line .ch, html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .lyric-line.active .ch { color: rgba(23, 25, 32, 0.45) !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .lyric-line.active .ch.on { color: var(--pa-accent) !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light :is(.lyric-tr, .lyric-trans, .trans, .lyric-line .trans, .lyric-line.active .trans) { color: rgba(23, 25, 32, 0.58) !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light :is(#npWin button, #npCollapse, .np-extra > button, .np-extra-icons > button, .np-side-dock .np-side-float) { color: #22262e !important; background: transparent !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-controls > button:not(.np-play) { color: #22262e !important; background: transparent !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-controls > button:not(.np-play)::before { background: rgba(20, 24, 32, 0.08) !important; box-shadow: none !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-controls .np-play { background: var(--pa-accent) !important; color: var(--pa-on-accent, #fff) !important; box-shadow: none !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light :is(.np-more-menu, .np-side-panel, .np-tools-panel, #npFocusBar .np-fb-shell) { background: #eef0f4 !important; border: 1px solid rgba(20, 24, 32, 0.16) !important; box-shadow: none !important; backdrop-filter: none !important; border-radius: 4px !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-more-item, html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-more-label { color: #22262e !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-more-item.is-on { color: var(--pa-accent) !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus.np-tone-light #npFocusBar .np-fb-s-play > button { background: var(--pa-accent) !important; color: var(--pa-on-accent, #fff) !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np.open.np-focus.np-tone-light #npFocusBar .np-fb-s-play > button svg { color: var(--pa-on-accent, #fff) !important; }
+html[data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .range-light { --fill: var(--pa-accent); --track: rgba(20, 24, 32, 0.18); }

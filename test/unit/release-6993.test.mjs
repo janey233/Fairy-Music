@@ -90,12 +90,13 @@ test('v6.9.93 B站字幕：按歌曲语言选原声字幕并把中文轨作为�
   assert.ok(bili.isZhSubtitleLan(zh.primary.lan));
 });
 
-test('v6.9.93 倍速/定时纯函数归一化与格式化', () => {
+test('v6.9.93 倍速/定时纯函数归一化与格式化（v6.9.95 扩为 0.5–3x）', () => {
   const { normalizePlaybackSpeed, formatSleepRemaining } = loadSpeedSleep();
   assert.equal(normalizePlaybackSpeed(1.25), 1.25);
   assert.equal(normalizePlaybackSpeed(0.75), 0.75);
   assert.equal(normalizePlaybackSpeed('bad'), 1);
-  assert.equal(normalizePlaybackSpeed(99), 1);
+  assert.equal(normalizePlaybackSpeed(99), 3);
+  assert.equal(normalizePlaybackSpeed(0.2), 0.5);
   assert.equal(formatSleepRemaining(65 * 1000), '1:05');
   assert.equal(formatSleepRemaining(60000), '1:00');
 });
@@ -142,7 +143,7 @@ test('v6.9.93 源码静态回归：长稳、防闪、B站开关、唱针/环形/
   assert.match(css, /\.np-tonearm \{[^}]*z-index: 30;/, '唱针层级须高于水面 z-index:9');
   assert.match(css, /\.np-fb-ring-fill \{ stroke: hsl\(var\(--np-c1, 345 78% 52%\)\); \}/, '圆环描边色变量拼接合法');
   assert.ok(!css.includes('hsl(var(--np-c1, 210)'), '禁止 hsl(var(--np-c1, 210) ...) 双重 HSL 拼接');
-  assert.ok(css.includes('np-fb-idle:not(:hover):not(:focus-within) .np-fb-shell { opacity: 0.16; }'), '收起栏统一闲置淡化');
+  assert.ok(css.includes('np-fb-idle:not(:hover) .np-fb-shell') && !css.includes('np-fb-idle:not(:hover):not(:focus-within)'), '收起栏闲置化为细线且不被鼠标残留焦点锁死');
 
   const mods = fs.readFileSync(path.join(ROOT, 'renderer/modals.css'), 'utf8');
   assert.ok(mods.includes('#togetherLayer.tg-first-enter #tgBody > .tg-block'), '房间码入场动画限定首次进入类');
