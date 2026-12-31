@@ -161,3 +161,23 @@ test('v6.10.11 独占播放唤醒播放条进度循环', () => {
   assert.ok(posBlock.includes('wakePbArcLoop()'), '独占 pos 事件推进时确保播放条进度循环在运行');
   assert.ok(posBlock.includes('state.currentTime = Number(ev.position) || 0'), '独占 pos 事件更新 currentTime');
 });
+
+
+test('v6.10.12 一起听音频图修复与登录/一起听入口调整', () => {
+  const eng = fs.readFileSync(path.join(root, 'renderer', 'js', 'engine.js'), 'utf8');
+  assert.ok(!eng.includes('sideNeg.disconnect(merge)'), '不得对未连接的 sideNeg.disconnect(merge) 抛 InvalidAccessError');
+  assert.ok(eng.includes('karaokeSideBus.connect(sideNeg)') && eng.includes('sideNeg.connect(merge, 0, 1)'), 'M/S 右声道差分接线正确');
+  assert.ok(eng.includes('sR.connect(side)') && !eng.includes('side.connect(sideNeg)'), 'Side=(L-R)/2 汇合与宽度控制接线正确');
+  assert.ok(eng.includes('ensureStreamDest()'), '捕获流可惰性补齐 streamDest');
+  assert.ok(!eng.includes('if (Engine.failed) return false;'), 'Engine 不因单次异常永久锁死');
+  const html = fs.readFileSync(path.join(root, 'src', 'desktop', 'index.html'), 'utf8');
+  assert.ok(html.includes('id="sideTogether" data-route="account"'), '登录与账号按钮带 data-route 由统一导航同步高亮');
+  assert.ok(html.includes('id="sideAcctIc"'), '登录与账号显示平台头像堆叠容器');
+  assert.ok(html.indexOf('id="pbDevice"') < html.indexOf('id="pbTogetherBtn"'), '一起听按钮放在播放栏设备管理旁边');
+  assert.ok(!html.includes('id="acctOpenTogether"'), '登录与账号页不再放一起听入口');
+  const app = fs.readFileSync(path.join(root, 'src', 'desktop', 'app.js'), 'utf8');
+  assert.ok(app.includes('function syncAccountNavAvatars()') && app.includes('side-acct-avas'), '多平台头像堆叠渲染');
+  assert.ok(app.includes('if (b.id === \'sideTogether\') b.classList.remove(\'is-on\')'), '路由切换清理登录账号残留 is-on');
+  assert.ok(app.includes('let tgSharedSilent = null;'), '一起听备用静音轨复用，不泄漏 AudioContext');
+  assert.ok(app.includes("$('#pbTogetherBtn')?.addEventListener('click'"), '播放栏一起听按钮绑定打开弹窗');
+});

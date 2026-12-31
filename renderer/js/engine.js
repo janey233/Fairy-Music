@@ -116,7 +116,6 @@
     /** 首次播放前调用：建立音频图（同一 <audio> 只能绑定一次 MediaElementSource） */
     ensure(el) {
       if (Engine.ctx) { if (el) Engine.ensureDeck(el); return true; }
-      if (Engine.failed) return false;
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) {
         Engine.failed = true;
@@ -194,17 +193,18 @@
         const merge = ctx.createChannelMerger(2);
         split.connect(mL, 0); split.connect(mR, 1);
         split.connect(sL, 0); split.connect(sR, 1);
+        // M/S 解码：Mid = (L+R)/2，Side = (L-R)/2（sL 增益 +0.5、sR 增益 -0.5 汇入同一 side 节点）
         mL.connect(mid); mR.connect(mid);
         sL.connect(side); sR.connect(side);
-        side.connect(sideNeg);
-        // 6.10.0 卡拉OK 独立 M/S 增益总线：side 的立体声宽度仍由 stereoSide.gain 控制，互不干扰
+        // 卡拉OK 人声(Mid)/伴奏(Side) 独立总线 + 立体声宽度 k（stereoSide.gain）：
+        // L = vm*Mid + bm*k*Side，R = vm*Mid - bm*k*Side（sideNeg 为 -1 增益）。
+        // 注意：不得对尚未建立的连接调用 disconnect(dest)，Chromium 会抛 InvalidAccessError 中断整个音频图建图。
         const karaokeMidBus = ctx.createGain(); karaokeMidBus.gain.value = 1;
         const karaokeSideBus = ctx.createGain(); karaokeSideBus.gain.value = 1;
         mid.connect(karaokeMidBus);
-        karaokeMidBus.connect(merge, 0, 0); karaokeMidBus.connect(merge, 0, 1);
-        side.disconnect(sideNeg);
+        karaokeMidBus.connect(merge, 0, 0);
+        karaokeMidBus.connect(merge, 0, 1);
         side.connect(karaokeSideBus);
-        sideNeg.disconnect(merge);
         karaokeSideBus.connect(merge, 0, 0);
         karaokeSideBus.connect(sideNeg);
         sideNeg.connect(merge, 0, 1);
@@ -270,6 +270,8 @@
         // 音效只影响本机听感，不会串到听众端；本机音量同样不进入音频流。
         // 平时禁用轨道避免额外编码开销。
         let streamDest = null;
+        Engine.el = el;
+        Engine.deckSrcs = [src];
         try {
           streamDest = ctx.createMediaStreamDestination();
           src.connect(streamDest);
@@ -325,15 +327,27 @@
         return true;
       } catch (err) {
         console.warn('[engine] init failed', err);
-        Engine.failed = true;
-        // v5.78：<audio> 已绑定进 WebAudio 后若后续建图失败，元素本身不会再出声；
-        // 这里把原始解码输出直接接到 ctx.destination，保证共享输出仍然有声音。
+        Engine.lastError = (err && err.message) || String(err || '');
+        // <audio> 一旦 createMediaElementSource 绑定到 ctx 就不能再换绑别的 AudioContext。
+        // 保留 ctx 并直连 destination 兜底，同时补齐 streamDest，绝不永久标记 failed 让一起听拿不到捕获流。
         try {
           if (ctx && src) {
             src.connect(ctx.destination);
             if (ctx.state === 'suspended') ctx.resume().catch(() => {});
           }
         } catch { /* ignore */ }
+        if (ctx) {
+          Engine.ctx = ctx;
+          Engine.el = el;
+          if (src) Engine.src = src;
+          if (!Engine.decks) Engine.decks = new Map();
+          if (el && src) Engine.decks.set(el, src);
+          Engine.deckSrcs = src ? [src] : [];
+          Engine.failed = false;
+          Engine.ensureStreamDest();
+          return true;
+        }
+        Engine.failed = true;
         return false;
       }
     },
@@ -349,6 +363,9 @@
         g.gain.value = live ? 1 : 0;
         src.connect(g);
         g.connect(Engine.preGain);
+        if (!Engine.deckSrcs) Engine.deckSrcs = [];
+        if (Engine.deckSrcs.indexOf(src) < 0) Engine.deckSrcs.push(src);
+        Engine.ensureStreamDest();
         if (Engine.streamDest) { try { src.connect(Engine.streamDest); } catch { /* ignore */ } }
         Engine.decks.set(el, g);
         try {
@@ -424,15 +441,36 @@
       return Engine.ctx.state === 'running';
     },
 
+    /** 确保一起听分流捕获节点存在（异常恢复或迟到建图后也能补齐） */
+    ensureStreamDest() {
+      if (!Engine.ctx) return null;
+      if (Engine.streamDest) return Engine.streamDest;
+      try {
+        const dest = Engine.ctx.createMediaStreamDestination();
+        const list = Engine.deckSrcs && Engine.deckSrcs.length ? Engine.deckSrcs : (Engine.src ? [Engine.src] : []);
+        for (const s of list) { try { s.connect(dest); } catch { /* ignore */ } }
+        Engine.streamDest = dest;
+        const track = dest.stream.getAudioTracks()[0];
+        if (track) track.enabled = false;
+      } catch { return null; }
+      return Engine.streamDest;
+    },
+
     /** 一起听：开启 / 关闭音频流捕获；返回 MediaStream（已开启时） */
     captureStream(enabled) {
-      if (!Engine.streamDest) return null;
-      const track = Engine.streamDest.stream.getAudioTracks()[0];
+      if (!Engine.ctx) { try { Engine.ensure(Engine.el || new Audio()); } catch { /* ignore */ } }
+      const dest = Engine.ensureStreamDest();
+      if (!dest) return null;
+      // 上下文被系统挂起时 WebRTC 会发 0 个 RTP 包，开启捕获时主动恢复运行
+      if (enabled && Engine.ctx && Engine.ctx.state === 'suspended') {
+        try { Engine.ctx.resume().catch(() => {}); } catch { /* ignore */ }
+      }
+      const track = dest.stream.getAudioTracks()[0];
       if (track) {
         track.enabled = !!enabled;
         try { track.contentHint = 'music'; } catch { /* ignore */ }
       }
-      return enabled ? Engine.streamDest.stream : null;
+      return enabled ? dest.stream : null;
     },
 
     /** 读取实时频谱（无音频图 / 独占输出时返回 null，由可视化层改用律动模拟） */
@@ -646,6 +684,9 @@ Engine.applyKaraoke = function () {
     if (Engine.karaokeSideBus && Engine.karaokeSideBus.gain) {
       const g = Engine.karaokeSideBus.gain;
       g.cancelScheduledValues(t); g.setTargetAtTime(bm, t, 0.045);
+    }
+    if (Engine.stereoSideNeg && Engine.stereoSideNeg.gain) {
+      Engine.stereoSideNeg.gain.setTargetAtTime(-1, t, 0.02);
     }
   }
 };

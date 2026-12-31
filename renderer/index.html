@@ -86,8 +86,8 @@
       <nav class="nav" id="nav" aria-label="主导航"></nav>
 
       <div class="sidebar-foot">
-        <button class="nav-item" id="sideTogether" type="button" title="登录、跨设备同步与一起听">
-          <span class="nav-ic" data-icon="user"></span><span>登录 / 账号</span>
+        <button class="nav-item" id="sideTogether" data-route="account" type="button" title="登录与账号">
+          <span class="nav-ic side-acct-ic" id="sideAcctIc"></span><span>登录与账号</span>
         </button>
         <button class="nav-item" data-route="settings">
           <span class="nav-ic" data-icon="settings"></span><span>设置</span>
@@ -406,7 +406,7 @@
         <section class="view" id="view-account" data-title="登录与账号">
         <div class="page-head">
           <h1>登录与账号</h1>
-          <p class="page-sub">平台音乐登录、Fairy 跨设备同步与一起听统一收在这里</p>
+          <p class="page-sub">平台音乐登录与 Fairy 跨设备同步</p>
         </div>
         <div class="acct-page-grid">
           <div class="set-group acct-card">
@@ -431,18 +431,11 @@
             <div id="acctMembersList" class="acct-members-list"><div class="empty-hint">尚未绑定其他设备</div></div>
           </div>
           <div class="set-group acct-card">
-            <div class="set-title acct-card-title">个人身份与一起听</div>
-            <p class="set-desc">你的身份昵称：</p>
+            <div class="set-title acct-card-title">个人身份</div>
+            <p class="set-desc">一起听与跨设备同步中好友看到的昵称（一起听已移至主界面底部播放栏）：</p>
             <div class="acct-id-row">
               <div class="acct-fairy-name" id="acctFairyName">朋友</div>
               <button type="button" class="btn" id="acctEditNick">修改身份与昵称</button>
-            </div>
-            <div class="acct-together-entry">
-              <div>
-                <div class="set-title">一起听</div>
-                <div class="set-desc">支持云端房间与局域网直连双模式，与朋友实时同步进度。</div>
-              </div>
-              <button type="button" class="btn btn-primary" id="acctOpenTogether">进入一起听</button>
             </div>
           </div>
         </div>
@@ -1336,14 +1329,18 @@
                             <div class="set-row about-changelog-row about-collapsed-card">
             <div class="about-changelog-head">
               <div class="set-title">更新内容</div>
-              <span class="about-ver-chip">v6.10.11</span>
+              <span class="about-ver-chip">v6.10.12</span>
             </div>
             <ul class="about-changelog about-changelog-latest">
-              <li>修复独占音频播放时主界面播放进度条不会移动的问题，现在独占播放也能正常推进并显示进度。</li>
+              <li>修复切换页面后「登录与账号」仍残留选中高亮的问题；入口图标改为个人平台头像，多个账号登录时堆叠显示。</li>
+              <li>一起听移入底部播放栏设备管理按钮旁，登录与账号页只保留平台账号、跨端同步和个人昵称。</li>
+              <li>修复创建一起听或连接房客时提示音频输出不可用的问题，并修正立体声矩阵与卡拉 OK 接线。</li>
+              <li>优化一起听备用静音轨复用与远端音频自动重试、输出设备对齐，减少断连与无声情况。</li>
             </ul>
             <details class="about-fold">
               <summary>历史版本更新说明（点击展开 / 收起）</summary>
               <div class="about-fold-body"><ul class="about-changelog">
+                        <li><b>v6.10.11 独占播放进度修复</b>：修复 WASAPI 独占音频播放时主界面播放进度条不推进的问题。</li>
                         <li><b>v6.10.10 唱片机修复与黑胶材质</b>：修复退出歌词界面后唱片机仍可点击拦截鼠标的问题；黑胶去掉光泽改为哑光压片密纹质感。</li>
                         <li><b>v6.10.9 唱片机唱针与材质</b>：修正唱针方向，暂停自动抬针回臂托、继续回到当前纹槽落针；升级木箱、铝盘、镀铬唱臂与红宝石轴承等材质光泽。</li>
                         <li><b>v6.10.8 唱片机显示与进度点</b>：修复运行中切到唱片机仍显示方框、进度点顶部被播放条裁掉的问题。</li>
@@ -1537,6 +1534,7 @@
         </div>
         <span class="pb-heart-slot"><button class="pb-icon-btn pb-heart" id="pbHeart" title="短按收藏（黄心）· 双击平台喜欢（红心）· 长按两者都有（绿心）" aria-label="短按收藏，双击平台喜欢，长按两者都有" data-icon="heart"></button></span>
         <span class="pb-device-slot"><button class="pb-icon-btn pb-device" id="pbDevice" type="button" hidden title="当前输出设备" aria-label="输出设备与独占直通控制"><span class="pb-device-ic" id="pbDeviceIc"></span><span class="pb-device-name" id="pbDeviceName"></span></button></span>
+        <span class="pb-together-slot"><button class="pb-icon-btn pb-together" id="pbTogetherBtn" type="button" title="一起听" aria-label="一起听" aria-pressed="false"><span class="pb-together-ic" data-icon="cupPhone"></span></button></span>
       </div>
 
       <div class="pb-arc" id="pbArc">

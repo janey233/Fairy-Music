@@ -968,7 +968,6 @@ export function createV610Ui(deps) {
     page.addEventListener('click', async (e) => {
       const b = e.target.closest('button');
       if (!b) return;
-      if (b.id === 'acctOpenTogether') { openTogetherModal(); return; }
       if (b.id === 'acctEditNick' || b.id === 'acctEditNick2') {
         openProfileDialog({ first: false });
         setTimeout(() => renderAccountPage(), 800);

@@ -212,3 +212,17 @@ html[data-resource="strained"] #ambient i, html[data-resource="critical"] #ambie
 .song-row:hover .row-actions, .row-actions:has(.act-on), .row-actions:has(.act-done), .row-actions:has(.act-task) { pointer-events: auto; }
 .pl-card-name, .pl-card-meta { padding-inline: 0; text-align: left; }
 .pl-grid { gap: var(--space-5) var(--space-4); }
+
+
+/* v6.10.12 登录与账号入口：个人平台头像堆叠 */
+#sideTogether .side-acct-ic { width: auto; min-width: 20px; overflow: visible; color: var(--text-2); }
+.side-acct-avas { display: inline-flex; align-items: center; height: 22px; }
+.side-acct-avas .sa-av-wrap { position: relative; width: 20px; height: 20px; flex: none; border-radius: 50%; }
+.side-acct-avas .sa-av-wrap + .sa-av-wrap { margin-left: -7px; }
+.side-acct-avas .sa-av-wrap:nth-child(1) { z-index: 3; }
+.side-acct-avas .sa-av-wrap:nth-child(2) { z-index: 2; }
+.side-acct-avas .sa-av-wrap:nth-child(3) { z-index: 1; }
+.side-acct-avas .sa-av { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; display: block; border: 1.5px solid var(--sidebar-bg, #16171d); background: var(--hover, #222); }
+.side-acct-avas .sa-ph { display: grid; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--sidebar-bg, #16171d); color: #fff; font-size: var(--fs-11); font-weight: 700; place-items: center; line-height: 1; }
+#sideTogether.active .side-acct-ic { color: var(--accent); }
+#sideTogether.active .sa-av, #sideTogether.active .sa-ph { border-color: color-mix(in srgb, var(--accent) 35%, var(--bg-card, #16171d)); }

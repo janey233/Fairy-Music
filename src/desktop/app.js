@@ -1268,7 +1268,27 @@ import { createInitialState } from './modules/initial-state.js';
         active = (state.route === 'mymusic' && pf === state.myPlatform) || (plFromMy && pf === pl.platform);
       } else active = b.dataset.route === state.route;
       b.classList.toggle('active', active);
+      if (b.id === 'sideTogether') b.classList.remove('is-on');
     });
+    try { syncAccountNavAvatars(); } catch { /* ignore */ }
+  }
+
+  /* v6.10.12：登录账号侧栏入口显示个人平台头像（多平台登录时堆叠；未登录回退用户图标） */
+  function syncAccountNavAvatars() {
+    const icEl = $('#sideAcctIc');
+    if (!icEl) return;
+    const plats = loggedPlatforms();
+    const shown = plats.slice(0, 3);
+    const html = plats.length ? '<span class="side-acct-avas">' + shown.map((p) => {
+      const a = acctOf(p), info = PLATFORM_ACCOUNT_INFO[p] || { color: '#667', name: p };
+      const av = a.avatar ? U.imgProxy(a.avatar, p, 96) : '';
+      return '<span class="sa-av-wrap">' + (av ? '<img class="sa-av" src="' + U.esc(av) + '" alt="" referrerpolicy="no-referrer" loading="lazy" draggable="false">' : '') + '<span class="sa-ph" style="background:' + U.esc(info.color) + ';' + (av ? 'display:none;' : '') + '">' + U.esc(String(a.nickname || info.name || p).trim().slice(0, 1)) + '</span></span>';
+    }).join('') + '</span>' : icon('user');
+    if (icEl.dataset.sig === html) return;
+    icEl.dataset.sig = html; icEl.innerHTML = html;
+    icEl.querySelectorAll('img.sa-av').forEach((im) => im.addEventListener('error', () => { im.style.display = 'none'; const ph = im.parentNode && im.parentNode.querySelector('.sa-ph'); if (ph) ph.style.display = 'grid'; }));
+    const btn = $('#sideTogether');
+    if (btn) btn.title = plats.length ? '登录与账号（已登录：' + plats.map((p) => (PLATFORM_ACCOUNT_INFO[p] && PLATFORM_ACCOUNT_INFO[p].name) || p).join('、') + '）' : '登录与账号';
   }
 
   function navItemHTML(d, editing) {
@@ -13163,6 +13183,7 @@ let shareSong = null;
       state.maybeLikeError = '';
     }
     updateAccountBadge();
+    try { syncAccountNavAvatars(); } catch { /* ignore */ }
     renderAccountsSummary();
     updatePlatformLikeUI();
     refreshAllRowStates();
@@ -15876,7 +15897,13 @@ let shareSong = null;
         tgRouteGuestAudio(a);
         a.muted = false;
         a.volume = effectiveVolume();
-        if (a.paused) { const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); }
+        if (a.paused) {
+          const pr = a.play();
+          if (pr && pr.catch) pr.catch(() => setTimeout(() => {
+            const cur = state.together;
+            if (cur.role === 'guest' && cur.audio === a && a.srcObject && state.isPlaying && !cur.hostOffline && a.paused) { try { const p2 = a.play(); if (p2 && p2.catch) p2.catch(() => {}); } catch { /* ignore */ } }
+          }, 1200));
+        }
       } else if (a.srcObject) {
         a.muted = true;
       } else {
@@ -17366,20 +17393,17 @@ let shareSong = null;
     const AC = window.AudioContext || window.webkitAudioContext;
     try { return new AC({ latencyHint: 'interactive', sampleRate: 48000 }); } catch { return new AC(); }
   }
+  let tgSharedSilent = null; // 复用同一个静音轨，避免每次连房客新建 AudioContext 却不关闭而泄漏上下文
   function tgSilentStream() {
+    if (tgSharedSilent && tgSharedSilent.stream && tgSharedSilent.stream.getAudioTracks().some((t) => t && t.readyState === 'live')) return tgSharedSilent.stream;
+    if (tgSharedSilent && tgSharedSilent.ctx) { try { tgSharedSilent.ctx.close(); } catch { /* ignore */ } }
     const ctx = tgNew48kAudioContext();
     try { if (ctx.state === 'suspended') ctx.resume().catch(() => {}); } catch { /* ignore */ }
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    gain.gain.value = 0;
-    const dest = ctx.createMediaStreamDestination();
-    osc.connect(gain);
-    gain.connect(dest);
+    const osc = ctx.createOscillator(), gain = ctx.createGain(), dest = ctx.createMediaStreamDestination();
+    gain.gain.value = 0; osc.connect(gain); gain.connect(dest);
     try { osc.start(); } catch { /* ignore */ }
-    const stream = dest.stream;
-    const orig = stream.getTracks()[0];
-    if (orig) orig.addEventListener('ended', () => { try { osc.stop(); ctx.close(); } catch { /* ignore */ } });
-    return stream;
+    tgSharedSilent = { ctx, stream: dest.stream };
+    return dest.stream;
   }
   function tgEnsureGuestOutStream() {
     const T = state.together;
@@ -17740,22 +17764,12 @@ let shareSong = null;
         }
       }
     }
-    const sideBtn = $('#sideTogether');
-    if (sideBtn) {
-      sideBtn.classList.toggle('is-on', state.route === 'account');
-      const sideLabel = sideBtn.querySelector('span:last-child');
-      if (sideLabel) {
-        sideLabel.textContent = T.role === 'host'
-          ? (guestCount ? `房间 · ${guestCount + 1} 人` : '房间进行中')
-          : T.role === 'guest'
-            ? (T.connected ? '房间进行中' : '正在重连')
-            : '登录 / 账号';
-      }
-      sideBtn.title = T.role === 'host'
-        ? `房间 ${T.room} 进行中（点击查看登录与房间）`
-        : T.role === 'guest'
-          ? '已加入好友房间（点击进入登录与账号页）'
-          : '登录、跨设备同步与一起听';
+    try { syncAccountNavAvatars(); } catch { /* ignore */ }
+    const pbTgBtn = $('#pbTogetherBtn');
+    if (pbTgBtn) {
+      const on = !!T.role;
+      pbTgBtn.classList.toggle('is-on', on); pbTgBtn.classList.toggle('is-live', !!(on && (T.role === 'host' || T.connected) && !T.hostOffline));
+      pbTgBtn.setAttribute('aria-pressed', String(on)); pbTgBtn.title = (btn && btn.title) || '一起听';
     }
     const tgLayer = $('#togetherLayer');
     if (tgLayer && tgLayer.classList.contains('open')) renderTogetherModal();
@@ -19215,6 +19229,7 @@ let shareSong = null;
     T.everConnected = true;
     if (T.selfDjGraceTimer) { clearTimeout(T.selfDjGraceTimer); T.selfDjGraceTimer = 0; }
     if (T.audio && T.audio._inEngineGraph) tgRouteGuestAudio(T.audio);
+    if (!wasConnected) { try { applyTogetherGuestSink(false); } catch { /* ignore */ } }
     if (!wasConnected && T.transport) T.prefTransport = T.transport;
     T.reconnecting = false;
     if (!wasConnected && T.connEstablishedAt && Date.now() - T.connEstablishedAt < 8000 && (Number(T.reconnectAttempt) || 0) > 3) {
@@ -19338,14 +19353,6 @@ let shareSong = null;
   function tgGuestOnData(msg, conn) {
     if (!msg || typeof msg !== 'object') return;
     const T = state.together;
-    if (msg.epoch != null && typeof msg.epoch === 'number') {
-      if (T.hostEpoch && msg.epoch < T.hostEpoch) return; // v6.9.96：丢弃旧房主会话纪元的迟到报文
-      T.hostEpoch = msg.epoch;
-    }
-    if (msg.epoch != null && typeof msg.epoch === 'number') {
-      if (T.hostEpoch && msg.epoch < T.hostEpoch) return; // v6.9.96：丢弃旧房主会话纪元的迟到报文
-      T.hostEpoch = msg.epoch;
-    }
     if (msg.epoch != null && typeof msg.epoch === 'number') {
       if (T.hostEpoch && msg.epoch < T.hostEpoch) return; // v6.9.96：丢弃旧房主会话纪元的迟到报文
       T.hostEpoch = msg.epoch;
@@ -21987,7 +21994,7 @@ let shareSong = null;
         else openTogetherModal();
       });
       $('#npTogetherChip')?.addEventListener('click', () => openTogetherModal());
-      $('#sideTogether')?.addEventListener('click', () => routeTo('account'));
+      $('#pbTogetherBtn')?.addEventListener('click', (e) => { e.stopPropagation(); const l = $('#togetherLayer'); if (l && l.classList.contains('open')) closeTogetherModal(); else openTogetherModal(); });
       $('#tgX')?.addEventListener('click', closeTogetherModal);
       $('#tgBackdrop')?.addEventListener('click', closeTogetherModal);
       $('#togetherLayer')?.addEventListener('change', (e) => {
