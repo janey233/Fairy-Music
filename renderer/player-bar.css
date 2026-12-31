@@ -277,6 +277,27 @@ html[data-fairy-theme-kind="poweramp"] .pb-arc-tip { border-radius: 4px; }
 /* ==================== v6.10.3 主界面播放栏：恢复贴顶单层小圆角水晶卡（去掉整条白色流光带），控件行上下留白对称垂直居中 ==================== */
 #playerbar .pb-center { padding-top: 11px; padding-bottom: 11px; }
 
+/* ==================== v6.10.4 主界面播放条进度：去掉流光动画与常显圆点，改为像音量条一样悬停才显示进度圆点，圆点固定在当前播放位置 ==================== */
+#playerbar .pb-arc-fill { stroke-width: 2.2px; }
+#playerbar .pb-arc-thumb {
+  opacity: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
+  background: radial-gradient(circle at 35% 30%, #ffffff 0%, rgb(var(--cover-c1, 250, 45, 72)) 58%, rgb(var(--cover-c2, 120, 110, 245)) 100%);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.22), 0 0 6px rgba(var(--cover-c1, 250, 45, 72), 0.7);
+  transform: translate(-50%, -50%) scale(0.7);
+  transition: opacity 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+#playerbar:hover .pb-arc-thumb,
+#playerbar .pb-center:hover .pb-arc-thumb,
+#playerbar .pb-arc:hover .pb-arc-thumb,
+#playerbar .pb-arc:focus-within .pb-arc-thumb,
+#playerbar .pb-arc.is-dragging .pb-arc-thumb { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+#playerbar .pb-arc.is-dragging .pb-arc-thumb { transform: translate(-50%, -50%) scale(1.15); }
+html[data-fairy-theme-kind="poweramp"] #playerbar .pb-arc-thumb { border-radius: 50%; border-color: var(--pa-accent, var(--accent)); background: var(--pa-accent, var(--accent)); box-shadow: none; }
+
 /* 播放栏「更多」菜单：定时 / 倍速 / 评论 / 歌曲信息 */
 .pb-more-menu { position: fixed; z-index: 880; width: 196px; padding: 8px; border-radius: 16px; display: flex; flex-direction: column; gap: 2px; background: var(--menu-bg, rgba(24, 24, 30, 0.96)); border: 1px solid var(--menu-stroke, var(--glass-stroke, rgba(255, 255, 255, 0.14))); box-shadow: var(--shadow-lg, 0 18px 48px rgba(0, 0, 0, 0.46)); color: var(--text, #fff); opacity: 0; transform: translateY(6px) scale(0.97); transform-origin: 50% 100%; transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1); }
 .pb-more-menu[hidden] { display: none !important; }

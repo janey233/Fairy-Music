@@ -1336,7 +1336,7 @@
                             <div class="set-row about-changelog-row about-collapsed-card">
             <div class="about-changelog-head">
               <div class="set-title">更新内容</div>
-              <span class="about-ver-chip">v6.10.3</span>
+              <span class="about-ver-chip">v6.10.4</span>
             </div>
             <ul class="about-changelog about-changelog-latest">
               <li>修复进度条标点与流光不同步，以及 B站日文歌词过快略过的问题。</li>
@@ -1768,12 +1768,9 @@
               </div>
               <div class="np-more-grp">
                 <div class="np-more-label">歌词配色</div>
-                <div class="np-more-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-                  <button id="npToneLightBtn" class="np-more-item" data-keep-more="1" type="button" role="menuitem" aria-pressed="false" title="切换为浅色歌词界面与控件">
-                    <span class="np-more-ic" data-icon="sun"></span><span class="np-more-t">浅色歌词</span>
-                  </button>
-                  <button id="npToneDarkBtn" class="np-more-item" data-keep-more="1" type="button" role="menuitem" aria-pressed="true" title="切换为深色歌词界面与控件">
-                    <span class="np-more-ic" data-icon="moon"></span><span class="np-more-t">深色歌词</span>
+                <div class="np-more-grid">
+                  <button id="npToneBtn" class="np-more-item" data-keep-more="1" type="button" role="menuitem" aria-pressed="true" title="切换浅色 / 深色歌词界面与控件">
+                    <span class="np-more-ic" id="npToneIc" data-icon="moon"></span><span class="np-more-t" id="npToneTxt">深色歌词</span>
                   </button>
                 </div>
               </div>

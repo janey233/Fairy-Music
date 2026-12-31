@@ -172,16 +172,14 @@
       return true;
     }
     box.style.display = '';
-    var npOpen = np.classList.contains('open');
     if (isBgStyleMode(c)) {
       np.removeAttribute('data-spec-focus');
       var bgMode = 'bg-' + (c.style || 'halo');
-      var host = npOpen ? np : document.body;
-      var wantClass = npOpen ? 'np-spec is-bg-spec' : 'np-spec is-bg-spec is-home-bg';
-      var changedBg = box.dataset.mode !== bgMode || box.parentNode !== host || box.className !== wantClass;
+      var changedBg = box.dataset.mode !== bgMode || box.parentNode !== np || !box.classList.contains('is-bg-spec');
       box.dataset.mode = bgMode;
-      box.className = wantClass;
-      if (box.parentNode !== host) host.appendChild(box);
+      box.classList.add('is-bg-spec');
+      box.classList.remove('in-cover', 'in-bar');
+      if (box.parentNode !== np) np.appendChild(box);
       applyLook(c);
       if (forceResize || changedBg) {
         cssW = 0; cssH = 0; needResize = true;
@@ -189,21 +187,7 @@
       }
       return changedBg;
     }
-    // 律动柱（bars）：歌词页收起时也贴主界面底部背景显示，歌词页打开时回到原落点
-    if (!npOpen) {
-      var wantBarsClass = 'np-spec is-home-bg is-home-bars';
-      var changedHome = box.dataset.mode !== 'bottom' || box.parentNode !== document.body || box.className !== wantBarsClass;
-      box.dataset.mode = 'bottom';
-      box.className = wantBarsClass;
-      if (box.parentNode !== document.body) document.body.appendChild(box);
-      applyLook(c);
-      if (forceResize || changedHome) {
-        cssW = 0; cssH = 0; needResize = true;
-        resize();
-      }
-      return changedHome;
-    }
-    box.classList.remove('is-bg-spec', 'is-home-bg', 'is-home-bars');
+    box.classList.remove('is-bg-spec');
     var focus = inFocus() && c.focus;
     if (focus) np.setAttribute('data-spec-focus', '1');
     else np.removeAttribute('data-spec-focus');
@@ -280,11 +264,9 @@
     if (!np || !box) return false;
     var c = cfg();
     if (!c.enabled) return false;
-    if (document.hidden || !box.isConnected) return false;
+    if (!(np.classList.contains('open') && !document.hidden && box.isConnected)) return false;
     if (document.documentElement && document.documentElement.classList.contains('win-anim-paused')) return false;
-    var npOpen = np.classList.contains('open');
     if (isBgStyleMode(c)) return true;
-    if (!npOpen) return box.classList.contains('is-home-bg');
     if (np.classList.contains('np-focus')) return !!(c.focus && box.dataset.mode === 'focus');
     if (c.mode === 'cover' && !coverAllowed()) return false;
     return true;
@@ -372,17 +354,8 @@
     return n ? sum / n : 0;
   }
 
-  function isLightTheme() {
-    var root = document.documentElement;
-    if (!root) return false;
-    if (root.getAttribute('data-theme') === 'light') return true;
-    if (root.classList.contains('theme-light')) return true;
-    if (document.body && document.body.classList.contains('theme-light')) return true;
-    return false;
-  }
   function bgPalette() {
-    var npOpen = !!(np && np.classList.contains('open'));
-    var light = npOpen ? !!(np && np.classList.contains('np-tone-light')) : isLightTheme();
+    var light = !!(np && np.classList.contains('np-tone-light'));
     var a1 = light ? mix(palette.accent, [26, 36, 88], 0.18) : mix(palette.accent, [255, 255, 255], 0.12);
     var a2 = light ? mix(palette.accent3 || palette.accent, [26, 36, 88], 0.16) : (palette.accent3 || palette.accent2 || palette.accent);
     var k = light ? 1.15 : 1;

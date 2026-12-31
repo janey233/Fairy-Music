@@ -4436,10 +4436,6 @@ import { createInitialState } from './modules/initial-state.js';
     const tip = $('#pbArcTip');
     const seek = $('#pbSeek');
     if (!arc || !tip || !seek) return;
-    const svg = $('#pbArcSvg');
-    const syncSvgMotion = () => { if (!svg) return; try { if (document.documentElement.dataset.motion === 'reduced') svg.pauseAnimations(); else svg.unpauseAnimations(); } catch { /* ignore */ } };
-    syncSvgMotion();
-    new MutationObserver(syncSvgMotion).observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] });
     if (tip.parentElement !== document.body) document.body.appendChild(tip);
     const fmt = (sec) => { const s2 = Math.max(0, Math.floor(sec || 0)); return Math.floor(s2 / 60) + ':' + String(s2 % 60).padStart(2, '0'); };
     const updateTip = (clientX) => {
@@ -9907,9 +9903,17 @@ let shareSong = null;
     try { if (window.FairySpectrum && window.FairySpectrum.refresh) window.FairySpectrum.refresh(); } catch { /* ignore */ }
     const st = $('#setNpToneState'); if (st) st.textContent = !cur ? '跟随主题' : (eff === 'light' ? '浅色' : '深色');
     Array.from(document.querySelectorAll('#setNpTone button')).forEach((b) => { const on = b.dataset.npTone === (cur || 'auto'); b.classList.toggle('is-active', on); b.classList.toggle('active', on); b.setAttribute('aria-checked', String(on)); });
-    const bl = $('#npToneLightBtn'), bd = $('#npToneDarkBtn');
-    if (bl) { bl.classList.toggle('is-on', eff === 'light'); bl.setAttribute('aria-pressed', String(eff === 'light')); }
-    if (bd) { bd.classList.toggle('is-on', eff !== 'light'); bd.setAttribute('aria-pressed', String(eff !== 'light')); }
+    const tb = $('#npToneBtn');
+    if (tb) {
+      const isLight = eff === 'light';
+      tb.classList.toggle('is-on', isLight);
+      tb.setAttribute('aria-pressed', String(isLight));
+      tb.title = isLight ? '当前浅色歌词，点击切换为深色歌词' : '当前深色歌词，点击切换为浅色歌词';
+      const tic = $('#npToneIc');
+      if (tic) tic.innerHTML = icon(isLight ? 'sun' : 'moon');
+      const ttx = $('#npToneTxt');
+      if (ttx) ttx.textContent = isLight ? '浅色歌词' : '深色歌词';
+    }
   }
   function applyNpFocusLayout(layout, opts = {}) {
     const key = FOCUS_LAYOUT_KEYS.includes(layout) ? layout : 'classic';
@@ -23616,8 +23620,10 @@ let shareSong = null;
     wireResourceScheduler();
     applyCoverShape();
     applyNpFocusLayout(state.settings.npFocusLayout || 'classic', { silent: true });
-  $('#npToneLightBtn')?.addEventListener('click', () => applyNpTone('light'));
-  $('#npToneDarkBtn')?.addEventListener('click', () => applyNpTone('dark'));
+  $('#npToneBtn')?.addEventListener('click', () => {
+    const np = $('#nowplaying');
+    applyNpTone(np && np.classList.contains('np-tone-light') ? 'dark' : 'light');
+  });
   $('#setNpTone')?.addEventListener('click', (e) => { const b = e.target.closest('button[data-np-tone]'); if (b) applyNpTone(b.dataset.npTone); });
   new MutationObserver(() => applyNpTone()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-fairy-theme-kind'] });
   applyNpTone();

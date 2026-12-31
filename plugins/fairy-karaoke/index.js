@@ -42,13 +42,20 @@
         document.querySelectorAll('[data-fk-menu="1"] .fk-label').forEach(function (el) { el.textContent = label; });
       }
 
-      function buildItem(tag, cls) {
+      function buildMenuButton(kind) {
         var b = document.createElement('button');
         b.type = 'button';
-        b.className = cls;
         b.setAttribute('data-fk-menu', '1');
         b.setAttribute('data-fp-owner', OWNER);
-        b.innerHTML = '<span class="fk-ic">' + MIC_SVG + '</span><span class="fk-label">卡拉OK</span>';
+        if (kind === 'pb') {
+          b.className = 'pb-more-item';
+          b.innerHTML = '<span class="pb-more-ic fk-ic">' + MIC_SVG + '</span><span class="pb-more-t fk-label">卡拉OK</span>';
+        } else {
+          b.className = 'np-more-item';
+          b.setAttribute('data-keep-more', '1');
+          b.setAttribute('role', 'menuitem');
+          b.innerHTML = '<span class="np-more-ic fk-ic">' + MIC_SVG + '</span><span class="np-more-t fk-label">卡拉OK</span>';
+        }
         b.addEventListener('click', function (e) {
           e.stopPropagation();
           openModal();
@@ -60,21 +67,14 @@
         // 1) 主界面播放栏「更多」菜单
         var pbMenu = document.getElementById('pbMoreMenu');
         if (pbMenu && !pbMenu.querySelector('[data-fk-menu]')) {
-          var item = buildItem('button', 'pb-more-item');
-          pbMenu.appendChild(item);
+          pbMenu.appendChild(buildMenuButton('pb'));
         }
-        // 2) 歌词界面「更多」菜单：优先与 #npSpeedBtn 同级网格保持一致结构
+        // 2) 歌词界面「更多」菜单：按 np-more-item 标准结构（.np-more-ic 图标 + .np-more-t 文字）注入
         var speedBtn = document.getElementById('npSpeedBtn');
         if (speedBtn && speedBtn.parentNode) {
           var grid = speedBtn.parentNode;
           if (!grid.querySelector('[data-fk-menu]')) {
-            var sample = grid.querySelector('.np-more-item') || speedBtn;
-            var npItem = buildItem('button', sample.className || 'np-more-item');
-            // 复用原按钮内的文本标签 span 结构，保持网格排版完全一致
-            var refLabel = sample.querySelector('.np-more-label, span:not(.ic)');
-            var lab = npItem.querySelector('.fk-label');
-            if (refLabel && refLabel.className && lab) lab.className = refLabel.className + ' fk-label';
-            grid.appendChild(npItem);
+            grid.appendChild(buildMenuButton('np'));
           }
         }
         updateMenuBadges();

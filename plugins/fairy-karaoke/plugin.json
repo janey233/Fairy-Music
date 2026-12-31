@@ -1,7 +1,7 @@
 {
   "id": "fairy-karaoke",
   "name": "卡拉 OK · 人声分离",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": "Fairy Music",
   "description": "基于立体声 Mid/Side 矩阵的实时人声消除、人声提取与独立人声/背景音量调节；入口位于主界面播放栏「更多」与歌词界面「更多」。",
   "category": "tool",
