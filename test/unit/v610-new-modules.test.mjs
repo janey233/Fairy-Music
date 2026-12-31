@@ -147,3 +147,17 @@ test('v6.10 不喜欢过滤：同时支持按歌曲与按歌手过滤且不修�
   assert.equal(out.daily[0].songs[0].id, 's3');
   assert.equal(feed.radar.songs.length, 2, '不修改原始 feed');
 });
+
+
+test('v6.10.11 独占播放唤醒播放条进度循环', () => {
+  const src = fs.readFileSync(path.join(root, 'src', 'desktop', 'app.js'), 'utf8');
+  const playUiStart = src.indexOf('function updatePlayUI()');
+  const playUiEnd = src.indexOf('function syncQueueCurrentMarker()', playUiStart);
+  const playUi = src.slice(playUiStart, playUiEnd);
+  assert.ok(playUi.includes('wakePbArcLoop()'), 'updatePlayUI 在播放时统一唤醒播放条进度 rAF 循环（独占模式不触发 audio play 事件）');
+  const posStart = src.indexOf("if (ev.event === 'pos') {");
+  const posEnd = src.indexOf("if (ev.event === 'ended')", posStart);
+  const posBlock = src.slice(posStart, posEnd);
+  assert.ok(posBlock.includes('wakePbArcLoop()'), '独占 pos 事件推进时确保播放条进度循环在运行');
+  assert.ok(posBlock.includes('state.currentTime = Number(ev.position) || 0'), '独占 pos 事件更新 currentTime');
+});

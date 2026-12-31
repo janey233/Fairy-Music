@@ -4228,6 +4228,11 @@ import { createInitialState } from './modules/initial-state.js';
       if (state.isPlaying && !state.loading) startLyricTick();
       else stopLyricTick();
     }
+    // v6.10.11：播放条进度 rAF 循环此前只靠 <audio> 的 play/playing 事件唤醒；
+    // WASAPI 独占播放不走 <audio>，必须在这里统一唤醒，否则独占时进度条停在原地。
+    if (state.isPlaying && !state.loading) {
+      try { wakePbArcLoop(); } catch { /* ignore */ }
+    }
     try {
       if ('mediaSession' in navigator) navigator.mediaSession.playbackState = state.isPlaying ? 'playing' : 'paused';
     } catch { /* ignore */ }
@@ -5319,6 +5324,8 @@ import { createInitialState } from './modules/initial-state.js';
         statsTick(state.currentTime, !!state.isPlaying);
         updateProgressUI();
         updateLyric();
+        // 独占模式下由助手进程定时推送当前位置，顺手确保播放条动画循环在跑（窗口从隐藏恢复等场景）
+        if (state.isPlaying) { try { wakePbArcLoop(); } catch { /* ignore */ } }
         return;
       }
       if (ev.event === 'ended') {
