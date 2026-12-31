@@ -2,15 +2,15 @@
 
 [![Release](https://img.shields.io/github/v/release/janey233/Fairy-Music?label=release)](https://github.com/janey233/Fairy-Music/releases/latest)
 [![License](https://img.shields.io/github/license/janey233/Fairy-Music)](LICENSE)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Android-blue)
+![Platform](https://img.shields.io/badge/platform-Windows-blue)
 
-Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音乐播放器：Windows 桌面端基于 Electron，Android 手机端基于原生 Java + WebView。把网易云音乐、QQ 音乐、酷狗音乐、哔哩哔哩、汽水音乐等平台的音乐、歌单与搜索结果聚合到一个播放器中，同时支持本地音乐与母带原生解码、沉浸歌词、频谱、一起听、听歌统计、设备监听与耳机调音、跨端音乐库同步和插件扩展。
+Fairy Music 是一款以「玻璃风格」为视觉核心的 Windows 聚合音乐播放器（基于 Electron，专注桌面端体验）。把网易云音乐、QQ 音乐、酷狗音乐、哔哩哔哩、汽水音乐等平台的音乐、歌单与搜索结果聚合到一个播放器中，同时支持本地音乐与母带原生解码、沉浸歌词、频谱、一起听、听歌统计、设备监听与耳机调音、跨端音乐库同步和插件扩展。
 
 **一句话定位：** 把多平台聚合搜索、本地母带原生解码、WASAPI 独占 / DoP / DSD 直通、OPRA 万级耳机调音库与 4 套视觉主题，装进一个可直接日常使用的开源播放器。
 
-**下载：** [**Releases 最新版直达（Windows 安装包 + Android APK 同一页面发布）**](https://github.com/janey233/Fairy-Music/releases/latest)
+**下载：** [**Releases 最新版直达（Windows 安装包）**](https://github.com/janey233/Fairy-Music/releases/latest)
 
-当前版本：**桌面端 v6.9.95 · 安卓端 v2.18.95**。电脑端与安卓安装包合并发布在同一个 [GitHub Release](https://github.com/janey233/Fairy-Music/releases)，项目代码以 [MIT License](LICENSE) 开源（第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
+当前版本：**v6.9.95**（仅 Windows 桌面端；手机端方案已取消，相关手机工程与打包脚本已从仓库移除，专注电脑版开发与维护）。当前版本发布在 [GitHub Releases](https://github.com/janey233/Fairy-Music/releases)，项目代码以 [MIT License](LICENSE) 开源（第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
 
 > 仅供个人学习、技术研究与体验；音乐版权归各平台与版权方所有，账号凭证只保存在本机。
 
@@ -25,7 +25,7 @@ Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音�
 | 本地母带解码 | 原生引擎 + 独立解码库直接播放 DSF / DFF / APE / WavPack / ALAC / AIFF，不依赖 FFmpeg 转码 | 多数依赖 FFmpeg 转码或仅支持常见格式 |
 | 耳机调音 | 内置 Peace 参数均衡与 OPRA 开源方案库，可按型号 / 品牌检索万级调音方案 | 多为固定预设均衡器或少量的自定义 EQ |
 | 外观主题 | 4 套按需加载的正式主题（液态玻璃、扁平风、墨黑声场 Hi-Fi、奶油纸感）+ 自定义主题色 | 通常 1～2 套浅色 / 深色界面 |
-| 跨端能力 | 桌面端 + 安卓端同源发布，支持网盘同步文件夹、跨设备备份导入与一起听 P2P 房间 | 跨端同步与一起听较少同时提供 |
+| 电脑与局域网互联 | 支持网盘同步文件夹、跨设备备份导入，以及一起听云端 / 局域网双模式 P2P 房间 | 跨设备同步与局域网直连较少同时提供 |
 
 ## 最近更新（v6.9.95）
 
@@ -106,7 +106,7 @@ Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音�
 - **跨网络房间**：6 位房间码连接，PeerJS P2P 直连优先，MQTT 备用信令与 TURN 兜底；实时显示线路质量、延迟与当前连接方式。
 - **共享播放队列**：房主与房客都能把任意歌曲加入共享队列，并可互相拖动调整播放顺序；支持听众点歌投票与房间点歌榜。
 - **房间聊天**：房间内实时文字聊天，加入时自动同步最近记录。
-- **双端房主**：电脑端与安卓端都可以创建房间并共享音频，安卓端通过系统 `AudioPlaybackCapture` 采集正在播放的声音；也支持房客播放自己的音乐（由房主开关控制）。
+- **房主实时音频共享**：房主实时共享本机播放音频，支持云端跨网络与局域网点对点直连两种模式；也支持房客播放自己的音乐（由房主开关控制）。
 
 ### 个性与扩展
 
@@ -117,15 +117,10 @@ Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音�
 - **插件**：内置时钟、封面光晕、歌词呼吸、黑胶唱片、看 MV 等轻量插件，默认全部关闭；插件按权限白名单运行并自动追踪清理资源，支持自制插件上传与兼容模式。
 - **诊断反馈**：设置 → 关于 → 导出诊断包可生成脱敏 zip（最近日志、版本、系统与音频输出模式），方便在 Issue 中反馈问题。
 
-### 安卓端
-
-安卓端使用 WebView 界面与原生 Java 播放服务，不依赖 Gradle / AndroidX / ExoPlayer。包含玻璃风格与扁平风、主题色、桌面端同款拟物黑胶与金属唱臂、悬浮胶囊导航、首页推荐、我的歌、本地音乐扫描、歌词与放大的翻译字幕、底部频谱、后台通知与锁屏控制、系统均衡器、睡眠定时、下载管理、分平台音质设置、桌面小组件、网易云 / QQ 音乐 / 酷狗音乐账号绑定与网易云 App 扫码登录、评论、看 MV、听歌统计、横屏模式，以及手机端一起听房主与听众功能；v2.13.0 新增「正在使用设备」监听卡片。更多说明见 [android/README.md](android/README.md)。
-
 ## 下载与安装
 
 - **Windows 10 / 11 x64**：从 [Releases](https://github.com/janey233/Fairy-Music/releases/latest) 下载 `Fairy-Music-Setup-<版本>-x64.exe`。无需管理员权限，安装器内可选择安装磁盘、自定义文件夹、桌面快捷方式与安装后立即启动；升级安装会保留歌单、主题、插件与本地资料。应用内「设置 → 关于 → 检查并更新」支持一键下载并静默覆盖安装。
 - **Windows SmartScreen 提示**：开源版本没有购买商业代码签名证书，首次运行安装器时 Windows 可能弹出「Windows 已保护你的电脑」蓝色提示。请点击提示中的「更多信息」，再点击「仍要运行」即可继续安装；安装包来自本仓库 GitHub Releases，源码与构建脚本均公开可查。
-- **Android 8.0+**：在同一 Release 中下载 `FairyMusic-Android-v2.18.94.apk`。
 - **更新历史**：完整版本说明见 [Releases](https://github.com/janey233/Fairy-Music/releases) 与 [CHANGELOG.md](CHANGELOG.md)，构建产物对应的更新说明保存在 `release/notes/`。
 
 ## 本地开发
@@ -135,22 +130,12 @@ Fairy Music 是一款以「玻璃风格」为视觉核心的跨平台聚合音�
 ```powershell
 npm ci
 npm start                 # 开发运行
-npm run build:web         # 构建桌面 / 安卓同源前端产物
+npm run build:web         # 构建桌面端前端产物
 npm run test:unit         # 运行单元测试
 npm run shots:themes      # 隔离实例截取各主题首页 / 歌词页 / 设置页到 theme-shots/
 npm run pack              # 仅打包 win32-x64 到 dist/
 npm run installer         # 打包并生成独立安装器到 dist/installer/
 ```
-
-安卓端构建：
-
-```powershell
-$env:JAVA_HOME = "<JDK17 目录>"
-$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-pwsh -File .\android\build-apk.ps1 -VersionName 2.18.94 -VersionCode 41 -JdkBin "$env:JAVA_HOME\bin"
-```
-
-详见 [android/README.md](android/README.md)。
 
 ### 源码运行常见问题
 
@@ -170,9 +155,8 @@ pwsh -File .\android\build-apk.ps1 -VersionName 2.18.94 -VersionCode 41 -JdkBin 
 ```
 main/            Electron 主进程（窗口、托盘、IPC、平台账号、本地服务、更新器、同步、诊断日志与音频引擎）
 renderer/        渲染层（index.html、样式、js/*、桌面歌词、托盘面板、系统引导）
-shared/          桌面端与安卓端共享的纯逻辑模块（同曲评分、响度计算等）
+shared/          纯逻辑共享模块（同曲评分、响度计算、身份与一起听核心等）
 plugins/         内置插件（plugin.json 声明 permissions）
-android/         安卓手机端工程（WebView 界面 + 原生 Java 播放服务）
 installer/       独立安装器界面源码与 Inno 静默负载脚本
 tools/           打包、清单生成、发布脚本、音频宿主、任务栏辅助程序与主题截图脚本
 release/         更新说明 notes/ 与 manifest.json

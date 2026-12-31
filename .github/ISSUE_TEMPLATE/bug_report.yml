@@ -1,5 +1,5 @@
 name: 问题反馈（中文）
-description: 反馈 Fairy Music 桌面端或安卓端的播放、界面、性能、插件等问题
+description: 反馈 Fairy Music Windows 桌面端的播放、界面、性能、插件等问题
 title: "[问题] "
 labels: []
 body:
@@ -12,24 +12,16 @@ body:
     id: pc-version
     attributes:
       label: 电脑端版本号
-      description: 例如 v6.8.0；未使用电脑端可填「未使用」
+      description: 例如 v6.9.95
       placeholder: v6.8.0
-    validations:
-      required: true
-  - type: input
-    id: android-version
-    attributes:
-      label: 安卓端版本号
-      description: 例如 v2.15.1 (27)；未使用安卓端可填「未使用」
-      placeholder: v2.15.1 (27)
     validations:
       required: true
   - type: input
     id: os
     attributes:
       label: 系统版本
-      description: 例如 Windows 11 24H2 / Android 15（平板型号可一并填写）
-      placeholder: Windows 11 24H2 / Android 15
+      description: 例如 Windows 11 24H2
+      placeholder: Windows 11 24H2
     validations:
       required: true
   - type: dropdown

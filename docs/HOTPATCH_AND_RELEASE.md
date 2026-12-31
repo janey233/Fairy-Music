@@ -103,14 +103,13 @@ v6.3.0 起，Windows 随包音频组件从 FFmpeg 转码器整体切换为 `tool
 - `runtimeHash` 仍由运行库文件与组件版本参与计算，并在 `manifest.json` 写入 `components.audioEngine.version = "7.0"`。因此更换原生音频宿主或解码库 DLL 后，旧安装的 `app.asar` 快速更新会自动失效，更新器提示“检测到音频组件更新”并改走完整安装包；纯渲染层改动的后续版本继续走 `app.asar` 快速更新。
 - 任务栏辅助程序 `FairyTaskbar.exe` 仍按 `tools/taskbar-host/FairyTaskbar.cs` 源码（LF 归一化）计入指纹，避免不同构建机换行符差异导致指纹漂移。
 - GitHub Actions 的 `release.yml` 不再下载或校验 FFmpeg，直接使用仓库内的 `tools/audio-host/bin` 打包安装器。
-- 构建机需提交重新编译后的 `tools/audio-host/bin` 才能让 CI 打出正确安装包；Android 端 `libfairy_codecs.so` 已随源码提交到 `android/app/src/main/jniLibs`。
+- 构建机需提交重新编译后的 `tools/audio-host/bin` 才能让 CI 打出正确安装包。
 
 ### 升级原生音频引擎的步骤
 
 1. 修改 `tools/audio-host/engine` 或后端代码后，在 `tools/audio-host` 执行 `pwsh -File build.ps1` 重新生成 `SonaAudio.exe` 与依赖 DLL，并确认 `bin` 中没有旧的 `ffmpeg.exe`。
 2. 用 Electron IPC 对 11 种本地格式做回归：DSF、DFF、FLAC、WAV、ALAC、APE、WavPack、MP3、AAC、OGG，覆盖共享与独占打开、seek、暂停/继续、自然结束与失败回落。
-3. Android 端改动 `cpp/fairy_codecs.cpp` 或第三方库时，在 `android` 目录执行 `pwsh -File native/build-codecs.ps1` 重新生成 `arm64-v8a` 与 `x86_64` 的 `libfairy_codecs.so`，再用 `build-apk.ps1` 构建并覆盖安装验证。
-4. 同步更新 `docs/AUDIO_ENGINE_V7.md` 的依赖表与验证记录，升 `package.json` / `android/build-apk.ps1` 版本，新增纯文本更新说明 `release/notes/<version>.md` 后发布；若本次更换了原生音频文件，该版本会走完整安装包更新。
+3. 同步更新 `docs/AUDIO_ENGINE_V7.md` 的依赖表与验证记录，升 `package.json` 版本，新增纯文本更新说明 `release/notes/<version>.md` 后发布；若本次更换了原生音频文件，该版本会走完整安装包更新。
 
 ### 原生音频安全边界
 

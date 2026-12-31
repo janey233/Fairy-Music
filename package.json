@@ -2,7 +2,7 @@
   "name": "fairy-music",
   "productName": "Fairy Music",
   "version": "6.9.95",
-  "description": "玻璃风格的多平台聚合音乐桌面客户端",
+  "description": "玻璃风格的 Windows 聚合音乐桌面客户端",
   "main": "main/main.js",
   "author": "Fairy",
   "license": "MIT",

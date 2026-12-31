@@ -11,7 +11,6 @@ import {
   createPlatformAdapter,
   createAndroidNativeBridge,
   invokePathApi,
-  ANDROID_NATIVE_METHODS,
 } from '../../shared/platform.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -245,17 +244,6 @@ test('platform.js：非桥环境与无 window 环境安全降级，不抛同步�
   assert.equal(b.sync('bad'), null);
   await assert.rejects(b.call('x', {}), /bridge sync throw/);
   assert.equal(b.pending.size, 0);
-});
-
-test('platform.js：ANDROID_NATIVE_METHODS 与 MainActivity.java 分发 case 完全一致（不臆造原生接口）', () => {
-  const javaSrc = fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/com/fairy/music/MainActivity.java'), 'utf8');
-  const javaMethods = new Set();
-  for (const m of javaSrc.matchAll(/case\s+"([A-Za-z0-9_.:-]+)"\s*:/g)) javaMethods.add(m[1]);
-  assert.equal(ANDROID_NATIVE_METHODS.length, 20);
-  for (const m of ANDROID_NATIVE_METHODS) {
-    assert.ok(javaMethods.has(m), `原生方法 "${m}" 必须在 MainActivity.java 的 case 分发中存在`);
-  }
-  assert.ok(javaSrc.includes('@JavascriptInterface'), 'MainActivity 必须保留 @JavascriptInterface');
 });
 
 test('v6.6.1 无缝切歌：normalizeSettings 归一化 crossfadeSec（默认 4，仅允许 0/2/4/6/8/12）', async () => {

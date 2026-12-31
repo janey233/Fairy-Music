@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const deskSrc = fs.readFileSync(path.join(ROOT, 'src/desktop/app.js'), 'utf8');
-const andSrc = fs.readFileSync(path.join(ROOT, 'src/android/app.js'), 'utf8');
 const sigSrc = fs.readFileSync(path.join(ROOT, 'renderer/js/tg-signal.js'), 'utf8');
 
 test('v6.9.92 一起听回归：tgGuestDrop 不存在 TDZ 变量提前引用，且正确触发重连', () => {
@@ -30,11 +29,9 @@ test('v6.9.92 一起听回归：tgGuestDrop 不存在 TDZ 变量提前引用，�
   assert.ok(retriedMsg.length > 0, '必须触发 tgRetryLater 重试调度');
 });
 
-test('v6.9.92 一起听回归：双端 MQTT 快速故障切换与 PeerJS 20s 预算', () => {
+test('v6.9.92 一起听回归：MQTT 快速故障切换与 PeerJS 20s 预算', () => {
   assert.ok(!deskSrc.includes('信令握手较慢，MQTT 与 HTTPS 双通道持续尝试中…'), '桌面不得再停留在 MQTT 持续尝试文案死等 45 秒');
   assert.ok(deskSrc.includes('}, 20000);') && deskSrc.includes('fail(\'15 秒内未收到房主应答，正在切换 PeerJS 直连线路…\');'), '桌面必须有 15 秒无应答切换与 20 秒 PeerJS 预算');
-  assert.ok(!andSrc.includes('信令握手较慢，MQTT 与 HTTPS 双通道持续尝试中…'), '安卓不得再死等 MQTT');
-  assert.ok(andSrc.includes('15 秒内未收到房主应答，正在切换 PeerJS 直连线路…'), '安卓必须有 15 秒无应答切换');
 });
 
 test('v6.9.92 一起听回归：邀请链路完整传递 roomKey（含 MQTT publishTo 手工字段）', () => {

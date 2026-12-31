@@ -90,7 +90,7 @@ test('图标规格：icons.js 统一 24x24、stroke-width 1.75、round cap/join�
   assert.equal(emojiRe.test(app), false, 'app.js 残留 emoji');
 });
 
-test('减弱动态效果：桌面持久化设置、系统 prefers-reduced-motion 默认响应、超级性能模式联动、安卓 Token 同步', () => {
+test('减弱动态效果：桌面持久化设置、系统 prefers-reduced-motion 默认响应、超级性能模式联动、桌面减动效 Token 同步', () => {
   const store = read('main/store.js');
   assert.ok(store.includes('reduceMotion: false,'));
   assert.ok(store.includes("if (typeof out.reduceMotion !== 'boolean') out.reduceMotion = out.reduceMotion === true;"));
@@ -108,7 +108,4 @@ test('减弱动态效果：桌面持久化设置、系统 prefers-reduced-motion
   const motion = read('renderer/motion.css');
   assert.ok(motion.includes('@media (prefers-reduced-motion: reduce)') && motion.includes('html[data-motion="reduced"]'));
 
-  const androidCss = read('src/android/styles.css');
-  assert.ok(androidCss.includes('--glass-l2-blur: blur(32px) saturate(140%)') && androidCss.includes('--modal-mask: rgba(0, 0, 0, 0.28)'));
-  assert.ok(androidCss.includes('@media (prefers-reduced-motion: reduce)'));
 });

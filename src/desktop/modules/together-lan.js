@@ -106,9 +106,9 @@ export function switchHtml(mode, locked, supported, hostInfo) {
     + '<div class="tg-mode-switch' + (lan ? ' is-lan' : '') + (locked ? ' is-locked' : '') + '" role="radiogroup" aria-label="一起听连接模式">'
     + '<span class="tg-mode-thumb" aria-hidden="true"></span>'
     + '<button type="button" role="radio" aria-checked="' + (!lan ? 'true' : 'false') + '" data-tg-net-mode="cloud" class="' + (!lan ? 'is-on' : '') + '" ' + (locked ? 'disabled' : '') + '>云端模式</button>'
-    + '<button type="button" role="radio" aria-checked="' + (lan ? 'true' : 'false') + '" data-tg-net-mode="lan" class="' + (lan ? 'is-on' : '') + '" ' + (locked || !supported ? 'disabled' : '') + ( !supported && !lan ? ' title="局域网开房需桌面端支持"' : '' ) + '>局域网模式</button>'
+    + '<button type="button" role="radio" aria-checked="' + (lan ? 'true' : 'false') + '" data-tg-net-mode="lan" class="' + (lan ? 'is-on' : '') + '" ' + (locked || !supported ? 'disabled' : '') + ( !supported && !lan ? ' title="当前环境不可用局域网开房"' : '' ) + '>局域网模式</button>'
     + '</div>'
-    + '<div class="tg-hint tg-mode-desc">' + desc + (!supported ? '（当前设备暂不支持局域网开房，请使用电脑端开启或加入局域网房间）' : '') + (locked ? '（已在房间内，退出后可切换模式）' : '') + '</div>'
+    + '<div class="tg-hint tg-mode-desc">' + desc + (!supported ? '（当前环境暂不支持局域网开房）' : '') + (locked ? '（已在房间内，退出后可切换模式）' : '') + '</div>'
     + ipText
     + fwTip
     + '</div>';

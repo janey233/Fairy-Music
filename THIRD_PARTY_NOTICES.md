@@ -13,16 +13,15 @@ Fairy Music 本体以 [MIT License](LICENSE) 开源。项目包含或引用了�
 | QR Code Generator (`renderer/js/vendor/qrcode.js`) | 扫码登录二维码生成 | MIT（Copyright (c) 2009 Kazuhiko Arase） | 文件头注释 |
 | PeerJS (`renderer/js/vendor/peerjs.min.js`) | WebRTC 信令与一起听传输 | MIT | 文件头注释 |
 | NVorbis / ALACNet | Windows 无损音频解码 | MIT | `tools/audio-host/nuget/nvorbis/LICENSE`、`tools/audio-host/nuget/alacnet/LICENSE` |
-| Monkey's Audio SDK (mac) | APE 解码 | BSD-3-Clause | `tools/audio-host/native/mac-LICENSE.txt`、`android/app/src/main/cpp/third_party/mac/License.txt` |
-| libwavpack | WavPack 解码 | BSD-3-Clause | `tools/audio-host/native/wavpack-LICENSE.txt`、`android/app/src/main/cpp/third_party/wavpack/COPYING` |
-| Apple ALACDecoder | ALAC 解码 | Apache-2.0 | `android/app/src/main/cpp/third_party/alac/APPLE_LICENSE.txt` |
+| Monkey's Audio SDK (mac) | APE 解码 | BSD-3-Clause | `tools/audio-host/native/mac-LICENSE.txt` |
+| libwavpack | WavPack 解码 | BSD-3-Clause | `tools/audio-host/native/wavpack-LICENSE.txt` |
 | Inno Setup | Windows 安装包脚本编译 | Inno Setup License（免费开源工具） | 外部构建工具 |
 | ecomfe/echarts-liquidfill | 封面水瓶水波 wavelength/phase/amplitude 参数化建模思路参考（自研 Hermite 拟合实现，未复制源码） | BSD-3-Clause（Copyright (c) 2020, Baidu Inc.） | 本文末附许可全文 |
 | fibril-motion (`pradeepxkapoor/fibril-motion`) | 封面水瓶播放活跃/暂停沉降材质状态过渡思路参考（未引入其画布引擎） | MIT（Copyright (c) 2026 Fibril contributors） | 本文末附许可全文 |
 
 说明：
-- `android/app/src/main/cpp/third_party/` 与 `renderer/js/vendor/` 下的第三方代码按各自许可证分发，已在 `.gitattributes` 中标记 `linguist-vendored`。
-- `renderer/dist-web/` 与 `android/app/src/main/assets/www/` 为构建产物，已在 `.gitattributes` 中标记 `linguist-generated`。
+- `renderer/js/vendor/` 下的第三方代码按各自许可证分发，已在 `.gitattributes` 中标记 `linguist-vendored`。
+- `renderer/dist-web/` 为构建产物，已在 `.gitattributes` 中标记 `linguist-generated`。
 - 音乐平台的音源与封面版权归对应平台与版权方所有，本开源许可证仅适用于 Fairy Music 自身代码。
 
 ---

@@ -92,5 +92,5 @@ test('云端/局域网滑块 HTML 状态与禁用规则正确', () => {
   const lanLocked = switchHtml('lan', true, true, { ips: ['192.168.1.8'] });
   assert.ok(lanLocked.includes('tg-mode-switch is-lan is-locked') && lanLocked.includes('192.168.1.8'));
   const noLan = switchHtml('cloud', false, false, null);
-  assert.ok(noLan.includes('当前设备暂不支持局域网'));
+  assert.ok(noLan.includes('当前环境暂不支持局域网'));
 });
