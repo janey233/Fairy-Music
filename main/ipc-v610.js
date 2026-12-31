@@ -125,7 +125,7 @@ function registerV610Ipc(ctx) {
         id: String(p.id),
         platform: 'netease',
         name: String(p.name || ''),
-        cover: String(p.coverImgUrl || ''),
+        cover: (() => { const rawC = String(p.coverImgUrl || '').trim(); if (!rawC) return ''; const base = rawC.split('?')[0].replace(/^http:/i, 'https:').replace('://p2.music.', '://p1.music.'); return base + (base.includes('126.net') ? '?param=320y320' : ''); })(),
         playCount: Number(p.playCount || 0),
         trackCount: Number(p.trackCount || 0),
         creator: String((p.creator && (p.creator.nickname || p.creator.userName)) || ''),

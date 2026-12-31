@@ -8,6 +8,28 @@ import { getFestivalInfo } from '../../../shared/festival.js';
 import { I18N_LANGS } from './i18n.js';
 
 export function createV610Ui(deps) {
+  const cleanCoverBase = (u) => {
+    if (!u || typeof u !== 'string') return '';
+    let out = u.trim();
+    if (/^http:\/\/[^/]*(?:126\.net|163\.com)/i.test(out)) out = 'https://' + out.slice(7);
+    if (/^https?:\/\/[^/]*(?:126\.net|163\.com)/i.test(out)) {
+      const qi = out.indexOf('?');
+      if (qi > 0) out = out.slice(0, qi);
+      // p2 节点在部分校园网链路抖动较多，统一走 p1 同源哈希 CDN
+      out = out.replace('://p2.music.', '://p1.music.');
+      return out + '?param=320y320';
+    }
+    return out;
+  };
+  const coverUrl = (u) => {
+    const c = cleanCoverBase(u);
+    if (!c) return '';
+    if (/^https?:\/\/[^/]*(?:126\.net|163\.com)/i.test(c)) {
+      if (deps && deps.coverUrl) { try { const prox = deps.coverUrl(c, 'netease'); if (prox) return prox; } catch (_) {} }
+      try { if (window.Util && typeof window.Util.imgProxy === 'function') return window.Util.imgProxy(c, 'netease', 320); } catch (_) {}
+    }
+    return c;
+  };
   const {
     api, state, iconFn, toast, persistSettings, applyTheme, escapeHtml,
     openAccountModal, openTogetherModal, openProfileDialog, getIdentityMgr,
@@ -346,39 +368,54 @@ export function createV610Ui(deps) {
     if (sw) sw.setAttribute('aria-checked', state.settings.heavyAutoGuard !== false ? 'true' : 'false');
   }
 
+  function syncHeavyGuardSwitch() {
+    const on = state.settings.heavyAutoGuard !== false;
+    const sw = document.getElementById('setHeavyGuardSwitch');
+    if (sw) {
+      sw.classList.toggle('on', on);
+      sw.setAttribute('aria-checked', String(on));
+    }
+    const st = document.getElementById('setHeavyGuardState');
+    if (st) st.textContent = on ? (document.documentElement.classList.contains('perf-eco') ? '减负中' : '自动巡检中') : '已关闭';
+  }
+
   function initHeavyGuard() {
-    const anchor = document.getElementById('setHeavyGuardGroup');
-    if (anchor && !anchor.querySelector('.heavy-guard-inner')) {
-      anchor.innerHTML = `
-        <div class="heavy-guard-inner">
-          <div class="set-row">
-            <div><div class="set-title">游戏 / 大型软件运行时自动减负</div>
-              <div class="set-desc">每 25 秒低频检测整机负载（不做实时轮询），识别到外部大型程序持续高占用时降低装饰动画与流光负载，负载消退后自动恢复。</div></div>
-            <button type="button" class="switch" id="setHeavyGuardSwitch" role="switch" aria-checked="${state.settings.heavyAutoGuard !== false}"></button>
-          </div>
-          <div class="set-subline"><span id="setHeavyGuardState">未触发</span><button type="button" class="btn btn-sm btn-quiet" id="setHeavyGuardClearDislikes">管理不喜欢记录</button></div>
-        </div>`;
-      const sw = document.getElementById('setHeavyGuardSwitch');
-      if (sw) sw.addEventListener('click', async () => {
+    syncHeavyGuardSwitch();
+    const sw = document.getElementById('setHeavyGuardSwitch');
+    if (sw && !sw.dataset.hgBound) {
+      sw.dataset.hgBound = '1';
+      sw.addEventListener('click', async () => {
         const next = !(state.settings.heavyAutoGuard !== false);
         state.settings.heavyAutoGuard = next;
-        sw.setAttribute('aria-checked', String(next));
+        if (!next && document.documentElement.classList.contains('perf-eco')) applyHeavyEco(false, '');
+        syncHeavyGuardSwitch();
         try { await api.v610.heavyGuardSet(next); } catch { /* ignore */ }
         persistSettings({ heavyAutoGuard: next });
       });
-      const clearBtn = document.getElementById('setHeavyGuardClearDislikes');
-      if (clearBtn) clearBtn.addEventListener('click', () => {
-        openDislikeManageDialog();
-      });
+    }
+    const clearBtn = document.getElementById('setHeavyGuardClearDislikes');
+    if (clearBtn && !clearBtn.dataset.hgBound) {
+      clearBtn.dataset.hgBound = '1';
+      clearBtn.addEventListener('click', () => openDislikeManageDialog());
     }
     try {
-      api.v610.onHeavyGuard((st) => { if (st) applyHeavyEco(st.active, st.topName || st.procName || ''); });
-      api.v610.heavyGuardGet().then((r) => {
-        if (r && r.ok && r.state) {
-          state.settings.heavyAutoGuard = r.state.enabled !== false;
-          applyHeavyEco(!!r.state.active && state.settings.heavyAutoGuard !== false, r.state.topName || '');
-        }
-      }).catch(() => {});
+      if (!document.documentElement.dataset.hgIpcBound) {
+        document.documentElement.dataset.hgIpcBound = '1';
+        api.v610.onHeavyGuard((st) => {
+          if (!st) return;
+          applyHeavyEco(!!st.active, st.topName || st.procName || '');
+          const msg = document.getElementById('setHeavyGuardStatus');
+          if (msg) msg.textContent = st.active ? ('已识别大型软件高占用（' + (st.topName || st.procName || '大型程序') + '），已自动降低界面装饰负载。') : '负载已消退，自动恢复标准界面效果。';
+          syncHeavyGuardSwitch();
+        });
+        api.v610.heavyGuardGet().then((r) => {
+          if (r && r.ok && r.state) {
+            state.settings.heavyAutoGuard = r.state.enabled !== false;
+            syncHeavyGuardSwitch();
+            applyHeavyEco(!!r.state.active && state.settings.heavyAutoGuard !== false, r.state.topName || '');
+          }
+        }).catch(() => {});
+      }
     } catch { /* ignore */ }
   }
 
@@ -392,11 +429,11 @@ export function createV610Ui(deps) {
         <div class="v610-modal-head"><h3>不喜欢列表与偏好</h3><button type="button" class="btn btn-sm btn-quiet" data-close="1">关闭</button></div>
         <div class="set-row">
           <div><div class="set-title">启用「不喜欢本歌曲」屏蔽</div><div class="set-desc">关闭后即使标记了本歌曲，也不再从推荐中屏蔽它</div></div>
-          <button type="button" class="switch" id="dlPrefFilterSong" role="switch" aria-checked="${state.settings.dislikeFilterSong !== false}"></button>
+          <button type="button" class="switch${state.settings.dislikeFilterSong !== false ? ' on' : ''}" id="dlPrefFilterSong" role="switch" aria-checked="${state.settings.dislikeFilterSong !== false}"><span class="switch-knob"></span></button>
         </div>
         <div class="set-row">
           <div><div class="set-title">启用「不喜欢本歌手」屏蔽</div><div class="set-desc">开启后可在推荐页点不喜欢屏蔽该歌手所有歌曲</div></div>
-          <button type="button" class="switch" id="dlPrefFilterArtist" role="switch" aria-checked="${state.settings.dislikeFilterArtist !== false}"></button>
+          <button type="button" class="switch${state.settings.dislikeFilterArtist !== false ? ' on' : ''}" id="dlPrefFilterArtist" role="switch" aria-checked="${state.settings.dislikeFilterArtist !== false}"><span class="switch-knob"></span></button>
         </div>
         <div class="v610-dislike-lists">
           <div><b>已屏蔽歌曲（${songs.length}）</b><div class="v610-tag-wrap">${songs.length ? songs.map((k, i) => `<span class="v610-tag">${esc(k)} <button type="button" data-rm-song="${i}" aria-label="移除">×</button></span>`).join('') : '<span class="v610-muted">暂无</span>'}</div></div>
@@ -411,10 +448,12 @@ export function createV610Ui(deps) {
       if (b.id === 'dlPrefFilterSong') {
         state.settings.dislikeFilterSong = !(state.settings.dislikeFilterSong !== false);
         b.setAttribute('aria-checked', String(state.settings.dislikeFilterSong));
+        b.classList.toggle('on', state.settings.dislikeFilterSong);
         persistSettings({ dislikeFilterSong: state.settings.dislikeFilterSong });
       } else if (b.id === 'dlPrefFilterArtist') {
         state.settings.dislikeFilterArtist = !(state.settings.dislikeFilterArtist !== false);
         b.setAttribute('aria-checked', String(state.settings.dislikeFilterArtist));
+        b.classList.toggle('on', state.settings.dislikeFilterArtist);
         persistSettings({ dislikeFilterArtist: state.settings.dislikeFilterArtist });
       } else if (b.dataset.rmSong !== undefined) {
         songs.splice(Number(b.dataset.rmSong), 1);
@@ -430,182 +469,246 @@ export function createV610Ui(deps) {
     });
   }
 
-  /* ---------------- 歌单推荐（为你推荐下方 · 九宫格 · 无限流不重复） ---------------- */
+  /* ---------------- 歌单推荐（平台歌单广场式 3×3 宫格 · 看不到的地方不做） ---------------- */
   const DISCOVER_CATS = ['全部', '华语', '欧美', '日语', '轻音乐', '流行', '摇滚', '民谣', '电子', '说唱', '古典'];
   const discover = {
-    catIdx: 0, offsets: Object.create(null), seen: new Set(),
-    items: [], loading: false, page: 0, previewCache: new Map(), io: null, cardIo: null, host: null, sentinel: null,
+    catIdx: 0, offsets: Object.create(null), seen: new Set(), seenCovers: new Set(),
+    groupsData: [], loading: false, errCount: 0, autoFill: 0, page: 0,
+    io: null, groupIo: null, host: null, sentinel: null, sec: null, scrollBound: false, retryTimer: null,
   };
+  const DISCOVER_META_GROUPS_MAX = 12; // 内存里最多保留 12 组元数据（108 条轻量对象），不存任何 DOM/图片
+  function canDiscoverWork() {
+    if (document.hidden) return false;
+    const view = document.getElementById('view-home');
+    if (!view || view.getBoundingClientRect().height < 1) return false;
+    const sec = discover.sec;
+    if (!sec || !sec.isConnected) return false;
+    const r = sec.getBoundingClientRect();
+    const vh = window.innerHeight || 800;
+    return !(r.top > vh * 2.2 || r.bottom < -vh * 4);
+  }
+  function estimateGroupHeight(grp) {
+    const w = grp && grp.clientWidth ? grp.clientWidth : Math.max(300, Math.min(1000, window.innerWidth - 280));
+    const gap = 24;
+    const cardW = Math.max(120, (w - gap * 2) / 3);
+    return Math.round(cardW * 3 + 3 * 86 + gap * 2 + 24);
+  }
+  function mountGroupShell(items) {
+    if (!discover.host || !Array.isArray(items) || !items.length) return null;
+    const grp = document.createElement('div');
+    grp.className = 'pl-discover-grid pl9-group';
+    grp.dataset.built = '0';
+    grp._v610Items = items.slice(0, 9);
+    grp.style.minHeight = estimateGroupHeight(grp) + 'px';
+    discover.host.appendChild(grp);
+    if (discover.groupIo) discover.groupIo.observe(grp);
+    return grp;
+  }
+  function buildDiscoverCardEl(it) {
+    const card = document.createElement('div');
+    card.className = 'pl9-card';
+    card.dataset.pid = String(it.id);
+    const pc = Number(it.playCount || 0);
+    const pcTxt = pc >= 100000000 ? (pc / 100000000).toFixed(1) + '亿' : pc >= 10000 ? (pc / 10000).toFixed(1) + '万' : String(pc || 0);
+    const coverSrcVal = coverUrl(it.cover, 'netease') || '';
+    card.innerHTML = `
+      <div class="pl9-cover" role="img" aria-label="${esc(it.name)}">
+        <img class="pl9-main" src="${esc(coverSrcVal)}" alt="" decoding="async" referrerpolicy="no-referrer">
+        <span class="pl9-count">${ic('play')} ${pcTxt}</span>
+      </div>
+      <div class="pl9-name" title="${esc(it.name)}">${esc(it.name)}</div>
+      <div class="pl9-meta">${esc(it.creator || '网易云歌单')}</div>`;
+    const mainImg = card.querySelector('.pl9-main');
+    if (mainImg) mainImg.addEventListener('error', () => {
+      const fb = cleanCoverBase(it.cover);
+      if (!mainImg.dataset.fbTried && fb && mainImg.src !== fb) { mainImg.dataset.fbTried = '1'; mainImg.src = fb; return; }
+      mainImg.style.opacity = '0';
+      card.classList.add('pl9-img-fail');
+    });
+    card.addEventListener('click', () => {
+      openPlaylist('netease', it.id, { origin: 'home', meta: { name: it.name, cover: it.cover, count: it.trackCount } });
+    });
+    return card;
+  }
+  function buildGroupCards(grp) {
+    if (!grp || grp.dataset.built === '1' || !grp.isConnected) return;
+    const items = grp._v610Items;
+    if (!Array.isArray(items) || !items.length) return;
+    const frag = document.createDocumentFragment();
+    for (const it of items) frag.appendChild(buildDiscoverCardEl(it));
+    grp.replaceChildren(frag);
+    grp.style.minHeight = '';
+    grp.dataset.built = '1';
+    requestAnimationFrame(() => {
+      if (grp.dataset.built === '1' && grp.isConnected) {
+        const h = Math.round(grp.getBoundingClientRect().height);
+        if (h > 200) grp.dataset.h = String(h);
+      }
+    });
+  }
+  function unloadGroupCards(grp) {
+    if (!grp || grp.dataset.built !== '1') return;
+    const h = Number(grp.dataset.h) || Math.round(grp.getBoundingClientRect().height) || estimateGroupHeight(grp);
+    grp.querySelectorAll('img').forEach((im) => { try { im.removeAttribute('src'); } catch { /* ignore */ } });
+    grp.replaceChildren();
+    grp.dataset.built = '0';
+    if (h > 200) grp.style.minHeight = h + 'px';
+  }
+  function sweepUnseenGroups(forceAll) {
+    if (!discover.host) return;
+    const vh = window.innerHeight || 800;
+    const far = vh * 1.8;
+    const groups = discover.host.children;
+    for (let i = 0; i < groups.length; i++) {
+      const grp = groups[i];
+      if (grp.dataset.built !== '1') continue;
+      if (forceAll) { unloadGroupCards(grp); continue; }
+      const r = grp.getBoundingClientRect();
+      if (r.top > vh + far || r.bottom < -far) unloadGroupCards(grp);
+    }
+  }
+  function ensureDiscoverScrollWatch() {
+    if (discover.scrollBound) return;
+    discover.scrollBound = true;
+    let raf = 0;
+    const schedule = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const homeHidden = !document.getElementById('view-home') || document.getElementById('view-home').getBoundingClientRect().height < 1;
+        sweepUnseenGroups(homeHidden || document.hidden);
+      });
+    };
+    window.addEventListener('scroll', schedule, { passive: true, capture: true });
+    document.addEventListener('visibilitychange', schedule);
+    document.addEventListener('click', (e) => {
+      const nav = e.target && e.target.closest && e.target.closest('[data-route], .nav-item');
+      if (nav) setTimeout(schedule, 180);
+    }, { passive: true });
+  }
 
   function mountDiscoverSection() {
-    const box = getHomeBody && getHomeBody();
-    if (!box) return;
-    if (document.getElementById('plDiscoverSec')) {
-      discover.host = document.getElementById('plDiscoverGrid');
-      return;
-    }
-    const sec = document.createElement('section');
-    sec.className = 'home-sec pl-discover-sec';
-    sec.id = 'plDiscoverSec';
-    sec.innerHTML = `
+    const box = (getHomeBody && getHomeBody()) || document.getElementById('homeBody');
+    if (!box || !box.isConnected) return;
+    if (state.route && state.route !== 'home') return;
+    let sec = discover.sec;
+    if (!sec || !sec.isConnected) {
+      sec = document.createElement('section');
+      sec.className = 'home-sec pl-discover-sec';
+      sec.id = 'plDiscoverSec';
+      sec.innerHTML = `
       <div class="home-sec-head">
         <div class="home-sec-title"><span class="home-sec-ic">${ic('disc')}</span><h2>歌单推荐</h2></div>
-        <span class="home-sec-sub">9 宫格封面 · 无限发现不重复</span>
+        <span class="home-sec-sub">三列九宫格 · 仅渲染可见内容</span>
       </div>
-      <div class="pl-discover-grid" id="plDiscoverGrid"></div>
-      <div class="pl-discover-more"><div id="plDiscoverSentinel" class="pl-discover-sentinel">正在准备歌单…</div></div>`;
-    box.appendChild(sec);
+      <div class="pl9-stack" id="plDiscoverGrid"></div>
+      <div class="pl-discover-more"><div id="plDiscoverSentinel" class="pl-discover-sentinel">下拉加载下一组九宫格</div></div>`;
+      discover.sec = sec;
+    }
     discover.host = sec.querySelector('#plDiscoverGrid');
     discover.sentinel = sec.querySelector('#plDiscoverSentinel');
+    if (discover.host) discover.host.style.display = '';
+    if (sec.parentNode !== box || box.lastElementChild !== sec) box.appendChild(sec);
     ensureDiscoverObservers();
-    if (!discover.items.length) loadDiscoverBatch();
+    ensureDiscoverScrollWatch();
+    if (discover.host && !discover.host.children.length) {
+      // 只按元数据重建空壳，具体卡片与图片等进入视口再生成
+      const restore = discover.groupsData.slice(-DISCOVER_META_GROUPS_MAX);
+      for (const g of restore) mountGroupShell(g);
+      if (!discover.groupsData.length) loadDiscoverBatch();
+    }
   }
 
   function ensureDiscoverObservers() {
-    if (!discover.sentinel) return;
-    if (discover.io) discover.io.disconnect();
+    if (!discover.sentinel || !discover.host || !discover.host.isConnected) return;
+    if (discover.io) { discover.io.disconnect(); discover.io = null; }
     discover.io = new IntersectionObserver((entries) => {
       for (const en of entries) {
-        if (en.isIntersecting) { loadDiscoverBatch(); break; }
+        if (en.isIntersecting && (!state.route || state.route === 'home')) { discover.autoFill = 0; loadDiscoverBatch(); break; }
       }
-    }, { root: null, rootMargin: '420px 0px' });
+    }, { root: null, rootMargin: '180px 0px' });
     discover.io.observe(discover.sentinel);
-
-    if (discover.cardIo) discover.cardIo.disconnect();
-    discover.cardIo = new IntersectionObserver((entries) => {
-      for (const en of entries) {
-        if (!en.isIntersecting) continue;
-        discover.cardIo.unobserve(en.target);
-        fillCardPreview(en.target);
-      }
-    }, { root: null, rootMargin: '240px' });
-    discover.host.querySelectorAll('.pl9-card:not([data-pv-done])').forEach((el) => discover.cardIo.observe(el));
+    if (!discover.groupIo) {
+      discover.groupIo = new IntersectionObserver((entries) => {
+        for (const en of entries) {
+          if (en.isIntersecting) buildGroupCards(en.target);
+        }
+      }, { root: null, rootMargin: '600px 0px 600px 0px' });
+    }
+    Array.from(discover.host.children).forEach((grp) => discover.groupIo.observe(grp));
+    if (!discover.sentinel.dataset.clickBound) {
+      discover.sentinel.dataset.clickBound = '1';
+      discover.sentinel.addEventListener('click', () => { discover.errCount = 0; discover.autoFill = 0; loadDiscoverBatch(true); });
+    }
   }
 
-  async function loadDiscoverBatch() {
+  async function loadDiscoverBatch(force) {
     if (discover.loading) return;
+    if (!force && !canDiscoverWork()) return;
     discover.loading = true;
-    if (discover.sentinel) discover.sentinel.textContent = '正在发现新歌单…';
+    if (discover.sentinel) discover.sentinel.textContent = '正在发现新一组九宫格歌单…';
     try {
-      const cat = DISCOVER_CATS[discover.catIdx % DISCOVER_CATS.length];
-      const off = discover.offsets[cat] || 0;
-      const r = await api.v610.discoverPlaylists({ order: 'hot', cat, limit: 24, offset: off });
-      const list = (r && r.ok && Array.isArray(r.playlists)) ? r.playlists : [];
-      discover.offsets[cat] = off + 24;
-      const fresh = [];
-      for (const it of list) {
-        const key = String(it.id);
-        if (!key || discover.seen.has(key)) continue;
-        discover.seen.add(key);
-        fresh.push(it);
-        if (fresh.length >= 18) break;
-      }
-      // 换分类再拉一页补齐（若当前分类尾部重复过多）
-      if (fresh.length < 9) {
+      let slice = [];
+      for (let attempt = 0; attempt < 3 && slice.length < 9; attempt++) {
+        if (!force && !canDiscoverWork()) break;
+        const cat = DISCOVER_CATS[discover.catIdx % DISCOVER_CATS.length];
+        const off = discover.offsets[cat] || 0;
+        discover.offsets[cat] = off + 24;
         discover.catIdx = (discover.catIdx + 1) % DISCOVER_CATS.length;
-        if (discover.catIdx === 0) discover.catIdx = 1;
         discover.page++;
-      } else {
-        // 每批后轮换分类避免口味单一与重复
-        discover.catIdx = (discover.catIdx + 1) % DISCOVER_CATS.length;
+        const r = await api.v610.discoverPlaylists({ order: 'hot', cat, limit: 24, offset: off });
+        const list = (r && r.ok && Array.isArray(r.playlists)) ? r.playlists : [];
+        for (const it of list) {
+          const key = String(it.id || '');
+          const ck = cleanCoverBase(it.cover) || (String(it.name || '') + '|' + String(it.creator || ''));
+          if (!key || discover.seen.has(key) || (ck && discover.seenCovers.has(ck))) continue;
+          discover.seen.add(key);
+          if (ck) discover.seenCovers.add(ck);
+          slice.push(it);
+          if (slice.length >= 9) break;
+        }
+        if (!list.length) break;
       }
-      const slice = fresh.slice(0, 12);
-      if (!slice.length) {
-        if (discover.sentinel) discover.sentinel.textContent = '下拉继续探索更多歌单（已自动切换分类）';
-        setTimeout(() => { discover.loading = false; loadDiscoverBatch(); }, 700);
+      if (slice.length < 3) {
+        discover.loading = false;
+        discover.errCount = (discover.errCount || 0) + 1;
+        if (discover.sentinel) discover.sentinel.textContent = discover.errCount < 3 ? '网络波动，稍后自动重试…' : '点击此处换一批歌单';
+        if (discover.errCount < 3) {
+          clearTimeout(discover.retryTimer);
+          discover.retryTimer = setTimeout(() => { if (canDiscoverWork() && discover.host && discover.host.isConnected) loadDiscoverBatch(); }, 2600);
+        } else discover.errCount = 0;
         return;
       }
-      for (const it of slice) {
-        discover.items.push(it);
-        const card = document.createElement('div');
-        card.className = 'pl9-card';
-        card.dataset.pid = String(it.id);
-        card.innerHTML = `
-          <div class="pl9-cover" role="img" aria-label="${esc(it.name)}">
-            <img class="pl9-main" src="${esc(it.cover || '')}" alt="" loading="lazy" decoding="async">
-            <div class="pl9-nine" hidden>${Array.from({ length: 9 }, () => '<span class="pl9-tile"><img alt="" decoding="async"></span>').join('')}</div>
-            <span class="pl9-count">${ic('play')} ${Number(it.playCount || 0) >= 10000 ? (Number(it.playCount) / 10000).toFixed(1) + '万' : (it.playCount || 0)}</span>
-          </div>
-          <div class="pl9-name" title="${esc(it.name)}">${esc(it.name)}</div>
-          <div class="pl9-meta">${esc(it.creator || '网易云音乐')}</div>`;
-        card.addEventListener('click', () => {
-          openPlaylist('netease', it.id, { origin: 'home', meta: { name: it.name, cover: it.cover, count: it.trackCount } });
-        });
-        discover.host.appendChild(card);
-      }
-      // 回收旧卡片，释放 DOM 与图片引用，防止无限下滑内存膨胀
-      while (discover.host.children.length > 120) {
-        const old = discover.host.firstElementChild;
-        if (!old) break;
-        discover.seen.delete(String(old.dataset.pid));
-        old.querySelectorAll('img').forEach((im) => { try { im.removeAttribute('src'); } catch { /* ignore */ } });
-        old.remove();
-      }
-      // 同步裁剪 seen 集合（保留当前 DOM 的 id，保证滑回顶部未渲染页不重复）
-      if (discover.seen.size > 1200) discover.seen = new Set(Array.from(discover.seen).slice(-600));
-      discover.cardIo && discover.host.querySelectorAll('.pl9-card:not([data-pv-done])').forEach((el) => discover.cardIo.observe(el));
-      if (discover.sentinel) discover.sentinel.textContent = '继续下滑探索更多歌单';
+      mountGroupShell(slice.slice(0, 9));
+      // 只留最后一组的数据用于回滚恢复，同时维持 seen 去重集合体积有界
+      discover.groupsData.push(slice.slice(0, 9));
+      if (discover.groupsData.length > DISCOVER_META_GROUPS_MAX) discover.groupsData.splice(0, discover.groupsData.length - DISCOVER_META_GROUPS_MAX);
+      if (discover.seen.size > 6000) discover.seen = new Set(Array.from(discover.seen).slice(-4000));
+      if (discover.seenCovers.size > 6000) discover.seenCovers = new Set(Array.from(discover.seenCovers).slice(-4000));
+      discover.errCount = 0;
+      discover.loading = false;
+      if (discover.sentinel) discover.sentinel.textContent = '继续下滑加载下一组九宫格';
+      // 只有当哨兵仍在当前屏幕内（首屏未铺满）才最多补 1 组；屏幕外绝不预请求
+      const sTop = discover.sentinel ? discover.sentinel.getBoundingClientRect().top : Infinity;
+      if (canDiscoverWork() && sTop < window.innerHeight * 0.95 && (discover.autoFill || 0) < 1) {
+        discover.autoFill = (discover.autoFill || 0) + 1;
+        setTimeout(() => { if (!discover.loading && canDiscoverWork()) loadDiscoverBatch(); }, 200);
+      } else discover.autoFill = 0;
     } catch (e) {
-      if (discover.sentinel) discover.sentinel.textContent = '歌单广场加载失败，稍后自动重试';
-      setTimeout(() => { discover.loading = false; loadDiscoverBatch(); }, 4000);
-      return;
+      discover.loading = false;
+      discover.errCount = (discover.errCount || 0) + 1;
+      if (discover.sentinel) discover.sentinel.textContent = discover.errCount < 3 ? '网络波动，稍后自动重试…（点击立即重试）' : '点击加载更多歌单';
+      if (discover.errCount < 3) {
+        clearTimeout(discover.retryTimer);
+        discover.retryTimer = setTimeout(() => { if (canDiscoverWork() && discover.host && discover.host.isConnected) loadDiscoverBatch(); }, 4000);
+      } else discover.errCount = 0;
     }
-    discover.loading = false;
-    // 若页面高度不足一屏（刚加载完 sentinel 仍在视口内），继续补一批，防止无限流卡住
-    if (discover.sentinel && discover.sentinel.getBoundingClientRect().top < window.innerHeight + 200) {
-      setTimeout(() => loadDiscoverBatch(), 120);
-    }
-  }
-
-  async function fillCardPreview(card) {
-    if (!card || card.dataset.pvDone) return;
-    card.dataset.pvDone = '1';
-    const id = card.dataset.pid;
-    if (discover.previewCache.has(id)) {
-      applyNinePreview(card, discover.previewCache.get(id));
-      return;
-    }
-    try {
-      const mainCover = card.querySelector('.pl9-main')?.src || '';
-      const r = await api.accounts.playlistPreview('netease', id, 9, mainCover);
-      const arr = Array.isArray(r) ? r : (r && Array.isArray(r.covers) ? r.covers : (r && Array.isArray(r.songs) ? r.songs.map((s) => s.cover || s.al) : null));
-      if (arr && arr.length) {
-        const urls = arr.map((x) => typeof x === 'string' ? x : (x && (x.cover || x.picUrl || x.url)) || '').filter(Boolean).slice(0, 9);
-        if (urls.length) {
-          if (discover.previewCache.size > 120) discover.previewCache.delete(discover.previewCache.keys().next().value);
-          discover.previewCache.set(id, urls);
-          if (card.isConnected) applyNinePreview(card, urls);
-        }
-      }
-    } catch { /* ignore */ }
-  }
-
-  function applyNinePreview(card, urls) {
-    if (!urls || urls.length < 4) return;
-    const main = card.querySelector('.pl9-main');
-    const nine = card.querySelector('.pl9-nine');
-    if (!nine || !main) return;
-    const tiles = nine.querySelectorAll('img');
-    for (let i = 0; i < 9; i++) {
-      const u = urls[i] || urls[0];
-      if (tiles[i]) tiles[i].src = u;
-    }
-    // 九宫格拼图展示（首张作为主视觉置于正中格）
-    nine.hidden = false;
-    main.style.opacity = '0';
-    card.classList.add('pl9-has-nine');
   }
 
   function cleanupDiscoverOffHome() {
     if (discover.io) { discover.io.disconnect(); discover.io = null; }
-    if (discover.cardIo) { discover.cardIo.disconnect(); discover.cardIo = null; }
-    // 离开首页时释放临时歌单与缓存引用，保留 DOM 以便返回时无缝继续
-    discover.previewCache.clear();
-    if (discover.host) {
-      discover.host.querySelectorAll('.pl9-nine img').forEach((im) => { if (!im.dataset.keep) im.removeAttribute('src'); });
-    }
+    sweepUnseenGroups(true);
   }
-
   function afterHomeRender(box, feed) {
     if (box) box._v610Feed = feed;
     enhanceHomeSections(box);
@@ -705,46 +808,75 @@ export function createV610Ui(deps) {
   /* ---------------- 语言选择面板（设置与引导页共用） ---------------- */
   async function buildLanguagePanel(container, onApplied) {
     if (!container) return;
-    container.innerHTML = `<div class="lang-grid">${I18N_LANGS.map((l) => `
-      <div class="lang-card" data-lang-card="${l.code}">
-        <div class="lang-card-head"><b>${esc(l.label)}</b>${l.builtin ? '<span class="lang-chip">内置</span>' : `<span class="lang-chip lang-chip-dl" data-lang-status="${l.code}">需下载</span>`}</div>
-        <div class="lang-card-sub">${esc(l.sub)}</div>
-        <div class="lang-card-act">${l.builtin
-          ? `<button type="button" class="btn btn-sm ${state.settings.uiLang === 'zh-CN' ? 'btn-accent' : ''}" data-lang-use="${l.code}">使用简体中文</button>`
-          : `<button type="button" class="btn btn-sm" data-lang-dl="${l.code}">下载语言包</button>`}</div>
-      </div>`).join('')}</div>`;
-    container.addEventListener('click', async (e) => {
-      const dl = e.target.closest('[data-lang-dl]');
-      const use = e.target.closest('[data-lang-use]');
-      const i18n = getRenderAccountHooks && getRenderAccountHooks().i18n;
-      if (dl) {
-        const lang = dl.dataset.langDl;
-        dl.disabled = true;
-        dl.textContent = '下载中…';
-        const r = await i18n.download(lang);
-        dl.disabled = false;
-        const stBadge = container.querySelector(`[data-lang-status="${lang}"]`);
-        if (r && r.ok) {
-          if (stBadge) { stBadge.textContent = '已下载'; stBadge.classList.remove('lang-chip-dl'); }
-          const card = dl.closest('.lang-card');
-          const act = card && card.querySelector('.lang-card-act');
-          if (act) act.innerHTML = `<button type="button" class="btn btn-sm btn-accent" data-lang-use="${lang}">切换到 ${esc(I18N_LANGS.find((x) => x.code === lang)?.label || lang)}</button>`;
-          toast('语言包下载完成，可直接切换', 'ok', null, 2200);
-        } else {
-          dl.textContent = '重试下载';
-          toast('语言包下载失败，请检查网络后重试', 'warn', null, 2800);
+    const curCode = state.settings.uiLang || 'zh-CN';
+    const curItem = I18N_LANGS.find((x) => x.code === curCode) || I18N_LANGS[0];
+    const curLabel = document.getElementById('v610LangCurLabel');
+    if (curLabel) curLabel.textContent = curItem ? curItem.label : curCode;
+    const langListHtml = '<div class="lang-compact-list">' + I18N_LANGS.map((l) => {
+      const isCur = curCode === l.code;
+      const statusHtml = '<span class="lang-chip' + (l.builtin ? '' : ' lang-chip-dl') + '" data-lang-status="' + l.code + '">' + (l.builtin ? '内置' : '未下载') + '</span>';
+      const btnHtml = l.builtin
+        ? '<button type="button" class="btn btn-sm ' + (isCur ? 'btn-accent' : '') + '" data-lang-use="' + l.code + '"' + (isCur ? ' disabled' : '') + '>' + (isCur ? '使用中' : '切换') + '</button>'
+        : '<button type="button" class="btn btn-sm ' + (isCur ? 'btn-accent' : '') + '" data-lang-use="' + l.code + '"' + (isCur ? '' : ' hidden') + '>' + (isCur ? '使用中' : '切换') + '</button>' +
+          '<button type="button" class="btn btn-sm ' + (isCur ? '' : 'btn-accent') + '" data-lang-dl="' + l.code + '">下载</button>';
+      return '<div class="lang-row' + (isCur ? ' is-cur' : '') + '" data-lang-row="' + l.code + '">' +
+        '<div class="lang-row-tx"><b>' + esc(l.label) + '</b><span>' + esc(l.sub || l.code) + '</span></div>' +
+        '<div class="lang-row-act">' + statusHtml + btnHtml + '</div></div>';
+    }).join('') + '</div><div class="lang-compact-tip">简体中文已内置；其他语言包首次需联网下载，下载后离线可用。</div>';
+    container.innerHTML = langListHtml;
+    if (!container.dataset.langBound) {
+      container.dataset.langBound = '1';
+      container.addEventListener('click', async (e) => {
+        const dl = e.target.closest('[data-lang-dl]');
+        const use = e.target.closest('[data-lang-use]');
+        const i18n = (getRenderAccountHooks && getRenderAccountHooks().i18n) || window.FairyI18N;
+        if (!i18n) return;
+        if (dl) {
+          const lang = dl.dataset.langDl;
+          if (dl.dataset.busy === '1') return;
+          dl.dataset.busy = '1';
+          dl.disabled = true;
+          dl.textContent = '下载中…';
+          const r = await i18n.download(lang);
+          dl.dataset.busy = '';
+          dl.disabled = false;
+          if (r && r.ok) {
+            const stBadge = container.querySelector('[data-lang-status="' + lang + '"]');
+            if (stBadge) { stBadge.textContent = '已下载'; stBadge.classList.remove('lang-chip-dl'); }
+            dl.hidden = true;
+            const row = dl.closest('.lang-row');
+            const useBtn = row && row.querySelector('[data-lang-use]');
+            if (useBtn) { useBtn.hidden = false; useBtn.disabled = false; useBtn.classList.add('btn-accent'); }
+            toast('语言包下载完成，点击「切换」生效', 'ok', null, 2200);
+          } else {
+            dl.textContent = '重试下载';
+            toast('语言包下载失败，请检查网络后重试', 'warn', null, 2800);
+          }
+        } else if (use && !use.disabled) {
+          const lang = use.dataset.langUse;
+          use.disabled = true;
+          const r = await i18n.apply(lang, { allowDownload: true });
+          use.disabled = false;
+          if (r && r.ok) {
+            state.settings.uiLang = lang;
+            await persistSettings({ uiLang: lang });
+            const item = I18N_LANGS.find((x) => x.code === lang);
+            const lbl = document.getElementById('v610LangCurLabel');
+            if (lbl && item) lbl.textContent = item.label;
+            container.querySelectorAll('.lang-row').forEach((rowEl) => {
+              const code = rowEl.dataset.langRow;
+              const on = code === lang;
+              rowEl.classList.toggle('is-cur', on);
+              const ub = rowEl.querySelector('[data-lang-use]');
+              if (ub) { ub.classList.toggle('btn-accent', on); ub.disabled = on; ub.textContent = on ? '使用中' : '切换'; }
+            });
+            if (onApplied) onApplied(lang);
+          } else {
+            toast('切换语言失败：' + ((r && r.error) || '语言包不可用'), 'warn', null, 2600);
+          }
         }
-      } else if (use) {
-        const lang = use.dataset.langUse;
-        const r = await i18n.apply(lang, { allowDownload: true });
-        if (r.ok) {
-          state.settings.uiLang = lang;
-          await persistSettings({ uiLang: lang });
-          container.querySelectorAll('[data-lang-use]').forEach((b) => b.classList.toggle('btn-accent', b.dataset.langUse === lang));
-          if (onApplied) onApplied(lang);
-        }
-      }
-    });
+      });
+    }
   }
 
   /* ---------------- 账号与连接页 ---------------- */
@@ -758,17 +890,44 @@ export function createV610Ui(deps) {
   async function renderAccountPage() {
     const pfHost = document.getElementById('acctPlatformList');
     let st = {};
-    try { st = (await api.accounts.status()) || getAccounts() || {}; } catch { st = getAccounts() || {}; }
+    try {
+      const r = await api.accounts.status();
+      st = (r && r.accounts && typeof r.accounts === 'object') ? r.accounts : ((r && typeof r === 'object') ? r : {});
+    } catch { st = {}; }
+    const localAcc = (getAccounts && getAccounts()) || state.accounts || {};
+    for (const k of Object.keys(localAcc)) {
+      if (localAcc[k] && localAcc[k].loggedIn) {
+        st[k] = Object.assign({}, localAcc[k], st[k] || {}, { loggedIn: true });
+      }
+    }
     if (pfHost) {
+      const metaMap = {
+        netease: { color: '#d94c4c', short: '云', name: '网易云音乐' },
+        qq: { color: '#36a35c', short: 'Q', name: 'QQ音乐' },
+        kugou: { color: '#3b83f6', short: '酷', name: '酷狗音乐' },
+        bilibili: { color: '#ec6a9c', short: 'B', name: '哔哩哔哩' },
+      };
       pfHost.innerHTML = PF_LIST.map((p) => {
         const a = st[p.key] || {};
-        const inPlat = !!(a.loggedIn || a.isLogin);
-        return `<div class="acct-pf-row">
-          <span class="acct-pf-dot" style="background:${p.key === 'netease' ? '#d94c4c' : p.key === 'qq' ? '#36a35c' : p.key === 'kugou' ? '#3b83f6' : '#ec6a9c'}"></span>
-          <div class="acct-pf-tx"><b>${esc(p.name)}</b><span>${inPlat ? esc(a.nickname || a.name || '已登录') : '未登录（登录后同步歌单与每日推荐）'}</span></div>
-          <button type="button" class="btn btn-sm ${inPlat ? '' : 'btn-accent'}" data-acct-pf="${p.key}">${inPlat ? '账号管理' : '登录'}</button>
-        </div>`;
+        const m = metaMap[p.key] || { color: '#667', short: p.name.slice(0, 1), name: p.name };
+        const inPlat = !!(a.loggedIn || a.isLogin || a.vipInfo || a.vip_label);
+        const nick = a.nickname || a.name || a.username || '已登录账号';
+        const vip = a.vipLabel || a.vip_label || '';
+        const avatar = a.avatar || a.avatarUrl || a.face || a.headImg || '';
+        const avatarHtml = avatar ? '<img src="' + esc(avatar) + '" alt="" referrerpolicy="no-referrer" loading="lazy" class="acct-pf-img"><span class="acct-pf-fallback" style="background:' + m.color + ';display:none">' + esc(m.short) + '</span>' : '<span class="acct-pf-fallback" style="background:' + m.color + '">' + esc(m.short) + '</span>';
+        return '<div class="acct-pf-row' + (inPlat ? ' is-logged' : '') + '">' +
+          '<div class="acct-pf-avatar">' + avatarHtml + '</div>' +
+          '<div class="acct-pf-tx"><b>' + esc(m.name) + '</b>' +
+          '<span class="acct-pf-status' + (inPlat ? ' ok' : '') + '">' + (inPlat ? esc(nick) + (vip ? ' · ' + esc(vip) : '') : '未登录') + '</span></div>' +
+          '<button type="button" class="btn btn-sm ' + (inPlat ? '' : 'btn-accent') + '" data-acct-pf="' + p.key + '">' + (inPlat ? '管理' : '登录') + '</button></div>';
       }).join('');
+      pfHost.querySelectorAll('.acct-pf-img').forEach((im) => {
+        im.addEventListener('error', () => {
+          im.style.display = 'none';
+          const fb = im.nextElementSibling;
+          if (fb) fb.style.display = 'flex';
+        });
+      });
       pfHost.onclick = (e) => {
         const b = e.target.closest('[data-acct-pf]');
         if (b) openAccountModal(b.dataset.acctPf);
@@ -787,7 +946,7 @@ export function createV610Ui(deps) {
       if (devEl) {
         const members = Array.isArray(ms.members) ? ms.members : [];
         devEl.innerHTML = members.length
-          ? members.map((m) => `<span class="v610-tag">${esc(m.name || '设备')}（${m.kind === 'android' ? '手机' : '电脑'}）</span>`).join('')
+          ? members.map((m) => '<span class="v610-tag">' + esc(m.name || '设备') + '（' + (m.kind === 'android' ? '手机' : '电脑') + '）</span>').join('')
           : '<span class="v610-muted">尚未绑定其他设备</span>';
       }
     }
@@ -797,6 +956,16 @@ export function createV610Ui(deps) {
     const page = document.getElementById('view-account');
     if (!page || page.dataset.acctWired) return;
     page.dataset.acctWired = '1';
+    try {
+      if (api.accounts && typeof api.accounts.onWebLogin === 'function' && !window.__fmAcctLoginSub) {
+        window.__fmAcctLoginSub = true;
+        api.accounts.onWebLogin(() => { setTimeout(() => { if (state.route === 'account') renderAccountPage(); }, 900); });
+      }
+      if (api.accounts && typeof api.accounts.onUpdate === 'function' && !window.__fmAcctUpdateSub) {
+        window.__fmAcctUpdateSub = true;
+        api.accounts.onUpdate(() => { setTimeout(() => { if (state.route === 'account') renderAccountPage(); }, 300); });
+      }
+    } catch { /* ignore */ }
     page.addEventListener('click', async (e) => {
       const b = e.target.closest('button');
       if (!b) return;
@@ -869,9 +1038,75 @@ export function createV610Ui(deps) {
       });
     }
 
+    initSettingsFolds();
+    setTimeout(() => { try { afterHomeRender(document.getElementById('homeBody'), state.homeFeed); } catch { /* ignore */ } }, 500);
+    setTimeout(() => { try { afterHomeRender(document.getElementById('homeBody'), state.homeFeed); } catch { /* ignore */ } }, 2200);
+
     // 浅/深色设置变化时同步日出日落面板显隐
     const themeSeg = document.getElementById('setTheme');
     if (themeSeg) themeSeg.addEventListener('click', () => setTimeout(renderSolarPanel, 60));
+  }
+
+  function initSettingsFolds() {
+    const root = document.getElementById('view-settings');
+    if (!root || root.dataset.v610Folds) return;
+    root.dataset.v610Folds = '1';
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem('fm_setfold_v1') || '{}') || {}; } catch { saved = {}; }
+    const persistSaved = () => { try { localStorage.setItem('fm_setfold_v1', JSON.stringify(saved)); } catch { /* ignore */ } };
+    const groups = Array.from(root.querySelectorAll('.st-panel > .set-group'));
+    groups.forEach((g, idx) => {
+      if (g.querySelector('details') || g.classList.contains('v610-lang-fold') || g.classList.contains('acct-card')) return;
+      if (['setHeavyGuardGroupOuter', 'setVisualQualityGroup'].includes(g.id)) return;
+      if (g.classList.contains('set-group-glass')) return;
+      const totalRows = g.querySelectorAll('.set-row').length;
+      if (totalRows < 3 && !g.id) return;
+      if (totalRows < 2) return;
+      const labelEl = g.querySelector('.set-label');
+      const firstTitle = g.querySelector('.set-row .set-title');
+      let titleText = labelEl ? labelEl.textContent.trim() : (firstTitle && firstTitle.childNodes[0] ? String(firstTitle.childNodes[0].textContent || '').trim() : (firstTitle ? firstTitle.textContent.trim() : '高级设置'));
+      if (!titleText) titleText = '更多选项';
+      const stateBadge = g.querySelector('.set-row .set-state');
+      const key = g.id || ((g.closest('.st-panel') && g.closest('.st-panel').dataset.panel) || 'p') + '_' + idx + '_' + titleText.slice(0, 8);
+      const isOpen = Object.prototype.hasOwnProperty.call(saved, key) ? !!saved[key] : false;
+
+      const details = document.createElement('details');
+      details.className = 'set-fold' + (isOpen ? ' open' : '');
+      details.open = isOpen;
+      const sum = document.createElement('summary');
+      sum.className = 'set-fold-sum';
+      const titleSpan = document.createElement('span');
+      titleSpan.className = 'set-fold-t';
+      titleSpan.textContent = titleText;
+      sum.appendChild(titleSpan);
+      if (stateBadge) {
+        const metaSpan = document.createElement('span');
+        metaSpan.className = 'set-fold-meta';
+        stateBadge.remove();
+        metaSpan.appendChild(stateBadge);
+        sum.appendChild(metaSpan);
+      }
+      const chev = document.createElement('i');
+      chev.className = 'v610-fold-arrow';
+      chev.setAttribute('aria-hidden', 'true');
+      sum.appendChild(chev);
+      const body = document.createElement('div');
+      body.className = 'set-fold-body';
+      const children = Array.from(g.childNodes);
+      for (const ch of children) {
+        if (ch === labelEl) continue;
+        body.appendChild(ch);
+      }
+      g.classList.add('set-group-folded');
+      g.innerHTML = '';
+      g.appendChild(details);
+      details.appendChild(sum);
+      details.appendChild(body);
+      details.addEventListener('toggle', () => {
+        saved[key] = details.open;
+        persistSaved();
+      });
+    });
   }
 
   function onRouteChanged(route, box, feed) {

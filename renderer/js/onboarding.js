@@ -51,7 +51,12 @@
     '.fob-chips{display:flex;flex-wrap:wrap;gap:8px}' +
     '.fob-chip{border:1px solid rgba(255,255,255,0.13);background:rgba(255,255,255,0.05);color:inherit;padding:8px 14px;border-radius:10px;font-size:12.5px;cursor:pointer;transition:all .16s}' +
     '.fob-chip:hover{background:rgba(255,255,255,0.1)}.fob-chip.is-on{background:var(--accent,#e85c80);border-color:transparent;color:#fff;font-weight:600}' +
-    '.fob-skins{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}' +
+    '.fob-skins{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}' +
+    '.fob-skin-card{position:relative;border:1.5px solid rgba(255,255,255,0.12);background:rgba(255,255,255,0.045);color:inherit;border-radius:12px;padding:8px 9px;cursor:pointer;text-align:left;transition:border-color .16s,background .16s,transform .16s}' +
+    '.fob-skin-card:hover{border-color:rgba(255,255,255,0.28);background:rgba(255,255,255,0.08)}.fob-skin-card.is-on{border-color:var(--accent,#e85c80);background:rgba(var(--accent-rgb,232,92,128),0.13)}' +
+    '.fob-skin-bar{display:block;height:16px;border-radius:7px;margin-bottom:7px;box-shadow:inset 0 0 0 1px rgba(255,255,255,0.18)}' +
+    '.fob-skin-info{display:flex;align-items:center;justify-content:space-between;gap:6px}.fob-skin-info b{font-size:12.5px;font-weight:600}' +
+    '.fob-skin-tick{display:none;width:16px;height:16px;border-radius:50%;background:var(--accent,#e85c80);color:#fff;align-items:center;justify-content:center}.fob-skin-card.is-on .fob-skin-tick{display:inline-flex}' +
     '.fob-tour-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}' +
     '.fob-tour-item{border-radius:16px;padding:16px;background:rgba(255,255,255,0.045);border:1px solid rgba(255,255,255,0.09)}' +
     '.fob-tour-ic{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:rgba(var(--accent-rgb,232,92,128),0.16);color:var(--accent,#ff8fa8);margin-bottom:10px}' +
@@ -210,9 +215,17 @@
             '<button type="button" class="fob-chip' + (st.theme === 'light' ? ' is-on' : '') + '" data-fob-theme="light">浅色</button>' +
             '<button type="button" class="fob-chip' + (st.theme === 'dark' ? ' is-on' : '') + '" data-fob-theme="dark">深色</button>' +
           '</div>' +
-          (themes.length ? '<div class="fob-opt-label">主题风格</div><div class="fob-skins">' + themes.map(function (t) {
-            return '<button type="button" class="fob-chip" data-fob-skin="' + esc(t.id) + '">' + esc(t.name || t.id) + '</button>';
-          }).join('') + '</div>' : '') +
+          '<div class="fob-opt-label">主题风格（点击实时预览并保存）</div><div class="fob-skins">' + (themes.length ? themes : [{ id: 'glass', name: '玻璃风格', swatch: ['#15161a', '#e85c80', '#7c6cf6', '#f4f5f8'], active: true }]).map(function (t) {
+            var sw = (t.swatch && t.swatch.length >= 2 ? t.swatch.slice(0, 4) : ['#15161a', '#8e8e93', '#ffffff']);
+            while (sw.length < 4) sw.push(sw[sw.length - 1]);
+            var bar = 'linear-gradient(90deg,' + sw[0] + ' 0 25%,' + sw[1] + ' 25% 50%,' + sw[2] + ' 50% 75%,' + sw[3] + ' 75% 100%)';
+            var activeSkinId = '';
+            try { activeSkinId = (window.FairyThemes && window.FairyThemes.getActive) ? window.FairyThemes.getActive() : (st.themeStyle || 'glass'); } catch (e) { activeSkinId = st.themeStyle || 'glass'; }
+            var on = t.id === activeSkinId || t.active && activeSkinId === t.id;
+            return '<button type="button" class="fob-skin-card' + (on ? ' is-on' : '') + '" data-fob-skin="' + esc(t.id) + '" role="radio" aria-checked="' + (on ? 'true' : 'false') + '">' +
+              '<span class="fob-skin-bar" style="background:' + bar + '"></span>' +
+              '<span class="fob-skin-info"><b>' + esc(t.name || t.id) + '</b><i class="fob-skin-tick" aria-hidden="true"><svg viewBox="0 0 16 16" width="10" height="10"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></i></span></button>';
+          }).join('') + '</div>' +
           '<div class="fob-opt-label">歌词界面色调</div><div class="fob-chips">' +
             '<button type="button" class="fob-chip' + (st.npTone !== 'light' ? ' is-on' : '') + '" data-fob-nptone="dark">深色歌词界面</button>' +
             '<button type="button" class="fob-chip' + (st.npTone === 'light' ? ' is-on' : '') + '" data-fob-nptone="light">浅色封面渲染</button>' +
@@ -291,8 +304,11 @@
       stopCountdown();
       closed = true;
       // 批量写入设置与插件开关
+      var curThemeStyle = st.themeStyle;
+      try { if (window.FairyThemes && window.FairyThemes.getActive) curThemeStyle = window.FairyThemes.getActive(); } catch (e) { /* ignore */ }
       var settingsPatch = Object.assign({}, optFlags.settingsPatch || {}, {
         uiLang: langCode,
+        themeStyle: curThemeStyle || st.themeStyle || 'glass',
         aiCharAlign: optFlags.aiCharAlign,
         biliSkipNonMusic: optFlags.biliSkipNonMusic,
         chorusWave: optFlags.chorusWave,
@@ -369,7 +385,17 @@
       }
       var sk = target.closest('[data-fob-skin]');
       if (sk) {
-        try { if (window.FairyThemes && typeof window.FairyThemes.setActive === 'function') window.FairyThemes.setActive(sk.dataset.fobSkin); } catch (err) { /* ignore */ }
+        var sid = sk.dataset.fobSkin;
+        try {
+          if (typeof opts.changeThemeStyle === 'function') opts.changeThemeStyle(sid);
+          else if (window.FairyThemes && typeof window.FairyThemes.setActive === 'function') window.FairyThemes.setActive(sid);
+        } catch (err) { /* ignore */ }
+        st.themeStyle = sid;
+        mask.querySelectorAll('[data-fob-skin]').forEach(function (b) {
+          var on = b.dataset.fobSkin === sid;
+          b.classList.toggle('is-on', on);
+          b.setAttribute('aria-checked', on ? 'true' : 'false');
+        });
         return;
       }
       var nt = target.closest('[data-fob-nptone]');

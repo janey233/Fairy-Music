@@ -141,3 +141,25 @@ body[data-theme="glass"] .fk-card {
   border-color: transparent;
   color: #fff;
 }
+
+/* 浅色歌词界面：卡拉OK 卡片同步浅底深字 */
+html[data-np-tone="light"] .fk-card {
+  background: rgba(255, 255, 255, 0.94) !important;
+  color: #1d263b !important;
+  border-color: rgba(24, 34, 60, 0.10) !important;
+  box-shadow: 0 20px 50px rgba(24, 34, 60, 0.18) !important;
+}
+html[data-np-tone="light"] .fk-head h3,
+html[data-np-tone="light"] .fk-slider-head span { color: #1d263b !important; }
+html[data-np-tone="light"] .fk-sub { color: rgba(29, 38, 59, 0.68) !important; }
+html[data-np-tone="light"] .fk-preset,
+html[data-np-tone="light"] .fk-slider-box,
+html[data-np-tone="light"] .fk-btn {
+  background: rgba(246, 248, 252, 0.95) !important;
+  color: #25304a !important;
+  border-color: rgba(24, 34, 60, 0.10) !important;
+}
+html[data-np-tone="light"] .fk-preset.is-active {
+  border-color: var(--accent, #e85c80) !important;
+  background: rgba(var(--accent-rgb, 232, 92, 128), 0.10) !important;
+}

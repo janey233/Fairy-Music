@@ -678,5 +678,11 @@ window.FairyKaraoke = {
   get: () => Engine.karaokeState,
   apply: () => Engine.applyKaraoke(),
 };
+// 插件沙箱 windowProxy 白名单不含 FairyKaraoke，通过自定义事件桥下发人声/伴奏配比
+window.addEventListener('fairy-karaoke-cmd', (e) => {
+  if (e && e.detail && typeof Engine.setKaraoke === 'function') {
+    try { Engine.setKaraoke(e.detail); } catch { /* ignore */ }
+  }
+});
 window.SonaEngine = Engine;
 })();

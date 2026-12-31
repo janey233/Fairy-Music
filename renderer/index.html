@@ -510,12 +510,7 @@
                       <button data-theme="auto">自动</button>
                     </div>
                   </div>
-                  <div class="set-row">
-                    <div class="set-grow">
-                      <div class="set-title">动态效果 <span class="set-state" id="setMotionState">完整</span></div>
-                                          </div>
-                    <button class="switch" id="setMotion" role="switch" aria-checked="true" title="开启 / 关闭动态效果"><span class="switch-knob"></span></button>
-                  </div>
+
                 </div>
                 <!-- v5.53：全局字体（界面 / 弹窗 / 歌词页继承；桌面歌词默认跟随、可独立覆盖） -->
                 <div class="set-group set-group-font">
@@ -609,19 +604,29 @@
                   <div class="theme-style-list" id="setThemeStyles" role="radiogroup" aria-label="主题风格"></div>
                   <div class="flat-skin-panel" id="flatSkinPanel" hidden></div>
                 </div>
-                <div class="set-group set-group-glass">
+                <div class="set-group v610-set-group" id="setVisualQualityGroup">
                   <div class="set-row">
                     <div class="set-grow">
-                      <div class="set-title">毛玻璃效果 <span class="set-state" id="setGlassState">完整</span></div>
-                                          </div>
+                      <div class="set-title">毛玻璃与动效 <span class="set-state" id="setVisualQualityState">美观（高）</span></div>
+                      <div class="set-desc">合并玻璃质感与动画档位：性能省电、稳定流畅、美观全效，三档一键联动切换。</div>
+                    </div>
                   </div>
-                  <div class="glass-picker" id="setGlass" role="radiogroup" aria-label="毛玻璃效果">
-                    <button type="button" data-glass="full" class="is-active"><span class="gp-ic gp-full" aria-hidden="true"></span><b>完整</b><i>液态折射 + 折射形变</i></button>
-                    <button type="button" data-glass="balanced"><span class="gp-ic gp-balanced" aria-hidden="true"></span><b>均衡</b><i>降低折射与模糊</i></button>
-                    <button type="button" data-glass="lite"><span class="gp-ic gp-lite" aria-hidden="true"></span><b>轻量</b><i>关闭折射，仅轻度模糊</i></button>
-                    <button type="button" data-glass="off"><span class="gp-ic gp-off" aria-hidden="true"></span><b>关闭</b><i>纯色面板，最省性能</i></button>
+                  <div class="segmented vq-seg" id="visualQualitySeg" role="radiogroup" aria-label="毛玻璃与动效档位">
+                    <button type="button" data-vq="low" role="radio" aria-checked="false">性能 · 低</button>
+                    <button type="button" data-vq="mid" role="radio" aria-checked="false">稳定 · 中</button>
+                    <button type="button" data-vq="high" class="active" role="radio" aria-checked="true">美观 · 高</button>
+                  </div>
+                  <div class="set-row vq-desc-row">
+                    <div class="set-desc" id="setVisualQualityTip">完整毛玻璃质感与全部过渡动画，适合独显或追求通透画质的桌面环境。</div>
                   </div>
                 </div>
+                <details class="set-group v610-lang-fold" id="v610LangFold">
+                  <summary class="v610-fold-summary">
+                    <span class="set-title">界面语言</span>
+                    <span class="v610-fold-meta"><span id="v610LangCurLabel">简体中文</span><i class="v610-fold-arrow" aria-hidden="true"></i></span>
+                  </summary>
+                  <div class="v610-fold-body" id="langSettingsHost"></div>
+                </details>
                 <!-- v5.59：歌曲界面封面形状 -->
                 <div class="set-group set-group-cover-shape">
                   <div class="set-row">
@@ -961,13 +966,10 @@
               <div class="set-grow"><div class="set-title">同时跳过恰饭推广片段</div><div class="set-desc">需先开启上方自动跳过开关</div></div>
               <button type="button" class="switch" id="setBiliSkipSponsor" role="switch" aria-checked="false" aria-label="跳过推广片段"><span class="switch-knob"></span></button>
             </div>
-          </div>
-          <div class="set-group v610-set-group" id="setHeavyGuardGroupOuter">
-            <div class="set-group-inner-host" id="setHeavyGuardGroup"></div>
             <div class="set-row">
-              <div class="set-grow"><div class="set-title">界面多语言</div><div class="set-desc">简体中文内置；其他语言包联网下载后立即切换</div></div>
+              <div class="set-grow"><div class="set-title">不喜欢记录管理</div><div class="set-desc">查看并清除已屏蔽的歌曲与歌手，仅作用于每日推荐、心动电波与私人雷达。</div></div>
+              <button type="button" class="btn btn-sm" id="setHeavyGuardClearDislikes">管理不喜欢</button>
             </div>
-            <div class="set-row lang-host-row" id="langSettingsHost"></div>
           </div>
           <div class="set-group">
                   <div class="set-row">
@@ -1158,6 +1160,20 @@
               <!-- 后台与性能（v5.59.2：由「后台与托盘」更名） -->
               <div class="st-panel" data-panel="background" role="tabpanel">
                 <div class="st-panel-head"><h2>后台与性能</h2></div>
+                <div class="set-group v610-set-group" id="setHeavyGuardGroupOuter">
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">大型软件自动减负 <span class="set-state" id="setHeavyGuardState">自动</span></div>
+                      <div class="set-desc">检测到游戏、大型设计或视频软件高占用运行时自动降低本软件特效与动画开销，退出后自行恢复。每 45 秒低频检查一次，不持续占用性能。</div>
+                    </div>
+                    <button type="button" class="switch" id="setHeavyGuardSwitch" role="switch" aria-checked="true" aria-label="大型软件自动减负"><span class="switch-knob"></span></button>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-desc" id="setHeavyGuardStatus">低频自动巡检中：未检测到高负载大型软件。</div>
+                    </div>
+                  </div>
+                </div>
                 <div class="set-group">
                   <div class="set-label">窗口与后台</div>
                   <div class="set-row">
@@ -1320,7 +1336,7 @@
                             <div class="set-row about-changelog-row about-collapsed-card">
             <div class="about-changelog-head">
               <div class="set-title">更新内容</div>
-              <span class="about-ver-chip">v6.10.0</span>
+              <span class="about-ver-chip">v6.10.1</span>
             </div>
             <ul class="about-changelog about-changelog-latest">
               <li>修复进度条标点与流光不同步，以及 B站日文歌词过快略过的问题。</li>

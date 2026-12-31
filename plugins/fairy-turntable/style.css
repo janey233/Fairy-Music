@@ -1,9 +1,9 @@
 .tt-stage {
   position: absolute;
-  left: -22%;
-  top: -14%;
-  width: 144%;
-  height: 136%;
+  left: -10%;
+  top: -4%;
+  width: 120%;
+  height: 108%;
   z-index: 7;
   display: none;
   align-items: center;
@@ -15,6 +15,20 @@
 html[data-cover-mode="turntable"] .np-artwrap {
   position: relative !important;
   overflow: visible !important;
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+html[data-cover-mode="turntable"] .np-artwrap::after,
+html[data-cover-mode="turntable"] .np-artwrap::before {
+  display: none !important;
+}
+html[data-cover-mode="turntable"] #nowplaying .np-tonearm,
+html[data-cover-mode="turntable"] #nowplaying .np-disc,
+html[data-cover-mode="turntable"] #nowplaying #npMvVideo {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 html[data-cover-mode="turntable"] .tt-stage.is-visible {
@@ -43,6 +57,7 @@ html[data-cover-mode="turntable"] .np-artwrap .np-art-open {
 .tt-machine:hover { transform: translateY(-2px); }
 
 .tt-arm-pivot-group {
+  transform-origin: 0 0;
   transition: transform 0.92s cubic-bezier(0.25, 0.85, 0.28, 1);
   will-change: transform;
 }

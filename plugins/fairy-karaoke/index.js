@@ -20,11 +20,9 @@
 
       function applyToEngine() {
         try {
-          if (window.FairyKaraoke && typeof window.FairyKaraoke.set === 'function') {
-            window.FairyKaraoke.set({ mode: cfg.mode, vocalPct: cfg.vocalPct, bgPct: cfg.bgPct });
-          } else if (window.SonaEngine && typeof window.SonaEngine.setKaraoke === 'function') {
-            window.SonaEngine.setKaraoke({ mode: cfg.mode, vocalPct: cfg.vocalPct, bgPct: cfg.bgPct });
-          }
+          window.dispatchEvent(new CustomEvent('fairy-karaoke-cmd', {
+            detail: { mode: cfg.mode, vocalPct: cfg.vocalPct, bgPct: cfg.bgPct },
+          }));
         } catch (e) { /* ignore */ }
       }
 
@@ -171,7 +169,12 @@
 
       applyToEngine();
       injectMenus();
-      injectTimer = setInterval(injectMenus, 1800);
+      injectTimer = setInterval(function () { if (!document.hidden) injectMenus(); }, 4200);
+      var offMenuClick = function (ev) {
+        var t = ev && ev.target && ev.target.closest ? ev.target : null;
+        if (t && (t.closest('#npMoreBtn') || t.closest('#pbMoreBtn'))) setTimeout(injectMenus, 60);
+      };
+      document.addEventListener('click', offMenuClick);
 
       var offTrack = api.on('track', function () { applyToEngine(); });
 
@@ -183,7 +186,8 @@
         document.querySelectorAll('[data-fk-menu]').forEach(function (el) {
           if (el.parentNode) el.parentNode.removeChild(el);
         });
-        try { window.FairyKaraoke.set({ mode: 'off', vocalPct: 100, bgPct: 100 }); } catch (e) { /* ignore */ }
+        try { document.removeEventListener('click', offMenuClick); } catch (e) { /* ignore */ }
+        try { window.dispatchEvent(new CustomEvent('fairy-karaoke-cmd', { detail: { mode: 'off', vocalPct: 100, bgPct: 100 } })); } catch (e) { /* ignore */ }
       };
     },
     onDisable: function () {

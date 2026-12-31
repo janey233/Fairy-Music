@@ -82,7 +82,8 @@
 
     // 唱臂旋转总成：支点在 (268, 74)，唱针初始位于局部 (0, -176) 正上方
     '  <g class="tt-arm-wrap is-lifted" id="ttArmWrap">' +
-    '    <g id="ttArmPivot" class="tt-arm-pivot-group" style="transform-origin:268px 74px;transform:rotate(-206deg)">' +
+    '    <g transform="translate(268 74)">' +
+    '    <g id="ttArmPivot" class="tt-arm-pivot-group" style="transform-origin:0px 0px;transform:rotate(-206deg)">' +
     // 尾部配重锤（沿杆轴线向支点后方延伸）
     '      <rect x="-11" y="14" width="22" height="28" rx="4" fill="#4c525f" stroke="#c8ced8" stroke-width="1.4"/>' +
     '      <rect x="-9" y="18" width="18" height="4" rx="1.5" fill="#9ba3b2"/>' +
@@ -97,6 +98,7 @@
     '          <path d="M0.5 15 L0.5 20" stroke="#e9ecf2" stroke-width="1.2" stroke-linecap="round"/>' +
     '        </g>' +
     '      </g>' +
+    '    </g>' +
     '    </g>' +
     // 支点云台轴承座（不旋转，压在唱臂根部之上）
     '    <circle cx="268" cy="74" r="19" fill="#20242d" stroke="#b8bfca" stroke-width="2.2"/>' +
@@ -116,6 +118,7 @@
     var armWrapEl = host.querySelector('#ttArmWrap');
     var coverEl = host.querySelector('#ttCoverImg');
     var powerLed = host.querySelector('#ttPowerLed');
+    var glowEl = host.querySelector('#ttStylusGlow');
 
     // 几何常量（与 SVG 一致）
     var PX = 268, PY = 74, CX = 132, CY = 166, L = 176;
@@ -156,8 +159,7 @@
       var deg = Math.atan2(sx - PX, -(sy - PY)) * 180 / Math.PI;
       var tipX = PX + L * Math.sin(deg * Math.PI / 180);
       var tipY = PY - L * Math.cos(deg * Math.PI / 180);
-      var glow = host.querySelector('#ttStylusGlow');
-      if (glow) { glow.setAttribute('cx', tipX.toFixed(1)); glow.setAttribute('cy', tipY.toFixed(1)); }
+      if (glowEl) { glowEl.setAttribute('cx', tipX.toFixed(1)); glowEl.setAttribute('cy', tipY.toFixed(1)); }
       return deg;
     }
 
@@ -210,6 +212,7 @@
           else url = song.cover;
         } catch (e) { url = song.cover; }
       }
+      if (!url) { try { var npImg = document.getElementById('npCover'); if (npImg && (npImg.currentSrc || npImg.src)) url = npImg.currentSrc || npImg.src; } catch (e) {} }
       if (coverEl) {
         if (url) {
           if (coverEl.getAttribute('href') !== url) { coverEl.setAttribute('href', url); coverEl.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', url); }
@@ -289,8 +292,12 @@
 
     function tick(ts) {
       if (disposed) return;
+      if (!isModeActive() || document.hidden || !host.isConnected) {
+        lastTs = 0;
+        setTimeout(function () { if (!disposed) requestAnimationFrame(tick); }, 600);
+        return;
+      }
       rafId = requestAnimationFrame(tick);
-      if (!isModeActive() || document.hidden || !host.isConnected) { lastTs = 0; return; }
       var dt = lastTs ? Math.min(0.12, (ts - lastTs) / 1000) : 0.016;
       lastTs = ts;
       var targetOmega = (st.playing && st.tracking) ? 200 : 0; // 33⅓ RPM = 200 deg/s
@@ -332,7 +339,12 @@
 
     var offTrack = api.on('track', function () { readPlayer(); });
     var offState = api.on('state', function () { readPlayer(); });
-    var timer = setInterval(readPlayer, 500);
+    var timer = setInterval(function () {
+      if (!isModeActive() || document.hidden) return;
+      var np = document.getElementById('nowplaying');
+      if (np && !np.classList.contains('open')) return;
+      readPlayer();
+    }, 650);
 
     return function cleanup() {
       disposed = true;

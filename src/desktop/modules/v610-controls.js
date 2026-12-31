@@ -16,7 +16,7 @@ export function createV610Controls(deps) {
   const {
     api, audio, state, toast, persistSettings, patchLyricsSpec,
     crossfadeSeconds, setCrossfadeSec, loadLyric, updateLyric, refreshChorusWave,
-    getLyricTools, setLyricLines, getLyricLines,
+    getLyricTools, setLyricLines, getLyricLines, applyGlassState, applyMotionState,
   } = deps;
 
   function bindSwitch(id, key, after) {
@@ -30,6 +30,45 @@ export function createV610Controls(deps) {
       syncSettingsUi();
       if (typeof after === 'function') after(state.settings[key]);
     });
+  }
+
+  const VQ_TIPS = {
+    low: '性能档：纯色面板关闭毛玻璃模糊，精简非必要过渡动画，运行占用最低',
+    mid: '稳定档：轻度毛玻璃保留通透感，配合顺滑的基础过渡动画',
+    high: '美观档：完整玻璃质感与全部动效动画，画面最通透华丽',
+  };
+  function visualQualityLevel() {
+    const gl = state.settings.glassLevel || 'full';
+    const reduced = state.settings.motion === 'reduced';
+    if (gl === 'off') return 'low';
+    if (gl === 'full' && !reduced) return 'high';
+    return 'mid';
+  }
+  function syncVisualQuality() {
+    const lv = visualQualityLevel();
+    const lbl = { low: '性能（低）', mid: '稳定（中）', high: '美观（高）' }[lv];
+    const st = document.getElementById('setVisualQualityState');
+    if (st) st.textContent = lbl;
+    const tip = document.getElementById('setVisualQualityTip');
+    if (tip) tip.textContent = VQ_TIPS[lv];
+    document.querySelectorAll('#visualQualitySeg [data-vq]').forEach((b) => {
+      const on = b.dataset.vq === lv;
+      b.classList.toggle('active', on);
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-checked', String(on));
+    });
+  }
+  async function applyVisualQuality(lv) {
+    if (!['low', 'mid', 'high'].includes(lv)) lv = 'mid';
+    const gl = { low: 'off', mid: 'lite', high: 'full' }[lv];
+    const mo = lv === 'low' ? 'reduced' : 'full';
+    state.settings.glassLevel = gl;
+    state.settings.motion = mo;
+    try { if (applyGlassState) applyGlassState(); } catch (e) { /* ignore */ }
+    try { if (applyMotionState) applyMotionState(); } catch (e) { /* ignore */ }
+    syncVisualQuality();
+    await persistSettings({ glassLevel: gl, motion: mo });
+    try { toast(VQ_TIPS[lv], 'ok', null, 2000); } catch (e) { /* ignore */ }
   }
 
   function syncSettingsUi() {
@@ -52,9 +91,12 @@ export function createV610Controls(deps) {
     });
     document.querySelectorAll('#specStyleGroup [data-spec-style]').forEach((b) => {
       const on = (s.lyricsSpecStyle || 'bars') === b.dataset.specStyle;
+      b.classList.toggle('is-on', on);
       b.classList.toggle('is-active', on);
       b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
     });
+    syncVisualQuality();
   }
 
   function runAlignNow() {
@@ -120,9 +162,16 @@ export function createV610Controls(deps) {
     });
     document.querySelectorAll('#specStyleGroup [data-spec-style]').forEach((b) => {
       b.addEventListener('click', () => {
-        patchLyricsSpec({ lyricsSpecStyle: b.dataset.specStyle });
+        const patch = { lyricsSpecStyle: b.dataset.specStyle };
+        if (state.settings.lyricsSpec === false) patch.lyricsSpec = true;
+        patchLyricsSpec(patch);
         syncSettingsUi();
       });
+    });
+    const vqSeg = document.getElementById('visualQualitySeg');
+    if (vqSeg) vqSeg.addEventListener('click', (e) => {
+      const b = e.target && e.target.closest ? e.target.closest('[data-vq]') : null;
+      if (b) applyVisualQuality(b.dataset.vq);
     });
     if (audio && !audio._v610PlayFadeBound) {
       audio._v610PlayFadeBound = true;
@@ -150,5 +199,5 @@ export function createV610Controls(deps) {
     syncSettingsUi();
   }
 
-  return { bindControls, syncSettingsUi, bindSwitch };
+  return { bindControls, syncSettingsUi, syncVisualQuality, bindSwitch };
 }

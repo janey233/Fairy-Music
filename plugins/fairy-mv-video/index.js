@@ -41,7 +41,7 @@ define({
       offCustom: null,
       bgBox: null,
       bgVideo: null,
-      bgEnabled: !(api.storage && api.storage.get('bgMv', true) === false),
+      bgEnabled: !!(api.storage && api.storage.get('bgMv', false) === true),
       bgKey: '',
       bgSeq: 0,
       bgMissed: [],
@@ -965,9 +965,12 @@ define({
     if (state.bgVideo) state.bgVideo.addEventListener('loadeddata', bgLoadedHandler);
     docListeners.push(function () { if (state.bgVideo) state.bgVideo.removeEventListener('loadeddata', bgLoadedHandler); });
     var bgStateTimer = setInterval(function () {
+      if (document.hidden) return;
+      if (!state.bgEnabled && !state.bgBox) return;
       injectBgButtons();
       syncBgPlayback();
-    }, 900);
+      if (!state.bgEnabled && state.bgVideo && state.bgVideo.getAttribute('src')) clearBgLayer();
+    }, 2000);
     docListeners.push(function () { clearInterval(bgStateTimer); });
 
     scheduleInject();

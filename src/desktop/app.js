@@ -505,6 +505,7 @@ import { createInitialState } from './modules/initial-state.js';
     try {
       const ok = Engine.ensure(audio);
       if (ok) {
+        try { audio.volume = 1; } catch { /* ignore */ }
         // v6.6.1：把另一块 deck 也接入音频图（默认 0 增益静默预载），无缝切歌才能交叉淡化
         try { Engine.ensureDeck(otherAudioDeck(), false); } catch { /* ignore */ }
         Engine.resume();
@@ -547,15 +548,27 @@ import { createInitialState } from './modules/initial-state.js';
     Engine.setVolume(clamp01(state.settings.volume));
     Engine.setMuted(state.muted || state.settings.volume <= 0);
   }
-  function applyVolume() {
-    pushEngineState();
-    if (state.exclusiveActive) api.audio.exclusiveControl('volume', effectiveVolume()).catch(() => {});
+  let volTrayTimer = 0;
+  function applyVolume(fromInput) {
+    const v = clamp01(state.settings.volume);
+    Engine.setVolume(v);
+    Engine.setMuted(state.muted || v <= 0);
+    // 未接入 WebAudio 图时直接写 <audio>.volume 兜底；接入图后交由 master.gain 统一控制避免二次衰减
+    const inGraph = !!(Engine.ctx && Engine.decks && typeof Engine.decks.has === 'function');
+    [audio, (typeof otherAudioDeck === 'function' ? otherAudioDeck() : null)].forEach((el) => { if (el) { try { el.volume = (inGraph && Engine.decks.has(el)) ? 1 : effectiveVolume(); } catch { /* ignore */ } } });
+    if (!fromInput) {
+      try { const eq = effectiveEqConfig(); if (eq && (state.settings.eqEnabled || state.settings.eqPreset !== 'flat')) Engine.setEq(eq); } catch { /* ignore */ }
+      if (state.exclusiveActive) api.audio.exclusiveControl('volume', effectiveVolume()).catch(() => {});
+    } else {
+      if (volTrayTimer) clearTimeout(volTrayTimer);
+      volTrayTimer = setTimeout(() => { volTrayTimer = 0; try { pushTrayState(true); } catch { /* ignore */ } }, 320);
+    }
     // v5.51：一起听听众端远程音频跟随本机音量
     try {
       if (state.together.audio && state.together.audio._inEngineGraph) { state.together.audio.volume = 1; try { Engine.setVolume(Math.max(0, Math.min(1, effectiveVolume()))); } catch { /* ignore */ } } else if (state.together.audio) state.together.audio.volume = effectiveVolume();
     } catch { /* ignore */ }
     updateVolumeUI();
-    try { pushTrayState(true); } catch { /* ignore */ }
+    if (!fromInput) { try { pushTrayState(true); } catch { /* ignore */ } }
   }
   // v5.54：音效调节采用 240ms 防抖持久化；期间若发生其他设置写入，必须把待保存的 eq 一并带上，
   // 否则服务端返回的旧 eq 会覆盖本地尚未落盘的音效改动（调完音效马上动音量/切页时必现）。
@@ -4352,6 +4365,11 @@ import { createInitialState } from './modules/initial-state.js';
   let pbSmoothKey = '';
   let pbSmoothLastWrite = 0;
   let pbSmoothLastSec = -1;
+  let pbArcTimer = 0;
+  let pbArcRunning = false;
+  function pbArcCanRun() {
+    return !!(state.isPlaying && !document.hidden && state.duration > 0);
+  }
   function smoothPbArcLoop(nowWall) {
     try {
       const dur = Number(state.duration) || 0;
@@ -4360,13 +4378,13 @@ import { createInitialState } from './modules/initial-state.js';
       if (trackKey !== pbSmoothKey || !state.isPlaying || Math.abs(realPos - pbSmoothPos) > 0.5) {
         pbSmoothPos = realPos;
         pbSmoothKey = trackKey;
-      } else {
+      } else if (state.isPlaying) {
         const dt = Math.min(0.2, Math.max(0, (nowWall - pbSmoothWall) / 1000));
         const rate = audio && Number.isFinite(audio.playbackRate) ? audio.playbackRate : 1;
         pbSmoothPos += dt * rate;
       }
       pbSmoothWall = nowWall;
-      if (dur > 0 && !state.seeking && nowWall - pbSmoothLastWrite >= 30) {
+      if (dur > 0 && !state.seeking && nowWall - pbSmoothLastWrite >= 38) {
         pbSmoothLastWrite = nowWall;
         updatePbArc((Math.min(dur, Math.max(0, pbSmoothPos)) / dur) * 1000);
         const sec = Math.floor(Math.min(dur, Math.max(0, pbSmoothPos)));
@@ -4382,6 +4400,14 @@ import { createInitialState } from './modules/initial-state.js';
         refreshChorusWave();
       }
     } catch (e) { /* ignore */ }
+    if (pbArcCanRun()) {
+      pbArcTimer = setTimeout(() => { pbArcTimer = 0; requestAnimationFrame(smoothPbArcLoop); }, 30);
+    } else {
+      pbArcTimer = setTimeout(() => { pbArcTimer = 0; requestAnimationFrame(smoothPbArcLoop); }, 400);
+    }
+  }
+  function wakePbArcLoop() {
+    if (pbArcTimer) { clearTimeout(pbArcTimer); pbArcTimer = 0; }
     requestAnimationFrame(smoothPbArcLoop);
   }
   function refreshChorusWave() {
@@ -6571,7 +6597,7 @@ import { createInitialState } from './modules/initial-state.js';
     v = clamp01(v);
     state.muted = false;
     state.settings.volume = v;
-    applyVolume();
+    applyVolume(!opts.persist);
     if (opts.persist) persistSettings({ volume: v });
   }
 
@@ -9162,6 +9188,7 @@ let shareSong = null;
     });
     const st = $('#setGlassState');
     if (st) st.textContent = GLASS_LEVEL_TEXT[lv] || '完整';
+    if (v610Ctrl && typeof v610Ctrl.syncVisualQuality === 'function') v610Ctrl.syncVisualQuality();
   }
   async function changeGlassLevel(lv) {
     if (!GLASS_LEVELS.includes(lv) || glassLevel() === lv) return;
@@ -9806,14 +9833,27 @@ let shareSong = null;
     if (st) st.textContent = enabled ? '开启' : '关闭';
     group.classList.toggle('is-off', !enabled);
     const allowCover = lyricsSpecCoverAllowed();
+    const specStyle = state.settings.lyricsSpecStyle || 'bars';
+    const isBgStyle = specStyle !== 'bars';
     $$('.spec-mode', group).forEach((btn) => {
+      const stKey = btn.dataset.specStyle;
+      if (stKey !== undefined) {
+        const on = stKey === specStyle;
+        btn.classList.toggle('is-on', on);
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-pressed', String(on));
+        btn.disabled = !enabled;
+        btn.title = stKey === 'bars' ? '律动柱：按底部 / 封面内 / 播放条位置显示' : '背景律动样式：铺满歌词页后方柔和律动';
+        return;
+      }
       const m = btn.dataset.specMode;
       const on = m === mode;
       btn.classList.toggle('is-on', on);
+      btn.classList.toggle('is-active', on);
       btn.setAttribute('aria-pressed', String(on));
-      const dis = m === 'cover' && !allowCover;
+      const dis = !enabled || isBgStyle || (m === 'cover' && !allowCover);
       btn.disabled = dis;
-      btn.title = dis ? '当前封面形状不支持封面内频谱' : '';
+      btn.title = isBgStyle ? '背景律动样式自动铺满歌词页背景，切换回律动柱可选位置' : (m === 'cover' && !allowCover ? '当前封面形状不支持封面内频谱' : '');
     });
     const focusChk = $('#setSpecFocus');
     if (focusChk) focusChk.checked = focus;
@@ -9828,7 +9868,8 @@ let shareSong = null;
     const hint = $('#specHint');
     if (hint) {
       let base;
-      if (!allowCover && mode === 'cover') base = '当前封面不支持封面内频谱，已临时显示在窗口底部。';
+      if (isBgStyle) base = '背景律动样式铺满歌词页后方、置于歌词文字之下随音乐律动（光圈波纹/粒子碰撞/极光丝带/星尘隧道）；底部 / 封面内 / 播放条位置仅作用于律动柱。';
+      else if (!allowCover && mode === 'cover') base = '当前封面不支持封面内频谱，已临时显示在窗口底部。';
       else if (!allowCover) base = '当前封面不支持封面内频谱（唱片 / 全屏封面 / 动态 MV），切换为方形或圆形后可用。';
       else if (mode === 'cover') base = '频谱叠在封面底部，唱片 / 全屏封面 / 动态 MV 不可用。';
       else if (mode === 'bar') base = '频谱吸附在播放页歌曲进度条上方。';
@@ -9857,6 +9898,8 @@ let shareSong = null;
     const eff = cur || (kind === 'paper' ? 'native' : 'dark');
     const np = $('#nowplaying');
     if (np) { np.dataset.npTone = eff; np.classList.toggle('np-tone-light', eff === 'light'); }
+    document.documentElement.dataset.npTone = eff;
+    try { if (window.FairySpectrum && window.FairySpectrum.refresh) window.FairySpectrum.refresh(); } catch { /* ignore */ }
     const st = $('#setNpToneState'); if (st) st.textContent = !cur ? '跟随主题' : (eff === 'light' ? '浅色' : '深色');
     Array.from(document.querySelectorAll('#setNpTone button')).forEach((b) => { const on = b.dataset.npTone === (cur || 'auto'); b.classList.toggle('is-active', on); b.classList.toggle('active', on); b.setAttribute('aria-checked', String(on)); });
     const bl = $('#npToneLightBtn'), bd = $('#npToneDarkBtn');
@@ -10212,6 +10255,7 @@ let shareSong = null;
     }
     const st = $('#setMotionState');
     if (st) st.textContent = on ? '完整' : '精简';
+    if (v610Ctrl && typeof v610Ctrl.syncVisualQuality === 'function') v610Ctrl.syncVisualQuality();
   }
 
   async function toggleMotion(on) {
@@ -21283,7 +21327,7 @@ let shareSong = null;
       routeTo('mymusic');
     });
     // 设置：动态效果 / 歌词 / 后台与托盘
-    $('#setMotion').addEventListener('click', () => toggleMotion(state.settings.motion === 'reduced'));
+    $('#setMotion')?.addEventListener('click', () => toggleMotion(state.settings.motion === 'reduced'));
   { const rmBtn = $('#setReduceMotion'); if (rmBtn) rmBtn.addEventListener('click', () => toggleReduceMotion(!(state.settings.reduceMotion === true))); }
     // v5.32：下载音质与格式弹窗
     {
@@ -23844,6 +23888,7 @@ let shareSong = null;
         getHomeBody: () => document.getElementById('homeBody'),
         getRenderHomeBody: () => { if (state.route === 'home' && document.getElementById('homeBody')) renderHomeBody(); },
         getRenderAccountHooks: () => ({ i18n: i18nMgr }),
+      coverUrl: (u, plat) => { try { return U.imgProxy(u, plat || 'netease', 320); } catch { return u; } },
         playSongs: (songs, idx) => { if (Array.isArray(songs) && songs.length) playSongAt(songs, Math.max(0, Math.min(songs.length - 1, idx || 0))); },
         setCoverShape: (s) => setCoverShape(s),
       });
@@ -23854,6 +23899,7 @@ let shareSong = null;
       v610Ctrl = createV610Controls({
         api, audio, state, toast, persistSettings, patchLyricsSpec,
         crossfadeSeconds, setCrossfadeSec, loadLyric, updateLyric, refreshChorusWave,
+        applyGlassState: applyGlassLevel, applyMotionState: () => { applyMotion(); renderMotionSetting(); },
         getLyricTools: () => v610LyricTools,
         getLyricLines: () => state.lyricLines,
         setLyricLines: (ls) => { state.lyricLines = ls; if (state.lyricView) state.lyricView.setLines(ls); },
@@ -23861,7 +23907,9 @@ let shareSong = null;
       v610Ctrl.bindControls();
       applyTheme();
       syncV610SettingsUi();
-      requestAnimationFrame(smoothPbArcLoop);
+      wakePbArcLoop();
+      ['play', 'playing', 'seeked', 'pause', 'ended'].forEach((ev) => { try { audio.addEventListener(ev, wakePbArcLoop, { passive: true }); } catch { /* ignore */ } });
+      document.addEventListener('visibilitychange', wakePbArcLoop, { passive: true });
     } catch (err) {
       console.error('[v6.10.0] module init failed', err);
     }
@@ -23873,6 +23921,7 @@ let shareSong = null;
         api,
         i18n: i18nMgr,
         settings: state.settings,
+        changeThemeStyle: (id) => { try { if (window.FairyThemes && typeof window.FairyThemes.setActive === 'function') window.FairyThemes.setActive(id); } catch { /* ignore */ } },
         onPreview: (patch) => {
           Object.assign(state.settings, patch || {});
           if (patch && Object.prototype.hasOwnProperty.call(patch, 'theme')) applyTheme();

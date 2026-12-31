@@ -165,9 +165,7 @@ html[data-perf="super"] #sidebar, html[data-perf="super"] #playerbar, html[class
 #playerbar .pb-exclusive, #playerbar .pb-quality { height: 24px; padding: 0 9px; margin-right: 0; font-size: var(--fs-11); line-height: 1; }
 #playerbar .pb-exclusive { margin-right: 2px; }
 #playerbar .pb-volume { width: 84px; margin-left: 2px; }
-@media (max-width: 1310px) and (min-width: 1261px) {
-#playerbar .pb-volume { display: none; }
-}
+/* 6.10.1: 1261-1310px 保持音量滑块可用，不再整条隐藏 */
 @media (max-width: 1260px) {
 #playerbar { gap: 14px; padding: 0 16px 0 14px; }
 #playerbar .pb-quality { display: none; }
@@ -343,3 +341,4 @@ html[data-theme="light"] .quick-pop-ghost { border-color: rgba(20, 24, 40, 0.14)
 html[data-theme="light"] .pb-more-menu { background: rgba(250, 250, 253, 0.98); color: #1d1d1f; border-color: rgba(20, 24, 40, 0.1); }
 html[data-theme="light"] .pb-more-menu .pb-more-item { color: #1d1d1f; }
 html[data-theme="light"] .pb-more-menu .pb-more-item:hover { background: rgba(20, 24, 40, 0.06); }
+
