@@ -4423,7 +4423,7 @@ import { createInitialState } from './modules/initial-state.js';
       state.chorusWaveFetching = false;
       const list = (res && Array.isArray(res.chorus)) ? res.chorus : [];
       const intervals = list.map((c) => ({ r0: Number(c.start) / dur, r1: Number(c.end) / dur })).filter((w) => w.r1 - w.r0 > 0.008);
-      const d = intervals.length ? buildChorusWavePathMulti(arcPts, intervals, { amplitude: 3.4, cyclesPerSpan: 24 }) : '';
+      const d = intervals.length ? buildChorusWavePathMulti(arcPts, intervals, { amplitude: 6.2, cyclesPerSpan: 24 }) : '';
       baseP.setAttribute('d', d);
       litP.setAttribute('d', d);
       baseP.classList.toggle('is-show', !!d);

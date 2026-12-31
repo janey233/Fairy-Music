@@ -955,8 +955,22 @@
               <button type="button" class="switch" id="setAiCharAlign" role="switch" aria-checked="false" aria-label="AI 逐字对齐歌词"><span class="switch-knob"></span></button>
             </div>
             <div class="set-row">
-              <div class="set-grow"><div class="set-title">高潮波浪进度条</div><div class="set-desc">联网识别歌曲高潮段，在播放栏顶部圆弧进度条上连成一道波浪</div></div>
+              <div class="set-grow"><div class="set-title">高潮波浪进度条</div><div class="set-desc">联网识别歌曲高潮段，在播放栏顶部进度线上平滑鼓起一段波浪，已播放部分才显色</div></div>
               <button type="button" class="switch" id="setChorusWave" role="switch" aria-checked="false" aria-label="高潮波浪进度条"><span class="switch-knob"></span></button>
+            </div>
+            <div class="set-row">
+              <div class="set-grow"><div class="set-title">播放条进度点样式</div><div class="set-desc">主题菱形跟随主题变色，圆形为经典圆点，也可以导入自己的 PNG 图片作为进度点</div></div>
+              <div class="segmented" id="setPbDotStyle" role="radiogroup" aria-label="播放条进度点样式">
+                <button type="button" data-pbdot="theme">主题菱形</button>
+                <button type="button" data-pbdot="round">圆形</button>
+                <button type="button" data-pbdot="custom">自定义 PNG</button>
+              </div>
+            </div>
+            <div class="set-row" id="setPbDotImportRow" style="display:none">
+              <div class="set-grow"><div class="set-title">自定义进度点图片</div><div class="set-desc" id="setPbDotImgState">支持透明底 PNG，建议 64×64 以内，会自动缩放到合适大小</div></div>
+              <button type="button" class="btn btn-sm" id="setPbDotPick">导入 PNG</button>
+              <button type="button" class="btn btn-sm" id="setPbDotClear" style="display:none">清除图片</button>
+              <input type="file" id="setPbDotFile" accept="image/png,.png" hidden>
             </div>
             <div class="set-row">
               <div class="set-grow"><div class="set-title">B站歌曲自动跳过非音乐片段</div><div class="set-desc">基于公开社区标注自动跳过片头讲话与过渡闲聊，仅对 B站音源生效</div></div>
@@ -1336,15 +1350,17 @@
                             <div class="set-row about-changelog-row about-collapsed-card">
             <div class="about-changelog-head">
               <div class="set-title">更新内容</div>
-              <span class="about-ver-chip">v6.10.5</span>
+              <span class="about-ver-chip">v6.10.6</span>
             </div>
             <ul class="about-changelog about-changelog-latest">
-              <li>主界面播放条的进度点改为菱形，并随玻璃、HiFi、纸感、Poweramp 主题变换颜色与质感，仍是悬停显示并跟随当前播放位置。</li>
-              <li>浅色歌词界面里发白过曝的文字统一改为灰色，歌词调节、音效调整与播放队列面板的文字都清晰可读。</li>
+              <li>设置里新增播放条进度点样式切换：主题菱形、圆形，或导入自己的 PNG 图片作为进度点。</li>
+              <li>播放条高潮波浪改为从进度线中间向外平滑鼓起，只有已播放到的部分才显示颜色。</li>
+              <li>歌词界面的播放条改为跟随封面主辅色渐变，未播放部分保持中性轨道色。</li>
             </ul>
             <details class="about-fold">
               <summary>历史版本更新说明（点击展开 / 收起）</summary>
               <div class="about-fold-body"><ul class="about-changelog">
+                        <li><b>v6.10.5 进度点与浅色歌词</b>：播放条进度点改为随主题变色的菱形；浅色歌词界面里发白过曝的文字统一改为灰色。</li>
                         <li><b>v6.10.4 播放条与歌词界面</b>：进度条去掉流光动画，进度点改为悬停显示并对齐当前播放位置；卡拉 OK 按钮排版与倍速、定时对齐，深浅色歌词合并为太阳月亮切换按钮，浅色歌词控件去掉白色圆形底。</li>
                         <li><b>v6.10.4 频谱与推荐</b>：主界面背景不再显示频谱，频谱只在歌词界面内展示。</li>
                         <li><b>v6.10.3 播放条与浅色歌词</b>：恢复贴顶单层小圆角水晶卡与三色流光槽播放条，控件行上下居中；浅色歌词控件背景减淡。</li>
@@ -1554,7 +1570,7 @@
           <path class="pb-card-rim-bottom" d="M 1.00 13.05 L 1.20 12.41 L 1.47 11.80 L 1.80 11.22 L 2.19 10.67 L 2.66 10.14 L 3.19 9.64 L 3.78 9.16 L 4.44 8.72 L 5.17 8.30 L 5.97 7.90 L 6.82 7.54 L 7.75 7.20 L 8.74 6.89 L 9.80 6.60 L 10.92 6.35 L 12.11 6.12 L 13.37 5.91 L 14.69 5.74 L 16.07 5.59 L 17.53 5.47 L 19.05 5.37 L 20.63 5.30 L 22.28 5.26 L 24.00 5.25 L 600.00 5.25 L 1176.00 5.25 L 1177.72 5.26 L 1179.37 5.30 L 1180.95 5.37 L 1182.47 5.47 L 1183.93 5.59 L 1185.31 5.74 L 1186.63 5.91 L 1187.89 6.12 L 1189.08 6.35 L 1190.20 6.60 L 1191.26 6.89 L 1192.25 7.20 L 1193.18 7.54 L 1194.03 7.90 L 1194.83 8.30 L 1195.56 8.72 L 1196.22 9.16 L 1196.81 9.64 L 1197.34 10.14 L 1197.81 10.67 L 1198.20 11.22 L 1198.53 11.80 L 1198.80 12.41 L 1199.00 13.05"/>
           <path class="pb-crys-socket" d="M 1 11 Q 3 3.2 24 3.2 L 1176 3.2 Q 1197 3.2 1199 11"/>
           <path class="pb-arc-fill" id="pbArcFill" d="M 1 11 Q 3 3.2 24 3.2 L 1176 3.2 Q 1197 3.2 1199 11" pathLength="1000"/>
-          <path id="pbChorusWaveBase" d=""/><path id="pbChorusWaveLit" d=""/>
+          <path id="pbChorusWaveBase" d="" pathLength="1000"/><path id="pbChorusWaveLit" d="" pathLength="1000"/>
         </svg>
         <span class="pb-arc-thumb" id="pbArcDot" aria-hidden="true"></span>
         <input type="range" id="pbSeek" class="pb-arc-range" min="0" max="1000" value="0" aria-label="播放进度">

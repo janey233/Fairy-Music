@@ -576,13 +576,16 @@ html #topbar { background: transparent !important; background-color: transparent
 .hr-pl-row.home-car-track { scrollbar-width: none !important; -ms-overflow-style: none; }
 
 /* 进度条流光高亮带已移除（v6.10.3）：恢复单层小圆角水晶卡 + 三色流光槽，不再叠加整条白色光带 */
+/* v6.10.6：高潮波浪改为从线条中间向外鼓起的平滑鼓包；底轨保持中性灰，只有已播放到的部分才显示颜色 */
 #pbChorusWaveBase, #pbChorusWaveLit {
   fill: none;
   pointer-events: none;
   display: none;
 }
-#pbChorusWaveBase.is-show { display: block; stroke: rgba(255, 255, 255, 0.42); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
-#pbChorusWaveLit.is-show { display: block; stroke: var(--accent, #e85c80); stroke-width: 2.2; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+#pbChorusWaveBase.is-show { display: block; stroke: rgba(255, 255, 255, 0.28); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+#pbChorusWaveLit.is-show { display: block; stroke: url(#pbLiquidGrad); stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1000; stroke-dashoffset: 1000; vector-effect: non-scaling-stroke; }
+html[data-theme="light"] #pbChorusWaveBase.is-show { stroke: rgba(24, 32, 52, 0.26); }
+html[data-fairy-theme-kind="poweramp"] #pbChorusWaveLit.is-show { stroke: var(--pa-accent, var(--accent)); }
 .is-loop-all { color: var(--accent, #e85c80) !important; }
 
 /* N7 浅色歌词界面：封面色水彩渲染背景 + 主题色控件 + 去封面色光晕 + 字体防曝光 */
@@ -1276,3 +1279,28 @@ html #nowplaying.np-tone-light .np-vol-val { color: rgba(28, 36, 54, 0.58) !impo
 html #nowplaying.np-tone-light .np-side-panel .qp-empty { color: rgba(26, 33, 50, 0.5) !important; }
 html #nowplaying.np-tone-light .np-side-panel .np-tools-head { border-bottom-color: rgba(24, 32, 52, 0.08) !important; }
 html #nowplaying.np-tone-light .np-side-panel { color: rgba(28, 36, 54, 0.6); }
+
+/* ==================== v6.10.6 歌词界面播放条跟随封面颜色：已播放段为封面三色渐变，未播放轨保持中性底色 ==================== */
+#nowplaying #npSeek::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background:
+    linear-gradient(90deg, rgb(var(--cover-c1, 250, 45, 72)) 0%, rgb(var(--cover-c2, 120, 110, 245)) 52%, rgb(var(--cover-c3, 80, 205, 185)) 100%) 0 0 / var(--p, 0%) 100% no-repeat,
+    var(--track, rgba(255, 255, 255, 0.28));
+  box-shadow: 0 0 6px rgba(var(--cover-c1, 250, 45, 72), 0.22);
+}
+#nowplaying #npSeek::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffffff 0%, rgb(var(--cover-c1, 250, 45, 72)) 58%, rgb(var(--cover-c2, 120, 110, 245)) 100%);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.95), 0 1px 5px rgba(0, 0, 0, 0.35), 0 0 8px rgba(var(--cover-c1, 250, 45, 72), 0.6);
+}
+html #nowplaying.np-tone-light #npSeek::-webkit-slider-runnable-track {
+  background:
+    linear-gradient(90deg, rgb(var(--cover-c1, 250, 45, 72)) 0%, rgb(var(--cover-c2, 120, 110, 245)) 52%, rgb(var(--cover-c3, 80, 205, 185)) 100%) 0 0 / var(--p, 0%) 100% no-repeat,
+    rgba(24, 32, 52, 0.14);
+  box-shadow: none;
+}
+

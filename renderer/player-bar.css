@@ -281,21 +281,22 @@ html[data-fairy-theme-kind="poweramp"] .pb-arc-tip { border-radius: 4px; }
 #playerbar .pb-arc-fill { stroke-width: 2.2px; }
 #playerbar .pb-arc-thumb {
   opacity: 0;
+  --pb-dot-rot: 45deg;
   width: 9px;
   height: 9px;
   border-radius: 1px;
   border: 1.2px solid rgba(255, 255, 255, 0.96);
   background: linear-gradient(135deg, #ffffff 0%, rgb(var(--cover-c1, 250, 45, 72)) 50%, rgb(var(--cover-c2, 120, 110, 245)) 100%);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.26), 0 0 8px rgba(var(--cover-c1, 250, 45, 72), 0.72);
-  transform: translate(-50%, -50%) rotate(45deg) scale(0.7);
+  transform: translate(-50%, -50%) rotate(var(--pb-dot-rot, 45deg)) scale(0.7);
   transition: opacity 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 #playerbar:hover .pb-arc-thumb,
 #playerbar .pb-center:hover .pb-arc-thumb,
 #playerbar .pb-arc:hover .pb-arc-thumb,
 #playerbar .pb-arc:focus-within .pb-arc-thumb,
-#playerbar .pb-arc.is-dragging .pb-arc-thumb { opacity: 1; transform: translate(-50%, -50%) rotate(45deg) scale(1); }
-#playerbar .pb-arc.is-dragging .pb-arc-thumb { transform: translate(-50%, -50%) rotate(45deg) scale(1.18); }
+#playerbar .pb-arc.is-dragging .pb-arc-thumb { opacity: 1; transform: translate(-50%, -50%) rotate(var(--pb-dot-rot, 45deg)) scale(1); }
+#playerbar .pb-arc.is-dragging .pb-arc-thumb { transform: translate(-50%, -50%) rotate(var(--pb-dot-rot, 45deg)) scale(1.18); }
 /* 主题化菱形：玻璃/液态玻璃用封面主辅色，HiFi 用琥珀金，纸感用赭石暖色，Poweramp 用主题强调色直角菱形 */
 html[data-fairy-theme-kind="hifi"] #playerbar .pb-arc-thumb {
   border-radius: 1px;
@@ -318,6 +319,29 @@ html[data-fairy-theme-kind="poweramp"] #playerbar .pb-arc-thumb {
 html[data-theme="light"]:not([data-fairy-theme-kind="poweramp"]):not([data-fairy-theme-kind="hifi"]):not([data-fairy-theme-kind="paper"]) #playerbar .pb-arc-thumb {
   border-color: rgba(255, 255, 255, 0.98);
   box-shadow: 0 0 0 1px rgba(24, 32, 52, 0.28), 0 0 7px rgba(var(--cover-c1, 250, 45, 72), 0.45);
+}
+/* v6.10.6：播放条进度点可切换样式（设置 data-pb-dot：theme 主题菱形 / round 圆形 / custom 自定义 PNG 图片） */
+html[data-pb-dot="round"] #playerbar .pb-arc-thumb {
+  --pb-dot-rot: 0deg !important;
+  width: 9px !important;
+  height: 9px !important;
+  border-radius: 50% !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.96) !important;
+  background: radial-gradient(circle at 35% 30%, #ffffff 0%, rgb(var(--cover-c1, 250, 45, 72)) 58%, rgb(var(--cover-c2, 120, 110, 245)) 100%) !important;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.24), 0 0 7px rgba(var(--cover-c1, 250, 45, 72), 0.72) !important;
+}
+html[data-pb-dot="custom"] #playerbar .pb-arc-thumb {
+  --pb-dot-rot: 0deg !important;
+  width: 20px !important;
+  height: 20px !important;
+  border-radius: 0 !important;
+  border: none !important;
+  background-color: transparent !important;
+  background-repeat: no-repeat !important;
+  background-position: center !important;
+  background-size: contain !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
 }
 
 /* 播放栏「更多」菜单：定时 / 倍速 / 评论 / 歌曲信息 */

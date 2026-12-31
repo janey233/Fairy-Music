@@ -71,6 +71,75 @@ export function createV610Controls(deps) {
     try { toast(VQ_TIPS[lv], 'ok', null, 2000); } catch (e) { /* ignore */ }
   }
 
+  /* v6.10.6：播放条进度点样式（theme 主题菱形 / round 圆形 / custom 自定义 PNG 图片） */
+  const PB_DOT_STYLES = ['theme', 'round', 'custom'];
+  function pbDotImage() {
+    const img = state.settings && state.settings.pbDotImage;
+    return (typeof img === 'string' && /^data:image\/png;base64,/.test(img)) ? img : '';
+  }
+  function applyPbDot() {
+    const s = state.settings || {};
+    let style = PB_DOT_STYLES.includes(s.pbDotStyle) ? s.pbDotStyle : 'theme';
+    const img = pbDotImage();
+    if (style === 'custom' && !img) style = 'theme';
+    document.documentElement.dataset.pbDot = style;
+    const dot = document.getElementById('pbArcDot');
+    if (dot) dot.style.backgroundImage = style === 'custom' ? 'url("' + img + '")' : '';
+    document.querySelectorAll('#setPbDotStyle [data-pbdot]').forEach((b) => {
+      const on = b.dataset.pbdot === style;
+      b.classList.toggle('is-active', on);
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-checked', String(on));
+    });
+    const row = document.getElementById('setPbDotImportRow');
+    if (row) row.style.display = style === 'custom' ? '' : 'none';
+    const clr = document.getElementById('setPbDotClear');
+    if (clr) clr.style.display = img ? '' : 'none';
+    const st = document.getElementById('setPbDotImgState');
+    if (st) st.textContent = img ? '已导入 PNG 图片，可点击右侧按钮重新选择；透明底效果更好' : '支持透明底 PNG，建议 64×64 以内，会自动缩放到合适大小';
+  }
+  function downscalePng(dataUrl) {
+    return new Promise((resolve, reject) => {
+      const im = new Image();
+      im.onload = () => {
+        try {
+          const size = 64;
+          const cv = document.createElement('canvas');
+          cv.width = size; cv.height = size;
+          const ctx = cv.getContext('2d');
+          const iw = im.naturalWidth || size;
+          const ih = im.naturalHeight || size;
+          const scale = Math.min(1, size / iw, size / ih);
+          const dw = Math.max(1, Math.round(iw * scale));
+          const dh = Math.max(1, Math.round(ih * scale));
+          ctx.clearRect(0, 0, size, size);
+          ctx.drawImage(im, (size - dw) / 2, (size - dh) / 2, dw, dh);
+          resolve(cv.toDataURL('image/png'));
+        } catch (e) { reject(e); }
+      };
+      im.onerror = () => reject(new Error('decode failed'));
+      im.src = dataUrl;
+    });
+  }
+  function importPbDotFile(file) {
+    if (!file) return;
+    const isPng = file.type === 'image/png' || /\.png$/i.test(file.name || '');
+    if (!isPng) { try { toast('请选择 PNG 格式的图片', 'err'); } catch (e) { /* ignore */ } return; }
+    if (file.size > 8 * 1024 * 1024) { try { toast('PNG 图片过大（超过 8MB）', 'err'); } catch (e) { /* ignore */ } return; }
+    const fr = new FileReader();
+    fr.onload = () => {
+      downscalePng(String(fr.result || '')).then((small) => {
+        state.settings.pbDotImage = small;
+        state.settings.pbDotStyle = 'custom';
+        persistSettings({ pbDotImage: small, pbDotStyle: 'custom' });
+        applyPbDot();
+        try { toast('已应用自定义进度点图片', 'ok', null, 1600); } catch (e) { /* ignore */ }
+      }).catch(() => { try { toast('图片解析失败，请更换 PNG 图片', 'err'); } catch (e) { /* ignore */ } });
+    };
+    fr.onerror = () => { try { toast('读取图片失败', 'err'); } catch (e) { /* ignore */ } };
+    fr.readAsDataURL(file);
+  }
+
   function syncSettingsUi() {
     const s = state.settings || {};
     const sw = (id, on) => {
@@ -97,6 +166,7 @@ export function createV610Controls(deps) {
       b.setAttribute('aria-pressed', String(on));
     });
     syncVisualQuality();
+    applyPbDot();
   }
 
   function runAlignNow() {
@@ -173,6 +243,41 @@ export function createV610Controls(deps) {
       const b = e.target && e.target.closest ? e.target.closest('[data-vq]') : null;
       if (b) applyVisualQuality(b.dataset.vq);
     });
+    const dotSeg = document.getElementById('setPbDotStyle');
+    if (dotSeg) dotSeg.addEventListener('click', (e) => {
+      const b = e.target && e.target.closest ? e.target.closest('[data-pbdot]') : null;
+      if (!b) return;
+      const want = b.dataset.pbdot;
+      if (want === 'custom' && !pbDotImage()) {
+        const row = document.getElementById('setPbDotImportRow');
+        if (row) row.style.display = '';
+        const fi = document.getElementById('setPbDotFile');
+        if (fi) { fi.value = ''; fi.click(); }
+        return;
+      }
+      state.settings.pbDotStyle = want;
+      persistSettings({ pbDotStyle: want });
+      applyPbDot();
+    });
+    const pbDotPick = document.getElementById('setPbDotPick');
+    if (pbDotPick) pbDotPick.addEventListener('click', () => {
+      const fi = document.getElementById('setPbDotFile');
+      if (fi) { fi.value = ''; fi.click(); }
+    });
+    const pbDotFile = document.getElementById('setPbDotFile');
+    if (pbDotFile) pbDotFile.addEventListener('change', () => {
+      const f = pbDotFile.files && pbDotFile.files[0];
+      if (f) importPbDotFile(f);
+      pbDotFile.value = '';
+    });
+    const pbDotClear = document.getElementById('setPbDotClear');
+    if (pbDotClear) pbDotClear.addEventListener('click', () => {
+      state.settings.pbDotImage = '';
+      state.settings.pbDotStyle = 'theme';
+      persistSettings({ pbDotImage: '', pbDotStyle: 'theme' });
+      applyPbDot();
+      try { toast('已清除自定义进度点图片', 'info', null, 1400); } catch (e) { /* ignore */ }
+    });
     if (audio && !audio._v610PlayFadeBound) {
       audio._v610PlayFadeBound = true;
       audio.addEventListener('play', () => {
@@ -199,5 +304,5 @@ export function createV610Controls(deps) {
     syncSettingsUi();
   }
 
-  return { bindControls, syncSettingsUi, syncVisualQuality, bindSwitch };
+  return { bindControls, syncSettingsUi, syncVisualQuality, bindSwitch, applyPbDot };
 }

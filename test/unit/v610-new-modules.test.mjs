@@ -55,6 +55,34 @@ test('v6.10 多高潮段连续波浪：非高潮区间严格保持原坐标，�
   assert.notEqual(d, buildChorusWavePathMulti(pts, [], {}), '开启高潮区间后与纯直线不同');
 });
 
+test('v6.10.6 高潮波浪从线条中间单侧鼓起且两端圆滑收拢', () => {
+  const pts = Array.from({ length: 201 }, (_, i) => [i * 5, 10]);
+  const d = buildChorusWavePathMulti(pts, [[0.3, 0.6]], { amplitude: 4, cyclesPerSpan: 24 });
+  const segs = d.split(' ');
+  const ys = [];
+  for (let i = 0; i < 201; i++) ys.push(Number(segs[i * 3 + 2]));
+  // 非高潮区与区间两端贴回原线
+  assert.ok(Math.abs(ys[10] - 10) < 0.01 && Math.abs(ys[190] - 10) < 0.01, '非高潮区保持原坐标');
+  // 高潮段内只向单侧（线条法线一侧）鼓起，不穿越直线、不产生反向鼓包
+  const seg = ys.slice(61, 120);
+  assert.ok(seg.every((y) => y >= 9.99), '高潮段只单侧鼓起，不穿越直线');
+  assert.ok(seg.some((y) => y - 10 > 1.8), '高潮段有明显鼓起');
+  // 峰值靠近区间中点，并且从边到中单调鼓起（圆滑上升后平滑回落）
+  const at = (r) => ys[Math.round(r * 200)] - 10;
+  assert.ok(at(0.45) > at(0.32) && at(0.35) > at(0.305), '从左端到中点逐渐鼓起');
+  assert.ok(at(0.45) > at(0.58) && at(0.55) > at(0.595), '从中点到右端逐渐回落');
+  assert.ok(at(0.305) < 0.8 && at(0.595) < 0.8, '两端平滑收拢接近直线');
+});
+
+test('v6.10.5 播放条进度点样式：主题菱形 / 圆形 / 自定义 PNG 三种模式', () => {
+  const src = fs.readFileSync(path.join(root, 'renderer', 'player-bar.css'), 'utf8');
+  assert.ok(src.includes('html[data-pb-dot="round"]'), '存在圆形样式分支');
+  assert.ok(src.includes('html[data-pb-dot="custom"]'), '存在自定义 PNG 图片分支');
+  assert.ok(src.includes('--pb-dot-rot'), '菱形旋转通过变量控制，切换样式后可还原');
+  const html = fs.readFileSync(path.join(root, 'src', 'desktop', 'index.html'), 'utf8');
+  assert.ok(html.includes('id="setPbDotStyle"') && html.includes('id="setPbDotFile"'), '设置中有进度点样式与 PNG 导入入口');
+});
+
 test('v6.10 不喜欢过滤：同时支持按歌曲与按歌手过滤且不修改原 feed', () => {
   const ui = {
     filterDisliked(list) {
