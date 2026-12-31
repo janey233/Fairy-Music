@@ -221,9 +221,6 @@ const DEFAULTS = {
     crossfadeSec: 4,
     playFadeSec: 0,
     chorusWave: false,
-    // v6.10.6：播放条进度点样式（theme 主题菱形 / round 圆形 / custom 自定义 PNG 图片）
-    pbDotStyle: 'theme',
-    pbDotImage: '',
     aiCharAlign: false,
     biliSkipNonMusic: false,
     biliSkipSponsor: false,
@@ -502,10 +499,6 @@ function normalizeSettings(raw, base) {
   out.playFadeSec = Number.isFinite(numPf) ? Math.max(0, Math.min(6, Math.round(numPf * 2) / 2)) : DEFAULTS.settings.playFadeSec;
   }
   if (!['off', 's2t', 't2s'].includes(out.lyricZhMode)) out.lyricZhMode = 'off';
-  // v6.10.6：播放条进度点样式与自定义 PNG 图片（仅接受 base64 PNG，限制体积避免撑大设置存储）
-  if (!['theme', 'round', 'custom'].includes(out.pbDotStyle)) out.pbDotStyle = 'theme';
-  if (typeof out.pbDotImage !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(out.pbDotImage) || out.pbDotImage.length > 1500000) out.pbDotImage = '';
-  if (out.pbDotStyle === 'custom' && !out.pbDotImage) out.pbDotStyle = 'theme';
   if (!['sun', 'clock'].includes(out.themeSunMode)) out.themeSunMode = 'sun';
   if (!Array.isArray(out.dislikedSongs)) out.dislikedSongs = [];
   else out.dislikedSongs = out.dislikedSongs.map((x) => String(x || '').slice(0, 140)).filter(Boolean).slice(0, 5000);
@@ -655,7 +648,7 @@ function normalizeSettings(raw, base) {
     out.widgetOpacity = Number.isFinite(op) ? Math.max(0.55, Math.min(1, op)) : 1;
     const b = out.widgetBounds;
     out.widgetBounds = b && Number.isFinite(b.x) && Number.isFinite(b.y) ? { x: Math.round(b.x), y: Math.round(b.y) } : null;
-    if (!['square', 'circle', 'vinyl', 'bg', 'mv'].includes(out.coverShape)) out.coverShape = 'square';
+    if (!['square', 'circle', 'vinyl', 'bg', 'mv', 'turntable'].includes(out.coverShape)) out.coverShape = 'square';
     if (!['bottom', 'cover', 'bar'].includes(out.lyricsSpecMode)) out.lyricsSpecMode = 'bottom';
     if (typeof out.lyricsSpec !== 'boolean') out.lyricsSpec = out.lyricsSpec !== false;
     if (typeof out.lyricsSpecFocus !== 'boolean') out.lyricsSpecFocus = out.lyricsSpecFocus !== false;

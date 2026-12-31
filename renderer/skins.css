@@ -582,8 +582,8 @@ html #topbar { background: transparent !important; background-color: transparent
   pointer-events: none;
   display: none;
 }
-#pbChorusWaveBase.is-show { display: block; stroke: rgba(255, 255, 255, 0.28); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-#pbChorusWaveLit.is-show { display: block; stroke: url(#pbLiquidGrad); stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1000; stroke-dashoffset: 1000; vector-effect: non-scaling-stroke; }
+#pbChorusWaveBase.is-show { display: block; stroke: rgba(255, 255, 255, 0.28); stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; vector-effect: none; }
+#pbChorusWaveLit.is-show { display: block; stroke: url(#pbLiquidGrad); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1000; stroke-dashoffset: 1000; vector-effect: none; }
 html[data-theme="light"] #pbChorusWaveBase.is-show { stroke: rgba(24, 32, 52, 0.26); }
 html[data-fairy-theme-kind="poweramp"] #pbChorusWaveLit.is-show { stroke: var(--pa-accent, var(--accent)); }
 .is-loop-all { color: var(--accent, #e85c80) !important; }

@@ -9652,6 +9652,16 @@ let shareSong = null;
     }).catch(() => {}).then(() => { setTimeout(() => { ttBooting = null; }, 1200); });
     return ttBooting;
   }
+  /* v6.10.7：播放条进度点样式改为内置插件 fairy-progress-dots，启动后自动启用一次，让进度点样式面板出现在「设置 → 插件」里 */
+  let pbDotBooting = null;
+  function ensurePbDotPluginActive() {
+    if (window.FairyPlugins && window.FairyPlugins.isActive('fairy-progress-dots')) return;
+    if (pbDotBooting) return pbDotBooting;
+    pbDotBooting = Promise.resolve(api.plugins && api.plugins.setEnabled ? api.plugins.setEnabled('fairy-progress-dots', true) : null).then(() => {
+      return window.FairyPlugins && window.FairyPlugins.boot ? window.FairyPlugins.boot() : null;
+    }).catch(() => {}).then(() => { setTimeout(() => { pbDotBooting = null; }, 1200); });
+    return pbDotBooting;
+  }
   function applyCoverShape() {
     const shape = COVER_SHAPE_LABEL[state.settings.coverShape] ? state.settings.coverShape : 'square';
     const effShape = shape;
@@ -23850,7 +23860,7 @@ let shareSong = null;
       });
     }
     if (window.FairyPlugins && typeof window.FairyPlugins.boot === 'function') {
-      try { const bp = window.FairyPlugins.boot(); if (bp && bp.then) bp.then(() => { try { applyCoverShape(); } catch {} }).catch(() => {}); } catch { window.FairyPlugins.boot(); }
+      try { const bp = window.FairyPlugins.boot(); if (bp && bp.then) bp.then(() => { try { applyCoverShape(); } catch {} try { ensurePbDotPluginActive(); } catch {} }).catch(() => {}); } catch { window.FairyPlugins.boot(); }
     }
     // v5.52：注册一起听在线身份（用于好友在线检测与一键邀请）
     ensureIceServers().catch(() => {});

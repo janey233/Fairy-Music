@@ -242,7 +242,7 @@ html[data-motion="reduced"] .qp-grip, html[data-motion="reduced"] .qp-vote { tra
 #playerbar .pb-center { position: relative; justify-content: center; gap: 0; padding-top: 11px; padding-bottom: 0; }
 #playerbar .pb-arc { position: absolute; left: 0; right: 0; top: 0; width: 100%; height: 12px; transform: none; pointer-events: none; z-index: 6; }
 #playerbar .pb-arc-svg { display: block; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-#playerbar .pb-arc-svg path { vector-effect: non-scaling-stroke; }
+#playerbar .pb-arc-svg path:not(.pb-arc-fill):not(.pb-crys-socket):not(#pbChorusWaveLit):not(#pbChorusWaveBase) { vector-effect: non-scaling-stroke; }
 #playerbar .pb-card-plate { fill: url(#pbCardSurfaceGrad); stroke: rgba(255, 255, 255, 0.62); stroke-width: 0.8px; stroke-linejoin: round; filter: drop-shadow(0 1.4px 1.4px rgba(0, 0, 0, 0.36)); transition: filter 0.18s ease; }
 #playerbar .pb-card-rim-bottom { fill: none; stroke: rgba(255, 255, 255, 0.52); stroke-width: 0.7px; }
 html[data-fairy-theme-kind="paper"] #pbCardSurfaceGrad .cs1 { stop-color: rgba(255, 253, 248, 0.98); }
@@ -250,8 +250,9 @@ html[data-fairy-theme-kind="paper"] #pbCardSurfaceGrad .cs2 { stop-color: rgba(2
 html[data-fairy-theme-kind="paper"] #pbCardSurfaceGrad .cs3 { stop-color: rgba(241, 234, 222, 0.92); }
 html[data-fairy-theme-kind="paper"] #playerbar .pb-card-plate { stroke: rgba(150, 124, 96, 0.32); filter: drop-shadow(0 1.2px 1.2px rgba(110, 82, 56, 0.2)); }
 html[data-fairy-theme-kind="paper"] #playerbar .pb-card-rim-bottom { stroke: rgba(255, 255, 255, 0.85); }
-#playerbar .pb-crys-socket { fill: none; stroke: rgba(12, 16, 28, 0.34); stroke-width: 2.5px; stroke-linecap: round; }
-#playerbar .pb-arc-fill { fill: none; stroke: url(#pbLiquidGrad); stroke-width: 1.9px; stroke-linecap: round; stroke-dasharray: 1000; stroke-dashoffset: 1000; }
+#playerbar .pb-crys-socket { fill: none; stroke: rgba(12, 16, 28, 0.34); stroke-width: 2.9; stroke-linecap: round; vector-effect: none; }
+/* v6.10.7：进度线去掉 vector-effect: non-scaling-stroke —— 它用屏幕坐标计算虚线长度，与 pathLength/进度点用的用户坐标不一致，会让彩色进度落后于进度点；改为用户坐标虚线并用 stroke-width 补偿线宽 */
+#playerbar .pb-arc-fill { fill: none; stroke: url(#pbLiquidGrad); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 1000; stroke-dashoffset: 1000; vector-effect: none; }
 html[data-fairy-theme-kind="paper"] #playerbar .pb-crys-socket { stroke: rgba(96, 72, 52, 0.16); }
 #playerbar .pb-arc:hover .pb-card-plate, #playerbar .pb-arc:focus-within .pb-card-plate, #playerbar .pb-arc.is-dragging .pb-card-plate { filter: drop-shadow(0 1.8px 2.4px rgba(0, 0, 0, 0.46)) brightness(1.12); }
 #playerbar .pb-arc-thumb { position: absolute; left: 0; top: 0; width: 7px; height: 10px; border-radius: 2px; background: linear-gradient(180deg, #ffffff 0%, rgba(255, 255, 255, 0.92) 45%, rgba(var(--cover-c1, 255, 95, 115), 0.95) 100%); border: 1px solid rgba(255, 255, 255, 0.98); box-sizing: border-box; transform: translate(-50%, -50%) scale(0.85); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45), 0 0 7px rgba(var(--cover-c1, 250, 45, 72), 0.6); pointer-events: none; z-index: 5; opacity: 0; transition: opacity 0.16s ease, transform 0.16s ease; }
@@ -270,7 +271,7 @@ html[data-fairy-theme-kind="paper"] #playerbar .pb-crys-socket { stroke: rgba(96
 html[data-fairy-theme-kind="poweramp"] #playerbar .pb-card-rim-bottom { display: none; }
 html[data-fairy-theme-kind="poweramp"] #playerbar .pb-card-plate { fill: rgba(0, 0, 0, 0.42); stroke: none; filter: none; }
 html[data-fairy-theme-kind="poweramp"] #playerbar .pb-crys-socket { display: none; }
-html[data-fairy-theme-kind="poweramp"] #playerbar .pb-arc-fill { stroke: var(--pa-accent, var(--accent)); stroke-width: 2.6px; filter: none; }
+html[data-fairy-theme-kind="poweramp"] #playerbar .pb-arc-fill { stroke: var(--pa-accent, var(--accent)); stroke-width: 3; filter: none; vector-effect: none; }
 html[data-fairy-theme-kind="poweramp"] #playerbar .pb-arc-thumb { border-radius: 1px; border-color: var(--pa-accent, var(--accent)); background: var(--pa-accent, var(--accent)); box-shadow: none; }
 html[data-fairy-theme-kind="poweramp"] .pb-arc-tip { border-radius: 4px; }
 
@@ -278,7 +279,7 @@ html[data-fairy-theme-kind="poweramp"] .pb-arc-tip { border-radius: 4px; }
 #playerbar .pb-center { padding-top: 11px; padding-bottom: 11px; }
 
 /* ==================== v6.10.4/6.10.5 主界面播放条进度：无流光动画，菱形进度点像音量条一样悬停才显示并固定在当前播放位置，菱形随主题变色 ==================== */
-#playerbar .pb-arc-fill { stroke-width: 2.2px; }
+#playerbar .pb-arc-fill { stroke-width: 2.5; vector-effect: none; }
 #playerbar .pb-arc-thumb {
   opacity: 0;
   --pb-dot-rot: 45deg;
@@ -320,30 +321,6 @@ html[data-theme="light"]:not([data-fairy-theme-kind="poweramp"]):not([data-fairy
   border-color: rgba(255, 255, 255, 0.98);
   box-shadow: 0 0 0 1px rgba(24, 32, 52, 0.28), 0 0 7px rgba(var(--cover-c1, 250, 45, 72), 0.45);
 }
-/* v6.10.6：播放条进度点可切换样式（设置 data-pb-dot：theme 主题菱形 / round 圆形 / custom 自定义 PNG 图片） */
-html[data-pb-dot="round"] #playerbar .pb-arc-thumb {
-  --pb-dot-rot: 0deg !important;
-  width: 9px !important;
-  height: 9px !important;
-  border-radius: 50% !important;
-  border: 1.5px solid rgba(255, 255, 255, 0.96) !important;
-  background: radial-gradient(circle at 35% 30%, #ffffff 0%, rgb(var(--cover-c1, 250, 45, 72)) 58%, rgb(var(--cover-c2, 120, 110, 245)) 100%) !important;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.24), 0 0 7px rgba(var(--cover-c1, 250, 45, 72), 0.72) !important;
-}
-html[data-pb-dot="custom"] #playerbar .pb-arc-thumb {
-  --pb-dot-rot: 0deg !important;
-  width: 20px !important;
-  height: 20px !important;
-  border-radius: 0 !important;
-  border: none !important;
-  background-color: transparent !important;
-  background-repeat: no-repeat !important;
-  background-position: center !important;
-  background-size: contain !important;
-  box-shadow: none !important;
-  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
-}
-
 /* 播放栏「更多」菜单：定时 / 倍速 / 评论 / 歌曲信息 */
 .pb-more-menu { position: fixed; z-index: 880; width: 196px; padding: 8px; border-radius: 16px; display: flex; flex-direction: column; gap: 2px; background: var(--menu-bg, rgba(24, 24, 30, 0.96)); border: 1px solid var(--menu-stroke, var(--glass-stroke, rgba(255, 255, 255, 0.14))); box-shadow: var(--shadow-lg, 0 18px 48px rgba(0, 0, 0, 0.46)); color: var(--text, #fff); opacity: 0; transform: translateY(6px) scale(0.97); transform-origin: 50% 100%; transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1); }
 .pb-more-menu[hidden] { display: none !important; }

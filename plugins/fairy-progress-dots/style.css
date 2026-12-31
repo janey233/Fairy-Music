@@ -1,0 +1,159 @@
+/* 播放条进度点样式插件（fairy-progress-dots）
+ * 只在插件启用（html[data-pb-dot] 存在）时接管 #pbArcDot 外观，停用后回到软件内置的主题菱形。
+ * 调色板随主题变化：玻璃用封面主辅色、HiFi 琥珀金、纸感赭石暖色、Poweramp 主题强调色。
+ */
+html[data-pb-dot] {
+  --pbd-grad: linear-gradient(135deg, #ffffff 0%, rgb(var(--cover-c1, 250, 45, 72)) 50%, rgb(var(--cover-c2, 120, 110, 245)) 100%);
+  --pbd-solid: rgb(var(--cover-c1, 250, 45, 72));
+  --pbd-solid2: rgb(var(--cover-c2, 120, 110, 245));
+  --pbd-label: rgb(var(--cover-c1, 250, 45, 72));
+  --pbd-edge: rgba(255, 255, 255, 0.96);
+  --pbd-halo: rgba(var(--cover-c1, 250, 45, 72), 0.72);
+  --pbd-rim: rgba(0, 0, 0, 0.26);
+  --pbd-rot: 45deg;
+  --pbd-w: 9px;
+  --pbd-h: 9px;
+  --pbd-r: 1px;
+  --pbd-bw: 1.2px;
+}
+html[data-pb-dot][data-fairy-theme-kind="hifi"] {
+  --pbd-grad: linear-gradient(135deg, #ffe9b6 0%, #f4c264 52%, #c48f2e 100%);
+  --pbd-solid: #f4c264;
+  --pbd-solid2: #c48f2e;
+  --pbd-label: #f4c264;
+  --pbd-edge: #15161b;
+  --pbd-halo: rgba(244, 194, 100, 0.6);
+  --pbd-rim: rgba(0, 0, 0, 0.55);
+}
+html[data-pb-dot][data-fairy-theme-kind="paper"] {
+  --pbd-grad: linear-gradient(135deg, #e39a74 0%, #b55f3f 52%, #8a3f2a 100%);
+  --pbd-solid: #b55f3f;
+  --pbd-solid2: #8a3f2a;
+  --pbd-label: #b55f3f;
+  --pbd-edge: rgba(255, 248, 236, 0.96);
+  --pbd-halo: rgba(90, 66, 44, 0.32);
+  --pbd-rim: rgba(96, 68, 44, 0.42);
+}
+html[data-pb-dot][data-fairy-theme-kind="poweramp"] {
+  --pbd-grad: var(--pa-accent, var(--accent));
+  --pbd-solid: var(--pa-accent, var(--accent));
+  --pbd-solid2: var(--pa-accent, var(--accent));
+  --pbd-label: var(--pa-accent, var(--accent));
+  --pbd-edge: var(--pa-accent, var(--accent));
+  --pbd-halo: transparent;
+  --pbd-rim: transparent;
+  --pbd-r: 0px;
+}
+
+/* 通用形状层：所有内置图形通过 --pbd-* 变量组合，外观统一由插件接管 */
+html[data-pb-dot]:not([data-pb-dot="custom"]) #playerbar .pb-arc-thumb {
+  --pb-dot-rot: var(--pbd-rot, 45deg);
+  width: var(--pbd-w) !important;
+  height: var(--pbd-h) !important;
+  border-radius: var(--pbd-r) !important;
+  border: var(--pbd-bw) solid var(--pbd-edge) !important;
+  background: var(--pbd-grad) !important;
+  box-shadow: 0 0 0 1px var(--pbd-rim), 0 0 8px var(--pbd-halo) !important;
+  filter: none;
+}
+
+/* 1. 主题菱形（默认） */
+html[data-pb-dot="theme"] { --pbd-rot: 45deg; --pbd-w: 9px; --pbd-h: 9px; --pbd-r: 1px; --pbd-bw: 1.2px; }
+
+/* 2. 经典圆点 */
+html[data-pb-dot="round"] {
+  --pbd-rot: 0deg;
+  --pbd-w: 10px;
+  --pbd-h: 10px;
+  --pbd-r: 50%;
+  --pbd-bw: 1.5px;
+  --pbd-grad: radial-gradient(circle at 35% 30%, #ffffff 0%, var(--pbd-solid) 58%, var(--pbd-solid2) 100%);
+}
+
+/* 3. 光环：空心发光圆环 */
+html[data-pb-dot="ring"] { --pbd-rot: 0deg; --pbd-w: 12px; --pbd-h: 12px; --pbd-r: 50%; --pbd-bw: 2.2px; }
+html[data-pb-dot][data-pb-dot="ring"] #playerbar .pb-arc-thumb {
+  background: transparent !important;
+  border-color: var(--pbd-solid) !important;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55), 0 0 9px var(--pbd-halo) !important;
+}
+
+/* 4. 光柱：竖向发光短条 */
+html[data-pb-dot="beam"] {
+  --pbd-rot: 0deg;
+  --pbd-w: 4px;
+  --pbd-h: 16px;
+  --pbd-r: 999px;
+  --pbd-bw: 0px;
+  --pbd-grad: linear-gradient(180deg, #ffffff 0%, var(--pbd-solid) 48%, var(--pbd-solid2) 100%);
+}
+html[data-pb-dot][data-pb-dot="beam"] #playerbar .pb-arc-thumb {
+  box-shadow: 0 0 0 1px var(--pbd-rim), 0 0 10px var(--pbd-halo) !important;
+}
+
+/* 5. 星芒：四角星，封面主色渐变 + 光晕 */
+html[data-pb-dot="star"] { --pbd-rot: 0deg; --pbd-w: 15px; --pbd-h: 15px; --pbd-r: 0px; --pbd-bw: 0px; }
+html[data-pb-dot][data-pb-dot="star"] #playerbar .pb-arc-thumb {
+  clip-path: polygon(50% 0%, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0% 50%, 40% 40%);
+  box-shadow: none !important;
+  filter: drop-shadow(0 0 4px var(--pbd-halo)) !important;
+}
+
+/* 6. 像素方块：直角小方块 + 深色描边与内高光 */
+html[data-pb-dot="pixel"] { --pbd-rot: 0deg; --pbd-w: 10px; --pbd-h: 10px; --pbd-r: 0px; --pbd-bw: 0px; }
+html[data-pb-dot][data-pb-dot="pixel"] #playerbar .pb-arc-thumb {
+  box-shadow: 0 0 0 1.5px var(--pbd-rim), inset 0 0 0 1px rgba(255, 255, 255, 0.5), 0 0 8px var(--pbd-halo) !important;
+}
+
+/* 7. 迷你黑胶：中心封面色标签 + 深色纹槽 + 高光，随主题色变化 */
+html[data-pb-dot="vinyl"] { --pbd-rot: 0deg; --pbd-w: 15px; --pbd-h: 15px; --pbd-r: 50%; --pbd-bw: 1px; }
+html[data-pb-dot][data-pb-dot="vinyl"] #playerbar .pb-arc-thumb {
+  background:
+    radial-gradient(circle at 50% 50%, var(--pbd-label) 0 22%, #14151a 24% 31%, #33363f 33% 37%, #0c0d11 39% 50%, #24262d 52% 55%, #0b0c10 57% 70%, #2c2f37 72% 75%, #0a0b0e 77% 100%) !important;
+  box-shadow: 0 0 0 1px var(--pbd-rim), 0 0 8px var(--pbd-halo) !important;
+}
+
+/* 8. 自定义 PNG 图片：原图显示，不旋转、不加边框 */
+html[data-pb-dot][data-pb-dot="custom"] #playerbar .pb-arc-thumb {
+  --pb-dot-rot: 0deg !important;
+  width: 22px !important;
+  height: 22px !important;
+  border-radius: 0 !important;
+  border: none !important;
+  background-color: transparent !important;
+  background-repeat: no-repeat !important;
+  background-position: center !important;
+  background-size: contain !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
+}
+
+/* ---------- 设置 → 插件 内的样式选择面板 ---------- */
+.pbd-panel { display: flex; flex-direction: column; gap: 10px; }
+.pbd-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.pbd-item { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px 10px; border-radius: 14px; border: 1px solid var(--glass-stroke, rgba(255, 255, 255, 0.14)); background: var(--glass-panel, rgba(255, 255, 255, 0.06)); color: var(--text, #fff); font-family: inherit; font-size: var(--fs-12); cursor: pointer; transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease; }
+.pbd-item:hover { background: var(--hover, rgba(255, 255, 255, 0.1)); transform: translateY(-1px); }
+.pbd-item.is-on { border-color: var(--accent, #e0446c); background: color-mix(in srgb, var(--accent, #e0446c) 14%, transparent); }
+.pbd-item-name { font-weight: 650; line-height: 1.1; }
+.pbd-item-desc { font-size: var(--fs-11); opacity: 0.62; line-height: 1.2; text-align: center; }
+.pbd-prev { width: 34px; height: 30px; display: grid; place-items: center; }
+.pbd-prev i { display: block; width: 10px; height: 10px; }
+.pbd-prev[data-shape="theme"] i { border-radius: 1px; transform: rotate(45deg); background: linear-gradient(135deg, #fff, rgb(var(--cover-c1, 250, 45, 72)) 55%, rgb(var(--cover-c2, 120, 110, 245))); border: 1px solid rgba(255, 255, 255, 0.9); box-shadow: 0 0 5px rgba(var(--cover-c1, 250, 45, 72), 0.7); }
+.pbd-prev[data-shape="round"] i { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid #fff; background: radial-gradient(circle at 35% 30%, #fff, rgb(var(--cover-c1, 250, 45, 72)) 60%, rgb(var(--cover-c2, 120, 110, 245))); box-shadow: 0 0 5px rgba(var(--cover-c1, 250, 45, 72), 0.6); }
+.pbd-prev[data-shape="ring"] i { width: 13px; height: 13px; border-radius: 50%; border: 2.2px solid rgb(var(--cover-c1, 250, 45, 72)); box-shadow: 0 0 5px rgba(var(--cover-c1, 250, 45, 72), 0.7); }
+.pbd-prev[data-shape="beam"] i { width: 4px; height: 17px; border-radius: 999px; background: linear-gradient(180deg, #fff, rgb(var(--cover-c1, 250, 45, 72)) 50%, rgb(var(--cover-c2, 120, 110, 245))); box-shadow: 0 0 6px rgba(var(--cover-c1, 250, 45, 72), 0.7); }
+.pbd-prev[data-shape="star"] i { width: 16px; height: 16px; clip-path: polygon(50% 0%, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0% 50%, 40% 40%); background: linear-gradient(135deg, #fff, rgb(var(--cover-c1, 250, 45, 72)) 55%, rgb(var(--cover-c2, 120, 110, 245))); filter: drop-shadow(0 0 4px rgba(var(--cover-c1, 250, 45, 72), 0.8)); }
+.pbd-prev[data-shape="pixel"] i { width: 11px; height: 11px; border-radius: 0; background: linear-gradient(135deg, #fff, rgb(var(--cover-c1, 250, 45, 72)) 55%, rgb(var(--cover-c2, 120, 110, 245))); box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.5); }
+.pbd-prev[data-shape="vinyl"] i { width: 16px; height: 16px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.85); background: radial-gradient(circle, rgb(var(--cover-c1, 250, 45, 72)) 0 22%, #14151a 24% 31%, #33363f 33% 37%, #0c0d11 39% 50%, #24262d 52% 55%, #0b0c10 57% 70%, #2c2f37 72% 75%, #0a0b0e 77% 100%); box-shadow: 0 0 5px rgba(var(--cover-c1, 250, 45, 72), 0.55); }
+.pbd-prev[data-shape="custom"] img { width: 22px; height: 22px; object-fit: contain; display: block; }
+.pbd-prev[data-shape="custom"] span { font-size: var(--fs-11); opacity: 0.55; }
+.pbd-custom { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 1px dashed var(--glass-stroke, rgba(255, 255, 255, 0.18)); background: var(--glass-panel, rgba(255, 255, 255, 0.04)); }
+.pbd-custom-state { flex: 1 1 180px; min-width: 0; font-size: var(--fs-12); opacity: 0.72; line-height: 1.35; }
+.pbd-custom button { height: 30px; padding: 0 14px; border-radius: 15px; border: 1px solid var(--glass-stroke, rgba(255, 255, 255, 0.18)); background: var(--glass-panel, rgba(255, 255, 255, 0.08)); color: var(--text, #fff); font-family: inherit; font-size: var(--fs-12); font-weight: 600; cursor: pointer; transition: background 0.15s ease; }
+.pbd-custom button:hover { background: var(--hover, rgba(255, 255, 255, 0.16)); }
+.pbd-custom input[type="file"] { display: none; }
+html[data-theme="light"] .pbd-item { background: rgba(28, 32, 44, 0.05); border-color: rgba(28, 32, 44, 0.1); color: #1f2532; }
+html[data-theme="light"] .pbd-item:hover { background: rgba(28, 32, 44, 0.1); }
+html[data-theme="light"] .pbd-item.is-on { border-color: var(--accent, #e0446c); background: color-mix(in srgb, var(--accent, #e0446c) 12%, transparent); }
+html[data-theme="light"] .pbd-custom { border-color: rgba(28, 32, 44, 0.16); background: rgba(28, 32, 44, 0.04); }
+html[data-theme="light"] .pbd-custom button { background: rgba(28, 32, 44, 0.06); border-color: rgba(28, 32, 44, 0.12); color: #1f2532; }

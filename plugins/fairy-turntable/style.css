@@ -100,3 +100,19 @@ html[data-cover-mode="turntable"] #nowplaying .np-tonearm {
 @media (prefers-reduced-motion: reduce) {
   .tt-arm-pivot-group, .tt-cartridge-lift { transition-duration: 0.15s !important; }
 }
+
+.tt-btn-text {
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  fill: #e3e8f0;
+}
+.tt-btn-text.tt-btn-dim {
+  fill: #7d8696;
+}
+.tt-plinth-text.tt-plinth-sub {
+  font-size: 6.5px;
+  letter-spacing: 1.3px;
+  opacity: 0.55;
+}

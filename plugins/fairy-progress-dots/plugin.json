@@ -1,0 +1,17 @@
+{
+  "id": "fairy-progress-dots",
+  "name": "播放条进度点样式",
+  "version": "1.0.0",
+  "author": "Fairy Music",
+  "description": "把主界面播放条顶部的进度点换成 7 种内置样式（主题菱形、经典圆点、光环、光柱、星芒、像素方块、迷你黑胶），也可以导入自己的 PNG 图片作为进度点。在「设置 → 插件」中切换样式。",
+  "category": "appearance",
+  "entry": "index.js",
+  "style": "style.css",
+  "icon": "disc",
+  "defaultEnabled": true,
+  "permissions": [
+    "appearance",
+    "storage",
+    "panel"
+  ]
+}

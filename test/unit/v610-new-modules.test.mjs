@@ -26,11 +26,11 @@ test('v6.10 多语言包：7 个 locales JSON 结构合法且 zh-CN 键值一致
   }
 });
 
-test('v6.10 插件策略：7 个内置插件全部非兼容模式且权限合法', () => {
+test('v6.10 插件策略：8 个内置插件全部非兼容模式且权限合法', () => {
   const dir = path.join(root, 'plugins');
   const dirs = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
-  assert.equal(dirs.length, 7);
-  assert.ok(dirs.includes('fairy-karaoke') && dirs.includes('fairy-turntable'));
+  assert.equal(dirs.length, 8);
+  assert.ok(dirs.includes('fairy-karaoke') && dirs.includes('fairy-turntable') && dirs.includes('fairy-progress-dots'));
   for (const name of dirs) {
     const raw = JSON.parse(fs.readFileSync(path.join(dir, name, 'plugin.json'), 'utf8'));
     const norm = plugins.normalizeManifest(raw, name);
@@ -74,13 +74,27 @@ test('v6.10.6 高潮波浪从线条中间单侧鼓起且两端圆滑收拢', () 
   assert.ok(at(0.305) < 0.8 && at(0.595) < 0.8, '两端平滑收拢接近直线');
 });
 
-test('v6.10.5 播放条进度点样式：主题菱形 / 圆形 / 自定义 PNG 三种模式', () => {
-  const src = fs.readFileSync(path.join(root, 'renderer', 'player-bar.css'), 'utf8');
-  assert.ok(src.includes('html[data-pb-dot="round"]'), '存在圆形样式分支');
-  assert.ok(src.includes('html[data-pb-dot="custom"]'), '存在自定义 PNG 图片分支');
-  assert.ok(src.includes('--pb-dot-rot'), '菱形旋转通过变量控制，切换样式后可还原');
+test('v6.10.7 播放条进度点样式插件：至少 6 种内置样式 + 自定义 PNG，且不残留在主设置里', () => {
+  const css = fs.readFileSync(path.join(root, 'plugins', 'fairy-progress-dots', 'style.css'), 'utf8');
+  const id = fs.readFileSync(path.join(root, 'plugins', 'fairy-progress-dots', 'index.js'), 'utf8');
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'plugins', 'fairy-progress-dots', 'plugin.json'), 'utf8'));
+  const styles = [...css.matchAll(/html\[data-pb-dot="([a-z]+)"(?![a-z-])(?![^\n]*\[data-pb-dot")/g)].map((m) => m[1]);
+  const uniq = [...new Set(styles)];
+  assert.ok(uniq.includes('round') && uniq.includes('ring') && uniq.includes('beam') && uniq.includes('star') && uniq.includes('pixel') && uniq.includes('vinyl'), '插件提供圆点/光环/光柱/星芒/像素/黑胶共 7 种图形样式');
+  assert.ok(uniq.length + (css.includes('data-pb-dot="custom"') ? 1 : 0) >= 6, '插件至少提供 6 种不同进度点样式');
+  assert.ok(id.includes('api.panel') && id.includes('data-pb-dot'), '插件自带样式面板并接管 data-pb-dot');
+  assert.ok(manifest.permissions.includes('appearance') && manifest.permissions.includes('panel') && manifest.permissions.includes('storage'));
   const html = fs.readFileSync(path.join(root, 'src', 'desktop', 'index.html'), 'utf8');
-  assert.ok(html.includes('id="setPbDotStyle"') && html.includes('id="setPbDotFile"'), '设置中有进度点样式与 PNG 导入入口');
+  assert.ok(!html.includes('setPbDotStyle') && !html.includes('setPbDotFile'), '主设置中不再保留旧的进度点设置行');
+});
+
+test('v6.10.7 唱片机封面：封面格式白名单保留 turntable，插件版本已升级', () => {
+  const store = fs.readFileSync(path.join(root, 'main', 'store.js'), 'utf8');
+  assert.ok(/includes\(out\.coverShape\)/.test(store) && store.includes("'turntable'"), '归一化设置不再把 turntable 重置为 square');
+  const tt = JSON.parse(fs.readFileSync(path.join(root, 'plugins', 'fairy-turntable', 'plugin.json'), 'utf8'));
+  assert.ok(parseInt(tt.version.split('.')[1], 10) >= 1, '唱片机插件已更新到 1.x 新版');
+  const ttjs = fs.readFileSync(path.join(root, 'plugins', 'fairy-turntable', 'index.js'), 'utf8');
+  assert.ok(ttjs.includes('ttSpin') && ttjs.includes('ttArmPivot') && ttjs.includes('ttCoverImg'), '新版 SVG 含转盘、唱臂、封面标签节点');
 });
 
 test('v6.10 不喜欢过滤：同时支持按歌曲与按歌手过滤且不修改原 feed', () => {

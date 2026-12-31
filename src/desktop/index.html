@@ -959,20 +959,6 @@
               <button type="button" class="switch" id="setChorusWave" role="switch" aria-checked="false" aria-label="高潮波浪进度条"><span class="switch-knob"></span></button>
             </div>
             <div class="set-row">
-              <div class="set-grow"><div class="set-title">播放条进度点样式</div><div class="set-desc">主题菱形跟随主题变色，圆形为经典圆点，也可以导入自己的 PNG 图片作为进度点</div></div>
-              <div class="segmented" id="setPbDotStyle" role="radiogroup" aria-label="播放条进度点样式">
-                <button type="button" data-pbdot="theme">主题菱形</button>
-                <button type="button" data-pbdot="round">圆形</button>
-                <button type="button" data-pbdot="custom">自定义 PNG</button>
-              </div>
-            </div>
-            <div class="set-row" id="setPbDotImportRow" style="display:none">
-              <div class="set-grow"><div class="set-title">自定义进度点图片</div><div class="set-desc" id="setPbDotImgState">支持透明底 PNG，建议 64×64 以内，会自动缩放到合适大小</div></div>
-              <button type="button" class="btn btn-sm" id="setPbDotPick">导入 PNG</button>
-              <button type="button" class="btn btn-sm" id="setPbDotClear" style="display:none">清除图片</button>
-              <input type="file" id="setPbDotFile" accept="image/png,.png" hidden>
-            </div>
-            <div class="set-row">
               <div class="set-grow"><div class="set-title">B站歌曲自动跳过非音乐片段</div><div class="set-desc">基于公开社区标注自动跳过片头讲话与过渡闲聊，仅对 B站音源生效</div></div>
               <button type="button" class="switch" id="setBiliSkipNonMusic" role="switch" aria-checked="false" aria-label="B站跳过非音乐片段"><span class="switch-knob"></span></button>
             </div>
@@ -1350,16 +1336,17 @@
                             <div class="set-row about-changelog-row about-collapsed-card">
             <div class="about-changelog-head">
               <div class="set-title">更新内容</div>
-              <span class="about-ver-chip">v6.10.6</span>
+              <span class="about-ver-chip">v6.10.7</span>
             </div>
             <ul class="about-changelog about-changelog-latest">
-              <li>设置里新增播放条进度点样式切换：主题菱形、圆形，或导入自己的 PNG 图片作为进度点。</li>
-              <li>播放条高潮波浪改为从进度线中间向外平滑鼓起，只有已播放到的部分才显示颜色。</li>
-              <li>歌词界面的播放条改为跟随封面主辅色渐变，未播放部分保持中性轨道色。</li>
+              <li>修复播放条彩色进度落后于进度点的问题，进度线与进度点现在完全对齐。</li>
+              <li>播放条进度点样式改为内置插件「播放条进度点样式」：主题菱形、经典圆点、光环、光柱、星芒、像素方块、迷你黑胶 7 种样式，并支持导入自定义 PNG 图片，在设置→插件中切换。</li>
+              <li>重新设计黑胶唱片机封面：胡桃木纹机箱、拉丝铝面板、细密纹槽黑胶与封面色标签、金属 S 形唱臂和真实转盘落针动画，并修复选择唱片机后被重置成方形的问题。</li>
             </ul>
             <details class="about-fold">
               <summary>历史版本更新说明（点击展开 / 收起）</summary>
               <div class="about-fold-body"><ul class="about-changelog">
+                        <li><b>v6.10.6 进度点与封面进度条</b>：设置可切换播放条进度点样式并导入 PNG；高潮波浪改为平滑单侧鼓起且仅已播放部分显色；歌词界面进度条跟随封面颜色。</li>
                         <li><b>v6.10.5 进度点与浅色歌词</b>：播放条进度点改为随主题变色的菱形；浅色歌词界面里发白过曝的文字统一改为灰色。</li>
                         <li><b>v6.10.4 播放条与歌词界面</b>：进度条去掉流光动画，进度点改为悬停显示并对齐当前播放位置；卡拉 OK 按钮排版与倍速、定时对齐，深浅色歌词合并为太阳月亮切换按钮，浅色歌词控件去掉白色圆形底。</li>
                         <li><b>v6.10.4 频谱与推荐</b>：主界面背景不再显示频谱，频谱只在歌词界面内展示。</li>
