@@ -1252,3 +1252,27 @@ html #nowplaying.np-tone-light :is(.np-extra > button, .np-extra-icons > button)
 html #nowplaying.np-tone-light :is(.np-extra > button, .np-extra-icons > button):hover {
   background: transparent !important;
 }
+/* ==================== v6.10.5 浅色歌词界面：剩余发白/过曝文字统一降为灰色 ==================== */
+html #nowplaying.np-tone-light .np-titles .np-exclusive {
+  color: rgba(28, 36, 54, 0.46) !important;
+  background: rgba(24, 32, 52, 0.05) !important;
+  border-color: rgba(24, 32, 52, 0.12) !important;
+  text-shadow: none !important;
+}
+html #nowplaying.np-tone-light .np-titles .np-exclusive:hover { color: rgba(20, 28, 48, 0.78) !important; }
+html #nowplaying.np-tone-light .np-titles .np-exclusive.is-on { color: var(--accent, #fa2d48) !important; }
+html #nowplaying.np-tone-light :is(.np-top-center, .np-top-center *, .np-top-label) { color: rgba(28, 36, 54, 0.56) !important; text-shadow: none !important; }
+html #nowplaying.np-tone-light .np-extra > .np-quality,
+html #nowplaying.np-tone-light .np-extra > .np-source {
+  color: rgba(28, 36, 54, 0.62) !important;
+  background: rgba(24, 32, 52, 0.05) !important;
+  border-color: rgba(24, 32, 52, 0.10) !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+html #nowplaying.np-tone-light .np-extra > .np-quality.is-hires,
+html #nowplaying.np-tone-light .np-extra > .np-quality.is-master { color: rgba(28, 36, 54, 0.72) !important; }
+html #nowplaying.np-tone-light .np-vol-val { color: rgba(28, 36, 54, 0.58) !important; text-shadow: none !important; }
+html #nowplaying.np-tone-light .np-side-panel .qp-empty { color: rgba(26, 33, 50, 0.5) !important; }
+html #nowplaying.np-tone-light .np-side-panel .np-tools-head { border-bottom-color: rgba(24, 32, 52, 0.08) !important; }
+html #nowplaying.np-tone-light .np-side-panel { color: rgba(28, 36, 54, 0.6); }
