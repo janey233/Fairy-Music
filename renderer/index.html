@@ -2,7 +2,7 @@
 <html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:*; media-src 'self' blob: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-eval'; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* wss://0.peerjs.com https://0.peerjs.com wss://broker.emqx.io:8084 wss://broker.hivemq.com:8884 wss://mqtt.eclipseprojects.io">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:*; media-src 'self' blob: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-eval'; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* ws: wss://0.peerjs.com https://0.peerjs.com wss://broker.emqx.io:8084 wss://test.mosquitto.org:8081 wss://broker.hivemq.com:8884 wss://mqtt.eclipseprojects.io https://ntfy.sh">
   <title>Fairy Music</title>
   <!-- v5.72：首帧主题引导。必须在任何样式表之前同步执行，避免启动时先闪出默认深色界面 -->
   <script src="theme-boot.js"></script>
@@ -1070,6 +1070,13 @@
                       <div class="set-title">最小化时收进托盘 <span class="set-state" id="setMinToTrayState">已关闭</span></div>
                                           </div>
                     <button class="switch" id="setMinToTray" role="switch" aria-checked="false" title="开启 / 关闭最小化到托盘"><span class="switch-knob"></span></button>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">屏蔽系统任务栏预览 <span class="set-state" id="setTaskbarSuppressPreviewState">已开启</span></div>
+                      <div class="set-desc">悬停任务栏图标时仅隐藏系统缩略图预览并显示本软件音乐浮窗，关闭则恢复系统原生预览</div>
+                    </div>
+                    <button class="switch on" id="setTaskbarSuppressPreview" role="switch" aria-checked="true" title="开启 / 关闭系统预览屏蔽"><span class="switch-knob"></span></button>
                   </div>
                   <div class="set-row">
                     <div class="set-grow">

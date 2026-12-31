@@ -9298,6 +9298,7 @@ let shareSong = null;
     };
     setSwitch('#setCloseToTray', s.closeToTray !== false, '#setCloseToTrayState', '已开启', '已关闭');
     setSwitch('#setMinToTray', s.minimizeToTray === true, '#setMinToTrayState', '已开启', '已关闭');
+    setSwitch('#setTaskbarSuppressPreview', s.taskbarSuppressPreview !== false, '#setTaskbarSuppressPreviewState', '已开启', '已关闭');
     setSwitch('#setBgLowMem', s.backgroundLowMemory !== false, '#setBgLowMemState', '已开启', '已关闭');
     // v5.58：桌面悬浮小组件正式内置（不再属于插件）
     setSwitch('#setDesktopWidget', s.desktopWidget === true, '#setDesktopWidgetState', '已开启', '已关闭');
@@ -9933,7 +9934,7 @@ let shareSong = null;
   }
 
   async function toggleBackgroundOption(key, on) {
-    if (!['closeToTray', 'minimizeToTray', 'backgroundLowMemory'].includes(key)) return;
+    if (!['closeToTray', 'minimizeToTray', 'backgroundLowMemory', 'taskbarSuppressPreview'].includes(key)) return;
     state.settings[key] = !!on;
     renderBackgroundSettings();
     await persistSettings({ [key]: !!on });
@@ -9941,6 +9942,8 @@ let shareSong = null;
       toast(on ? '已开启关闭到托盘：点 × 会隐藏到托盘继续播放' : '已关闭关闭到托盘：点 × 将退出软件', 'ok', null, 2400);
     } else if (key === 'minimizeToTray') {
       toast(on ? '已开启最小化到托盘' : '已关闭最小化到托盘：最小化仍留在任务栏，后台同样启用低内存', 'ok', null, 2200);
+    } else if (key === 'taskbarSuppressPreview') {
+      toast(on ? '已开启屏蔽系统任务栏预览（保留本软件音乐浮窗）' : '已恢复系统原生任务栏预览', 'ok', null, 2400);
     } else {
       toast(on ? '已开启后台低内存模式' : '已关闭后台低内存模式：置于后台只暂停渲染节流', 'ok', null, 2400);
     }
@@ -15529,16 +15532,19 @@ let shareSong = null;
   function iceOptions(policy) { if (state.together && state.together.netMode === 'lan') return { config: { iceServers: [] }, iceServers: [] }; return TogetherTransport.buildIceOptions(iceTurnState.servers, policy); }
   /* ---------- v5.71：一起听低延迟管线（同省目标 < 300ms） ---------- */
   // 1) SDP 调整 Opus：10ms 帧、关闭 DTX、开启带内 FEC、立体声 160kbps，降低打包 / 静音等待延迟
-  function tgLowLatencySdp(sdp) { return TogetherTransport.tuneOpusLowLatencySdp(sdp); }
+  function tgLowLatencySdp(sdp) { const tier = (state.together && state.together.netTier) || 'good'; return TogetherTransport.tuneAdaptiveOpusSdp ? TogetherTransport.tuneAdaptiveOpusSdp(sdp, tier) : TogetherTransport.tuneOpusLowLatencySdp(sdp); }
   // 2) 接收端把 WebRTC 自适应抖动缓冲压到最低安全值；发送端标记音乐内容并拉高码率优先级
   function tgTunePeerConnection(pc) {
     if (!pc) return;
     const apply = () => {
       try {
         if (typeof pc.getReceivers === 'function') {
+          const _jt = state.together || {};
+          const _jitterMs = _jt.netTier === 'weak' ? 180 : _jt.netTier === 'mid' ? 90 : 40;
           for (const r of pc.getReceivers()) {
-            try { if ('jitterBufferTarget' in r) r.jitterBufferTarget = 0; } catch { /* ignore */ }
-            try { if ('playoutDelayHint' in r) r.playoutDelayHint = 0; } catch { /* ignore */ }
+            // v6.9.96：弱网动态抖动缓冲（原固定 0ms 在丢包/抖动下极易碎音），保持低延迟同时抗丢包
+            try { if ('jitterBufferTarget' in r) r.jitterBufferTarget = _jitterMs; } catch { /* ignore */ }
+            try { if ('playoutDelayHint' in r) r.playoutDelayHint = _jitterMs / 1000; } catch { /* ignore */ }
             try { if (r.track) r.track.contentHint = 'music'; } catch { /* ignore */ }
           }
         }
@@ -15553,7 +15559,9 @@ let shareSong = null;
                 const enc = p && Array.isArray(p.encodings) ? p.encodings[0] : null;
                 if (enc) {
                   let dirty = false;
-                  if (!enc.maxBitrate || enc.maxBitrate < 160000) { enc.maxBitrate = 160000; dirty = true; }
+                  const _t = state.together || {};
+                  const _br = _t.netTier === 'weak' ? 48000 : _t.netTier === 'mid' ? 96000 : 160000;
+                  if (enc.maxBitrate !== _br) { enc.maxBitrate = _br; dirty = true; }
                   if ('networkPriority' in enc && enc.networkPriority !== 'high') { enc.networkPriority = 'high'; dirty = true; }
                   if (dirty) { const pr = s.setParameters(p); if (pr && pr.catch) pr.catch(() => {}); }
                 }
@@ -17327,7 +17335,8 @@ let shareSong = null;
         const tier = (rtt > 360 || lossRatio > 0.12) ? 'weak' : (rtt > 200 || lossRatio > 0.04) ? 'mid' : 'good';
         if (tier !== T.netTier) {
           T.netTier = tier;
-          try { if (T.conn && T.conn.open) T.conn.send({ t: 'net-tier', tier }); } catch { /* ignore */ }
+          try { T.netTier = tier; if (T.conn && T.conn.open) T.conn.send({ t: 'net-tier', tier }); } catch { /* ignore */ }
+          try { tgTunePeerConnection(T.mqttPc || (T.call && T.call.peerConnection)); } catch { /* ignore */ }
         }
       }
     }).catch(() => { _tgStatsBusy = false; });
@@ -18421,7 +18430,7 @@ let shareSong = null;
     T.lastQSig = tgQueueSig();
     T.lastQSigAt = Date.now();
     try {
-      g.conn.send({ t: 'welcome', v: 2, host: publicProfile(), state: snap, queue: q, chat: tgSanitizeChatList(T.chat).slice(-60) });
+      g.conn.send({ t: 'welcome', v: 2, epoch: Number(T.hostEpoch) || 1, caps: ['v1', 'v2', 'adaptive-opus', 'cmd-coalesce'], host: publicProfile(), state: snap, queue: q, chat: tgSanitizeChatList(T.chat).slice(-60) });
     } catch { /* ignore */ }
   }
   function tgHostOnConn(conn) {
@@ -18574,6 +18583,7 @@ let shareSong = null;
       return;
     }
     T.busy = true;
+    T.hostEpoch = Date.now();
     T.status = '正在创建房间…';
     T.statusType = '';
     renderTogetherModal();
@@ -19067,6 +19077,18 @@ let shareSong = null;
   function tgGuestOnData(msg, conn) {
     if (!msg || typeof msg !== 'object') return;
     const T = state.together;
+    if (msg.epoch != null && typeof msg.epoch === 'number') {
+      if (T.hostEpoch && msg.epoch < T.hostEpoch) return; // v6.9.96：丢弃旧房主会话纪元的迟到报文
+      T.hostEpoch = msg.epoch;
+    }
+    if (msg.epoch != null && typeof msg.epoch === 'number') {
+      if (T.hostEpoch && msg.epoch < T.hostEpoch) return; // v6.9.96：丢弃旧房主会话纪元的迟到报文
+      T.hostEpoch = msg.epoch;
+    }
+    if (msg.epoch != null && typeof msg.epoch === 'number') {
+      if (T.hostEpoch && msg.epoch < T.hostEpoch) return; // v6.9.96：丢弃旧房主会话纪元的迟到报文
+      T.hostEpoch = msg.epoch;
+    }
     T.lastHostMsgAt = Date.now();
     if (msg.t === 'welcome') {
       const hf = cleanFriend(msg.host);
@@ -19234,11 +19256,20 @@ let shareSong = null;
       }, 45000);
       toast('与房主连接中断，正在后台重连（你的听众 DJ 播放保留 45 秒）…', 'info', null, 2600);
     }
+    // v6.9.96：信令失效但 WebRTC 媒体仍在流动时不掐断音乐、不拆音频会话；仅后台恢复信令并在新通道就绪后无损交接
+    const _a = T.audio;
+    const _tracks = _a && _a.srcObject && typeof _a.srcObject.getAudioTracks === 'function' ? _a.srcObject.getAudioTracks() : [];
+    const mediaLive = !!(T.everConnected && _a && _a.srcObject && _tracks.some((tr) => tr && tr.readyState === 'live') && ((T.mqttPc && T.mqttPc.connectionState === 'connected') || (T.call && T.call.open)));
     T.connected = false;
     T.reconnecting = true;
     T.hostOffline = false;
-    tgCloseGuestLink(false);
-    tgPauseGuestAudio();
+    if (!mediaLive) {
+      tgCloseGuestLink(false);
+      tgPauseGuestAudio();
+    } else {
+      T.keepAliveMedia = true;
+      if (T.state && T.state.playing !== false) { try { tgSetGuestPlaying(true); } catch { /* ignore */ } }
+    }
     // 超过常规重连次数后不再把用户踢回大厅，转为低频保活重试（房主上线或网络恢复自动回房）
     const reconnectPlan = TogetherTransport.computeReconnectPlan(Number(T.reconnectAttempt) || 0, TG_RECONNECT_MAX);
     const delay = reconnectPlan.delay;
@@ -19747,6 +19778,7 @@ let shareSong = null;
       fail('WebRTC 初始化失败，正在重试…');
       return cleanup;
     }
+    const handoffFromPc = (T.keepAliveMedia && T.mqttPc && T.mqttPc !== pc) ? T.mqttPc : null;
     T.mqttPc = pc;
     try { tgTunePeerConnection(pc); } catch { /* ignore */ }
     const bindMqttConn = (targetConn, targetDc) => {
@@ -19760,6 +19792,8 @@ let shareSong = null;
         T.conn = targetConn;
         try { tgUpdateLinkRow(); } catch { /* ignore */ }
         markSettled();
+        T.keepAliveMedia = false;
+        if (handoffFromPc) { setTimeout(() => { try { handoffFromPc.close(); } catch { /* ignore */ } }, 1500); }
         T.connEstablishedAt = Date.now();
         T.lastHostMsgAt = Date.now();
         T.guestFailCount = 0;
@@ -21136,6 +21170,7 @@ let shareSong = null;
     });
     $('#setCloseToTray').addEventListener('click', () => toggleBackgroundOption('closeToTray', !(state.settings.closeToTray !== false)));
     $('#setMinToTray').addEventListener('click', () => toggleBackgroundOption('minimizeToTray', state.settings.minimizeToTray !== true));
+    $('#setTaskbarSuppressPreview').addEventListener('click', () => toggleBackgroundOption('taskbarSuppressPreview', !(state.settings.taskbarSuppressPreview !== false)));
     $('#setBgLowMem').addEventListener('click', () => toggleBackgroundOption('backgroundLowMemory', !(state.settings.backgroundLowMemory !== false)));
     $('#setDesktopWidget').addEventListener('click', () => toggleDesktopWidget(!(state.settings.desktopWidget === true)));
     {

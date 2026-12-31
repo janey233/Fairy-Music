@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fairy.music/contracts/together-v1.schema.json",
+  "title": "Fairy Music 一起听跨端协议（Legacy MQTT v1/v2 + v3 AES-GCM 信封 + DataChannel JSON）",
+  "oneOf": [
+    {
+      "title": "MQTT 明文信令信封（v1 over topic fairymusic/listen/v2/<CODE>）",
+      "type": "object",
+      "required": [
+        "v",
+        "room",
+        "from",
+        "to",
+        "kind"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "room": {
+          "type": "string",
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "from": {
+          "type": "string",
+          "pattern": "^(h|g:[A-Z0-9]{6,14})$"
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^(h|g:[A-Z0-9]{6,14})$"
+        },
+        "kind": {
+          "enum": [
+            "offer",
+            "answer",
+            "ice",
+            "bye",
+            "busy",
+            "room-locked"
+          ]
+        },
+        "sdp": {
+          "type": "string"
+        },
+        "candidate": {
+          "type": "object"
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "mid": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "title": "MQTT 加密信令信封（v3 AES-256-GCM，key=SHA256(secret)，AAD=topic）",
+      "type": "object",
+      "required": [
+        "v",
+        "enc",
+        "iv",
+        "ct"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "enc": {
+          "const": 1
+        },
+        "mid": {
+          "type": "string"
+        },
+        "iv": {
+          "type": "string",
+          "description": "base64url 12 字节随机 IV"
+        },
+        "ct": {
+          "type": "string",
+          "description": "base64url 密文+16字节GCM认证标签"
+        }
+      }
+    },
+    {
+      "title": "DataChannel 控制/状态消息（JSON UTF-8，channel label = tg，ordered=true）",
+      "type": "object",
+      "required": [
+        "t"
+      ],
+      "properties": {
+        "t": {
+          "enum": [
+            "hello",
+            "welcome",
+            "state",
+            "queue",
+            "cmd",
+            "cmd-ack",
+            "denied",
+            "queue-add",
+            "queue-move",
+            "chat",
+            "ping",
+            "pong",
+            "bye",
+            "kick",
+            "vote",
+            "net-tier"
+          ]
+        },
+        "epoch": {
+          "type": "number"
+        },
+        "rev": {
+          "type": "number"
+        },
+        "ts": {
+          "type": "number"
+        }
+      }
+    }
+  ]
+}

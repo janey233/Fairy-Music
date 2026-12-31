@@ -1,0 +1,72 @@
+{
+  "themes": {
+    "glassDark": {
+      "label": "玻璃深色",
+      "dark": true,
+      "bg": "#101319",
+      "bgElevated": "#191E28",
+      "surfaceGlass": "#3DFFFFFF",
+      "border": "#1FFFFFFF",
+      "text": "#F3F5FA",
+      "textSecondary": "#A6AEC0",
+      "accent": "#8AB4FF",
+      "accentSoft": "#268AB4FF",
+      "lyricActive": "#FFFFFF",
+      "lyricInactive": "#B8C1D4",
+      "lyricDistant": "#6F7990",
+      "lyricBlurDp": 6,
+      "lyricMaxBlurDp": 12
+    },
+    "glassLight": {
+      "label": "玻璃浅色",
+      "dark": false,
+      "bg": "#F4F6FB",
+      "bgElevated": "#FFFFFF",
+      "surfaceGlass": "#B3FFFFFF",
+      "border": "#14000000",
+      "text": "#1B2030",
+      "textSecondary": "#5A6378",
+      "accent": "#3568D4",
+      "accentSoft": "#223568D4",
+      "lyricActive": "#162036",
+      "lyricInactive": "#4D586E",
+      "lyricDistant": "#939CB0",
+      "lyricBlurDp": 5,
+      "lyricMaxBlurDp": 10
+    },
+    "inkDark": {
+      "label": "墨黑",
+      "dark": true,
+      "bg": "#0B0C0F",
+      "bgElevated": "#15171C",
+      "surfaceGlass": "#EB15171C",
+      "border": "#26FFFFFF",
+      "text": "#F5F5F7",
+      "textSecondary": "#9E9EA8",
+      "accent": "#E8C07D",
+      "accentSoft": "#26E8C07D",
+      "lyricActive": "#FFF4D6",
+      "lyricInactive": "#B0AA9C",
+      "lyricDistant": "#6D685E",
+      "lyricBlurDp": 7,
+      "lyricMaxBlurDp": 14
+    },
+    "sakura": {
+      "label": "樱花",
+      "dark": false,
+      "bg": "#FBF2F5",
+      "bgElevated": "#FFFFFF",
+      "surfaceGlass": "#B8FFFFFF",
+      "border": "#1A9E4B63",
+      "text": "#2C1B22",
+      "textSecondary": "#6E5260",
+      "accent": "#D14D7B",
+      "accentSoft": "#24D14D7B",
+      "lyricActive": "#3A1524",
+      "lyricInactive": "#7A5262",
+      "lyricDistant": "#B496A2",
+      "lyricBlurDp": 5,
+      "lyricMaxBlurDp": 11
+    }
+  }
+}

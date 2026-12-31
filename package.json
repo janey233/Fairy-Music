@@ -1,7 +1,7 @@
 {
   "name": "fairy-music",
   "productName": "Fairy Music",
-  "version": "6.9.95",
+  "version": "6.9.96",
   "description": "玻璃风格的 Windows 聚合音乐桌面客户端",
   "main": "main/main.js",
   "author": "Fairy",
@@ -17,7 +17,10 @@
     "hotpatch": "node tools/make-hotpatch.mjs",
     "publish": "node tools/publish.mjs",
     "shots:themes": "node tools/capture-themes.mjs",
-    "audit:layout": "node tools/layout-audit.mjs"
+    "audit:layout": "node tools/layout-audit.mjs",
+    "test:stress": "node test/stress/together-stress.mjs",
+    "test:windows": "node test/windows/hover-replay.mjs",
+    "contracts:check": "node tools/gen-contracts.mjs --check"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
@@ -35,4 +38,3 @@
     "node": ">=22"
   }
 }
-

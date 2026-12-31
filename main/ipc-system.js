@@ -163,6 +163,9 @@ h('settings:set', async (_e, patch) => {
       try { ctx.governor.setEnabled(settings.smartResource !== false); } catch { /* ignore */ }
     }
     // v5.53：主题色 / 字体 / 明暗等设置变更后，立即同步到托盘面板与桌面小组件
+    if (Object.prototype.hasOwnProperty.call(patch || {}, 'taskbarSuppressPreview') && typeof ctx.setTaskbarSuppressPreview === 'function') {
+      try { ctx.setTaskbarSuppressPreview(settings.taskbarSuppressPreview !== false); } catch { /* ignore */ }
+    }
     try { ctx.pushTrayPanelState(); } catch { /* ignore */ }
     try { ctx.pushWidgetState(); } catch { /* ignore */ }
     return ctx.ok({ settings });

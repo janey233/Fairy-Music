@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "codes": [
+    {
+      "code": "INVALID_ROOM_CODE",
+      "retryable": false,
+      "backoffMs": 0,
+      "message": "房间码需为 6 位字母或数字"
+    },
+    {
+      "code": "SIGNAL_BROKER_DOWN",
+      "retryable": true,
+      "backoffMs": 1000,
+      "message": "信令服务器暂时不可达，正在切换线路"
+    },
+    {
+      "code": "NETWORK_TIMEOUT",
+      "retryable": true,
+      "backoffMs": 1500,
+      "message": "网络请求超时，正在重试"
+    },
+    {
+      "code": "PROVIDER_UNAVAILABLE",
+      "retryable": true,
+      "backoffMs": 2000,
+      "message": "音源暂时不可用"
+    },
+    {
+      "code": "STREAM_403_FORBIDDEN",
+      "retryable": true,
+      "backoffMs": 500,
+      "message": "播放链接受限，正在自动换源"
+    },
+    {
+      "code": "VIP_OR_PAYWALL",
+      "retryable": false,
+      "backoffMs": 0,
+      "message": "该歌曲需要会员或付费，正在尝试其他音源"
+    },
+    {
+      "code": "LYRIC_NOT_FOUND",
+      "retryable": false,
+      "backoffMs": 0,
+      "message": "暂无歌词"
+    },
+    {
+      "code": "ROOM_NOT_FOUND",
+      "retryable": true,
+      "backoffMs": 3000,
+      "message": "未找到房主，可能房主已离开或尚未上线"
+    },
+    {
+      "code": "ROOM_FULL",
+      "retryable": false,
+      "backoffMs": 0,
+      "message": "房间人数已满"
+    },
+    {
+      "code": "ROOM_LOCKED",
+      "retryable": false,
+      "backoffMs": 0,
+      "message": "房间已上锁，无法加入"
+    },
+    {
+      "code": "ROOM_PASS_WRONG",
+      "retryable": false,
+      "backoffMs": 0,
+      "message": "房间密码不正确"
+    },
+    {
+      "code": "DECRYPT_FAILED",
+      "retryable": false,
+      "backoffMs": 0,
+      "message": "房间密钥不匹配，请通过邀请链接重新加入"
+    },
+    {
+      "code": "RATE_LIMITED",
+      "retryable": true,
+      "backoffMs": 3000,
+      "message": "操作过于频繁，请稍后再试"
+    },
+    {
+      "code": "WEBRTC_ICE_FAILED",
+      "retryable": true,
+      "backoffMs": 2000,
+      "message": "网络穿透失败，正在尝试中继线路"
+    },
+    {
+      "code": "DATACHANNEL_CLOSED",
+      "retryable": true,
+      "backoffMs": 1200,
+      "message": "控制通道中断，正在原地重建"
+    },
+    {
+      "code": "EPOCH_STALE_IGNORED",
+      "retryable": false,
+      "backoffMs": 0,
+      "message": "已忽略过期房间状态"
+    }
+  ]
+}

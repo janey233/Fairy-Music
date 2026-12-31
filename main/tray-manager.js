@@ -569,6 +569,7 @@ function installTrayManager(ctx) {
   ctx.setWinPaused(panel, false, { throttle: false, force: true });
   ctx.positionTrayPanel(panel, anchor, ctx.TRAY_PANEL_W, ctx.TRAY_PANEL_H);
   ctx.pushTrayPanelState(true);
+  try { if (typeof panel.setFocusable === 'function') panel.setFocusable(passive ? false : true); } catch { /* ignore */ }
   try {
     // v5.89：预热后窗口一直处于「已显示」状态，只移动坐标；只有页面还没预热过时才走一次 showInactive/show。
     // 注意：对已显示的窗口重复调用 showInactive()/show() 会让 Win11 重播打开动画，所以这里只在不可见时调用。
@@ -656,6 +657,7 @@ function installTrayManager(ctx) {
   ctx.setWinPaused(panel, false, { throttle: false, force: true });
   ctx.positionTrayPanel(panel, anchor, ctx.TRAY_CLASSIC_W, ctx.TRAY_CLASSIC_H);
   ctx.pushTrayPanelState(true);
+  try { if (typeof panel.setFocusable === 'function') panel.setFocusable(passive ? false : true); } catch { /* ignore */ }
   try {
     if (passive) panel.showInactive();
     else {
@@ -804,6 +806,32 @@ function installTrayManager(ctx) {
   return path.join(__dirname, '..', 'tools', 'audio-host', 'bin', name);
 };
 
+  ctx.taskbarHelperArgs = function taskbarHelperArgs() {
+  const args = Array.isArray(ctx.TASKBAR_HELPER_ARGS) ? ctx.TASKBAR_HELPER_ARGS.slice() : [];
+  try {
+    if (ctx.win && !ctx.win.isDestroyed()) {
+      const buf = ctx.win.getNativeWindowHandle();
+      if (buf && buf.length >= 8) args.push('--main-hwnd', buf.readBigUInt64LE(0).toString());
+      else if (buf && buf.length >= 4) args.push('--main-hwnd', String(buf.readUInt32LE(0)));
+    }
+  } catch { /* ignore */ }
+  let suppress = true;
+  try { const s = (ctx.store && ctx.store.get('settings')) || {}; suppress = s.taskbarSuppressPreview !== false; } catch { /* ignore */ }
+  args.push('--suppress', suppress ? '1' : '0');
+  return { args, suppress };
+};
+
+  ctx.setTaskbarSuppressPreview = function setTaskbarSuppressPreview(on) {
+  const val = !!on;
+  try {
+    const s = (ctx.store && ctx.store.get('settings')) || {};
+    s.taskbarSuppressPreview = val;
+    if (ctx.store && ctx.store.set) ctx.store.set('settings', s);
+  } catch { /* ignore */ }
+  const child = ctx.taskbarHelper;
+  try { if (child && child.stdin && !child.stdin.destroyed) child.stdin.write(JSON.stringify({ ev: 'cmd', suppress: val }) + '\n'); } catch { /* ignore */ }
+};
+
   ctx.startTaskbarHelper = function startTaskbarHelper() {
   if (process.platform !== 'win32' || ctx.taskbarHelper || ctx.appQuitting) return;
   if (process.env.SONA_NO_TASKBAR_HELPER === '1') return;
@@ -811,49 +839,96 @@ function installTrayManager(ctx) {
   if (!fs.existsSync(exe)) return;
   try {
     const { spawn } = require('child_process');
-    const child = spawn(exe, ctx.TASKBAR_HELPER_ARGS, { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    const built = ctx.taskbarHelperArgs();
+    const child = spawn(exe, built.args, { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     ctx.taskbarHelper = child;
     ctx.taskbarHelperBuf = '';
     let lastOver = false;
+    let lastGen = -1;
+    let shellGen = ctx.taskbarHelperShellGen || 0;
+    let aliveTimer = 0;
+    let heartbeatTimer = 0;
+    const clearHelperTimers = () => {
+      clearTimeout(aliveTimer); aliveTimer = 0;
+      clearInterval(heartbeatTimer); heartbeatTimer = 0;
+    };
+    // 存活满 20 秒说明运行稳定，重置退避档位
+    aliveTimer = setTimeout(() => { ctx.taskbarHelperRestartAttempt = 0; }, 20000);
     try { child.stdout.setEncoding('utf8'); } catch { /* ignore */ }
+    try {
+      child.stdin.on('error', () => {});
+      child.stdin.write(JSON.stringify({ ev: 'cmd', suppress: built.suppress }) + '\n');
+      heartbeatTimer = setInterval(() => {
+        try { if (ctx.taskbarHelper === child && child.stdin && !child.stdin.destroyed) child.stdin.write('{"ev":"ping"}\n'); } catch { /* ignore */ }
+      }, 1500);
+      if (heartbeatTimer && typeof heartbeatTimer.unref === 'function') heartbeatTimer.unref();
+    } catch { /* ignore */ }
     child.stdout.on('data', (chunk) => {
       ctx.taskbarHelperBuf += chunk;
+      // 8KiB 单行上限：畸形/超长输出直接丢弃，防内存无限增长
+      if (ctx.taskbarHelperBuf.length > 8192 && ctx.taskbarHelperBuf.indexOf('\n') < 0) {
+        ctx.taskbarHelperBuf = '';
+        return;
+      }
       let idx;
       while ((idx = ctx.taskbarHelperBuf.indexOf('\n')) >= 0) {
         const line = ctx.taskbarHelperBuf.slice(0, idx).trim();
         ctx.taskbarHelperBuf = ctx.taskbarHelperBuf.slice(idx + 1);
-        if (!line) continue;
+        if (!line || line.length > 8192) continue;
         let msg = null;
         try { msg = JSON.parse(line); } catch { continue; }
         if (!msg || msg.ev !== 'state') continue;
+        const msgGen = Number.isFinite(Number(msg.gen)) ? Number(msg.gen) : 0;
+        if (msgGen && lastGen && msgGen < lastGen) continue; // 丢弃乱序旧帧
+        lastGen = Math.max(lastGen, msgGen);
+        let nextRect = null;
+        if (Array.isArray(msg.rect) && msg.rect.length === 4) {
+          const nums = msg.rect.map(Number);
+          if (nums.every((v) => Number.isFinite(v)) && nums[2] > 2 && nums[2] <= 600 && nums[3] > 2 && nums[3] <= 600 && Math.abs(nums[0]) < 200000 && Math.abs(nums[1]) < 200000) {
+            nextRect = { l: nums[0], t: nums[1], w: nums[2], h: nums[3] };
+          }
+        }
+        const msgShellGen = Number.isFinite(Number(msg.shellGen)) && Number(msg.shellGen) > 0 ? Number(msg.shellGen) : 1;
+        const prevRect = ctx.taskbarHelperInfo && ctx.taskbarHelperInfo.rect;
+        // shellGen 变化说明 explorer 已重启：旧矩形作废，等本轮新矩形（若本帧无矩形则置 null 下轮刷新）
+        const prevSameShell = shellGen === 0 || shellGen === msgShellGen;
+        shellGen = msgShellGen;
+        ctx.taskbarHelperShellGen = msgShellGen;
         const wasOver = lastOver;
         lastOver = !!msg.over;
-        const prevRect = ctx.taskbarHelperInfo && ctx.taskbarHelperInfo.rect;
         ctx.taskbarHelperInfo = {
           ready: true,
           over: !!msg.over,
-          rect: Array.isArray(msg.rect) && msg.rect.length === 4
-            ? { l: Number(msg.rect[0]) || 0, t: Number(msg.rect[1]) || 0, w: Number(msg.rect[2]) || 0, h: Number(msg.rect[3]) || 0 }
-            : prevRect,
+          rect: nextRect || (prevSameShell ? prevRect : null) || null,
+          shellGen: msgShellGen,
           hidden: Number(msg.hidden) || 0,
+          sup: msg.sup === 0 ? 0 : 1,
           at: Date.now(),
         };
-        // 辅助进程刚检测到悬停就立刻弹面板，省掉主轮询的延迟（v5.84：主轮询 50ms，辅助进程空闲 32ms）
         if (lastOver && !wasOver) {
           try { ctx.onTaskbarButtonOver(); } catch { /* ignore */ }
         }
       }
     });
+    let exited = false;
     const onGone = () => {
+      if (exited) return;
+      exited = true;
+      clearHelperTimers();
       if (ctx.taskbarHelper !== child) return;
       ctx.taskbarHelper = null;
-      ctx.taskbarHelperInfo = { ready: false, over: false, rect: ctx.taskbarHelperInfo.rect || null, hidden: ctx.taskbarHelperInfo.hidden || 0, at: Date.now() };
+      ctx.taskbarHelperInfo = { ready: false, over: false, rect: (ctx.taskbarHelperInfo && ctx.taskbarHelperInfo.rect) || null, shellGen, hidden: (ctx.taskbarHelperInfo && ctx.taskbarHelperInfo.hidden) || 0, at: Date.now() };
       if (ctx.appQuitting) return;
       clearTimeout(ctx.taskbarHelperRestartTimer);
+      // v6.9.96：重启退避 1s → 2s → 4s → 8s → 30s 封顶（替代原固定 12s 快重试/慢恢复），并设独立开关
+      const attempt = Number(ctx.taskbarHelperRestartAttempt) || 0;
+      const delays = [1000, 2000, 4000, 8000, 30000];
+      const delay = delays[Math.min(attempt, delays.length - 1)];
+      ctx.taskbarHelperRestartAttempt = attempt + 1;
       ctx.taskbarHelperRestartTimer = setTimeout(() => {
         ctx.taskbarHelperRestartTimer = 0;
-        startTaskbarHelper();
-      }, 12000);
+        ctx.startTaskbarHelper();
+      }, delay);
       if (ctx.taskbarHelperRestartTimer && typeof ctx.taskbarHelperRestartTimer.unref === 'function') ctx.taskbarHelperRestartTimer.unref();
     };
     child.on('exit', onGone);
@@ -866,6 +941,7 @@ function installTrayManager(ctx) {
   ctx.stopTaskbarHelper = function stopTaskbarHelper() {
   clearTimeout(ctx.taskbarHelperRestartTimer);
   ctx.taskbarHelperRestartTimer = 0;
+  ctx.taskbarHelperRestartAttempt = 0;
   const child = ctx.taskbarHelper;
   ctx.taskbarHelper = null;
   ctx.taskbarHelperInfo = { ready: false, over: false, rect: null, hidden: ctx.taskbarHelperInfo.hidden || 0, at: Date.now() };
@@ -912,13 +988,15 @@ function installTrayManager(ctx) {
   try { return !!ctx.taskbarHoverState(cursor).over; } catch { return false; }
 };
 
+  // v6.9.96：四向任务栏通用走廊——取锚点与面板的外包矩形并外扩 8px，上下左右任一侧任务栏滑向面板都不误关
   ctx.inAnchorCorridor = function inAnchorCorridor(cursor, anchor, panelBounds) {
-  if (!anchor || !panelBounds) return false;
-  const aCx = anchor.x + anchor.width / 2;
-  const half = Math.max(18, anchor.width / 2 + 12);
-  const top = Math.min(anchor.y, panelBounds.y) - 4;
-  const bottom = Math.max(anchor.y + anchor.height, panelBounds.y + panelBounds.height) + 4;
-  return cursor.x >= aCx - half && cursor.x <= aCx + half && cursor.y >= top && cursor.y <= bottom;
+  if (!cursor || !anchor || !panelBounds) return false;
+  if (!(anchor.width > 0) || !(anchor.height > 0) || !(panelBounds.width > 0) || !(panelBounds.height > 0)) return false;
+  const left = Math.min(anchor.x, panelBounds.x) - 8;
+  const right = Math.max(anchor.x + anchor.width, panelBounds.x + panelBounds.width) + 8;
+  const top = Math.min(anchor.y, panelBounds.y) - 8;
+  const bottom = Math.max(anchor.y + anchor.height, panelBounds.y + panelBounds.height) + 8;
+  return cursor.x >= left && cursor.x <= right && cursor.y >= top && cursor.y <= bottom;
 };
 
   ctx.hideHoverTrayPanel = function hideHoverTrayPanel() {
@@ -984,6 +1062,10 @@ function installTrayManager(ctx) {
         let b2 = null;
         try { b2 = cur.panel.getBounds(); } catch { /* ignore */ }
         if (!b2 || ctx.pointInRect(c2, b2, 3) || ctx.hoverAnchorOverNow(c2)) return;
+        // 延时到期再复查一次联合走廊（光标正在锚点与面板之间移动时不关）
+        let inCh2 = false;
+        for (const a of anchorRects) { if (ctx.inAnchorCorridor(c2, a, b2)) { inCh2 = true; break; } }
+        if (inCh2) return;
         ctx.hideAllMiniPanels();
       }, ctx.TRAY_HOVER_HIDE_DELAY);
       if (ctx.trayHoverHideTimer && typeof ctx.trayHoverHideTimer.unref === 'function') ctx.trayHoverHideTimer.unref();

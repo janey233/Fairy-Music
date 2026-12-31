@@ -1,0 +1,1010 @@
+{
+  "schemaVersion": 1,
+  "desktopVersion": "6.9.96",
+  "generatedFrom": "main/preload.js (exposeInMainWorld sona)",
+  "topLevelCount": 48,
+  "groupCount": 22,
+  "leafCount": 178,
+  "apis": [
+    {
+      "path": "bootstrap",
+      "kind": "invoke",
+      "channel": "app:bootstrap"
+    },
+    {
+      "path": "appReady",
+      "kind": "send",
+      "channel": "app:ready"
+    },
+    {
+      "path": "search",
+      "kind": "invoke",
+      "channel": "search"
+    },
+    {
+      "path": "suggestSearch",
+      "kind": "invoke",
+      "channel": "search:suggest"
+    },
+    {
+      "path": "aggregateSearch",
+      "kind": "invoke",
+      "channel": "search:aggregate"
+    },
+    {
+      "path": "searchExt",
+      "kind": "invoke",
+      "channel": "search:ext"
+    },
+    {
+      "path": "aggregateSearchExt",
+      "kind": "invoke",
+      "channel": "search:aggregateExt"
+    },
+    {
+      "path": "albumSongs",
+      "kind": "invoke",
+      "channel": "album:songs"
+    },
+    {
+      "path": "artistSongs",
+      "kind": "invoke",
+      "channel": "artist:songs"
+    },
+    {
+      "path": "playlistPublic",
+      "kind": "invoke",
+      "channel": "playlist:public"
+    },
+    {
+      "path": "getComments",
+      "kind": "invoke",
+      "channel": "song:comments"
+    },
+    {
+      "path": "resolveStream",
+      "kind": "invoke",
+      "channel": "stream:resolve"
+    },
+    {
+      "path": "streamFallback",
+      "kind": "invoke",
+      "channel": "stream:fallback"
+    },
+    {
+      "path": "loudnessGet",
+      "kind": "invoke",
+      "channel": "loudness:get"
+    },
+    {
+      "path": "loudnessSet",
+      "kind": "invoke",
+      "channel": "loudness:set"
+    },
+    {
+      "path": "loudnessBatchGet",
+      "kind": "invoke",
+      "channel": "loudness:batchGet"
+    },
+    {
+      "path": "prefetchStream",
+      "kind": "invoke",
+      "channel": "stream:prefetch"
+    },
+    {
+      "path": "media",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "media.mvSearch",
+      "kind": "invoke",
+      "channel": "media:mvSearch"
+    },
+    {
+      "path": "media.mvResolve",
+      "kind": "invoke",
+      "channel": "media:mvResolve"
+    },
+    {
+      "path": "media.mvForSong",
+      "kind": "invoke",
+      "channel": "media:mvForSong"
+    },
+    {
+      "path": "getLyric",
+      "kind": "invoke",
+      "channel": "lyric"
+    },
+    {
+      "path": "saveCover",
+      "kind": "invoke",
+      "channel": "cover:save"
+    },
+    {
+      "path": "getTurnCreds",
+      "kind": "invoke",
+      "channel": "turn:creds"
+    },
+    {
+      "path": "annotateLyric",
+      "kind": "invoke",
+      "channel": "lyric:annotate"
+    },
+    {
+      "path": "downloads",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "downloads.list",
+      "kind": "invoke",
+      "channel": "downloads:list"
+    },
+    {
+      "path": "downloads.add",
+      "kind": "invoke",
+      "channel": "downloads:add"
+    },
+    {
+      "path": "downloads.pause",
+      "kind": "invoke",
+      "channel": "downloads:pause"
+    },
+    {
+      "path": "downloads.resume",
+      "kind": "invoke",
+      "channel": "downloads:resume"
+    },
+    {
+      "path": "downloads.cancel",
+      "kind": "invoke",
+      "channel": "downloads:cancel"
+    },
+    {
+      "path": "downloads.retry",
+      "kind": "invoke",
+      "channel": "downloads:retry"
+    },
+    {
+      "path": "downloads.remove",
+      "kind": "invoke",
+      "channel": "downloads:remove"
+    },
+    {
+      "path": "downloads.clearFinished",
+      "kind": "invoke",
+      "channel": "downloads:clearFinished"
+    },
+    {
+      "path": "downloads.openFolder",
+      "kind": "invoke",
+      "channel": "downloads:openFolder"
+    },
+    {
+      "path": "onDownloads",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "library",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "library.list",
+      "kind": "invoke",
+      "channel": "library:list"
+    },
+    {
+      "path": "library.remove",
+      "kind": "invoke",
+      "channel": "library:remove"
+    },
+    {
+      "path": "library.openFolder",
+      "kind": "invoke",
+      "channel": "library:openFolder"
+    },
+    {
+      "path": "local",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "local.list",
+      "kind": "invoke",
+      "channel": "local:list"
+    },
+    {
+      "path": "local.pickFolders",
+      "kind": "invoke",
+      "channel": "local:pickFolders"
+    },
+    {
+      "path": "local.addFolders",
+      "kind": "invoke",
+      "channel": "local:addFolders"
+    },
+    {
+      "path": "local.removeFolder",
+      "kind": "invoke",
+      "channel": "local:removeFolder"
+    },
+    {
+      "path": "local.rescan",
+      "kind": "invoke",
+      "channel": "local:rescan"
+    },
+    {
+      "path": "local.remove",
+      "kind": "invoke",
+      "channel": "local:remove"
+    },
+    {
+      "path": "local.match",
+      "kind": "invoke",
+      "channel": "local:match"
+    },
+    {
+      "path": "local.matchMissing",
+      "kind": "invoke",
+      "channel": "local:matchMissing"
+    },
+    {
+      "path": "local.setLoudness",
+      "kind": "invoke",
+      "channel": "local:setLoudness"
+    },
+    {
+      "path": "local.openFolder",
+      "kind": "invoke",
+      "channel": "local:openFolder"
+    },
+    {
+      "path": "local.onProgress",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "local.onUpdate",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "local.onDone",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "local.onTranscode",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "themes",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "themes.pickSkin",
+      "kind": "invoke",
+      "channel": "themes:pickSkin"
+    },
+    {
+      "path": "librarySync",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "librarySync.status",
+      "kind": "invoke",
+      "channel": "library-sync:status"
+    },
+    {
+      "path": "librarySync.pickDir",
+      "kind": "invoke",
+      "channel": "library-sync:pickDir"
+    },
+    {
+      "path": "librarySync.disconnect",
+      "kind": "invoke",
+      "channel": "library-sync:disconnect"
+    },
+    {
+      "path": "librarySync.setAuto",
+      "kind": "invoke",
+      "channel": "library-sync:setAuto"
+    },
+    {
+      "path": "librarySync.now",
+      "kind": "invoke",
+      "channel": "library-sync:now"
+    },
+    {
+      "path": "librarySync.exportBackup",
+      "kind": "invoke",
+      "channel": "library-sync:export"
+    },
+    {
+      "path": "librarySync.importBackup",
+      "kind": "invoke",
+      "channel": "library-sync:import"
+    },
+    {
+      "path": "librarySync.openDir",
+      "kind": "invoke",
+      "channel": "library-sync:openDir"
+    },
+    {
+      "path": "db",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "db.get",
+      "kind": "invoke",
+      "channel": "db:get"
+    },
+    {
+      "path": "db.favToggle",
+      "kind": "invoke",
+      "channel": "db:favToggle"
+    },
+    {
+      "path": "db.localPlaylistsSave",
+      "kind": "invoke",
+      "channel": "db:localPlaylistsSave"
+    },
+    {
+      "path": "db.recentAdd",
+      "kind": "invoke",
+      "channel": "db:recentAdd"
+    },
+    {
+      "path": "db.recentClear",
+      "kind": "invoke",
+      "channel": "db:recentClear"
+    },
+    {
+      "path": "db.recentSearchAdd",
+      "kind": "invoke",
+      "channel": "db:recentSearchAdd"
+    },
+    {
+      "path": "db.recentSearchClear",
+      "kind": "invoke",
+      "channel": "db:recentSearchClear"
+    },
+    {
+      "path": "db.historyAdd",
+      "kind": "invoke",
+      "channel": "db:historyAdd"
+    },
+    {
+      "path": "db.historyRemove",
+      "kind": "invoke",
+      "channel": "db:historyRemove"
+    },
+    {
+      "path": "db.historyClear",
+      "kind": "invoke",
+      "channel": "db:historyClear"
+    },
+    {
+      "path": "db.statsGet",
+      "kind": "invoke",
+      "channel": "db:statsGet"
+    },
+    {
+      "path": "db.statsAdd",
+      "kind": "invoke",
+      "channel": "db:statsAdd"
+    },
+    {
+      "path": "db.statsReset",
+      "kind": "invoke",
+      "channel": "db:statsReset"
+    },
+    {
+      "path": "session",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "session.save",
+      "kind": "invoke",
+      "channel": "session:save"
+    },
+    {
+      "path": "session.saveSync",
+      "kind": "send",
+      "channel": "session:saveSync"
+    },
+    {
+      "path": "update",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "update.info",
+      "kind": "invoke",
+      "channel": "update:info"
+    },
+    {
+      "path": "update.setFeed",
+      "kind": "invoke",
+      "channel": "update:setFeed"
+    },
+    {
+      "path": "update.auto",
+      "kind": "invoke",
+      "channel": "update:auto"
+    },
+    {
+      "path": "update.check",
+      "kind": "invoke",
+      "channel": "update:check"
+    },
+    {
+      "path": "update.apply",
+      "kind": "invoke",
+      "channel": "update:apply"
+    },
+    {
+      "path": "update.rollback",
+      "kind": "invoke",
+      "channel": "update:rollback"
+    },
+    {
+      "path": "update.restart",
+      "kind": "invoke",
+      "channel": "update:restart"
+    },
+    {
+      "path": "update.openInstaller",
+      "kind": "invoke",
+      "channel": "update:openInstaller"
+    },
+    {
+      "path": "update.onState",
+      "kind": "event",
+      "channel": "update:state"
+    },
+    {
+      "path": "settings",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "settings.set",
+      "kind": "invoke",
+      "channel": "settings:set"
+    },
+    {
+      "path": "settings.pickDir",
+      "kind": "invoke",
+      "channel": "settings:pickDir"
+    },
+    {
+      "path": "accounts",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "accounts.status",
+      "kind": "invoke",
+      "channel": "account:status"
+    },
+    {
+      "path": "accounts.qrStart",
+      "kind": "invoke",
+      "channel": "account:qrStart"
+    },
+    {
+      "path": "accounts.qrPoll",
+      "kind": "invoke",
+      "channel": "account:qrPoll"
+    },
+    {
+      "path": "accounts.cookieLogin",
+      "kind": "invoke",
+      "channel": "account:cookieLogin"
+    },
+    {
+      "path": "accounts.webLogin",
+      "kind": "invoke",
+      "channel": "account:webLogin"
+    },
+    {
+      "path": "accounts.logout",
+      "kind": "invoke",
+      "channel": "account:logout"
+    },
+    {
+      "path": "accounts.playlists",
+      "kind": "invoke",
+      "channel": "account:playlists"
+    },
+    {
+      "path": "accounts.playlistSongs",
+      "kind": "invoke",
+      "channel": "account:playlistSongs"
+    },
+    {
+      "path": "accounts.prefetchPlaylist",
+      "kind": "invoke",
+      "channel": "account:prefetchPlaylist"
+    },
+    {
+      "path": "accounts.playlistPreview",
+      "kind": "invoke",
+      "channel": "account:playlistPreview"
+    },
+    {
+      "path": "accounts.exportCredential",
+      "kind": "invoke",
+      "channel": "account:exportCredential"
+    },
+    {
+      "path": "accounts.dailyRecommend",
+      "kind": "invoke",
+      "channel": "account:dailyRecommend"
+    },
+    {
+      "path": "accounts.radio",
+      "kind": "invoke",
+      "channel": "account:radio"
+    },
+    {
+      "path": "accounts.likeStatus",
+      "kind": "invoke",
+      "channel": "account:likeStatus"
+    },
+    {
+      "path": "accounts.likeStatusBatch",
+      "kind": "invoke",
+      "channel": "account:likeStatusBatch"
+    },
+    {
+      "path": "accounts.likeToggle",
+      "kind": "invoke",
+      "channel": "account:likeToggle"
+    },
+    {
+      "path": "accounts.onUpdate",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "accounts.onWebLogin",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "homeFeed",
+      "kind": "invoke",
+      "channel": "home:feed"
+    },
+    {
+      "path": "homeMaybe",
+      "kind": "invoke",
+      "channel": "home:maybe"
+    },
+    {
+      "path": "plugins",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "plugins.list",
+      "kind": "invoke",
+      "channel": "plugins:list"
+    },
+    {
+      "path": "plugins.get",
+      "kind": "invoke",
+      "channel": "plugins:get"
+    },
+    {
+      "path": "plugins.setEnabled",
+      "kind": "invoke",
+      "channel": "plugins:setEnabled"
+    },
+    {
+      "path": "plugins.remove",
+      "kind": "invoke",
+      "channel": "plugins:remove"
+    },
+    {
+      "path": "plugins.installZip",
+      "kind": "invoke",
+      "channel": "plugins:installZip"
+    },
+    {
+      "path": "plugins.installFolder",
+      "kind": "invoke",
+      "channel": "plugins:installFolder"
+    },
+    {
+      "path": "plugins.dataGet",
+      "kind": "invoke",
+      "channel": "plugins:dataGet"
+    },
+    {
+      "path": "plugins.dataSet",
+      "kind": "invoke",
+      "channel": "plugins:dataSet"
+    },
+    {
+      "path": "plugins.openDir",
+      "kind": "invoke",
+      "channel": "plugins:openDir"
+    },
+    {
+      "path": "plugins.exportTemplate",
+      "kind": "invoke",
+      "channel": "plugins:exportTemplate"
+    },
+    {
+      "path": "openExternal",
+      "kind": "invoke",
+      "channel": "open:external"
+    },
+    {
+      "path": "copyText",
+      "kind": "invoke",
+      "channel": "clipboard:write"
+    },
+    {
+      "path": "audio",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "audio.devices",
+      "kind": "invoke",
+      "channel": "audio:devices"
+    },
+    {
+      "path": "audio.exclusiveStart",
+      "kind": "invoke",
+      "channel": "audio:exclusiveStart"
+    },
+    {
+      "path": "audio.exclusiveControl",
+      "kind": "invoke",
+      "channel": "audio:exclusiveControl"
+    },
+    {
+      "path": "audio.onHostEvent",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "audio.onDevicesChanged",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "audio.peaceScan",
+      "kind": "invoke",
+      "channel": "audio:peaceScan"
+    },
+    {
+      "path": "audio.peaceImport",
+      "kind": "invoke",
+      "channel": "audio:peaceImport"
+    },
+    {
+      "path": "audio.opraSearch",
+      "kind": "invoke",
+      "channel": "audio:opraSearch"
+    },
+    {
+      "path": "win",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "win.min",
+      "kind": "invoke",
+      "channel": "win:min"
+    },
+    {
+      "path": "win.maxToggle",
+      "kind": "invoke",
+      "channel": "win:maxToggle"
+    },
+    {
+      "path": "win.close",
+      "kind": "invoke",
+      "channel": "win:close"
+    },
+    {
+      "path": "win.isMax",
+      "kind": "invoke",
+      "channel": "win:isMax"
+    },
+    {
+      "path": "win.setBackground",
+      "kind": "send",
+      "channel": "win:setBg"
+    },
+    {
+      "path": "win.onMaximized",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "widget",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "widget.setEnabled",
+      "kind": "invoke",
+      "channel": "widget:setEnabled"
+    },
+    {
+      "path": "widget.setOptions",
+      "kind": "invoke",
+      "channel": "widget:setOptions"
+    },
+    {
+      "path": "widget.onSize",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "perf",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "perf.metrics",
+      "kind": "invoke",
+      "channel": "perf:metrics"
+    },
+    {
+      "path": "perf.relaunch",
+      "kind": "invoke",
+      "channel": "perf:relaunch"
+    },
+    {
+      "path": "perf.onGpuFallback",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "diag",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "diag.event",
+      "kind": "invoke",
+      "channel": "diag:event"
+    },
+    {
+      "path": "diag.export",
+      "kind": "invoke",
+      "channel": "diag:export"
+    },
+    {
+      "path": "resource",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "resource.get",
+      "kind": "invoke",
+      "channel": "resource:get"
+    },
+    {
+      "path": "resource.onState",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "resource.onPressure",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "tray",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "tray.setState",
+      "kind": "send",
+      "channel": "tray:state"
+    },
+    {
+      "path": "tray.setTheme",
+      "kind": "send",
+      "channel": "tray:theme"
+    },
+    {
+      "path": "tray.onAction",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "tray.onPlatformBg",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "together",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "together.setActive",
+      "kind": "send",
+      "channel": "together:active"
+    },
+    {
+      "path": "together.lanStartHost",
+      "kind": "invoke",
+      "channel": "tg-lan:start-host"
+    },
+    {
+      "path": "together.lanStopHost",
+      "kind": "invoke",
+      "channel": "tg-lan:stop-host"
+    },
+    {
+      "path": "together.lanDiscover",
+      "kind": "invoke",
+      "channel": "tg-lan:discover"
+    },
+    {
+      "path": "background",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "background.onMode",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "background.trim",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "background.gc",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "desktopLyric",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "desktopLyric.setVisible",
+      "kind": "invoke",
+      "channel": "dl:setVisible"
+    },
+    {
+      "path": "desktopLyric.setLock",
+      "kind": "invoke",
+      "channel": "dl:setLock"
+    },
+    {
+      "path": "desktopLyric.setSize",
+      "kind": "invoke",
+      "channel": "dl:setSize"
+    },
+    {
+      "path": "desktopLyric.setScale",
+      "kind": "invoke",
+      "channel": "dl:setScale"
+    },
+    {
+      "path": "desktopLyric.setOpacity",
+      "kind": "invoke",
+      "channel": "dl:setOpacity"
+    },
+    {
+      "path": "desktopLyric.setFont",
+      "kind": "invoke",
+      "channel": "dl:setFont"
+    },
+    {
+      "path": "desktopLyric.setPlacement",
+      "kind": "invoke",
+      "channel": "dl:setPlacement"
+    },
+    {
+      "path": "desktopLyric.setFixed",
+      "kind": "invoke",
+      "channel": "dl:setFixed"
+    },
+    {
+      "path": "desktopLyric.setColor",
+      "kind": "invoke",
+      "channel": "dl:setColor"
+    },
+    {
+      "path": "desktopLyric.update",
+      "kind": "send",
+      "channel": "dl:update"
+    },
+    {
+      "path": "desktopLyric.progress",
+      "kind": "send",
+      "channel": "dl:progress"
+    },
+    {
+      "path": "desktopLyric.action",
+      "kind": "send",
+      "channel": "dl:action"
+    },
+    {
+      "path": "desktopLyric.ready",
+      "kind": "send",
+      "channel": "dl:ready"
+    },
+    {
+      "path": "desktopLyric.hot",
+      "kind": "send",
+      "channel": "dl:hot"
+    },
+    {
+      "path": "desktopLyric.unlockHot",
+      "kind": "send",
+      "channel": "dl:unlockHot"
+    },
+    {
+      "path": "desktopLyric.fit",
+      "kind": "invoke",
+      "channel": "dl:fit"
+    },
+    {
+      "path": "desktopLyric.move",
+      "kind": "send",
+      "channel": "dl:move"
+    },
+    {
+      "path": "desktopLyric.dragStart",
+      "kind": "send",
+      "channel": "dl:dragStart"
+    },
+    {
+      "path": "desktopLyric.moveEnd",
+      "kind": "send",
+      "channel": "dl:moveEnd"
+    },
+    {
+      "path": "desktopLyric.onUpdate",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "desktopLyric.onProgress",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "desktopLyric.onAction",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "desktopLyric.onAux",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "desktopLyric.onClosed",
+      "kind": "fn",
+      "channel": null
+    }
+  ]
+}

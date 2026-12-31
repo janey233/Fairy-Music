@@ -136,6 +136,10 @@
       attemptTimer: 0,
       pingTimer: 0,
       lastRxAt: 0,
+      connectStartAt: 0,
+      connectMsEwma: 0,
+      score: 80,
+      everReady: false,
       listeners: new Set(), // session-level lifecycle hooks { onReadyStateChange }
     };
     s.topicsMeta = new Map(); // topic -> { cbs: Set<fn>, subState }
@@ -170,19 +174,21 @@
       let sock;
       try { sock = new WebSocket(broker.url, 'mqtt'); } catch { s.scheduleConnect(2000); return; }
       s.ws = sock;
+      s.connectStartAt = Date.now();
       sock.binaryType = 'arraybuffer';
       s.attemptTimer = setTimeout(() => {
-        if (s.ws === sock && !s.ready) { s.closeSocket(); s.failStreak++; s.scheduleRetryAfterFail(); }
+        if (s.ws === sock && !s.ready) { s.closeSocket(); s.failStreak++; s.score = Math.max(5, (s.score || 80) - 8); s.scheduleRetryAfterFail(); s.notifyState(); }
       }, broker.timeout);
       sock.onopen = () => {
         if (s.ws !== sock || s.closed) return;
         try { sock.send(connectPacket('fm' + randId(8) + Date.now().toString(36).slice(-4))); } catch { s.closeSocket(); s.failStreak++; s.scheduleRetryAfterFail(); }
       };
-      sock.onerror = () => { if (s.ws === sock) { s.closeSocket(); s.failStreak++; s.scheduleRetryAfterFail(); } };
+      sock.onerror = () => { if (s.ws === sock) { s.closeSocket(); s.failStreak++; s.score = Math.max(5, (s.score || 80) - 12); s.scheduleRetryAfterFail(); s.notifyState(); } };
       sock.onclose = () => {
         if (s.ws !== sock) return;
         s.closeSocket();
         s.failStreak++;
+        s.score = Math.max(5, (s.score || 80) - 12);
         s.scheduleRetryAfterFail();
         s.notifyState();
       };
@@ -206,6 +212,10 @@
             s.ready = true;
             s.failStreak = 0;
             s.cooldownUntil = 0;
+            s.everReady = true;
+            const hsMs = s.connectStartAt ? Math.max(1, Date.now() - s.connectStartAt) : 1000;
+            s.connectMsEwma = s.connectMsEwma ? Math.round(s.connectMsEwma * 0.7 + hsMs * 0.3) : hsMs;
+            s.score = Math.min(100, Math.max(5, Math.round(s.score * 0.85 + Math.max(30, 100 - Math.min(70, hsMs / 60)) * 0.15)));
             // 发送该物理连接上所有活跃主题的订阅
             let sentSubs = 0;
             for (const [tp, meta] of s.topicsMeta) {
@@ -218,7 +228,7 @@
             }
             s.pingTimer = setInterval(() => {
               if (s.ws !== sock || !s.ready) return;
-              if (Date.now() - s.lastRxAt > 50000) {
+              if (Date.now() - s.lastRxAt > 40000) {
                 s.closeSocket();
                 s.failStreak++;
                 s.scheduleRetryAfterFail();
@@ -230,6 +240,8 @@
             // 刷新待发队列
             while (s.outQueue.length && s.ws === sock && s.ready) {
               const item = s.outQueue.shift();
+              // v6.9.96：丢弃断线期间积压超过 15 秒的过期信令（旧 offer/bye/state 回放会导致错误状态或假掉线）
+              if (!item || Date.now() - (item.at || 0) > 15000) continue;
               try { sock.send(publishPacket(item.topic, item.json)); } catch { s.outQueue.unshift(item); break; }
             }
             s.notifyState();
@@ -271,23 +283,64 @@
     };
     s.scheduleRetryAfterFail = () => {
       if (s.closed || s.destroyed || s.refCount <= 0) return;
-      // v6.9.93：连续握手失败 4 次后短暂冷却 20 秒（原 2 分钟会把校园网短时抖动放大成 2 分钟失联），死 Broker 仍限频
-      if (s.failStreak >= 4 && !s.cooldownUntil) s.cooldownUntil = Date.now() + 20000;
-      const base = Math.min(18000, 1200 * Math.pow(1.7, Math.min(8, s.failStreak - 1)));
-      s.scheduleConnect(Math.round(base * (0.85 + Math.random() * 0.3)));
+      // v6.9.96：完整全抖动退避（full jitter，消除多客户端同时重连惊群），封顶 30s；连续失败 5 次冷却 20s 后自动半开重试
+      if (s.failStreak >= 5 && !s.cooldownUntil) s.cooldownUntil = Date.now() + 20000;
+      const exp = Math.min(30000, 800 * Math.pow(2, Math.min(8, Math.max(0, s.failStreak - 1))));
+      const delay = Math.max(350, Math.round(Math.random() * exp));
+      s.scheduleConnect(delay);
     };
     s.publishRaw = (destTopic, json) => {
       if (s.closed || s.destroyed) return false;
       if (s.ready && s.ws && s.ws.readyState === 1) {
         try { s.ws.send(publishPacket(destTopic, json)); return true; } catch { /* fall through */ }
       }
-      if (s.outQueue.length < 160) s.outQueue.push({ topic: destTopic, json });
-      else s.outQueue.splice(0, 1), s.outQueue.push({ topic: destTopic, json });
+      // 断线积压清理 + 同主题旧状态帧合并：只保留最新状态，不让重连瞬间刷出一串过期状态
+      const nowQ = Date.now();
+      for (let qi = s.outQueue.length - 1; qi >= 0; qi--) {
+        if (nowQ - (s.outQueue[qi].at || 0) > 15000) s.outQueue.splice(qi, 1);
+      }
+      const isStateFrame = typeof json === 'string' && (json.indexOf('"kind":"state"') >= 0 || json.indexOf('"kind":"progress"') >= 0);
+      if (isStateFrame) {
+        for (let qi = s.outQueue.length - 1; qi >= 0; qi--) {
+          if (s.outQueue[qi].topic === destTopic && s.outQueue[qi].isStateFrame) s.outQueue.splice(qi, 1);
+        }
+      }
+      const item = { topic: destTopic, json, at: nowQ, isStateFrame };
+      if (s.outQueue.length < 160) s.outQueue.push(item);
+      else s.outQueue.splice(0, 1), s.outQueue.push(item);
       return false;
     };
     brokerSessions.set(broker.url, s);
     return s;
   }
+
+  // v6.9.96：网络切换（Wi-Fi/蜂窝切换触发 online）或窗口从后台回前台时，立即唤醒假死/断线物理连接，不必等 40s 心跳超时
+  function wakeBrokerSessions(reason) {
+    const now = Date.now();
+    for (const s of brokerSessions.values()) {
+      if (!s || s.closed || s.destroyed || s.refCount <= 0) continue;
+      if (s.idleTimer) { clearTimeout(s.idleTimer); s.idleTimer = 0; }
+      const silentTooLong = s.ready && s.lastRxAt && (now - s.lastRxAt > 22000);
+      if (reason === 'online' || !s.ready || silentTooLong) {
+        s.failStreak = 0;
+        s.cooldownUntil = 0;
+        if (s.retryTimer) { clearTimeout(s.retryTimer); s.retryTimer = 0; }
+        s.closeSocket();
+        s.connect();
+        s.notifyState();
+      }
+    }
+  }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('online', () => wakeBrokerSessions('online'));
+  }
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => {
+      if (typeof document.hidden === 'boolean' && !document.hidden) wakeBrokerSessions('visible');
+    });
+  }
+  const poolWatchdogTimer = setInterval(() => { wakeBrokerSessions('watchdog'); }, 20000);
+  if (poolWatchdogTimer && typeof poolWatchdogTimer.unref === 'function') poolWatchdogTimer.unref();
 
   function poolSubscribe(broker, topic, entry) {
     const s = getBrokerSession(broker);
@@ -645,5 +698,14 @@
     roomTopic,
     presenceTopic,
     brokers: BROKERS.map((b) => b.url),
+    wakePool() { wakeBrokerSessions('manual'); },
+    getPoolHealth() {
+      return BROKERS.map((b) => {
+        const s = brokerSessions.get(b.url);
+        return { url: b.url, ready: !!(s && s.ready), score: s ? s.score : 80, rtt: s ? s.connectMsEwma : 0, failStreak: s ? s.failStreak : 0, refs: s ? s.refCount : 0 };
+      });
+    },
   };
+  window.TgSignal.__test = { parsePackets, connectPacket, subscribePacket, publishPacket, brokerSessions, wakeBrokerSessions };
+  if (typeof module !== 'undefined' && module.exports) module.exports = window.TgSignal;
 })();

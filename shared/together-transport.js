@@ -176,3 +176,81 @@ export function reconnectStatusText(nextAttempt, slowKeepAlive, customReason) {
   if (slowKeepAlive) return '网络暂未恢复，正在后台每 25 秒自动尝试回到房间…';
   return customReason || `正在重新连接房主（第 ${nextAttempt} 次）…`;
 }
+
+/* ---------------- v6.9.96：跨端共用的弱网/重连/代际辅助纯函数 ---------------- */
+export function fullJitterDelay(attempt, opts) {
+  const o = opts || {};
+  const baseMs = Number.isFinite(Number(o.baseMs)) ? Number(o.baseMs) : 1000;
+  const capMs = Number.isFinite(Number(o.capMs)) ? Number(o.capMs) : 30000;
+  const rand = typeof o.rand === 'function' ? o.rand : Math.random;
+  const a = Math.max(0, Math.min(12, Math.floor(Number(attempt) || 0)));
+  const exp = Math.min(capMs, baseMs * Math.pow(2, a));
+  return Math.round(Math.min(capMs, Math.max(0, rand() * exp)));
+}
+
+export function scoreBrokerHealth(prevScore, info) {
+  const o = info || {};
+  const prev = Number.isFinite(Number(prevScore)) ? Number(prevScore) : 80;
+  if (o.ok === false) return Math.max(5, Math.round(prev - (Number(o.penalty) || 12)));
+  const rtt = Math.max(0, Number(o.rttMs) || 0);
+  const target = Math.max(30, 100 - Math.min(70, rtt / 60));
+  return Math.max(5, Math.min(100, Math.round(prev * 0.85 + target * 0.15)));
+}
+
+// 代际感知的 ICE 候选队列：只有当前 offer 代际（generation）的候选允许入队/注入，旧会话迟到候选直接丢弃
+export class GenerationIceInbox {
+  constructor(opts) {
+    this.opts = opts || {};
+    this.generation = 0;
+    this.inner = new IceCandidateInbox(this.opts);
+  }
+  beginGeneration(gen) {
+    this.generation = Number.isFinite(Number(gen)) ? Number(gen) : (this.generation + 1);
+    this.inner = new IceCandidateInbox(this.opts);
+    return this.generation;
+  }
+  add(pc, list, gen) {
+    if (gen != null && Number(gen) !== this.generation) return 0;
+    return this.inner.add(pc, list);
+  }
+  async flush(pc, gen) {
+    if (gen != null && Number(gen) !== this.generation) return 0;
+    return this.inner.flush(pc);
+  }
+  get pendingCount() { return this.inner.pendingCount; }
+}
+
+// 房主纪元门控：只拒绝比已见纪元更旧的数字纪元（无 epoch 的旧端消息照常放行）
+export class StaleEpochGate {
+  constructor() { this.lastEpoch = 0; }
+  accept(epoch) {
+    if (epoch == null || !Number.isFinite(Number(epoch))) return true;
+    const e = Number(epoch);
+    if (e < this.lastEpoch) return false;
+    if (e > this.lastEpoch) this.lastEpoch = e;
+    return true;
+  }
+}
+
+// 分档 Opus SDP：good 与原 tuneOpusLowLatencySdp 完全一致；mid/weak 保留 FEC 并降码率与打包时长抗丢包
+export function tuneAdaptiveOpusSdp(sdp, tier) {
+  const base = tuneOpusLowLatencySdp(sdp);
+  if (!base) return base;
+  const t = tier === 'weak' ? 'weak' : tier === 'mid' ? 'mid' : 'good';
+  if (t === 'good') return base;
+  const kbps = t === 'weak' ? 48000 : 96000;
+  const ptime = 20;
+  const out = base.replace(/a=fmtp:(\d+)\s+([^\r\n]+)/gi, (m, pt, params) => {
+    const parts = params.split(';').map((p) => p.trim()).filter(Boolean).map((kv) => {
+      const eq = kv.indexOf('=');
+      const k = (eq > 0 ? kv.slice(0, eq) : kv).trim().toLowerCase();
+      if (k === 'maxaveragebitrate') return 'maxaveragebitrate=' + kbps;
+      if (k === 'minptime' || k === 'ptime') return k + '=' + ptime;
+      if (k === 'useinbandfec') return 'useinbandfec=1';
+      if (k === 'usedtx') return 'usedtx=0';
+      return kv;
+    });
+    return 'a=fmtp:' + pt + ' ' + parts.join(';');
+  });
+  return /^a=ptime:\d+/mi.test(out) ? out.replace(/^a=ptime:\d+/gmi, 'a=ptime:' + ptime) : out;
+}

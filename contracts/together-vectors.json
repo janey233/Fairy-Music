@@ -1,0 +1,40 @@
+{
+  "together": {
+    "room": "ABC123",
+    "secret": "0123456789abcdef0123456789abcdef0123456789abcdef",
+    "topic": "fairymusic/listen/v3/8c7f38851d7bf4cebfb5b470d14b",
+    "legacyTopic": "fairymusic/listen/v2/ABC123",
+    "plainObj": {
+      "v": 1,
+      "room": "ABC123",
+      "from": "g:GABCD2345",
+      "to": "h",
+      "kind": "offer",
+      "sdp": "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\n",
+      "candidates": [
+        {
+          "candidate": "candidate:1 1 UDP 2130706431 192.168.1.10 50000 typ host"
+        }
+      ]
+    },
+    "fixedIvHex": "0102030405060708090a0b0c",
+    "envelope": {
+      "v": 1,
+      "enc": 1,
+      "mid": "vec-0001",
+      "iv": "AQIDBAUGBwgJCgsM",
+      "ct": "W1KU4QLYTzcwdkYgeTY3i_WpqXt-F3ppP33Eek-o72D5b0wHlxom9ehu8BsS_JpIc2xnmnXTi03ylgBtrbrw7bjPff0p4iyHFfNZKzH1H9n5yn-7VlKIPIIBztpbDnOaN7nWexQ43JGqN07zYAft-qlO8R3WBqKEB02AdWJ_5zvnLGODTe7Q-S4A-4ON1iQh3tvvtxCMrsdbL0jxwik5om--btSrt-YWPhPPnqYcgrRsdlhsNq4zlxXIupUFkMy6bESjP776Lcc-R-3aEHFo1eD4ytT7-6OH"
+    },
+    "passHash": "9989b484e5bc5a7439644a91439a329d83ff2749edcb23a612445971d42f85c7"
+  },
+  "mqtt": {
+    "clientId": "fairy-android-vector",
+    "topic": "fairymusic/listen/v2/ABC123",
+    "publishJson": "{\"v\":1,\"room\":\"ABC123\",\"from\":\"g:GABCD2345\",\"to\":\"h\",\"kind\":\"ping-test\"}",
+    "connectHex": "102000044d5154540402001e001466616972792d616e64726f69642d766563746f72",
+    "subscribePid7Hex": "82200007001b66616972796d757369632f6c697374656e2f76322f41424331323300",
+    "publishHex": "3065001b66616972796d757369632f6c697374656e2f76322f4142433132337b2276223a312c22726f6f6d223a22414243313233222c2266726f6d223a22673a474142434432333435222c22746f223a2268222c226b696e64223a2270696e672d74657374227d",
+    "pubTopic": "fairymusic/listen/v2/ABC123",
+    "parseRoundTripCount": 3
+  }
+}

@@ -257,6 +257,7 @@ const DEFAULTS = {
     backgroundLowMemory: true, // 置于后台时进入低内存模式
     platformBackground: defaultQualityMap(true), // 各平台后台保持（保留该平台缓存）
     trayHintShown: false, // 第一次收进托盘后的气泡提示只弹一次
+    taskbarSuppressPreview: true, // v6.9.96：Windows 任务栏系统预览拦截独立开关（关闭后完全走原生预览）
     // v5.32：歌词行数（歌词界面默认单行，桌面歌词默认三段）
     lyricViewLines: 'one',
     desktopLyricLines: 'three',
@@ -571,6 +572,7 @@ function normalizeSettings(raw, base) {
     out.platformBackground = pb;
   }
   out.trayHintShown = out.trayHintShown === true;
+  out.taskbarSuppressPreview = out.taskbarSuppressPreview !== false;
   // v5.32：歌词行数 / 毛玻璃档位 / 启动页 / 插件开关
   // v5.36：歌词界面行数新增「多段」（整屏滚动歌词，回到旧版多行列表）
   out.lyricViewLines = ['one', 'three', 'multi'].includes(out.lyricViewLines) ? out.lyricViewLines : 'one';
