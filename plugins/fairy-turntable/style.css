@@ -12,7 +12,7 @@
   -webkit-user-select: none;
   visibility: visible !important;
   opacity: 1 !important;
-  pointer-events: auto !important;
+  pointer-events: none !important;
   background: transparent !important;
 }
 
@@ -28,8 +28,14 @@ html[data-cover-mode="turntable"] #npArt.tt-mounted::after,
 html[data-cover-mode="turntable"] #npArt.tt-mounted::before {
   display: none !important;
 }
-html[data-cover-mode="turntable"] #npArt.tt-mounted > .tt-stage.is-visible {
+/* 只有歌词界面打开时才显示唱片机并允许点击；退出歌词界面后隐藏且不拦截主界面鼠标事件 */
+html[data-cover-mode="turntable"] #nowplaying.open #npArt.tt-mounted > .tt-stage.is-visible {
   display: flex !important;
+  pointer-events: auto !important;
+}
+html[data-cover-mode="turntable"] #nowplaying:not(.open) #npArt .tt-stage {
+  display: none !important;
+  pointer-events: none !important;
 }
 html[data-cover-mode="turntable"] #npArt.tt-mounted .np-disc,
 html[data-cover-mode="turntable"] #npArt.tt-mounted .np-tonearm,
@@ -52,11 +58,13 @@ html[data-cover-mode="turntable"] #nowplaying .np-tonearm {
   height: 100%;
   overflow: visible;
   filter: drop-shadow(0 22px 32px rgba(0, 0, 0, 0.42)) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.3));
-  cursor: pointer;
+  cursor: default;
+  pointer-events: none;
   transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-#npArt .tt-stage .tt-machine:hover { transform: translateY(-2px); }
+html[data-cover-mode="turntable"] #nowplaying.open #npArt.tt-mounted > .tt-stage.is-visible .tt-machine { cursor: pointer; pointer-events: auto; }
+html[data-cover-mode="turntable"] #nowplaying.open #npArt.tt-mounted > .tt-stage.is-visible .tt-machine:hover { transform: translateY(-2px); }
 
 .tt-arm-pivot-group {
   transform-origin: 0px 0px;

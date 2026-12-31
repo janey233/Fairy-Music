@@ -1,5 +1,5 @@
-/* 真实黑胶唱片机封面格式插件（fairy-turntable 1.2.0）
- * 质感：高光清漆胡桃木机箱 + 拉丝铝面板 + 镜面铝转盘 + 细密纹槽黑胶（固定高光反射）+ 封面色纸质标签 + 镀铬 S 形唱臂与红宝石轴承。
+/* 真实黑胶唱片机封面格式插件（fairy-turntable 1.2.1）
+ * 质感：高光清漆胡桃木机箱 + 拉丝铝面板 + 镜面铝转盘 + 哑光黑胶实体（密纹槽/曲间带/导引槽，无光泽反光）+ 封面色纸质标签 + 镀铬 S 形唱臂与红宝石轴承。
  * 真实逻辑：
  *  - 直接驱动转盘惯量：目标 33⅓ RPM = 200°/s，起转 tau≈0.45s，停转 tau≈1.35s 惯性滑停；
  *  - 唱臂状态机：停止/暂停都先抬针并自动摆回右侧臂托；播放/继续时先摆到当前进度对应的纹槽位置再落针；
@@ -14,21 +14,35 @@
     var g = function (id) { return id + '-' + uid; };
     var p = '';
     var i;
-    // 细密纹槽（半透明圆环，随盘旋转）
+    // 真实黑胶实体材质：无光泽反光，用密集同心细纹槽（暗槽与槽脊细线交替）还原压片质感
     var grooves = '';
-    var radii = [112, 109.2, 106.4, 103.6, 100.8, 98, 95.2, 92.4, 89.6, 86.8, 84, 81.2, 78.4, 75.6, 72.8, 70, 67.2, 64.4, 61.6, 58.8, 56, 53.2];
-    for (i = 0; i < radii.length; i++) {
-      var op = i % 2 ? 0.095 : 0.05;
-      grooves += '<circle cx="142" cy="186" r="' + radii[i] + '" fill="none" stroke="rgba(255,255,255,' + op + ')" stroke-width="0.5"/>';
+    // 外圈导入槽（较宽较深）与内圈导出槽
+    grooves += '<circle cx="142" cy="186" r="115.4" fill="none" stroke="rgba(0,0,0,0.55)" stroke-width="1.6"/>';
+    grooves += '<circle cx="142" cy="186" r="114.2" fill="none" stroke="rgba(255,255,255,0.055)" stroke-width="0.5"/>';
+    // 密纹槽：每 1.15px 一道，暗槽 + 极淡槽脊，呈现哑光压纹而不是镜面高光
+    for (var r = 112.6; r > 52.2; r -= 1.15) {
+      grooves += '<circle cx="142" cy="186" r="' + r.toFixed(1) + '" fill="none" stroke="rgba(0,0,0,0.42)" stroke-width="0.62"/>';
+      if (r > 53.4) grooves += '<circle cx="142" cy="186" r="' + (r - 0.55).toFixed(1) + '" fill="none" stroke="rgba(255,255,255,0.045)" stroke-width="0.42"/>';
     }
-    // 曲目间隙（略宽的亮环）与导引槽
-    grooves += '<circle cx="142" cy="186" r="104.5" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1.15"/>';
-    grooves += '<circle cx="142" cy="186" r="87.5" fill="none" stroke="rgba(255,255,255,0.13)" stroke-width="1"/>';
-    grooves += '<circle cx="142" cy="186" r="70.5" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>';
-    // 纹槽里的细小反光颗粒与一道轻微划痕，随盘旋转才能看出唱片在动
-    grooves += '<path d="M 44 140 A 112 112 0 0 1 86 94" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="0.8" stroke-linecap="round"/>';
-    grooves += '<path d="M 206 258 A 112 112 0 0 1 168 288" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="0.8" stroke-linecap="round"/>';
-    grooves += '<path d="M 92 282 A 112 112 0 0 0 62 250" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="0.7" stroke-linecap="round"/>';
+    // 曲目间隙带：略宽的平滑无纹槽区（压唱片时留下的曲间静音带）
+    var gaps = [104.6, 88.2, 71.4];
+    for (i = 0; i < gaps.length; i++) {
+      grooves += '<circle cx="142" cy="186" r="' + gaps[i] + '" fill="none" stroke="rgba(0,0,0,0.78)" stroke-width="2.4"/>';
+      grooves += '<circle cx="142" cy="186" r="' + (gaps[i] + 1.5) + '" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="0.45"/>';
+      grooves += '<circle cx="142" cy="186" r="' + (gaps[i] - 1.5) + '" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="0.45"/>';
+    }
+    // 内圈导出槽（更密）与中心模压环
+    for (var r2 = 51.6; r2 > 46.4; r2 -= 0.85) {
+      grooves += '<circle cx="142" cy="186" r="' + r2.toFixed(1) + '" fill="none" stroke="rgba(0,0,0,0.46)" stroke-width="0.6"/>';
+    }
+    grooves += '<circle cx="142" cy="186" r="45.2" fill="none" stroke="rgba(0,0,0,0.7)" stroke-width="1.8"/>';
+    grooves += '<circle cx="142" cy="186" r="46.1" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="0.5"/>';
+    // 极淡的压片纹理与细微划痕（哑光低对比，不形成光斑）
+    grooves += '<path d="M 52 145 A 110 110 0 0 1 78 104" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="0.6" stroke-linecap="round"/>';
+    grooves += '<path d="M 198 268 A 110 110 0 0 1 170 286" fill="none" stroke="rgba(255,255,255,0.055)" stroke-width="0.6" stroke-linecap="round"/>';
+    grooves += '<path d="M 70 270 A 108 108 0 0 0 60 246" fill="none" stroke="rgba(255,255,255,0.045)" stroke-width="0.5" stroke-linecap="round"/>';
+    grooves += '<circle cx="78" cy="228" r="0.45" fill="rgba(255,255,255,0.12)"/>';
+    grooves += '<circle cx="202" cy="128" r="0.4" fill="rgba(255,255,255,0.1)"/>';
     // 转盘边频闪点
     var strobes = '';
     for (var s = 0; s < 36; s++) {
@@ -51,12 +65,9 @@
     // 铝转盘外圈：镜面镀铬多段反光
     p += '<linearGradient id="' + g('rim') + '" x1="0" y1="0" x2="1" y2="1">';
     p += '<stop offset="0" stop-color="#ffffff"/><stop offset=".1" stop-color="#cfd6e1"/><stop offset=".2" stop-color="#f6f8fb"/><stop offset=".32" stop-color="#98a0ae"/><stop offset=".44" stop-color="#e8edf4"/><stop offset=".56" stop-color="#828a98"/><stop offset=".68" stop-color="#f1f4f9"/><stop offset=".8" stop-color="#8b93a1"/><stop offset=".92" stop-color="#d7dee7"/><stop offset="1" stop-color="#f7f9fc"/></linearGradient>';
-    // 黑胶主体
-    p += '<radialGradient id="' + g('vinyl') + '" cx="38%" cy="32%" r="74%">';
-    p += '<stop offset="0" stop-color="#3f434e"/><stop offset=".3" stop-color="#1d1f27"/><stop offset=".64" stop-color="#0d0e13"/><stop offset=".88" stop-color="#07080b"/><stop offset="1" stop-color="#1c1f27"/></radialGradient>';
-    // 黑胶固定反光（不随盘旋转）：两片扇形柔光 + 边缘弧形高光
-    p += '<linearGradient id="' + g('sheen') + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".30"/><stop offset=".42" stop-color="#fff" stop-opacity=".07"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>';
-    p += '<linearGradient id="' + g('sheen2') + '" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".2"/><stop offset=".5" stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>';
+    // 黑胶主体：哑光炭黑聚氯乙烯（无镜面光泽，只有均匀的深浅层次）
+    p += '<radialGradient id="' + g('vinyl') + '" cx="50%" cy="50%" r="50%">';
+    p += '<stop offset="0" stop-color="#1a1b1f"/><stop offset=".3" stop-color="#121317"/><stop offset=".62" stop-color="#0b0c0f"/><stop offset=".9" stop-color="#08090b"/><stop offset="1" stop-color="#121417"/></radialGradient>';
     // 金属唱臂
     p += '<linearGradient id="' + g('arm') + '" x1="0" y1="0" x2="1" y2="0">';
     p += '<stop offset="0" stop-color="#6b7381"/><stop offset=".22" stop-color="#ffffff"/><stop offset=".42" stop-color="#cfd5df"/><stop offset=".62" stop-color="#7e8694"/><stop offset=".82" stop-color="#eef2f7"/><stop offset="1" stop-color="#9aa2af"/></linearGradient>';
@@ -125,7 +136,7 @@
     p += strobes;
     p += '<circle cx="142" cy="186" r="117.2" fill="url(#' + g('vinyl') + ')"/>';
     p += grooves;
-    p += '<circle cx="142" cy="186" r="116.4" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="1.1"/>';
+    p += '<circle cx="142" cy="186" r="116.4" fill="none" stroke="rgba(0,0,0,0.55)" stroke-width="1.4"/>';
     p += '<circle cx="142" cy="186" r="46" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1.4"/>';
     // 中心标签（封面色纸标）
     p += '<g transform="translate(142 186)">';
@@ -139,13 +150,6 @@
     p += '</g>';
     p += '</g>'; // spin end
 
-    // 固定高光反射（盖在黑胶上，不随盘转动）
-    p += '<path d="M 142 186 L 44 134 A 116 116 0 0 1 86 82 Z" fill="url(#' + g('sheen') + ')" filter="url(#' + g('soft') + ')"/>';
-    p += '<path d="M 142 186 L 236 238 A 116 116 0 0 1 198 290 Z" fill="url(#' + g('sheen2') + ')" filter="url(#' + g('soft') + ')"/>';
-    p += '<path d="M 148 186 L 51 147 A 116 116 0 0 1 64 114 Z" fill="rgba(255,255,255,0.10)"/>';
-    p += '<path d="M 136 186 L 233 225 A 116 116 0 0 1 220 258 Z" fill="rgba(255,255,255,0.07)"/>';
-    p += '<path d="M 58 238 A 116 116 0 0 0 130 302" fill="none" stroke="rgba(255,255,255,0.13)" stroke-width="1.3" stroke-linecap="round"/>';
-    p += '<path d="M 226 128 A 116 116 0 0 0 197 100" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="1.1" stroke-linecap="round"/>';
 
     // 主轴（不旋转，带高光）
     p += '<circle cx="142" cy="186" r="7" fill="#0c0e13"/>';
@@ -306,6 +310,9 @@
     function isModeActive() {
       try { return document.documentElement.getAttribute('data-cover-mode') === 'turntable'; } catch (e) { return false; }
     }
+    function isNpOpen() {
+      try { var np = document.getElementById('nowplaying'); return !!(np && np.classList.contains('open')); } catch (e) { return false; }
+    }
     function mountIfNeeded() {
       var art = document.getElementById('npArt');
       if (!art) return;
@@ -313,7 +320,8 @@
     }
     // 每帧同步挂载状态（不依赖在插件沙箱中会静默失效的 MutationObserver）
     function syncStage() {
-      var active = isModeActive();
+      // 只有歌词界面打开且封面格式为唱片机时才显示并接收点击；退出歌词界面立即隐藏，避免透明层挡住主界面
+      var active = isModeActive() && isNpOpen();
       var art = document.getElementById('npArt');
       if (active && art) {
         if (!host.isConnected || host.parentNode !== art) art.appendChild(host);
@@ -442,7 +450,8 @@
     }
 
     function onClickMachine(e) {
-      if (!isModeActive()) return;
+      if (!isModeActive() || !isNpOpen() || !host.classList.contains('is-visible')) return;
+      e.preventDefault();
       e.stopPropagation();
       try { if (api.player && api.player.toggle) api.player.toggle(); } catch (err) { /* ignore */ }
     }

@@ -107,6 +107,20 @@ test('v6.10.9 唱片机唱针方向、暂停自动回臂与材质', () => {
   assert.ok(parseInt(j.version.split('.')[1], 10) >= 2, '唱片机插件已到 1.2.x 材质增强版');
 });
 
+test('v6.10.10 唱片机退出歌词界面不可点、黑胶改哑光实体材质', () => {
+  const tt = fs.readFileSync(path.join(root, 'plugins', 'fairy-turntable', 'index.js'), 'utf8');
+  assert.ok(tt.includes('function isNpOpen()'), '提供歌词界面打开状态判断');
+  assert.ok(tt.includes('var active = isModeActive() && isNpOpen();'), 'syncStage 仅在歌词界面打开时显示唱片机');
+  assert.ok(tt.includes("!isModeActive() || !isNpOpen() || !host.classList.contains('is-visible')"), '点击唱片机播放前检查歌词界面已打开且唱片机可见');
+  assert.ok(!tt.includes("g('sheen')") && !tt.includes('固定高光反射'), '黑胶唱片已去掉光泽反光层');
+  assert.ok(tt.includes('密纹槽') && tt.includes('曲间静音带') && tt.includes('导出槽'), '黑胶改为哑光压片实体材质');
+  const css = fs.readFileSync(path.join(root, 'plugins', 'fairy-turntable', 'style.css'), 'utf8');
+  assert.ok(css.includes('#nowplaying.open #npArt.tt-mounted > .tt-stage.is-visible'), '仅歌词界面打开时显示并允许点击唱片机');
+  assert.ok(css.includes('#nowplaying:not(.open) #npArt .tt-stage'), '退出歌词界面后隐藏并禁用指针事件');
+  const j = JSON.parse(fs.readFileSync(path.join(root, 'plugins', 'fairy-turntable', 'plugin.json'), 'utf8'));
+  assert.ok(parseInt(j.version.split('.')[2], 10) >= 1, '唱片机插件版本已到 1.2.1');
+});
+
 test('v6.10.7 唱片机封面：封面格式白名单保留 turntable，插件版本已升级', () => {
   const store = fs.readFileSync(path.join(root, 'main', 'store.js'), 'utf8');
   assert.ok(/includes\(out\.coverShape\)/.test(store) && store.includes("'turntable'"), '归一化设置不再把 turntable 重置为 square');
