@@ -219,6 +219,25 @@ const DEFAULTS = {
     channelLayout: 'auto',
     // v6.6.1：无缝切歌（Apple Music 风格等功率交叉淡化）时长秒数，0 表示关闭，默认 4 秒
     crossfadeSec: 4,
+    playFadeSec: 0,
+    chorusWave: false,
+    aiCharAlign: false,
+    biliSkipNonMusic: false,
+    biliSkipSponsor: false,
+    lyricZhMode: 'off',
+    heavyAutoGuard: true,
+    themeSunMode: 'sun',
+    themeSunLat: 23.05,
+    themeSunLon: 112.47,
+    themeLightAt: '07:00',
+    themeDarkAt: '19:00',
+    dislikedSongs: [],
+    dislikedArtists: [],
+    dislikeFilterSong: true,
+    dislikeFilterArtist: true,
+    uiLang: 'zh-CN',
+    lyricsSpecStyle: 'bars',
+    onbV2Done: false,
     // v2 第二阶段：智能响度均衡（默认开启共享输出；独占/原生直通自动旁路）与无缝专辑模式（优先于 Crossfade）
     loudnessNormalization: true,
     gaplessEnabled: false,
@@ -475,8 +494,18 @@ function normalizeSettings(raw, base) {
   {
     const rawX = out.crossfadeSec;
     const numX = (rawX === null || rawX === undefined || rawX === '' || typeof rawX === 'boolean') ? NaN : Number(rawX);
-    out.crossfadeSec = [0, 2, 4, 6, 8, 12].includes(numX) ? numX : DEFAULTS.settings.crossfadeSec;
+    out.crossfadeSec = Number.isFinite(numX) ? Math.max(0, Math.min(6, Math.round(numX * 2) / 2)) : DEFAULTS.settings.crossfadeSec;
+  const numPf = Number(out.playFadeSec);
+  out.playFadeSec = Number.isFinite(numPf) ? Math.max(0, Math.min(6, Math.round(numPf * 2) / 2)) : DEFAULTS.settings.playFadeSec;
   }
+  if (!['off', 's2t', 't2s'].includes(out.lyricZhMode)) out.lyricZhMode = 'off';
+  if (!['sun', 'clock'].includes(out.themeSunMode)) out.themeSunMode = 'sun';
+  if (!Array.isArray(out.dislikedSongs)) out.dislikedSongs = [];
+  else out.dislikedSongs = out.dislikedSongs.map((x) => String(x || '').slice(0, 140)).filter(Boolean).slice(0, 5000);
+  if (!Array.isArray(out.dislikedArtists)) out.dislikedArtists = [];
+  else out.dislikedArtists = out.dislikedArtists.map((x) => String(x || '').trim().slice(0, 80)).filter(Boolean).slice(0, 2000);
+  out.themeSunLat = Number.isFinite(Number(out.themeSunLat)) ? Math.max(-89, Math.min(89, Number(out.themeSunLat))) : 23.05;
+  out.themeSunLon = Number.isFinite(Number(out.themeSunLon)) ? Math.max(-180, Math.min(180, Number(out.themeSunLon))) : 112.47;
   out.loudnessNormalization = out.loudnessNormalization !== false;
   out.gaplessEnabled = !!out.gaplessEnabled;
   if (!['full', 'reduced'].includes(out.motion)) out.motion = 'full';

@@ -239,7 +239,7 @@
       const prevP = this.lastP || 0;
       const lines = this.lines.map((l, i) => {
         const sg = segs && Array.isArray(segs[i]) ? segs[i] : null;
-        return { t: l.t, text: l.text, trans: l.trans, segs: sg };
+        return { t: l.t, text: l.text, trans: l.trans, segs: sg, charStartsRel: l.charStartsRel || null };
       });
       this.setLines(lines);
       if (active >= 0 && active < this.els.length) {
@@ -289,14 +289,22 @@
     }
 
     /** 当前行逐字点亮进度：progress ∈ [0, 1] */
-    setProgress(progress) {
+    setProgress(progress, lineElapsedSec) {
       const idx = this.active;
       if (idx < 0) return;
       const chars = this.chars[idx];
       if (!chars || !chars.length) return;
       const p = Math.max(0, Math.min(1, Number(progress) || 0));
       this.lastP = p;
-      const k = Math.round(p * chars.length);
+      const rel = this.lines && this.lines[idx] && this.lines[idx].charStartsRel;
+      let k;
+      if (Array.isArray(rel) && rel.length === chars.length && typeof lineElapsedSec === 'number' && Number.isFinite(lineElapsedSec)) {
+        let count = 0;
+        for (let i = 0; i < rel.length; i++) { if (rel[i] <= lineElapsedSec + 0.03) count++; else break; }
+        k = count;
+      } else {
+        k = Math.round(p * chars.length);
+      }
       if (k === this.lit) return;
       if (k > this.lit) {
         for (let i = this.lit; i < k; i++) chars[i].classList.add('on');

@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "desktopVersion": "6.9.96",
+  "desktopVersion": "6.10.0",
   "generatedFrom": "main/preload.js (exposeInMainWorld sona)",
-  "topLevelCount": 48,
-  "groupCount": 22,
-  "leafCount": 178,
+  "topLevelCount": 49,
+  "groupCount": 23,
+  "leafCount": 187,
   "apis": [
     {
       "path": "bootstrap",
@@ -1003,6 +1003,56 @@
     },
     {
       "path": "desktopLyric.onClosed",
+      "kind": "fn",
+      "channel": null
+    },
+    {
+      "path": "v610",
+      "kind": "group",
+      "channel": null
+    },
+    {
+      "path": "v610.chorus",
+      "kind": "invoke",
+      "channel": "song:chorus"
+    },
+    {
+      "path": "v610.biliSkipSegments",
+      "kind": "invoke",
+      "channel": "bili:skipSegments"
+    },
+    {
+      "path": "v610.discoverPlaylists",
+      "kind": "invoke",
+      "channel": "playlist:discover"
+    },
+    {
+      "path": "v610.importPlaylistLink",
+      "kind": "invoke",
+      "channel": "playlist:importLink"
+    },
+    {
+      "path": "v610.i18nFetch",
+      "kind": "invoke",
+      "channel": "i18n:fetchPack"
+    },
+    {
+      "path": "v610.i18nLoad",
+      "kind": "invoke",
+      "channel": "i18n:loadPack"
+    },
+    {
+      "path": "v610.heavyGuardGet",
+      "kind": "invoke",
+      "channel": "heavy-guard:get"
+    },
+    {
+      "path": "v610.heavyGuardSet",
+      "kind": "invoke",
+      "channel": "heavy-guard:set"
+    },
+    {
+      "path": "v610.onHeavyGuard",
       "kind": "fn",
       "channel": null
     }

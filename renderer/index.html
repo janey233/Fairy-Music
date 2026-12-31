@@ -86,8 +86,8 @@
       <nav class="nav" id="nav" aria-label="主导航"></nav>
 
       <div class="sidebar-foot">
-        <button class="nav-item" id="sideTogether" type="button" title="一起听（纸杯电话）">
-          <span class="nav-ic" data-icon="cupPhone"></span><span>一起听</span>
+        <button class="nav-item" id="sideTogether" type="button" title="登录、跨设备同步与一起听">
+          <span class="nav-ic" data-icon="user"></span><span>登录 / 账号</span>
         </button>
         <button class="nav-item" data-route="settings">
           <span class="nav-ic" data-icon="settings"></span><span>设置</span>
@@ -248,7 +248,7 @@
         <section class="view" id="view-downloads">
           <div class="page-head">
             <div>
-              <h1>下载管理</h1>
+              <h1>下载</h1>
               <div class="page-sub" id="dlSub">—</div>
             </div>
             <div class="page-actions">
@@ -315,7 +315,7 @@
           <div class="page-head fav-index-head" id="favIndexHead">
             <div class="fav-head-main">
               <div class="page-kicker">资料库</div>
-              <h1>我的歌</h1>
+              <h1>音乐库</h1>
               <div class="page-sub" id="favIndexSub">收藏与自建歌单都在这里</div>
             </div>
             <div class="page-actions fav-head-actions">
@@ -338,7 +338,7 @@
           <div id="favIndex" class="fav-index pl-grid-wrap"></div>
           <div id="favDetail" hidden>
             <div class="pl-top fav-detail-top">
-              <button class="btn pl-back" id="favBack" type="button"><span class="btn-ic" data-icon="chevron-down"></span><span>返回我的歌</span></button>
+              <button class="btn pl-back" id="favBack" type="button"><span class="btn-ic" data-icon="chevron-down"></span><span>返回音乐库</span></button>
               <div class="fav-detail-actions">
                 <button class="btn" id="favRename" type="button" data-icon="edit" hidden>重命名</button>
                 <button class="btn" id="favDelete" type="button" data-icon="trash" hidden>删除歌单</button>
@@ -403,7 +403,52 @@
         </section>
 
         <!-- ---------- 设置（v4：分类面板） ---------- -->
-        <section class="view" id="view-settings">
+        <section class="view" id="view-account" data-title="登录与账号">
+        <div class="page-head">
+          <h1>登录与账号</h1>
+          <p class="page-sub">平台音乐登录、Fairy 跨设备同步与一起听统一收在这里</p>
+        </div>
+        <div class="acct-page-grid">
+          <div class="set-group acct-card">
+            <div class="set-title acct-card-title">音乐平台账号</div>
+            <p class="set-desc">登录后可使用对应平台的每日推荐、歌单收藏与会员曲库。</p>
+            <div id="acctPlatformList" class="acct-platform-list"></div>
+          </div>
+          <div class="set-group acct-card">
+            <div class="set-title acct-card-title">Fairy 跨端账号 · 与手机同步</div>
+            <p class="set-desc">无需第三方服务器，同一局域网下生成 6 位配对码，手机版输入配对码即可同步账号 Cookie、自建歌单与收藏。</p>
+            <div class="acct-pair-row">
+              <div class="acct-pair-code" id="acctPairCode">------</div>
+              <div class="acct-pair-btns">
+                <button type="button" class="btn" id="acctStartPairHost">生成配对码</button>
+              </div>
+            </div>
+            <div class="acct-pair-join">
+              <input type="text" id="acctPairInput" maxlength="7" placeholder="输入另一台设备的配对码" aria-label="配对码">
+              <button type="button" class="btn btn-primary" id="acctJoinPair">配对加入</button>
+            </div>
+            <div class="acct-members-title">已绑定设备</div>
+            <div id="acctMembersList" class="acct-members-list"><div class="empty-hint">尚未绑定其他设备</div></div>
+          </div>
+          <div class="set-group acct-card">
+            <div class="set-title acct-card-title">个人身份与一起听</div>
+            <p class="set-desc">你的身份昵称：</p>
+            <div class="acct-id-row">
+              <div class="acct-fairy-name" id="acctFairyName">朋友</div>
+              <button type="button" class="btn" id="acctEditNick">修改身份与昵称</button>
+            </div>
+            <div class="acct-together-entry">
+              <div>
+                <div class="set-title">一起听</div>
+                <div class="set-desc">支持云端房间与局域网直连双模式，与朋友实时同步进度。</div>
+              </div>
+              <button type="button" class="btn btn-primary" id="acctOpenTogether">进入一起听</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="view-settings">
           <div class="page-head st-head">
             <div>
               <h1>设置</h1>
@@ -591,6 +636,7 @@
                     <button type="button" data-cover-shape="vinyl">唱片</button>
                     <button type="button" data-cover-shape="bg">全屏封面</button>
                     <button type="button" data-cover-shape="mv" title="播放歌曲时在封面内静音循环歌曲 MV，没有 MV 时显示缓慢呼吸的动态封面">动态MV</button>
+                    <button type="button" data-cover-shape="turntable" title="真实拟物黑胶唱片机（插件模型）">唱片机</button>
                   </div>
                 </div>
                 <!-- v5.73：歌词频谱转为内置功能，设置移到外观分组 -->
@@ -607,6 +653,13 @@
                       <button class="spec-mode" type="button" data-spec-mode="bottom">底部沉浸</button>
                       <button class="spec-mode" type="button" data-spec-mode="cover">封面内</button>
                       <button class="spec-mode" type="button" data-spec-mode="bar">播放条</button>
+                    </div>
+                    <div class="spec-modes spec-styles" id="specStyleGroup" role="group" aria-label="频谱动画样式">
+                      <button type="button" class="spec-mode is-active" data-spec-style="bars">律动柱</button>
+                      <button type="button" class="spec-mode" data-spec-style="halo">光圈波纹</button>
+                      <button type="button" class="spec-mode" data-spec-style="orbit">粒子环绕碰撞</button>
+                      <button type="button" class="spec-mode" data-spec-style="aurora">极光丝带</button>
+                      <button type="button" class="spec-mode" data-spec-style="tunnel">星尘隧道</button>
                     </div>
                     <div class="spec-hint" id="specHint"></div>
                     <label class="spec-switch-row"><span>收起界面频谱</span><span class="spec-switch"><input type="checkbox" id="setSpecFocus" aria-label="在收起后的歌词界面显示频谱"><i aria-hidden="true"></i></span></label>
@@ -742,20 +795,30 @@
                   <div class="set-note" id="outNote">—</div>
                                   </div>
                 <!-- v6.6.1：Apple Music 风格无缝切歌（交叉淡化） -->
+                <div class="set-group">
+                  <div class="set-row">
+                    <div class="set-grow">
+                      <div class="set-title">播放（起播淡入） <span class="set-state" id="playFadeState">关闭（0 秒）</span></div>
+                      <div class="set-desc">开始播放或恢复播放时，音量在设定秒数内从 0 平滑渐入到当前音量。</div>
+                    </div>
+                  </div>
+                  <div class="set-row xf-row">
+                    <input type="range" class="xf-range" id="playFadeRange" min="0" max="6" step="0.5" value="0" aria-label="播放淡入时长">
+                    <div class="xf-scale"><span>0 秒</span><span>3 秒</span><span>6 秒</span></div>
+                  </div>
+                </div>
                 <div class="set-group set-group-crossfade">
                   <div class="set-row">
                     <div class="set-grow">
-                      <div class="set-title">无缝切歌 <span class="set-state" id="setCrossfadeState">4 秒</span></div>
-                      <div class="set-desc" id="setCrossfadeDesc">曲末提前淡入下一首并等功率交叉淡化；单曲循环与随机播放不淡化。</div>
+                      <div class="set-title">下一首（交叉淡化） <span class="set-state" id="setCrossfadeState">4 秒</span></div>
+                      <div class="set-desc" id="setCrossfadeDesc">切到下一首时两首歌重叠淡入淡出，0 秒即关闭；拖动滑块自由设定。</div>
                     </div>
                   </div>
-                  <div class="segmented crossfade-seg" id="setCrossfade" role="radiogroup" aria-label="无缝切歌时长">
-                    <button type="button" data-crossfade="0" title="曲末直接硬切">关闭</button>
-                    <button type="button" data-crossfade="2">2 秒</button>
-                    <button type="button" data-crossfade="4">4 秒</button>
-                    <button type="button" data-crossfade="6">6 秒</button>
-                    <button type="button" data-crossfade="8">8 秒</button>
-                    <button type="button" data-crossfade="12">12 秒</button>
+                  <div class="set-row xf-row">
+                    <div class="xf-slider-block" id="setCrossfade">
+                      <input type="range" class="xf-range" id="setCrossfadeRange" min="0" max="6" step="0.5" value="4" aria-label="下一首交叉淡化时长">
+                      <div class="xf-scale"><span>0 秒（关闭）</span><span>3 秒</span><span>6 秒</span></div>
+                    </div>
                   </div>
                 </div>
                 <!-- v2 第二阶段：智能响度均衡 -->
@@ -867,7 +930,46 @@
                     <button type="button" data-np-tone="light">浅色</button>
                   </div>
                 </div>
-                <div class="set-group">
+                <div class="set-group v610-set-group">
+            <div class="set-row">
+              <div class="set-grow">
+                <div class="set-title">歌词与音乐智能增强</div>
+                <div class="set-desc">简繁转换、逐字时间轴、高潮波浪与 B站片段自动跳过均可独立开关。</div>
+              </div>
+            </div>
+            <div class="set-row">
+              <div class="set-grow"><div class="set-title">歌词简繁转换</div><div class="set-desc">不影响日文假名行；切歌后自动按所选规则显示</div></div>
+              <div class="segmented" id="setLyricZhConvert" role="radiogroup" aria-label="歌词简繁转换">
+                <button type="button" class="is-active" data-zhmode="off">原文</button>
+                <button type="button" data-zhmode="t">转繁体</button>
+                <button type="button" data-zhmode="s">转简体</button>
+              </div>
+            </div>
+            <div class="set-row">
+              <div class="set-grow"><div class="set-title">AI 逐字对齐歌词</div><div class="set-desc">本地分析音频能量包络逐字对齐，无逐字时间轴的歌词也能逐字点亮</div></div>
+              <button type="button" class="switch" id="setAiCharAlign" role="switch" aria-checked="false" aria-label="AI 逐字对齐歌词"><span class="switch-knob"></span></button>
+            </div>
+            <div class="set-row">
+              <div class="set-grow"><div class="set-title">高潮波浪进度条</div><div class="set-desc">联网识别歌曲高潮段，在播放栏顶部圆弧进度条上连成一道波浪</div></div>
+              <button type="button" class="switch" id="setChorusWave" role="switch" aria-checked="false" aria-label="高潮波浪进度条"><span class="switch-knob"></span></button>
+            </div>
+            <div class="set-row">
+              <div class="set-grow"><div class="set-title">B站歌曲自动跳过非音乐片段</div><div class="set-desc">基于公开社区标注自动跳过片头讲话与过渡闲聊，仅对 B站音源生效</div></div>
+              <button type="button" class="switch" id="setBiliSkipNonMusic" role="switch" aria-checked="false" aria-label="B站跳过非音乐片段"><span class="switch-knob"></span></button>
+            </div>
+            <div class="set-row">
+              <div class="set-grow"><div class="set-title">同时跳过恰饭推广片段</div><div class="set-desc">需先开启上方自动跳过开关</div></div>
+              <button type="button" class="switch" id="setBiliSkipSponsor" role="switch" aria-checked="false" aria-label="跳过推广片段"><span class="switch-knob"></span></button>
+            </div>
+          </div>
+          <div class="set-group v610-set-group" id="setHeavyGuardGroupOuter">
+            <div class="set-group-inner-host" id="setHeavyGuardGroup"></div>
+            <div class="set-row">
+              <div class="set-grow"><div class="set-title">界面多语言</div><div class="set-desc">简体中文内置；其他语言包联网下载后立即切换</div></div>
+            </div>
+            <div class="set-row lang-host-row" id="langSettingsHost"></div>
+          </div>
+          <div class="set-group">
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">读音注释（罗马音 / 拼音）</div>
@@ -1215,13 +1317,24 @@
                   </div>
                 </div>
                 <div class="set-group">
-                  <div class="set-row about-changelog-row">
-                    <div class="set-grow">
-                      <div class="about-changelog-head">
-                        <div class="set-title">更新内容</div>
-                        <span class="about-ver-chip">v6.9.93</span>
-                      </div>
-<ul class="about-changelog">                        <li><b>一起听长稳在线</b>：不再在握手完成后销毁 PeerJS 实例，控制通道断开在原地自动重建；防休眠电源锁 + 房主 60 秒席位宽限，挂机数小时不离开房间也不掉线。</li>
+                            <div class="set-row about-changelog-row about-collapsed-card">
+            <div class="about-changelog-head">
+              <div class="set-title">更新内容</div>
+              <span class="about-ver-chip">v6.10.0</span>
+            </div>
+            <ul class="about-changelog about-changelog-latest">
+              <li>修复进度条标点与流光不同步，以及 B站日文歌词过快略过的问题。</li>
+              <li>新增光圈波纹、粒子环绕等 4 种频谱样式与拟物黑胶唱片机封面插件。</li>
+              <li>新增卡拉 OK 人声/伴奏调节插件，以及背景无声 MV 画面与 MV 时长调节。</li>
+              <li>合并「已下载」与「下载管理」，下载歌曲作为独立歌单汇入「音乐库」，支持导入外部歌单链接。</li>
+              <li>新增歌单循环播放、高潮波浪进度条、智能逐字对齐、日文全字注音、歌词简繁转换与 B站非音乐片段跳过。</li>
+              <li>新增封面水彩底色、浅色歌词封面渲染适配、日出日落自动深浅色与节日问候。</li>
+              <li>新增不喜欢筛选、九宫格歌单无限推荐、多语言下载与全新 5 步引导页（含用户协议）。</li>
+              <li>新增大型软件运行自动减负、游戏时不卡顿；设置内新增跨端账号同步入口，一起听收纳至登录页。</li>
+            </ul>
+            <details class="about-fold">
+              <summary>历史版本更新说明（点击展开 / 收起）</summary>
+              <div class="about-fold-body"><ul class="about-changelog">                        <li><b>一起听长稳在线</b>：不再在握手完成后销毁 PeerJS 实例，控制通道断开在原地自动重建；防休眠电源锁 + 房主 60 秒席位宽限，挂机数小时不离开房间也不掉线。</li>
                         <li><b>下一首自由插队</b>：一起听随时可把自己的歌插到下一首播放（含他人歌单），未开放共享队列也可插队，断线补发不丢失。</li>
                         <li><b>房间码不再闪烁</b>：房间码卡片不再随好友列表刷新反复重播入场动画，展开二维码与卡片节点原位保留。</li>
                         <li><b>歌词页倍速与定时</b>：在「更多」菜单互动区新增倍速（0.75～2x 不变调）与定时暂停（15～60 分钟），样式与评论、一起听一致。</li>
@@ -1229,29 +1342,20 @@
                         <li><b>收起栏淡化与玻璃材质</b>：所有收起播放栏样式（含经典波浪）闲置平滑淡化，液态玻璃主题使用原生玻璃材质而非墨黑硬块。</li>
                         <li><b>B站歌词开关与语种匹配</b>：设置中可独立开关 B站歌词；日英歌曲优先匹配原声字幕，不再被中文字幕顶掉；修复预缓冲 4 分钟误掐连接导致的卡顿与断流续传。</li>
                         <li><b>封面色真实环境光</b>：24 桶圆周均值色相取色消除红绿偏色，封面主辅色平滑染色全局四向背景光晕与玻璃极光。</li></ul>
-                      <div class="about-changelog-head about-changelog-sub"><div class="set-title">v6.9.92</div><span class="about-ver-chip about-ver-chip-old">v6.9.92</span></div>
-                      <ul class="about-changelog">
+<ul class="about-changelog">
                         <li><b>重连死循环修复</b>：修复断线重连入口变量提前引用抛错导致永远卡在重连界面的问题，断线后自动退避恢复并交替启用 TURN 中继。</li>
                         <li><b>安卓信令同源</b>：修正安卓打包内残留的旧版信令脚本，安卓与电脑端统一使用 MQTT 共享连接池信令层，不再后台启动 PeerJS 房间 Hub。</li>
                         <li><b>邀请密钥直通</b>：在线好友邀请现在携带房间密钥，好友点邀请加入即可直接进入加密频道。</li>
                         <li><b>快速线路切换</b>：公共 MQTT 受阻约 9 秒或无应答 15 秒自动切换 PeerJS，PeerJS 握手预算放宽到 20 秒，跨网接入更稳。</li>
                         <li><b>信令减负</b>：ntfy 备用通道不可达时自动熔断 5 分钟并加请求超时，去掉历史报文回放，减少后台无效重连与流量。</li>
                       </ul>
-                      <div class="about-changelog-head about-changelog-sub">
-                        <div class="set-title">v6.9.0</div>
-                        <span class="about-ver-chip about-ver-chip-old">v6.9.0</span>
-                      </div>
-                      <ul class="about-changelog">
+<ul class="about-changelog">
                         <li><b>排版 Token</b>：全局统一 9 级整数 UI 字号阶梯与配对行高，主窗口与独立窗口字号全部收敛为字体变量，中文界面字号不低于 11px。</li>
                         <li><b>控件排版精修</b>：统一控件 24/28/32/36px 高度阶梯，精修设置面板、弹窗菜单、播放栏、侧边栏、歌曲列表、播放队列、歌词工具条与独立小窗口的对齐与间距。</li>
                         <li><b>沉浸式顶栏</b>：主窗口顶部标题栏与窗口控制按钮透明融入各主题页面背景，不再单独分割。</li>
                         <li><b>等宽数字对齐</b>：播放时间、时长、倒计时与参数数值改用等宽数字，避免数字变化引起文字左右抖动。</li>
                         <li><b>多主题排版体检</b>：新增可复现的多主题排版体检脚本与前后对比，覆盖玻璃、扁平、墨黑声场与奶油纸感四套主题并修复对齐问题。</li>
                       </ul>
-                      <div class="about-changelog-head about-changelog-sub">
-                        <div class="set-title">v6.8.0</div>
-                        <span class="about-ver-chip about-ver-chip-old">v6.8.0</span>
-                      </div>
 <ul class="about-changelog">
                         <li><b>智能响度均衡</b>：设置「音频输出」与歌词页音效面板新增开关，按 ReplayGain 或实时采样平滑均衡到约 -14 LUFS，正增益封顶 +6 dB，独占 / 原生直通自动旁路并提示非位完美处理。</li>
                         <li><b>无缝专辑模式</b>：新增「无缝播放（专辑模式）」，开启后优先于交叉淡化，曲末前预载下一首并零淡化接力；随机播放、单曲循环、拖动进度、手动切歌会自动取消预缓冲。</li>
@@ -1259,29 +1363,17 @@
                         <li><b>插件宿主治理</b>：插件运行时统一追踪并兜底清理定时器、事件监听、样式与挂载节点；按权限白名单开放能力，旧插件以兼容模式加载并提示，异常时只停用自身。</li>
                         <li><b>诊断包与维护工具</b>：设置 → 关于新增「导出诊断包」，生成脱敏滚动日志与环境概要 zip；新增多主题截图冒烟脚本并精简 README、拆分历史更新至 CHANGELOG.md。</li>
                       </ul>
-                      <div class="about-changelog-head about-changelog-sub">
-                        <div class="set-title">v6.7.0</div>
-                        <span class="about-ver-chip about-ver-chip-old">v6.7.0</span>
-                      </div>
-                      <ul class="about-changelog">
+<ul class="about-changelog">
                         <li><b>排版回退</b>：卡片式布局整体退回 v6.6.1 的经典排版，首页、各页面与各主题恢复原有样式。</li>
                         <li><b>主题精简</b>：移除暗夜黑胶主题，保留液态玻璃、扁平风、墨黑声场 Hi-Fi 与奶油纸感。</li>
                       </ul>
-                      <div class="about-changelog-head about-changelog-sub">
-                        <div class="set-title">v6.6.1</div>
-                        <span class="about-ver-chip about-ver-chip-old">v6.6.1</span>
-                      </div>
-                      <ul class="about-changelog">
+<ul class="about-changelog">
                         <li><b>无缝切歌</b>：设置「音频输出」新增无缝切歌选项，双 Deck 等功率交叉淡化，曲末自动提前淡入下一首，可选关闭或 2/4/6/8/12 秒。</li>
                         <li><b>奶油纸感主题</b>：歌词页右侧音量滑块重做为纸感奶油胶囊与主题色圆珠滑块，去除错位的白色方框。</li>
                         <li><b>暗夜黑胶主题</b>：歌词页右下角改为真实封面旋转黑胶唱片，带沟槽纹理、固定盘面高光与唱臂，侧栏展开自动隐藏。</li>
                         <li><b>任务栏组件防闪烁</b>：预览与提示窗口改用 DWM 隐身方式隐藏，不再反复隐藏重显导致迷你控制组件被顶开或闪烁。</li>
                       </ul>
-                      <div class="about-changelog-head about-changelog-sub">
-                        <div class="set-title">v6.6.0</div>
-                        <span class="about-ver-chip about-ver-chip-old">v6.6.0</span>
-                      </div>
-                      <ul class="about-changelog">
+<ul class="about-changelog">
                         <li>新增墨黑声场 Hi-Fi 硬件台、奶油纸感杂志编辑风与暗夜黑胶三套内置主题，并升级为极光液态玻璃 2.0。</li>
                         <li>液态玻璃背景新增封面取色双光斑交叉淡化、1px 内描边与内高光，并提供淡染、标准、浓郁三档染色强度。</li>
                         <li>歌词页精修透明度阶梯与当前行缩放，静置 3 秒自动淡出非必要控件至 45% 透明度，悬停即刻恢复。</li>
@@ -1290,106 +1382,67 @@
                         <li>新增跨设备独立凭证、双端凭证配对统一、平台账号与收藏歌单同步，支持跨设备接力播放。</li>
                         <li>重构一起听为 PeerJS 混合 P2P 信令总线并增强弱网自愈，去除歌词当前行外圈光晕并提升切歌与断控恢复流畅度。</li>
                       </ul>
-                      <div class="about-changelog-head about-changelog-sub">
-                        <div class="set-title">v6.5.2</div>
-                        <span class="about-ver-chip about-ver-chip-old">v6.5.2</span>
-                      </div>
-                      <ul class="about-changelog">
+<ul class="about-changelog">
                         <li><b>任务栏组件防顶开</b>：优化任务栏悬停判定消抖与预览拦截频率，系统预览遮挡不再导致弹出组件反复停驻重弹或位置抖动。</li>
                         <li><b>平滑转场动画</b>：页面切换与顶栏标题变更新增轻量上浮淡入过渡，浅色、深色玻璃及扁平 Poweramp 等主题通用并遵循减弱动态效果。</li>
                         <li><b>高占用治理</b>：非首页或歌词页遮挡期间暂停首页装饰 SVG 动画，频谱落位后自动休眠，消除高刷屏下持续隐式重绘，降低 CPU 与 GPU 占用。</li>
                         <li><b>更新说明同步</b>：补齐「关于」页 v6.3.0 至 v6.5.1 历史更新记录，版本角标与当前安装版本保持一致。</li>
                       </ul>
-                      <div class="about-changelog-head about-changelog-sub">
-                        <div class="set-title">v6.5.1</div>
-                        <span class="about-ver-chip about-ver-chip-old">v6.5.1</span>
-                      </div>
-                      <ul class="about-changelog">
+<ul class="about-changelog">
                         <li><b>封面缓存优化</b>：封面缩略图命中本地缓存时不再重复下载和加载原图，减少主进程图片内存驻留。</li>
                         <li><b>缩略图磁盘缓存</b>：新增带容量上限的本地封面缩略图磁盘缓存，重启后再次浏览列表加载更快、更省流量。</li>
                         <li><b>小封面精准加载</b>：首页继续播放小封面与封面叠卡改用匹配显示尺寸的缩略图，兼顾清晰度与解码开销。</li>
                         <li><b>原生图像组件</b>：内置可选 Rust 原生图像处理组件并具备自动回退机制，各主题、排版与动画保持原版表现。</li>
                       </ul>
-                      <div class="about-changelog-head about-changelog-sub">
-                        <div class="set-title">v6.5.0</div>
-                        <span class="about-ver-chip about-ver-chip-old">v6.5.0</span>
-                      </div>
-                      <ul class="about-changelog">
+<ul class="about-changelog">
                         <li><b>玻璃材质减负</b>：使用 Design Token 模糊配合静态内高光替代常驻 SVG 位移折射，减轻背景变化时的 GPU 负担。</li>
                         <li><b>歌词动画优化</b>：逐字点亮改为精准切换并移除主线程文字颜色过渡，歌词滚动时样式重算耗时下降约一半。</li>
                         <li><b>封面背景预模糊</b>：模糊效果提前在离屏小画布生成并缓存复用，减少全屏实时模糊开销且切歌平滑过渡。</li>
                         <li><b>日文注音线程化</b>：改由独立工作线程分批处理并在闲置后自动销毁，避免词典占用主进程内存与强制垃圾回收造成卡顿。</li>
                       </ul>
-                      <div class="about-changelog-head about-changelog-sub">
-                        <div class="set-title">v6.4.0</div>
-                        <span class="about-ver-chip about-ver-chip-old">v6.4.0</span>
-                      </div>
-                      <ul class="about-changelog">
+<ul class="about-changelog">
                         <li><b>统一设计令牌</b>：双端统一 Design Token 体系，规范 L1/L2 玻璃材质、4px 间距网格、圆角档位、字号字重与动效时长缓动。</li>
                         <li><b>玻璃可读性</b>：L1 结构玻璃统一参数并去除外发光，L2 浮层统一 blur(32px) 与高不透明自适应底色，深浅色文字对比度达标。</li>
                         <li><b>Poweramp 独立化</b>：Poweramp 扁平主题拆分为独立样式文件，仅在主动选择该主题时按需加载，不覆盖默认玻璃主题。</li>
                         <li><b>移动端体验</b>：外观新增「减弱动态效果」开关，统一设置单列排布与横屏、平板弹窗和迷你播放栏规格，消除越界遮挡。</li>
                       </ul>
-                      <div class="about-changelog-head about-changelog-sub">
-                        <div class="set-title">v6.3.0</div>
-                        <span class="about-ver-chip about-ver-chip-old">v6.3.0</span>
-                      </div>
-                      <ul class="about-changelog">
+<ul class="about-changelog">
                         <li><b>原生音频引擎</b>：双端彻底移除 FFmpeg，本地母带由平台原生解码与独立轻量解码库直接播放。</li>
                         <li><b>母带全格式</b>：DSF、DFF、FLAC、WAV、ALAC、APE、WavPack 与 MP3、AAC、OGG 双端实测通过。</li>
                         <li><b>独占与直通</b>：Windows 支持 WASAPI 独占、DoP 与原生 DSD 判定，Android 本地播放接入 AudioTrack 低延迟与 USB 路由。</li>
                         <li><b>稳定拖动</b>：Android 的 seek 改由解码线程串行执行，修复拖动进度偶发解码失败。</li>
                       </ul>
-                      <div class="about-changelog-head about-changelog-sub">
-                        <div class="set-title">v6.2.3</div>
-                        <span class="about-ver-chip about-ver-chip-old">v6.2.3</span>
-                      </div>
-                      <ul class="about-changelog">
+<ul class="about-changelog">
                         <li><b>稳定跨机指纹</b>：任务栏辅助程序源码按 LF 归一化后再计入运行库指纹，不同构建环境的换行符差异不再导致指纹漂移。</li>
                       </ul>
-                      <div class="about-changelog-head about-changelog-sub">
-                        <div class="set-title">v6.2.2</div>
-                        <span class="about-ver-chip about-ver-chip-old">v6.2.2</span>
-                      </div>
-                      <ul class="about-changelog">
+<ul class="about-changelog">
                         <li><b>修复指纹漂移</b>：任务栏辅助程序改按源码哈希计入运行库指纹，不再受每次编译随机值影响。</li>
                         <li><b>恢复快速更新</b>：未改动原生组件的后续版本可以继续只下载 app.asar，不必每次重下完整安装包。</li>
                       </ul>
-                      <div class="about-changelog-head about-changelog-sub">
-                        <div class="set-title">v6.2.1</div>
-                        <span class="about-ver-chip about-ver-chip-old">v6.2.1</span>
-                      </div>
-                      <ul class="about-changelog">
+<ul class="about-changelog">
                         <li><b>升级转码组件</b>：随包 FFmpeg 升级到最新安全构建并固定版本与哈希，降低解析异常母带文件的风险。</li>
                         <li><b>收紧本地转码</b>：只读取本地音频文件，限制单次内存分配并关闭交互输入。</li>
                         <li><b>更新流程适配</b>：检测到音频组件变化时自动改用完整安装包，并明确提示更新原因。</li>
                         <li><b>打包自动校验</b>：每次打包和发布都会校验转码组件哈希，避免误用旧版解码器。</li>
                       </ul>
-                      <div class="about-changelog-head about-changelog-sub">
-                        <div class="set-title">v6.2.0</div>
-                        <span class="about-ver-chip about-ver-chip-old">v6.2.0</span>
-                      </div>
-                      <ul class="about-changelog">
+<ul class="about-changelog">
                         <li><b>共享播放队列</b>：一起听不再单列房间歌单，房间歌曲直接进入主播放队列。</li>
                         <li><b>双端加歌与排序</b>：房主和房客都能添加任意歌曲，并互相拖动调整播放顺序。</li>
                         <li><b>房间聊天</b>：支持实时文字消息，加入房间时会自动同步最近的聊天记录。</li>
                         <li><b>局部刷新更省心</b>：延迟与线路状态只更新数字和文字，不再重绘整个窗口。</li>
                       </ul>
-                      <div class="about-changelog-head about-changelog-sub">
-                        <div class="set-title">v6.0 大版本</div>
-                        <span class="about-ver-chip about-ver-chip-old">v6.0</span>
-                      </div>
-                      <ul class="about-changelog">
+<ul class="about-changelog">
                         <li><b>统一播放内核</b>：播放、队列、收藏与歌词由同一份状态驱动，记录起播耗时与故障自愈状态，随机播放的上一首按真实历史回溯。</li>
                         <li><b>启动与资源优化</b>：加入启动耗时采样和慢启动降级，启动偏慢时下次自动跳过整页预热；页面空闲预热与下一首流预缓冲继续缩短切页和切歌等待。</li>
                         <li><b>个人音乐库与跨端同步</b>：在「设置 → 音乐库与同步」中选择网盘同步文件夹，跨电脑合并收藏、自建歌单、最近播放与历史，也支持备份导出与导入。</li>
                         <li><b>一起听 2.0</b>：新增听众点歌投票与房间点歌榜，实时显示线路质量、延迟和 P2P / MQTT 连接方式。</li>
                         <li><b>动效与视觉 2.0</b>：歌词逐行入场、当前行柔光呼吸与页面分组错峰入场，并完整遵循系统的减少动态效果设置。</li>
                         <li><b>设备监听与调音</b>：识别当前使用的输出设备，支持 Peace 参数均衡与 OPRA 开源耳机方案库，可按型号或中文品牌搜索并一键应用，应用后自动接管参数均衡。</li>
-                      </ul>
-                    </div>
-                  </div>
-                  <div class="set-row about-repo-row">
+                      </ul></div>
+            </details>
+          </div>
+
+<div class="set-row about-repo-row">
                     <div class="set-grow">
                       <div class="set-title">项目地址</div>
                       <div class="set-desc"><span class="about-repo-url">https://github.com/janey233/Fairy-Music</span></div>

@@ -51,6 +51,7 @@
       opacity: clampNum(s.lyricsSpecOpacity, 0.15, 1, 0.92),
       height: clampNum(s.lyricsSpecHeight, 0.5, 1.8, 1),
       focus: s.lyricsSpecFocus !== false,
+      style: (s.lyricsSpecStyle || 'bars'),
     };
   }
   function playingNow() {
@@ -292,6 +293,215 @@
     }
   }
 
+  /* ---------- 6.10.0 新频谱动画样式 ---------- */
+  var orbitPts = null;
+  var tunnelStars = null;
+  var haloWave = 0;
+  var haloLastBeat = 0;
+  function ensureParticles() {
+    if (!orbitPts) {
+      orbitPts = [];
+      for (var i = 0; i < 44; i++) {
+        orbitPts.push({ a: (i / 44) * Math.PI * 2, r: 0.35 + ((i * 37) % 100) / 160, vr: 0, sp: 0.25 + ((i * 53) % 90) / 130, sz: 1.4 + ((i * 19) % 20) / 10 });
+      }
+    }
+    if (!tunnelStars) {
+      tunnelStars = new Float32Array(96 * 3);
+      for (var j = 0; j < 96; j++) {
+        tunnelStars[j * 3] = (Math.sin(j * 12.9898) * 43758.5453) % 1;
+        if (Math.abs(tunnelStars[j * 3]) < 0.08) tunnelStars[j * 3] = 0.32;
+        tunnelStars[j * 3 + 1] = ((j * 0.61803398875) % 1) * 2 - 1;
+        tunnelStars[j * 3] = (((j * 0.381966) % 1) * 2 - 1);
+        tunnelStars[j * 3 + 2] = 0.05 + ((j * 0.137) % 1) * 0.95;
+      }
+    }
+  }
+
+  function drawHalo(t, w, h, playing, frame) {
+    ensureParticles();
+    var cx = w * 0.5, cy = h * 0.5;
+    var rx0 = w * 0.17, ry0 = Math.max(8, h * 0.2);
+    var rxAmp = w * 0.26, ryAmp = Math.max(10, h * 0.46);
+    var bass = 0;
+    for (var b = 0; b < 8 && b < levels.length; b++) bass += levels[b];
+    bass /= Math.min(8, levels.length);
+    haloWave += frame * 0.016 * (0.35 + bass * 1.8);
+    // 扩散波纹光圈
+    for (var ring = 0; ring < 5; ring++) {
+      var phase = (haloWave * 0.22 + ring / 5) % 1;
+      var rxx = rx0 + phase * (rxAmp * 1.15);
+      var ryy = ry0 + phase * (ryAmp * 1.05);
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, Math.max(4, rxx), Math.max(3, ryy), 0, 0, Math.PI * 2);
+      ctx.strokeStyle = rgba(mix(palette.accent2, palette.accent, phase), (1 - phase) * (playing ? 0.52 : 0.22));
+      ctx.lineWidth = 1.2 + (1 - phase) * 2.2;
+      ctx.stroke();
+    }
+    // 沿椭圆环绕排布的频谱光环
+    var N = 72;
+    ctx.lineCap = 'round';
+    for (var i = 0; i < N; i++) {
+      var u = i / N;
+      var idx = Math.floor(Math.abs(((u * 2) % 2) - 1) * (barCount - 1));
+      var v = levels[idx] || 0;
+      var ang = u * Math.PI * 2 - Math.PI * 0.5 + t * 0.08;
+      var cosA = Math.cos(ang), sinA = Math.sin(ang);
+      var baseX = cx + cosA * (rx0 + bass * rxAmp * 0.22), baseY = cy + sinA * (ry0 + bass * ryAmp * 0.22);
+      var len = (2.5 + v * ryAmp * 0.85);
+      ctx.beginPath();
+      ctx.moveTo(baseX, baseY);
+      ctx.lineTo(baseX + cosA * len, baseY + sinA * len);
+      ctx.strokeStyle = rgba(i % 2 ? palette.accent : palette.accent2, playing ? (0.35 + v * 0.6) : 0.3);
+      ctx.lineWidth = 2.1;
+      ctx.stroke();
+    }
+    // 中心呼吸光晕
+    var gradCore = ctx.createRadialGradient(cx, cy, 2, cx, cy, Math.max(rx0 * 0.75, ry0 * 1.6));
+    gradCore.addColorStop(0, rgba(palette.accent, playing ? 0.18 + bass * 0.24 : 0.08));
+    gradCore.addColorStop(1, rgba(palette.accent, 0));
+    ctx.fillStyle = gradCore;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx0 * 1.1, ry0 * 1.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawOrbit(t, w, h, playing, frame, dtMs) {
+    ensureParticles();
+    var cx = w * 0.5, cy = h * 0.5;
+    var bass = 0;
+    for (var b = 0; b < 6 && b < levels.length; b++) bass += levels[b];
+    bass /= Math.min(6, levels.length);
+    var dtS = Math.min(0.08, (dtMs || 30) / 1000);
+    var innerR = Math.min(w, h) * 0.22, outerR = Math.min(w, h) * 0.47;
+    var pos = [];
+    for (var i = 0; i < orbitPts.length; i++) {
+      var p = orbitPts[i];
+      var lv = levels[(i * 3) % barCount] || 0;
+      p.a += dtS * p.sp * (playing ? (1.1 + bass * 4.2) : 0.45);
+      var targetR = 0.3 + lv * 0.68;
+      p.r += (targetR - p.r) * (playing ? 0.18 : 0.06);
+      // 外壳弹性碰撞：超出外圈速度反弹并加冲量
+      if (p.r > 1.02) { p.r = 1.02; p.sp = Math.min(1.8, p.sp + 0.08); lv = Math.min(1, lv + 0.2); }
+      if (p.r < 0.22) { p.r = 0.22; p.sp = Math.max(0.3, p.sp - 0.05); }
+      var rr = innerR + (outerR - innerR) * p.r;
+      pos.push([cx + Math.cos(p.a) * rr * 1.9, cy + Math.sin(p.a) * rr, lv, i]);
+    }
+    // 邻近粒子碰撞连线（O(4n) 局部近邻，开销极小）
+    ctx.lineWidth = 1;
+    for (var k = 0; k < pos.length; k++) {
+      for (var d = 1; d <= 3; d++) {
+        var q = pos[(k + d) % pos.length];
+        var a1 = pos[k];
+        var dx = q[0] - a1[0], dy = q[1] - a1[1];
+        var dist2 = dx * dx + dy * dy;
+        var maxD = Math.min(90, w * 0.08 + 30);
+        if (dist2 < maxD * maxD) {
+          var al = (1 - Math.sqrt(dist2) / maxD) * (0.16 + Math.min(a1[2], q[2]) * 0.4);
+          ctx.strokeStyle = rgba(palette.accent2, al);
+          ctx.beginPath();
+          ctx.moveTo(a1[0], a1[1]);
+          ctx.lineTo(q[0], q[1]);
+          ctx.stroke();
+        }
+      }
+    }
+    for (var j = 0; j < pos.length; j++) {
+      var pt = pos[j];
+      var r = pt[2] * 2.8 + 1.6;
+      ctx.beginPath();
+      ctx.arc(pt[0], pt[1], r, 0, Math.PI * 2);
+      ctx.fillStyle = rgba(j % 2 ? palette.accent : mix(palette.accent2, [255, 255, 255], 0.25), playing ? (0.55 + pt[2] * 0.45) : 0.4);
+      ctx.fill();
+    }
+    // 中心核
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.min(w, h) * (0.08 + bass * 0.12), 0, Math.PI * 2);
+    ctx.fillStyle = rgba(palette.accent, 0.12 + bass * 0.18);
+    ctx.fill();
+  }
+
+  function drawAurora(t, w, h, playing) {
+    for (var layer = 0; layer < 3; layer++) {
+      var baseY = h * (0.62 - layer * 0.13);
+      var amp = h * (0.24 - layer * 0.045);
+      var pts = 48;
+      ctx.beginPath();
+      for (var i = 0; i <= pts; i++) {
+        var u = i / pts;
+        var lv = levels[Math.floor(u * (barCount - 1))] || 0;
+        var wave = Math.sin(u * Math.PI * 2 * 1.4 + t * (0.8 + layer * 0.35) + layer * 1.7) * 0.5
+          + Math.sin(u * Math.PI * 4.5 - t * (1.1 + layer * 0.2)) * 0.28;
+        var y = baseY + wave * amp * 0.7 - lv * amp * 1.15;
+        if (i === 0) ctx.moveTo(0, y); else ctx.lineTo(u * w, y);
+      }
+      ctx.strokeStyle = rgba(mix(palette.accent2, palette.accent, layer / 2), playing ? (0.72 - layer * 0.16) : 0.34);
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      // 丝带下方柔和垂坠渐变面
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      var g = ctx.createLinearGradient(0, h * 0.2, 0, h);
+      g.addColorStop(0, rgba(layer % 2 ? palette.accent2 : palette.accent, playing ? 0.2 - layer * 0.04 : 0.08));
+      g.addColorStop(1, rgba(palette.accent2, 0));
+      ctx.fillStyle = g;
+      ctx.fill();
+    }
+  }
+
+  function drawTunnel(t, w, h, playing, dtMs) {
+    ensureParticles();
+    var cx = w * 0.5, cy = h * 0.5;
+    var bass = 0;
+    for (var b = 0; b < 10 && b < levels.length; b++) bass += levels[b];
+    bass /= Math.min(10, levels.length);
+    var dtS = Math.min(0.1, (dtMs || 30) / 1000);
+    var sx = w * 0.52, sy = h * 0.62;
+    ctx.lineCap = 'round';
+    for (var i = 0; i < 96; i++) {
+      var idx = i * 3;
+      var z = tunnelStars[idx + 2];
+      var speed = (0.14 + bass * 0.72 + (levels[i % barCount] || 0) * 0.25) * (playing ? 1 : 0.25);
+      var nz = z - dtS * speed;
+      if (nz < 0.025) {
+        nz = 1;
+        tunnelStars[idx] = (((i * 17 + Math.floor(t * 7)) % 23) / 11.5) - 1;
+        tunnelStars[idx + 1] = (((i * 31 + Math.floor(t * 11)) % 29) / 14.5) - 1;
+      }
+      tunnelStars[idx + 2] = nz;
+      var x = tunnelStars[idx], y = tunnelStars[idx + 1];
+      var px1 = cx + (x / z) * sx, py1 = cy + (y / z) * sy;
+      var px0 = cx + (x / nz) * sx, py0 = cy + (y / nz) * sy;
+      var alpha = Math.max(0, Math.min(1, (1 - nz) * 1.15)) * (playing ? 0.85 : 0.3);
+      ctx.strokeStyle = rgba(i % 3 === 0 ? palette.accent2 : palette.accent, alpha);
+      ctx.lineWidth = Math.min(3.2, 0.5 + (1 - nz) * 2.2);
+      ctx.beginPath();
+      ctx.moveTo(px0, py0);
+      ctx.lineTo(px1, py1);
+      ctx.stroke();
+    }
+    // 隧道中心光圈
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, w * (0.06 + bass * 0.06), h * (0.1 + bass * 0.14), 0, 0, Math.PI * 2);
+    ctx.strokeStyle = rgba(palette.accent, 0.3 + bass * 0.4);
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  }
+
+  function drawAltStyle(kind, t, w, h, playing, dtMs) {
+    var frame = Math.max(0.5, Math.min(2.5, (dtMs || 33) / 16.67));
+    for (var i = 0; i < barCount; i++) {
+      var tar = targets[i];
+      levels[i] += (tar - levels[i]) * (tar > levels[i] ? 0.36 : 0.14) * Math.min(1.6, frame * 0.5);
+    }
+    ctx.globalAlpha = playing ? 1 : 0.78;
+    if (kind === 'halo') drawHalo(t, w, h, playing, frame);
+    else if (kind === 'orbit') drawOrbit(t, w, h, playing, frame, dtMs);
+    else if (kind === 'aurora') drawAurora(t, w, h, playing);
+    else if (kind === 'tunnel') drawTunnel(t, w, h, playing, dtMs);
+    ctx.globalAlpha = 1;
+  }
+
   function draw(now, playing, dt) {
     if (needResize || !cssW || !cssH) { if (!resize()) return; }
     var viewMode = box.dataset.mode || 'bottom';
@@ -320,6 +530,11 @@
     var riseK = 1 - Math.pow(1 - rise, frame);
     var fallK = 1 - Math.pow(1 - fall, frame);
     var grad = playing ? gradFill : gradIdle;
+    var specStyle = cfg().style || 'bars';
+    if (specStyle !== 'bars') {
+      drawAltStyle(specStyle, now / 1000, w, h, playing, dt);
+      return;
+    }
 
     ctx.globalAlpha = playing ? 1 : 0.78;
     if (!playing) {
@@ -369,7 +584,8 @@
     if (!isActive()) { running = false; return; }
     var playing = playingNow();
     /* v5.91：播放时限制到约 33fps（原 60fps），暂停时约 20fps；柔和律动观感基本不变，GPU / CPU 占用明显降低 */
-    var minGap = playing ? 28 : 46;
+    var eco = document.documentElement && document.documentElement.classList.contains('perf-eco');
+    var minGap = eco ? 56 : (playing ? 28 : 46);
     if (lastTs && ts - lastTs < minGap) {
       raf = requestAnimationFrame(loop);
       return;

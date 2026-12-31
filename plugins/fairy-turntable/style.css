@@ -1,0 +1,85 @@
+.tt-stage {
+  position: absolute;
+  left: -22%;
+  top: -14%;
+  width: 144%;
+  height: 136%;
+  z-index: 7;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html[data-cover-mode="turntable"] .np-artwrap {
+  position: relative !important;
+  overflow: visible !important;
+}
+
+html[data-cover-mode="turntable"] .tt-stage.is-visible {
+  display: flex;
+}
+
+html[data-cover-mode="turntable"] .np-artwrap .np-disc,
+html[data-cover-mode="turntable"] .np-artwrap .np-tonearm,
+html[data-cover-mode="turntable"] .np-artwrap #npMvVideo,
+html[data-cover-mode="turntable"] .np-artwrap .np-mv-shade,
+html[data-cover-mode="turntable"] .np-artwrap .np-mv-badge,
+html[data-cover-mode="turntable"] .np-artwrap .np-art-open {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.tt-machine {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 22px 32px rgba(0, 0, 0, 0.42)) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.3));
+  cursor: pointer;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tt-machine:hover { transform: translateY(-2px); }
+
+.tt-arm-pivot-group {
+  transition: transform 0.92s cubic-bezier(0.25, 0.85, 0.28, 1);
+  will-change: transform;
+}
+
+.tt-arm-pivot-group.is-returning {
+  transition: transform 0.72s cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+
+.tt-cartridge-lift {
+  transition: transform 0.36s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.tt-arm-wrap.is-lifted .tt-cartridge-lift {
+  transform: translateY(-5px);
+}
+
+.tt-needle-light {
+  transition: opacity 0.55s ease;
+  opacity: 0;
+}
+
+.tt-arm-wrap.is-tracking .tt-needle-light {
+  opacity: 0.55;
+}
+
+.tt-power-led {
+  transition: fill 0.4s ease, filter 0.4s ease;
+}
+
+.tt-plinth-text {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 7.5px;
+  letter-spacing: 1.6px;
+  fill: #b8beca;
+  opacity: 0.8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tt-arm-pivot-group, .tt-cartridge-lift { transition-duration: 0.15s !important; }
+}

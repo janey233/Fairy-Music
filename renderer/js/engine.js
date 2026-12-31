@@ -197,8 +197,16 @@
         mL.connect(mid); mR.connect(mid);
         sL.connect(side); sR.connect(side);
         side.connect(sideNeg);
-        mid.connect(merge, 0, 0); mid.connect(merge, 0, 1);
-        side.connect(merge, 0, 0);
+        // 6.10.0 卡拉OK 独立 M/S 增益总线：side 的立体声宽度仍由 stereoSide.gain 控制，互不干扰
+        const karaokeMidBus = ctx.createGain(); karaokeMidBus.gain.value = 1;
+        const karaokeSideBus = ctx.createGain(); karaokeSideBus.gain.value = 1;
+        mid.connect(karaokeMidBus);
+        karaokeMidBus.connect(merge, 0, 0); karaokeMidBus.connect(merge, 0, 1);
+        side.disconnect(sideNeg);
+        side.connect(karaokeSideBus);
+        sideNeg.disconnect(merge);
+        karaokeSideBus.connect(merge, 0, 0);
+        karaokeSideBus.connect(sideNeg);
         sideNeg.connect(merge, 0, 1);
 
         const balance = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
@@ -299,6 +307,9 @@
         Engine.analyser = analyser;
         Engine.streamDest = streamDest;
         Engine.freq = new Uint8Array(analyser.frequencyBinCount);
+        Engine.karaokeMidBus = karaokeMidBus;
+        Engine.karaokeSideBus = karaokeSideBus;
+        Engine.applyKaraoke();
         Engine.applyEq();
         Engine.applyGain();
         if (Engine.sinkId) Engine.applySink();
@@ -621,5 +632,51 @@
     },
   };
 
-  window.SonaEngine = Engine;
+  Engine.karaokeState = { mode: 'off', vocalPct: 100, bgPct: 100 };
+Engine.applyKaraoke = function () {
+  const ks = Engine.karaokeState || { vocalPct: 100, bgPct: 100 };
+  const vm = Math.max(0, Math.min(150, Number(ks.vocalPct) || 0)) / 100;
+  const bm = Math.max(0, Math.min(150, Number(ks.bgPct) || 0)) / 100;
+  if (Engine.ctx) {
+    const t = Engine.ctx.currentTime;
+    if (Engine.karaokeMidBus && Engine.karaokeMidBus.gain) {
+      const g = Engine.karaokeMidBus.gain;
+      g.cancelScheduledValues(t); g.setTargetAtTime(vm, t, 0.045);
+    }
+    if (Engine.karaokeSideBus && Engine.karaokeSideBus.gain) {
+      const g = Engine.karaokeSideBus.gain;
+      g.cancelScheduledValues(t); g.setTargetAtTime(bm, t, 0.045);
+    }
+  }
+};
+Engine.setKaraoke = function (cfg) {
+  cfg = cfg || {};
+  const mode = String(cfg.mode || 'off');
+  Engine.karaokeState = {
+    mode,
+    vocalPct: cfg.vocalPct !== undefined ? Number(cfg.vocalPct) : (mode === 'instrumental' ? 0 : 100),
+    bgPct: cfg.bgPct !== undefined ? Number(cfg.bgPct) : (mode === 'instrumental' ? 115 : 100),
+  };
+  Engine.applyKaraoke();
+  return Engine.karaokeState;
+};
+Engine.fadeInDeck = function (el, sec) {
+  const s = Number(sec);
+  if (!Engine.ctx || !el || !(s > 0)) return false;
+  const g = Engine.decks && Engine.decks.get(el);
+  if (!g || !g.gain) return false;
+  try {
+    const t = Engine.ctx.currentTime;
+    g.gain.cancelScheduledValues(t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(1, t + Math.min(6, Math.max(0.5, s)));
+    return true;
+  } catch { return false; }
+};
+window.FairyKaraoke = {
+  set: (cfg) => Engine.setKaraoke(cfg),
+  get: () => Engine.karaokeState,
+  apply: () => Engine.applyKaraoke(),
+};
+window.SonaEngine = Engine;
 })();

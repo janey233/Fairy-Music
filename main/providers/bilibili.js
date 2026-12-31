@@ -222,8 +222,129 @@ function normalizeSubtitleText(raw) {
   return s;
 }
 
+
+/**
+ * B站 AI 字幕碎片合并（纯函数）：B站 AI 字幕常把一句日文切成 0.3–0.8s 的短片段或前后缀重叠句，
+ * 直接逐条转 LRC 会导致歌词以字幕碎片速度飞速略过。
+ * 规则：去重相邻前缀重叠 → 按「句末标点优先断句、停顿 > 0.5s 断句、单句最长 3.4s / 38 字」合并 → 消除 <0.5s 的碎行。
+ */
+function mergeBiliSubtitleItems(items) {
+  const clean = (Array.isArray(items) ? items : [])
+    .map((x) => ({
+      from: Math.max(0, Number(x && x.from) || 0),
+      to: Math.max(0, Number(x && x.to) || 0),
+      content: String((x && (x.content || x.text)) || '').replace(/\s+/g, ' ').trim(),
+    }))
+    .filter((x) => x.content && x.to >= x.from)
+    .sort((a, b) => a.from - b.from);
+  if (!clean.length) return [];
+
+  // 合并前后缀重叠（如 "私は" + "私はこの" → "私はこの"）
+  const isVocal = (str) => /^(啊+|嗯+|唔+|哦+|噢+|哈+|嘿+|呜+|啦+|la+|ら+|あ+|ん+|wow+|yeah|oh|ah)[~～!！…]?$/i.test(str);
+  const deduped = [];
+  for (const it of clean) {
+    const prev = deduped[deduped.length - 1];
+    if (prev && Math.abs(prev.from - it.from) < 0.02 && prev.content === it.content) continue;
+    if (prev) {
+      if (it.from >= prev.from && it.from - prev.from < 0.35 && (prev.content.includes(it.content) || it.content.includes(prev.content))) {
+        if (it.content.length >= prev.content.length) { prev.content = it.content; prev.to = Math.max(prev.to, it.to); }
+        else prev.to = Math.max(prev.to, it.to);
+        continue;
+      }
+      let overlap = 0;
+      const maxK = Math.min(prev.content.length, it.content.length, 18);
+      for (let k = 1; k <= maxK; k++) {
+        if (prev.content.slice(-k) === it.content.slice(0, k)) overlap = k;
+      }
+      if (overlap >= 2 && !isVocal(it.content) && it.content !== prev.content) {
+        const rest = it.content.slice(overlap);
+        if (rest) { prev.content += rest; prev.to = Math.max(prev.to, it.to); }
+        continue;
+      }
+    }
+    deduped.push({ from: it.from, to: Math.max(it.to, it.from + 0.2), content: it.content });
+  }
+
+  const endPunct = /[。！？!?…～~、，,；;：:・」』】）\)]$/;
+  const out = [];
+  let group = null;
+  const flush = () => { if (group) { out.push(group); group = null; } };
+  for (const it of deduped) {
+    if (!group) { group = { from: it.from, to: it.to, content: it.content, lastPiece: it.content }; continue; }
+    const gap = it.from - group.to;
+    const newDur = it.to - group.from;
+    const newLen = group.content.length + it.content.length;
+    // 衬词（啊/la/ら 等）保留独立行与时间戳，普通日文碎片合并为完整短句
+    const shouldBreak = gap > 0.55 || endPunct.test(group.content) || newDur > 3.4 || newLen > 38 || isVocal(it.content) || isVocal(group.lastPiece);
+    if (shouldBreak) { flush(); group = { from: it.from, to: it.to, content: it.content, lastPiece: it.content }; }
+    else {
+      const sep = /[\u3040-\u30ff\u4e00-\u9fff]$/.test(group.content) && /[\u3040-\u30ff\u4e00-\u9fff]/.test(it.content[0]) ? '' : ' ';
+      group.content += (/[a-zA-Z0-9]/.test(group.content.slice(-1)) && /[a-zA-Z0-9]/.test(it.content[0])) ? ' ' : sep;
+      group.content += it.content;
+      group.to = Math.max(group.to, it.to);
+      group.lastPiece = it.content;
+    }
+  }
+  flush();
+
+  // 后处理：孤立 <0.45s 且文本极短的非叠词碎片并入相邻句（不影响真重复叠词行）
+  const finalOut = [];
+  for (const g of out) {
+    const dur = g.to - g.from;
+    const last = finalOut[finalOut.length - 1];
+    if (dur < 0.42 && g.content.length <= 2 && !isVocal(g.content) && last && last.content !== g.content && g.from - last.to < 0.3 && (g.to - last.from) < 3.4) {
+      last.content += g.content;
+      last.to = Math.max(last.to, g.to);
+    } else finalOut.push(g);
+  }
+  return finalOut;
+}
+
+/**
+ * B站推荐音乐筛选（纯函数）：剔除游戏、日常、鬼畜、影视、科技等非音乐视频，只留音乐及音乐相关。
+ */
+function filterMusicBiliItems(list) {
+  const arr = Array.isArray(list) ? list : [];
+  const NEG_TNAME = /游戏|电竞|手游|单机|网游|王者荣耀|原神|日常|生活|搞笑|鬼畜|鬼畜调教|影视|电影|电视剧|纪录片|综艺|娱乐|明星|美食|科技|数码|汽车|时尚|美妆|穿搭|萌宠|动物|体育|健身|运动|舞蹈|翻跳|宅舞|动画综合|番剧|MAD|AMV|手书|绘画|手工|家居|房产|职场|财经|商业|知识|科学|科普|校园学习|考试|杂谈|资讯|军事|历史|人文历史|小剧场|乐评盘点/;
+  const POS_TNAME = /音乐|翻唱|演奏|原创音乐|MV|VOCALOID|虚拟歌手|音乐现场|音乐综合|Hip-hop|电音|说唱|华语原创|日语翻唱/;
+  const NEG_TITLE = /(实况|攻略|通关|解说|集锦|高光时刻|五杀|排位|吃鸡|抽卡|开箱|评测|测评|vlog|Vlog|VLOG|探店|穿搭|妆容|日常记录|整活|沙雕|爆笑|鬼畜|名场面|剧情剪辑|混剪|Reaction|reaction| reaction|游戏|手游|电竞)/;
+  const POS_TITLE = /(MV|mv|Official|official|官方|完整版|歌曲|翻唱|原唱|新歌|单曲|主题曲|片尾曲|片头曲|OST|ost|cover|Cover|COVER|作曲|编曲|演唱|人声本家|音源|试听|歌词版|音频)/;
+
+  return arr.filter((v) => {
+    if (!v || !v.title) return false;
+    const tname = String(v.tname || v.tname_v2 || v.catname || v.typename || v.partition || '');
+    const tid = Number(v.tid || v.partition_id || 0);
+    const title = String(v.title || '');
+    const tagStr = String(Array.isArray(v.tag) ? v.tag.join(',') : (v.tag || v.tags || ''));
+    const desc = String(v.desc || '');
+    const dur = Number(v.duration || 0);
+
+    // 时长过短（短视频日常）或过长（数小时录播合集）过滤
+    if (dur > 0 && (dur < 35 || dur > 2400)) return false;
+
+    if (tname) {
+      if (NEG_TNAME.test(tname)) return false;
+      if (POS_TNAME.test(tname)) return true;
+    }
+    // 音乐分区 tid：3(音乐总区) 及其常见子区、130(音乐综合)、28(原创音乐)、29(音乐现场)、30(VOCALOID)、31(翻唱)、59(演奏)、1003(MV)
+    const musicTids = new Set([3, 28, 29, 30, 31, 59, 62, 1003, 130]);
+    if (tid && musicTids.has(tid)) return true;
+
+    if (NEG_TITLE.test(title)) {
+      // 标题即使带歌名但含明显游戏/日常信号且无强音乐信号则剔除
+      if (!POS_TITLE.test(title)) return false;
+      if (NEG_TNAME.test(tname) || /游戏|鬼畜|生活|日常/.test(tagStr)) return false;
+    }
+    const posScore = (POS_TITLE.test(title) ? 2 : 0) + (/音乐|歌曲|翻唱|唱见|歌手|MV|PV/.test(tagStr) ? 2 : 0) + (/本家|歌ってみた|弾いてみた/.test(title + ' ' + tagStr) ? 2 : 0);
+    // 分区为空时要求至少一点音乐信号；有非负分区时纯标题音乐信号也可通过
+    if (posScore >= 2) return true;
+    if (!tname && posScore === 0) return false;
+    return !NEG_TITLE.test(title) && posScore >= 1 && dur >= 45;
+  });
+}
+
 function subtitleToLrc(items) {
-  const arr = (Array.isArray(items) ? items : [])
+  const raw = (Array.isArray(items) ? items : [])
     .map((x) => ({
       from: Math.max(0, Number(x && x.from) || 0),
       to: Math.max(0, Number(x && x.to) || 0),
@@ -231,6 +352,7 @@ function subtitleToLrc(items) {
     }))
     .filter((x) => x.content)
     .sort((a, b) => a.from - b.from);
+  const arr = mergeBiliSubtitleItems(raw);
   if (!arr.length) return '';
   const fmt = (sec) => {
     const t = Math.max(0, sec);
@@ -534,11 +656,12 @@ async function dailyRecommend(cookie = '') {
   );
   const j = await json(`https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd?${qs}`, { headers: hdr });
   if (!j || j.code !== 0) throw new ProviderError('FAIL', (j && j.message) || '读取哔哩哔哩每日推荐失败，请稍后再试');
-  const items = ((j.data && j.data.item) || []).filter((x) => x && x.goto === 'av' && x.bvid);
+  const rawItems = ((j.data && j.data.item) || []).filter((x) => x && x.goto === 'av' && x.bvid);
+  const musicItems = filterMusicBiliItems(rawItems);
   const seen = new Set();
   const songs = [];
-  for (const v of items) {
-    if (seen.has(v.bvid)) continue;
+  const pushV = (v) => {
+    if (!v || seen.has(v.bvid) || songs.length >= 30) return;
     seen.add(v.bvid);
     songs.push(
       mapVideo({
@@ -546,11 +669,21 @@ async function dailyRecommend(cookie = '') {
         aid: v.id,
         cid: v.cid,
         title: v.title,
-        author: (v.owner && v.owner.name) || '',
+        author: (v.owner && v.owner.name) || (v.upname || '') || '',
         pic: v.pic || '',
         duration: typeof v.duration === 'number' ? v.duration : 0,
+        tname: v.tname || '',
       })
     );
+  };
+  for (const v of musicItems) pushV(v);
+  // 推荐流非音乐占比高时，自动从音乐区榜单补齐（只挑音乐相关）
+  if (songs.length < 18) {
+    try {
+      const rk = await json('https://api.bilibili.com/x/web-interface/ranking/v2?rid=3&type=all', { headers: hdr, timeout: 8000 });
+      const rkList = filterMusicBiliItems((rk && rk.data && rk.data.list) || []);
+      for (const v of rkList) pushV(v);
+    } catch { /* 补齐失败则返回已筛出的音乐条目 */ }
   }
   return { songs };
 }
@@ -700,4 +833,4 @@ async function comments(song, { page = 1, limit = 20 } = {}) {
   return { hot, list, total: Number(d?.page?.count || 0) || 0, more: list.length >= size, source: 'bilibili' };
 }
 
-module.exports = { meta, search, resolveUrl, lyric, mapVideo, getCookie, dailyRecommend, related, searchExt, albumSongs, playlistDetail, searchArtists, artistSongs, comments, subtitleToLrc, parseLrcLastTime, detectBiliLyricLang, pickBiliSubtitle, isZhSubtitleLan };
+module.exports = { meta, search, resolveUrl, lyric, mapVideo, getCookie, dailyRecommend, related, searchExt, albumSongs, playlistDetail, searchArtists, artistSongs, comments, subtitleToLrc, mergeBiliSubtitleItems, filterMusicBiliItems, parseLrcLastTime, detectBiliLyricLang, pickBiliSubtitle, isZhSubtitleLan };

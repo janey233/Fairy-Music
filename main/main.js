@@ -258,6 +258,8 @@ const { registerPluginsIpc } = require('./ipc-plugins');
 const { registerLyricsIpc } = require('./ipc-lyrics');
 const { registerLibraryIpc } = require('./ipc-library');
 const { registerWindowIpc } = require('./ipc-window');
+const { registerV610Ipc } = require('./ipc-v610');
+const { HeavyAppGuard } = require('./heavy-app-guard');
 installSharedHelpers(ctx);
 installWindowManager(ctx);
 installTrayManager(ctx);
@@ -277,6 +279,16 @@ function registerAllIpc() {
   registerLyricsIpc(ctx);
   registerLibraryIpc(ctx);
   registerWindowIpc(ctx);
+  registerV610Ipc(ctx);
+  ipcMain.handle('heavy-guard:get', () => (ctx.heavyGuard ? ctx.heavyGuard.snapshot() : { enabled: false, active: false }));
+  ipcMain.handle('heavy-guard:set', (_e, on) => {
+    if (ctx.heavyGuard) {
+      const st = ctx.heavyGuard.setEnabled(on);
+      try { const s = ctx.store.get('settings') || {}; s.heavyAutoGuard = !!on; ctx.store.set('settings', s); } catch { /* ignore */ }
+      return st;
+    }
+    return { enabled: !!on, active: false };
+  });
 }
 
 // ===== 启动引导与初始化顺序（与原 bootstrap 完全一致） =====
@@ -302,6 +314,12 @@ async function bootstrap() {
     enabled: settings.smartResource !== false,
     boot: { v8Pool: ctx.BOOT_V8_POOL, uvPool: ctx.BOOT_UV_POOL, raster: ctx.BOOT_RASTER_THREADS },
   });
+  // v6.10.0：游戏/大型软件高负载自动自身减负（25 秒低频巡检，默认开启，可在设置关闭）
+  ctx.heavyGuard = new HeavyAppGuard({ enabled: settings.heavyAutoGuard !== false });
+  ctx.heavyGuard.on('change', (st) => {
+    try { ctx.sendToWin('heavy-guard:state', st); } catch { /* ignore */ }
+  });
+  setTimeout(() => { try { ctx.heavyGuard.start(); } catch { /* ignore */ } }, 12000).unref();
   ctx.governor.on('state', (st) => {
     ctx.sendToWin('resource:state', st);
     try { if (ctx.localLib && ctx.localLib.kickMatch) ctx.localLib.kickMatch(); } catch { /* ignore */ }

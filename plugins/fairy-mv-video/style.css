@@ -774,3 +774,75 @@ html[data-fairy-theme-kind="poweramp"][data-theme="light"] .fmv-panel { backgrou
   .fmv-filter, .fmv-go, .fmv-cur, .fmv-back { transition: none !important; }
   .fmv-spin, .fmv-skel .fmv-thumb::after, .fmv-skel .fmv-card-meta::after { animation: none !important; }
 }
+
+/* v2.0.0 时长调节条与背景 MV */
+.fmv-seek-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px 2px;
+}
+.fmv-seek-range {
+  flex: 1;
+  accent-color: var(--accent, #e85c80);
+  cursor: pointer;
+}
+.fmv-time-cur, .fmv-time-dur {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  opacity: 0.82;
+  min-width: 34px;
+}
+.fmv-skip-btn {
+  border: 1px solid rgba(255,255,255,0.16);
+  background: rgba(255,255,255,0.06);
+  color: inherit;
+  border-radius: 8px;
+  padding: 3px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.fmv-bg-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+  border-radius: inherit;
+}
+.fmv-bg-layer.is-ready { opacity: 1; }
+.fmv-bg-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.fmv-bg-tint {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(85% 72% at 50% 45%, rgba(10,12,20,0.26), rgba(10,12,20,0.72));
+}
+.fmv-bg-layer.is-light-tint .fmv-bg-tint {
+  background: radial-gradient(85% 72% at 50% 45%, rgba(247,249,253,0.42), rgba(247,249,253,0.82));
+}
+html.fmv-bg-ready #nowplaying .np-backdrop { opacity: 0.24 !important; }
+html[data-np-tone="light"].fmv-bg-ready #nowplaying .np-backdrop { opacity: 0.35 !important; }
+#nowplaying .fmv-bg-toggle-btn, #nowplaying .fmv-bg-pause-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#nowplaying .fmv-bg-toggle-btn .fmv-bg-dot {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(150, 158, 175, 0.7);
+}
+#nowplaying .fmv-bg-toggle-btn.is-on .fmv-bg-dot { background: #4ade80; box-shadow: 0 0 6px rgba(74,222,128,0.7); }
+#nowplaying .fmv-bg-pause-btn.is-paused { color: #f0b34c; }

@@ -260,32 +260,50 @@ function zhSegs(text) {
   return segs;
 }
 
-/** 将 kuromoji 原始 token 序列格式化为注音分段（纯函数，与原实现规则逐行一致） */
+/** 将 kuromoji 原始 token 序列格式化为注音分段（v6.10：所有日文汉字与假名都注音，英文/数字/符号不注音） */
 function jaSegsFromTokens(toks) {
+  const JA_CH = '[\\u3040-\\u30ff\\u31f0-\\u31ff\\u3400-\\u4dbf\\u4e00-\\u9fff\\uff66-\\uff9fー々〆ヵヶ]';
+  const JA_ONLY = new RegExp('^' + JA_CH + '+$');
+  const JA_SPLIT = new RegExp('(' + JA_CH + '+)', 'g');
   const segs = [];
-  let buf = '';
-  const flush = () => {
-    if (buf) {
-      segs.push({ s: buf });
-      buf = '';
+  const pushJa = (run, fullReading, isWholeToken) => {
+    if (!run) return;
+    const hasHanRun = HAN_RE.test(run);
+    if (hasHanRun) {
+      if (fullReading && isWholeToken) segs.push({ s: run, r: fullReading });
+      else if (JA_ONLY.test(run) && !/[\u3040-\u30ff]/.test(run)) {
+        // 片段里的纯汉字子段在混合 token 中无法单独对齐读音时，尽力取整词读音不标（避免张冠李戴），纯假名必有读音
+        const kOnly = run.replace(/[^぀-ゟ゠-ヿー]/g, '');
+        if (kOnly && kOnly === run) segs.push({ s: run, r: kanaToRomaji(run) });
+        else if (fullReading) segs.push({ s: run, r: fullReading });
+        else segs.push({ s: run });
+      } else if (fullReading) {
+        segs.push({ s: run, r: fullReading });
+      } else {
+        segs.push({ s: run });
+      }
+    } else {
+      const rk = kanaToRomaji(run);
+      if (rk) segs.push({ s: run, r: rk });
+      else segs.push({ s: run });
     }
   };
   for (const t of toks || []) {
     const s = t.surface_form || '';
     if (!s) continue;
     const raw = t.reading || '';
-    const orig = kataToHira(s);
-    const hasHan = HAN_RE.test(s);
-    const r = raw && raw !== '*' ? kanaToRomaji(raw) : '';
-    const readingKana = raw && raw !== '*' ? kataToHira(raw) : '';
-    if (hasHan && r && readingKana !== orig) {
-      flush();
-      segs.push({ s, r });
-    } else {
-      buf += s;
+    const rFull = raw && raw !== '*' ? kanaToRomaji(raw) : '';
+    const parts = s.split(JA_SPLIT).filter((x) => x !== '' && x != null);
+    const jaParts = parts.filter((p) => JA_ONLY.test(p));
+    for (const p of parts) {
+      if (!JA_ONLY.test(p)) {
+        // 英文、数字、拉丁符号等非日文原样拼接不加注音
+        segs.push({ s: p });
+      } else {
+        pushJa(p, rFull, jaParts.length === 1 && parts.length === 1);
+      }
     }
   }
-  flush();
   return segs;
 }
 
@@ -306,7 +324,7 @@ async function annotateLines(lines, mode) {
     if (!text.trim()) continue;
     const hasKana = KANA_RE.test(text);
     const hasHan = HAN_RE.test(text);
-    if (!hasHan) continue;
+    if (!hasHan && !hasKana) continue;
     if (hasKana) {
       if (mode === 'ja' || mode === 'both') {
         lastHadTokenizer = true;
@@ -342,4 +360,5 @@ module.exports = {
   tokenizeJaBatch,
   hadTokenizer: () => lastHadTokenizer,
   _workerState: () => ({ alive: !!worker, pending: pending.size }),
+  _jaSegsFromTokens: jaSegsFromTokens,
 };

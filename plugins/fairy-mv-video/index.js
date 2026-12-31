@@ -38,7 +38,16 @@ define({
       open0: false,
       offPanel: null,
       offTrack: null,
-      offCustom: null
+      offCustom: null,
+      bgBox: null,
+      bgVideo: null,
+      bgEnabled: !(api.storage && api.storage.get('bgMv', true) === false),
+      bgKey: '',
+      bgSeq: 0,
+      bgMissed: [],
+      userPaused: false,
+      bgObs: null,
+      seekWired: false
     };
     var docListeners = [];
 
@@ -209,13 +218,22 @@ define({
         + '        <button type="button" class="fmv-bigplay" aria-label="播放">' + SVG_PLAY + '</button>'
         + '        <div class="fmv-player-state" aria-live="polite"></div>'
         + '      </div>'
+        + '      <div class="fmv-seek-row">'
+        + '        <span class="fmv-time-cur">0:00</span>'
+        + '        <input type="range" class="fmv-seek-range" min="0" max="1000" value="0" step="1" aria-label="MV 播放进度">'
+        + '        <span class="fmv-time-dur">0:00</span>'
+        + '        <button type="button" class="fmv-skip-btn" data-skip="-15" title="后退 15 秒">-15s</button>'
+        + '        <button type="button" class="fmv-skip-btn" data-skip="15" title="快进 15 秒">+15s</button>'
+        + '      </div>'
         + '      <div class="fmv-now">'
         + '        <div class="fmv-now-meta">'
         + '          <b class="fmv-now-title"></b>'
         + '          <span class="fmv-now-sub"></span>'
         + '        </div>'
         + '        <div class="fmv-now-actions">'
-        + '          <span class="fmv-q"></span>'
+        + '          <button type="button" class="fmv-ext fmv-toggle-bg-in-modal" title="开关歌词背景 MV">背景MV：开</button>'
+        + '          <button type="button" class="fmv-ext fmv-pause-bg-in-modal" title="暂停或继续 MV 画面（不影响声音）">暂停MV画面</button>'
++ '          <span class="fmv-q"></span>'
         + '          <button type="button" class="fmv-ext" title="在浏览器打开原视频">原站打开</button>'
         + '        </div>'
         + '      </div>'
@@ -233,6 +251,7 @@ define({
       state.layer = layer;
       state.input = layer.querySelector('.fmv-input');
       state.video = layer.querySelector('.fmv-video');
+      wireSeekControls();
 
       var input = state.input;
       var video = state.video;
@@ -595,6 +614,205 @@ define({
       return st && st.artist ? st.artist : '';
     }
 
+    /* ---------------- 6.10.0 弹窗时长调节条 & 背景无声 MV ---------------- */
+    function wireSeekControls() {
+      if (state.seekWired || !state.layer || !state.video) return;
+      state.seekWired = true;
+      var layer = state.layer;
+      var video = state.video;
+      var range = layer.querySelector('.fmv-seek-range');
+      var curEl = layer.querySelector('.fmv-time-cur');
+      var durEl = layer.querySelector('.fmv-time-dur');
+      var dragging = false;
+      function syncBar() {
+        if (!video) return;
+        var d = Number(video.duration) || 0;
+        var t = Number(video.currentTime) || 0;
+        if (range && !dragging) range.value = String(d > 0 ? Math.round(t / d * 1000) : 0);
+        if (curEl) curEl.textContent = fmtDur(t) || '0:00';
+        if (durEl) durEl.textContent = d > 0 ? fmtDur(d) : '0:00';
+      }
+      if (range) {
+        range.addEventListener('input', function () {
+          dragging = true;
+          var d = Number(video.duration) || 0;
+          if (d > 0 && curEl) curEl.textContent = fmtDur(d * Number(range.value) / 1000);
+        });
+        range.addEventListener('change', function () {
+          var d = Number(video.duration) || 0;
+          if (d > 0) {
+            try { video.currentTime = d * Number(range.value) / 1000; } catch (e) { /* ignore */ }
+          }
+          dragging = false;
+          syncBar();
+        });
+      }
+      layer.querySelectorAll('.fmv-skip-btn').forEach(function (b) {
+        b.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var delta = Number(b.getAttribute('data-skip')) || 0;
+          var d = Number(video.duration) || 0;
+          var next = (Number(video.currentTime) || 0) + delta;
+          if (next < 0) next = 0;
+          if (d > 0 && next > d - 0.5) next = Math.max(0, d - 0.5);
+          try { video.currentTime = next; } catch (err) { /* ignore */ }
+          syncBar();
+        });
+      });
+      video.addEventListener('timeupdate', syncBar);
+      video.addEventListener('durationchange', syncBar);
+      video.addEventListener('loadedmetadata', syncBar);
+    }
+
+    function bgLabelBtn() { return document.querySelector('.fmv-bg-toggle-btn'); }
+    function syncBgButtons() {
+      var tBtn = document.querySelector('.fmv-bg-toggle-btn');
+      if (tBtn) {
+        tBtn.classList.toggle('is-on', !!state.bgEnabled);
+        tBtn.title = state.bgEnabled ? '背景 MV：已开启（点击关闭）' : '背景 MV：已关闭（点击开启）';
+      }
+      var pBtn = document.querySelector('.fmv-bg-pause-btn');
+      if (pBtn) {
+        pBtn.classList.toggle('is-paused', !!state.userPaused);
+        pBtn.title = state.userPaused ? 'MV 画面已暂停（点击继续画面）' : '暂停 MV 画面（不影响歌曲声音）';
+        pBtn.innerHTML = state.userPaused ? SVG_PLAY : '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="3.6" height="14" rx="1.2"/><rect x="13.9" y="5" width="3.6" height="14" rx="1.2"/></svg>';
+      }
+      var mp = state.layer && state.layer.querySelector('.fmv-toggle-bg-in-modal');
+      if (mp) mp.textContent = state.bgEnabled ? '背景MV：开' : '背景MV：关';
+      var mpp = state.layer && state.layer.querySelector('.fmv-pause-bg-in-modal');
+      if (mpp) mpp.textContent = state.userPaused ? '继续MV画面' : '暂停MV画面';
+    }
+
+    function ensureBgLayer() {
+      if (state.bgBox && state.bgBox.isConnected && state.bgVideo) return true;
+      var np = document.getElementById('nowplaying');
+      if (!np) return false;
+      var box = document.createElement('div');
+      box.className = 'fmv-bg-layer';
+      box.setAttribute('data-fp-owner', OWNER);
+      box.innerHTML = '<video class="fmv-bg-video" muted playsinline loop preload="none" tabindex="-1"></video><div class="fmv-bg-tint"></div>';
+      np.insertBefore(box, np.firstChild);
+      state.bgBox = box;
+      state.bgVideo = box.querySelector('video');
+      try { state.bgVideo.muted = true; state.bgVideo.volume = 0; state.bgVideo.defaultMuted = true; } catch (e) { /* ignore */ }
+      if (state.bgObs) { try { state.bgObs.disconnect(); } catch (e) {} }
+      try {
+        state.bgObs = new MutationObserver(function () { syncBgPlayback(); });
+        state.bgObs.observe(np, { attributes: true, attributeFilter: ['class'] });
+      } catch (e) { /* ignore */ }
+      return true;
+    }
+
+    function npIsOpen() {
+      var np = document.getElementById('nowplaying');
+      return !!(np && np.classList.contains('open'));
+    }
+
+    function syncBgPlayback() {
+      if (!state.bgVideo) return;
+      if (state.open0 && state.video && !state.video.paused) {
+        // 用户正在看有声 MV 时暂停背景无声 MV 画面，避免解码重叠与观感冲突
+        try { state.bgVideo.pause(); } catch (e) {}
+        return;
+      }
+      var p = getPlayer();
+      var np = document.getElementById('nowplaying');
+      var toneLight = np && np.classList.contains('np-tone-light');
+      state.bgBox.classList.toggle('is-light-tint', !!toneLight);
+      var shouldPlay = !!(state.bgEnabled && !state.userPaused && p.playing && npIsOpen() && !document.hidden && state.bgVideo.getAttribute('src'));
+      try {
+        if (shouldPlay) {
+          var pr = state.bgVideo.play();
+          if (pr && pr.catch) pr.catch(function () {});
+        } else state.bgVideo.pause();
+      } catch (e) { /* ignore */ }
+    }
+
+    function loadBgForSong(song) {
+      if (!state.bgEnabled || !song || !song.title) {
+        clearBgLayer();
+        return;
+      }
+      var key = [song.platform || '', song.id || song.uid || '', song.title, song.artist || ''].join('|');
+      if (key === state.bgKey) { syncBgPlayback(); return; }
+      if (state.bgMissed.indexOf(key) >= 0) { clearBgLayer(); return; }
+      if (!ensureBgLayer()) return;
+      state.bgKey = key;
+      var seq = ++state.bgSeq;
+      state.bgBox.classList.remove('is-ready');
+      document.documentElement.classList.remove('fmv-bg-ready');
+      try { state.bgVideo.pause(); } catch (e) {}
+      state.bgVideo.removeAttribute('src');
+      var payload = { title: song.title || '', artist: song.artist || '', duration: Number(song.duration) || 0, platform: song.platform || '', id: song.id || song.bvid || '', cover: song.cover || '', album: song.album || '' };
+      media.mvForSong(payload, { prefer: 'normal' }).then(function (r) {
+        if (seq !== state.bgSeq || key !== state.bgKey) return;
+        if (!r || !r.ok || !r.found || !r.stream || !r.stream.url) {
+          state.bgMissed.push(key);
+          if (state.bgMissed.length > 50) state.bgMissed.shift();
+          return;
+        }
+        state.bgVideo.muted = true;
+        state.bgVideo.volume = 0;
+        state.bgVideo.src = r.stream.url;
+        try { state.bgVideo.load(); } catch (e) {}
+      }).catch(function () {
+        if (seq !== state.bgSeq) return;
+        state.bgMissed.push(key);
+        if (state.bgMissed.length > 50) state.bgMissed.shift();
+      });
+    }
+
+    function clearBgLayer() {
+      state.bgKey = '';
+      state.bgSeq++;
+      if (state.bgBox) state.bgBox.classList.remove('is-ready');
+      document.documentElement.classList.remove('fmv-bg-ready');
+      if (state.bgVideo) {
+        try { state.bgVideo.pause(); } catch (e) {}
+        state.bgVideo.removeAttribute('src');
+        try { state.bgVideo.load(); } catch (e) {}
+      }
+    }
+
+    function injectBgButtons() {
+      var host = document.querySelector('#nowplaying .np-extra-icons');
+      if (!host) return false;
+      if (!host.querySelector('.fmv-bg-toggle-btn')) {
+        var t = document.createElement('button');
+        t.type = 'button';
+        t.className = 'fmv-bg-toggle-btn';
+        t.setAttribute('data-fp-owner', OWNER);
+        t.title = '背景 MV 开关';
+        t.innerHTML = SVG_VIDEO + '<i class="fmv-bg-dot"></i>';
+        t.addEventListener('click', function (e) {
+          e.stopPropagation();
+          state.bgEnabled = !state.bgEnabled;
+          try { if (api.storage) api.storage.set('bgMv', state.bgEnabled); } catch (err) {}
+          if (state.bgEnabled) loadBgForSong(getCurrentSong());
+          else clearBgLayer();
+          syncBgButtons();
+          syncBgPlayback();
+        });
+        host.appendChild(t);
+      }
+      if (!host.querySelector('.fmv-bg-pause-btn')) {
+        var p = document.createElement('button');
+        p.type = 'button';
+        p.className = 'fmv-bg-pause-btn';
+        p.setAttribute('data-fp-owner', OWNER);
+        p.title = '暂停 MV 画面';
+        p.addEventListener('click', function (e) {
+          e.stopPropagation();
+          state.userPaused = !state.userPaused;
+          syncBgButtons();
+          syncBgPlayback();
+        });
+        host.appendChild(p);
+      }
+      syncBgButtons();
+      return true;
+    }
+
     /* ---------------- 打开 / 关闭 ---------------- */
     function open(keyword) {
       buildLayer();
@@ -651,6 +869,7 @@ define({
       document.documentElement.classList.remove('fmv-open');
       if (state.input) { try { state.input.blur(); } catch (e) { /* ignore */ } }
       setSearchBusy(false);
+      syncBgPlayback();
     }
 
     /* ---------------- 动态 MV 封面点击联动 ---------------- */
@@ -706,12 +925,55 @@ define({
       }
     });
 
-    state.offTrack = api.on('track', function () {
+    state.offTrack = api.on('track', function (info) {
       if (state.layer) renderCurChip();
+      var s = (info && info.song) || getCurrentSong();
+      loadBgForSong(s);
     });
+    var offBgState = api.on('state', function () { syncBgPlayback(); });
+    docListeners.push(function () { try { offBgState(); } catch (e) {} });
+
+    // 绑定弹窗内背景 MV 控制按钮（事件委托一次即可）
+    if (!window.__fmvBgHooksBoundV2) {
+      window.__fmvBgHooksBoundV2 = true;
+    }
+    document.addEventListener('click', onBgModalBtnClick, true);
+    docListeners.push(function () { document.removeEventListener('click', onBgModalBtnClick, true); });
+    function onBgModalBtnClick(e) {
+      var t = e.target && e.target.closest ? e.target : null;
+      if (!t) return;
+      if (t.closest('.fmv-toggle-bg-in-modal')) {
+        e.stopPropagation();
+        var b1 = document.querySelector('.fmv-bg-toggle-btn');
+        if (b1) b1.click();
+        syncBgButtons();
+      } else if (t.closest('.fmv-pause-bg-in-modal')) {
+        e.stopPropagation();
+        var b2 = document.querySelector('.fmv-bg-pause-btn');
+        if (b2) b2.click();
+        syncBgButtons();
+      }
+    }
+
+    var bgLoadedHandler = function () {
+      if (!state.bgBox) return;
+      state.bgBox.classList.add('is-ready');
+      document.documentElement.classList.add('fmv-bg-ready');
+      syncBgPlayback();
+    };
+    ensureBgLayer();
+    if (state.bgVideo) state.bgVideo.addEventListener('loadeddata', bgLoadedHandler);
+    docListeners.push(function () { if (state.bgVideo) state.bgVideo.removeEventListener('loadeddata', bgLoadedHandler); });
+    var bgStateTimer = setInterval(function () {
+      injectBgButtons();
+      syncBgPlayback();
+    }, 900);
+    docListeners.push(function () { clearInterval(bgStateTimer); });
 
     scheduleInject();
+    injectBgButtons();
     renderCurChip();
+    if (state.bgEnabled && getCurrentSong()) loadBgForSong(getCurrentSong());
 
     state._cleanup = function () {
       clearInterval(state.injectTimer);
@@ -723,6 +985,11 @@ define({
         try { state.video.pause(); } catch (e) { /* ignore */ }
         try { state.video.removeAttribute('src'); state.video.load(); } catch (e) { /* ignore */ }
       }
+      if (state.bgObs) { try { state.bgObs.disconnect(); } catch (e) {} state.bgObs = null; }
+      document.documentElement.classList.remove('fmv-bg-ready');
+      if (state.bgBox && state.bgBox.parentNode) state.bgBox.parentNode.removeChild(state.bgBox);
+      if (state.bgVideo) { try { state.bgVideo.pause(); state.bgVideo.removeAttribute('src'); } catch (e) {} }
+      document.querySelectorAll('.fmv-bg-toggle-btn, .fmv-bg-pause-btn').forEach(function (el) { if (el.parentNode) el.parentNode.removeChild(el); });
       if (state.launcher && state.launcher.parentNode) state.launcher.parentNode.removeChild(state.launcher);
       if (state.layer && state.layer.parentNode) state.layer.parentNode.removeChild(state.layer);
       document.documentElement.classList.remove('fmv-open');

@@ -246,14 +246,16 @@ test('platform.js：非桥环境与无 window 环境安全降级，不抛同步�
   assert.equal(b.pending.size, 0);
 });
 
-test('v6.6.1 无缝切歌：normalizeSettings 归一化 crossfadeSec（默认 4，仅允许 0/2/4/6/8/12）', async () => {
+test('v6.6.1 无缝切歌：normalizeSettings 归一化 crossfadeSec（默认 4，0–6 秒按 0.5 步进）', async () => {
   const { createRequire } = await import('node:module');
   const require = createRequire(import.meta.url);
   const { normalizeSettings, DEFAULTS } = require('../../main/store.js');
   assert.equal(DEFAULTS.settings.crossfadeSec, 4);
   assert.equal(normalizeSettings({}, DEFAULTS.settings).crossfadeSec, 4);
-  for (const v of [0, 2, 4, 6, 8, 12]) assert.equal(normalizeSettings({ crossfadeSec: v }, DEFAULTS.settings).crossfadeSec, v);
-  for (const bad of [-1, 1, 99, 'abc', null, undefined]) assert.equal(normalizeSettings({ crossfadeSec: bad }, DEFAULTS.settings).crossfadeSec, 4);
+  for (const v of [0, 0.5, 1, 2, 4, 6]) assert.equal(normalizeSettings({ crossfadeSec: v }, DEFAULTS.settings).crossfadeSec, v);
+  for (const v of [8, 12, 99]) assert.equal(normalizeSettings({ crossfadeSec: v }, DEFAULTS.settings).crossfadeSec, 6);
+  assert.equal(normalizeSettings({ crossfadeSec: -1 }, DEFAULTS.settings).crossfadeSec, 0);
+  for (const bad of ['abc', null, undefined]) assert.equal(normalizeSettings({ crossfadeSec: bad }, DEFAULTS.settings).crossfadeSec, 4);
 });
 
 test('v6.6.1 无缝切歌：播放引擎提供双 deck 接入与等功率交叉淡化接口', () => {
@@ -264,7 +266,7 @@ test('v6.6.1 无缝切歌：播放引擎提供双 deck 接入与等功率交叉�
   assert.ok(engine.includes('Math.sin(p * Math.PI / 2)') && engine.includes('Math.cos(p * Math.PI / 2)'), '交叉淡化必须使用等功率 sin/cos 曲线');
   const app = fs.readFileSync(path.join(ROOT, 'src/desktop/app.js'), 'utf8');
   assert.ok(app.includes('function driveCrossfade') && app.includes('function finalizeCrossfade') && app.includes('function cancelCrossfade'));
-  assert.ok(app.includes('setCrossfadeSec') && app.includes('#setCrossfade'), '设置页必须有无缝切歌分段控件与处理函数');
+  assert.ok(app.includes('setCrossfadeSec') && app.includes('#setCrossfade'), '设置页必须有交叉淡化滑块控件与处理函数');
   const html = fs.readFileSync(path.join(ROOT, 'src/desktop/index.html'), 'utf8');
-  assert.ok(html.includes('id="setCrossfade"') && html.includes('data-crossfade="12"'));
+  assert.ok(html.includes('id="setCrossfade"') && html.includes('id="setCrossfadeRange"') && html.includes('max="6"'));
 });

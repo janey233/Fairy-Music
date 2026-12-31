@@ -33,10 +33,10 @@ test('normalizeManifest：旧插件未声明 permissions 标记兼容模式，�
   assert.deepEqual(empty.permissions, []);
 });
 
-test('工程内 5 个内置插件清单均声明了合法的 permissions 且非兼容模式', () => {
+test('工程内 7 个内置插件清单均声明了合法的 permissions 且非兼容模式', () => {
   const dir = path.join(root, 'plugins');
   const dirs = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
-  assert.equal(dirs.length, 5);
+  assert.equal(dirs.length, 7);
   for (const name of dirs) {
     const raw = JSON.parse(fs.readFileSync(path.join(dir, name, 'plugin.json'), 'utf8'));
     assert.ok(Array.isArray(raw.permissions), name + ' 应显式声明 permissions 数组');

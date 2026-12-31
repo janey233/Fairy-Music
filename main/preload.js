@@ -331,4 +331,16 @@ contextBridge.exposeInMainWorld('sona', {
     onAux: (cb) => on('desktop:aux', cb),
     onClosed: (cb) => on('desktop:closed', cb),
   },
+  // v6.10.0 新能力桥接（统一走 v610 命名空间，不影响既有接口）
+  v610: {
+    chorus: (song) => invoke('song:chorus', { song }),
+    biliSkipSegments: (bvid, opts) => invoke('bili:skipSegments', { bvid, ...(opts || {}) }),
+    discoverPlaylists: (opts) => invoke('playlist:discover', opts || {}),
+    importPlaylistLink: (text) => invoke('playlist:importLink', { text: String(text || '') }),
+    i18nFetch: (lang) => invoke('i18n:fetchPack', { lang }),
+    i18nLoad: (lang) => invoke('i18n:loadPack', { lang }),
+    heavyGuardGet: () => invoke('heavy-guard:get'),
+    heavyGuardSet: (on) => invoke('heavy-guard:set', !!on),
+    onHeavyGuard: (cb) => on('heavy-guard:state', cb),
+  },
 });

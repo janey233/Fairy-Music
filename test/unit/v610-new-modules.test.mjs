@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { buildChorusWavePathMulti } from '../../shared/chorus-wave.js';
+import { filterHomeFeedDisliked } from '../../src/desktop/modules/v610-controls.js';
+
+const require = createRequire(import.meta.url);
+const plugins = require('../../main/plugins.js');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+test('v6.10 多语言包：7 个 locales JSON 结构合法且 zh-CN 键值一致', () => {
+  const dir = path.join(root, 'locales');
+  const codes = ['zh-CN', 'zh-TW', 'en-US', 'ja-JP', 'ko-KR', 'es-ES', 'fr-FR'];
+  for (const code of codes) {
+    const p = path.join(dir, `${code}.json`);
+    assert.ok(fs.existsSync(p), `${code}.json 存在`);
+    const data = JSON.parse(fs.readFileSync(p, 'utf8'));
+    assert.equal(data.meta.lang, code);
+    assert.ok(data.dict && typeof data.dict === 'object' && Object.keys(data.dict).length >= 100, `${code} 词条充足`);
+    if (code === 'zh-CN') {
+      for (const [k, v] of Object.entries(data.dict)) assert.equal(k, v, '简中包键值与原文一致');
+    }
+  }
+});
+
+test('v6.10 插件策略：7 个内置插件全部非兼容模式且权限合法', () => {
+  const dir = path.join(root, 'plugins');
+  const dirs = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+  assert.equal(dirs.length, 7);
+  assert.ok(dirs.includes('fairy-karaoke') && dirs.includes('fairy-turntable'));
+  for (const name of dirs) {
+    const raw = JSON.parse(fs.readFileSync(path.join(dir, name, 'plugin.json'), 'utf8'));
+    const norm = plugins.normalizeManifest(raw, name);
+    assert.equal(norm.compatMode, false, name + ' 非兼容模式');
+    assert.deepEqual(norm.permissions, plugins.normalizePermissions(raw.permissions), name + ' 权限命中白名单');
+    assert.ok(typeof raw.defaultEnabled === 'boolean', name + ' defaultEnabled 为布尔值');
+    if (name === 'fairy-karaoke' || name === 'fairy-turntable' || name === 'fairy-mv-video') assert.equal(raw.defaultEnabled, true, name + ' 本次默认启用');
+  }
+});
+
+test('v6.10 多高潮段连续波浪：非高潮区间严格保持原坐标，高潮段有起伏且路径首尾相接', () => {
+  const pts = Array.from({ length: 121 }, (_, i) => [i * 10, 10 + Math.sin(i / 8) * 0.5]);
+  const d = buildChorusWavePathMulti(pts, [[0.2, 0.4], [0.65, 0.85]], { amplitude: 4 });
+  const segs = d.split(' ');
+  assert.equal(segs.length, 121 * 3, '路径以 M/L 命令分隔，每点 3 个 token');
+  // 首个高潮区间外（t < 0.2 对应前 20 个点）位移为 0
+  for (let i = 0; i < 20; i++) {
+    const x = Number(segs[i * 3 + 1]);
+    const y = Number(segs[i * 3 + 2]);
+    assert.ok(Math.abs(x - pts[i][0]) < 0.01 && Math.abs(y - pts[i][1]) < 0.01, `非高潮点 ${i} 位移为 0`);
+  }
+  assert.notEqual(d, buildChorusWavePathMulti(pts, [], {}), '开启高潮区间后与纯直线不同');
+});
+
+test('v6.10 不喜欢过滤：同时支持按歌曲与按歌手过滤且不修改原 feed', () => {
+  const ui = {
+    filterDisliked(list) {
+      return list.filter((s) => s.id !== 's_bad' && s.artist !== 'bad_singer');
+    },
+  };
+  const feed = {
+    radar: { songs: [{ id: 's1', artist: 'a' }, { id: 's_bad', artist: 'b' }] },
+    daily: [{ songs: [{ id: 's2', artist: 'bad_singer' }, { id: 's3', artist: 'c' }] }],
+  };
+  const out = filterHomeFeedDisliked(feed, ui);
+  assert.equal(out.radar.songs.length, 1);
+  assert.equal(out.radar.songs[0].id, 's1');
+  assert.equal(out.daily[0].songs.length, 1);
+  assert.equal(out.daily[0].songs[0].id, 's3');
+  assert.equal(feed.radar.songs.length, 2, '不修改原始 feed');
+});

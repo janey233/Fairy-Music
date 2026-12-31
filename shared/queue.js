@@ -19,6 +19,11 @@ export function nextRepeatMode(repeat) {
   return repeat === 'off' ? 'all' : repeat === 'all' ? 'one' : 'off';
 }
 
+/** 桌面循环切换扩展：off → loop(歌单循环) → all(列表循环) → one(单曲循环) → off */
+export function nextDesktopRepeatMode(repeat) {
+  return repeat === 'off' ? 'loop' : repeat === 'loop' ? 'all' : repeat === 'all' ? 'one' : 'off';
+}
+
 /**
  * 桌面「下一首播放」原地队列插入/移动（逐字等价 quoteNextInQueue 中的 splice 段）
  * @returns {number} 更新后的 queueIndex
@@ -41,9 +46,10 @@ export function insertNextInQueue(queue, queueIndex, song) {
  * @returns {{ index: number, endOfQueue: boolean }}
  */
 export function resolveNextTrackIndex(queueLength, queueIndex, shuffle, repeat, randomIndex) {
-  const idx0 = shuffle && queueLength > 1 ? randomIndex() : queueIndex + 1;
+  const effShuffle = shuffle && repeat !== 'loop';
+  const idx0 = effShuffle && queueLength > 1 ? randomIndex() : queueIndex + 1;
   if (idx0 >= queueLength) {
-    if (repeat === 'all') return { index: 0, endOfQueue: false };
+    if (repeat === 'all' || repeat === 'loop') return { index: 0, endOfQueue: false };
     return { index: queueIndex, endOfQueue: true };
   }
   return { index: idx0, endOfQueue: false };
