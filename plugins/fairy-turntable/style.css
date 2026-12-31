@@ -69,11 +69,13 @@ html[data-cover-mode="turntable"] #nowplaying .np-tonearm {
 }
 
 .tt-cartridge-lift {
-  transition: transform 0.36s cubic-bezier(0.2, 0.8, 0.3, 1);
+  transform-origin: 0px -160px;
+  transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.3, 1);
 }
 
+/* 抬针：唱头略向支点方向收起并轻微上仰，落针时回正贴合纹槽 */
 .tt-arm-wrap.is-lifted .tt-cartridge-lift {
-  transform: translateY(-5px);
+  transform: translateY(6px) rotate(-8deg);
 }
 
 .tt-needle-light {

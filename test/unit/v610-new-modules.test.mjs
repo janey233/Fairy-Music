@@ -96,6 +96,17 @@ test('v6.10.8 播放条不裁剪进度点，唱片机运行中可切换显示', 
   assert.ok(tt.includes('function syncStage()'), '唱片机每帧同步挂载状态，不依赖在沙箱中失效的 MutationObserver');
 });
 
+test('v6.10.9 唱片机唱针方向、暂停自动回臂与材质', () => {
+  const tt = fs.readFileSync(path.join(root, 'plugins', 'fairy-turntable', 'index.js'), 'utf8');
+  assert.ok(tt.includes('function onPauseState()') && tt.includes('armToRest(true)'), '暂停时抬针并摆回臂托');
+  assert.ok(tt.includes('function onResumeState()') && tt.includes('setArmAngle(grooveDeg(), false)'), '继续播放时摆回当前纹槽再落针');
+  // 唱针杆与针尖绘制在头壳的 -Y 一侧（远离支点）
+  const cart = tt.slice(tt.indexOf('tt-cartridge-lift'));
+  assert.ok(cart.includes('M -1.4 -17.5 L 1.4 -17.5 L 0.7 -23') || cart.includes('L 0.7 -23'), '针尖朝外（-Y，远离支点）');
+  const j = JSON.parse(fs.readFileSync(path.join(root, 'plugins', 'fairy-turntable', 'plugin.json'), 'utf8'));
+  assert.ok(parseInt(j.version.split('.')[1], 10) >= 2, '唱片机插件已到 1.2.x 材质增强版');
+});
+
 test('v6.10.7 唱片机封面：封面格式白名单保留 turntable，插件版本已升级', () => {
   const store = fs.readFileSync(path.join(root, 'main', 'store.js'), 'utf8');
   assert.ok(/includes\(out\.coverShape\)/.test(store) && store.includes("'turntable'"), '归一化设置不再把 turntable 重置为 square');

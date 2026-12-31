@@ -1,10 +1,10 @@
-/* 真实黑胶唱片机封面格式插件（fairy-turntable 1.1.0）
- * 质感：胡桃木纹机箱 + 拉丝铝面板 + 厚铝转盘 + 细密纹槽黑胶 + 封面色纸质标签 + 金属唱臂；
- * 画风：拟物 Hi-Fi 唱片机，唱片纹槽与标签随转盘旋转，高光反射固定不动（更贴近真实黑胶观感）。
+/* 真实黑胶唱片机封面格式插件（fairy-turntable 1.2.0）
+ * 质感：高光清漆胡桃木机箱 + 拉丝铝面板 + 镜面铝转盘 + 细密纹槽黑胶（固定高光反射）+ 封面色纸质标签 + 镀铬 S 形唱臂与红宝石轴承。
  * 真实逻辑：
  *  - 直接驱动转盘惯量：目标 33⅓ RPM = 200°/s，起转 tau≈0.45s，停转 tau≈1.35s 惯性滑停；
- *  - 唱臂状态机：停止（收在臂托）→ 换歌先抬针、摆回臂托、再摆到外圈起播纹槽、最后落针；
- *    暂停原地抬针悬停、继续先落针再起转；播放进度推进时唱针沿纹槽缓慢内移（圆-圆相交解算真实针尖位置）。
+ *  - 唱臂状态机：停止/暂停都先抬针并自动摆回右侧臂托；播放/继续时先摆到当前进度对应的纹槽位置再落针；
+ *    换歌先归位再落针；播放进度推进时唱针沿纹槽缓慢内移（圆-圆相交解算真实针尖位置）。
+ *  - 挂载状态每帧同步（不依赖插件沙箱里会静默失效的 MutationObserver），运行中切封面也能立即显示。
  */
 (function () {
   var activeInstance = null;
@@ -13,176 +13,215 @@
   function stageSvg(uid) {
     var g = function (id) { return id + '-' + uid; };
     var p = '';
+    var i;
     // 细密纹槽（半透明圆环，随盘旋转）
     var grooves = '';
     var radii = [112, 109.2, 106.4, 103.6, 100.8, 98, 95.2, 92.4, 89.6, 86.8, 84, 81.2, 78.4, 75.6, 72.8, 70, 67.2, 64.4, 61.6, 58.8, 56, 53.2];
-    for (var i = 0; i < radii.length; i++) {
-      var op = i % 2 ? 0.075 : 0.045;
-      grooves += '<circle cx="142" cy="186" r="' + radii[i] + '" fill="none" stroke="rgba(255,255,255,' + op + ')" stroke-width="0.55"/>';
+    for (i = 0; i < radii.length; i++) {
+      var op = i % 2 ? 0.095 : 0.05;
+      grooves += '<circle cx="142" cy="186" r="' + radii[i] + '" fill="none" stroke="rgba(255,255,255,' + op + ')" stroke-width="0.5"/>';
     }
-    // 曲目间隙（略宽的亮环）
-    grooves += '<circle cx="142" cy="186" r="104.5" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1.1"/>';
-    grooves += '<circle cx="142" cy="186" r="87.5" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="1"/>';
-    grooves += '<circle cx="142" cy="186" r="70.5" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="1"/>';
-    // 纹槽里的细小反光颗粒，随盘旋转才能看出唱片在动
-    grooves += '<path d="M 44 140 A 112 112 0 0 1 86 94" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="0.8" stroke-linecap="round"/>';
-    grooves += '<path d="M 206 258 A 112 112 0 0 1 168 288" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="0.8" stroke-linecap="round"/>';
+    // 曲目间隙（略宽的亮环）与导引槽
+    grooves += '<circle cx="142" cy="186" r="104.5" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1.15"/>';
+    grooves += '<circle cx="142" cy="186" r="87.5" fill="none" stroke="rgba(255,255,255,0.13)" stroke-width="1"/>';
+    grooves += '<circle cx="142" cy="186" r="70.5" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>';
+    // 纹槽里的细小反光颗粒与一道轻微划痕，随盘旋转才能看出唱片在动
+    grooves += '<path d="M 44 140 A 112 112 0 0 1 86 94" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="0.8" stroke-linecap="round"/>';
+    grooves += '<path d="M 206 258 A 112 112 0 0 1 168 288" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="0.8" stroke-linecap="round"/>';
+    grooves += '<path d="M 92 282 A 112 112 0 0 0 62 250" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="0.7" stroke-linecap="round"/>';
     // 转盘边频闪点
     var strobes = '';
     for (var s = 0; s < 36; s++) {
       var a = (s / 36) * Math.PI * 2;
-      var x1 = 142 + Math.cos(a) * 121.5, y1 = 186 + Math.sin(a) * 121.5;
+      var x1 = 142 + Math.cos(a) * 121.4, y1 = 186 + Math.sin(a) * 121.4;
       var x2 = 142 + Math.cos(a) * 124.6, y2 = 186 + Math.sin(a) * 124.6;
-      strobes += '<line x1="' + x1.toFixed(1) + '" y1="' + y1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) + '" stroke="rgba(20,22,28,0.75)" stroke-width="1.6" stroke-linecap="round"/>';
+      strobes += '<line x1="' + x1.toFixed(1) + '" y1="' + y1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) + '" stroke="rgba(18,20,26,0.78)" stroke-width="1.5" stroke-linecap="round"/>';
     }
 
     p += '<svg class="tt-machine" viewBox="0 0 360 360" aria-hidden="true">';
     p += '<defs>';
-    // 胡桃木机箱
+    // 胡桃木机箱：多段深浅木色 + 清漆高光
     p += '<linearGradient id="' + g('wood') + '" x1="0" y1="0" x2="1" y2="1">';
-    p += '<stop offset="0" stop-color="#7b4a2c"/><stop offset=".26" stop-color="#5c3520"/><stop offset=".52" stop-color="#7a4a2b"/><stop offset=".78" stop-color="#4a2a18"/><stop offset="1" stop-color="#2f1a0e"/></linearGradient>';
-    // 木纹高光
-    p += '<linearGradient id="' + g('woodSheen') + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe3c4" stop-opacity=".35"/><stop offset=".18" stop-color="#ffe3c4" stop-opacity="0"/><stop offset=".86" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".34"/></linearGradient>';
-    // 面板（阳极氧化深灰拉丝铝）
-    p += '<linearGradient id="' + g('plate') + '" x1="0" y1="0" x2="0.3" y2="1"><stop offset="0" stop-color="#3a3f4a"/><stop offset=".32" stop-color="#262a33"/><stop offset=".72" stop-color="#1b1e26"/><stop offset="1" stop-color="#12141a"/></linearGradient>';
-    p += '<linearGradient id="' + g('plateSheen') + '" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".35" stop-color="#fff" stop-opacity=".07"/><stop offset=".5" stop-color="#fff" stop-opacity=".12"/><stop offset=".65" stop-color="#fff" stop-opacity=".06"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>';
-    // 铝转盘外圈（金属拉丝渐变）
+    p += '<stop offset="0" stop-color="#8a552f"/><stop offset=".18" stop-color="#63391f"/><stop offset=".36" stop-color="#7e4b29"/><stop offset=".54" stop-color="#512e19"/><stop offset=".72" stop-color="#6d4124"/><stop offset=".88" stop-color="#442614"/><stop offset="1" stop-color="#2c180c"/></linearGradient>';
+    p += '<linearGradient id="' + g('woodSheen') + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe7c9" stop-opacity=".48"/><stop offset=".07" stop-color="#ffe7c9" stop-opacity=".14"/><stop offset=".2" stop-color="#ffe7c9" stop-opacity="0"/><stop offset=".82" stop-color="#000" stop-opacity="0"/><stop offset=".95" stop-color="#000" stop-opacity=".26"/><stop offset="1" stop-color="#000" stop-opacity=".5"/></linearGradient>';
+    p += '<linearGradient id="' + g('woodGloss') + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".3" stop-color="#fff" stop-opacity=".02"/><stop offset=".62" stop-color="#fff" stop-opacity="0"/><stop offset=".8" stop-color="#fff" stop-opacity=".07"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>';
+    // 面板：阳极氧化深灰拉丝铝 + 斜向高光带
+    p += '<linearGradient id="' + g('plate') + '" x1="0" y1="0" x2="0.25" y2="1"><stop offset="0" stop-color="#444a56"/><stop offset=".22" stop-color="#2c313b"/><stop offset=".58" stop-color="#1c2028"/><stop offset=".86" stop-color="#121419"/><stop offset="1" stop-color="#0c0e12"/></linearGradient>';
+    p += '<linearGradient id="' + g('plateSheen') + '" x1="0" y1="0" x2="1" y2="0.25"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".34" stop-color="#fff" stop-opacity=".05"/><stop offset=".48" stop-color="#fff" stop-opacity=".15"/><stop offset=".56" stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>';
+    // 铝转盘外圈：镜面镀铬多段反光
     p += '<linearGradient id="' + g('rim') + '" x1="0" y1="0" x2="1" y2="1">';
-    p += '<stop offset="0" stop-color="#f7f9fc"/><stop offset=".14" stop-color="#b9c1cd"/><stop offset=".3" stop-color="#eef2f7"/><stop offset=".48" stop-color="#8d95a3"/><stop offset=".62" stop-color="#dfe5ee"/><stop offset=".8" stop-color="#8a92a0"/><stop offset="1" stop-color="#c9d0db"/></linearGradient>';
-    // 黑胶主体：径向渐变
-    p += '<radialGradient id="' + g('vinyl') + '" cx="40%" cy="34%" r="72%">';
-    p += '<stop offset="0" stop-color="#3a3d47"/><stop offset=".28" stop-color="#1e2028"/><stop offset=".62" stop-color="#0e0f14"/><stop offset=".86" stop-color="#08090c"/><stop offset="1" stop-color="#1a1c23"/></radialGradient>';
-    // 黑胶固定反光（不随盘转）
-    p += '<linearGradient id="' + g('sheen') + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".45" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>';
-    p += '<linearGradient id="' + g('sheen2') + '" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".5" stop-color="#fff" stop-opacity=".03"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>';
+    p += '<stop offset="0" stop-color="#ffffff"/><stop offset=".1" stop-color="#cfd6e1"/><stop offset=".2" stop-color="#f6f8fb"/><stop offset=".32" stop-color="#98a0ae"/><stop offset=".44" stop-color="#e8edf4"/><stop offset=".56" stop-color="#828a98"/><stop offset=".68" stop-color="#f1f4f9"/><stop offset=".8" stop-color="#8b93a1"/><stop offset=".92" stop-color="#d7dee7"/><stop offset="1" stop-color="#f7f9fc"/></linearGradient>';
+    // 黑胶主体
+    p += '<radialGradient id="' + g('vinyl') + '" cx="38%" cy="32%" r="74%">';
+    p += '<stop offset="0" stop-color="#3f434e"/><stop offset=".3" stop-color="#1d1f27"/><stop offset=".64" stop-color="#0d0e13"/><stop offset=".88" stop-color="#07080b"/><stop offset="1" stop-color="#1c1f27"/></radialGradient>';
+    // 黑胶固定反光（不随盘旋转）：两片扇形柔光 + 边缘弧形高光
+    p += '<linearGradient id="' + g('sheen') + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".30"/><stop offset=".42" stop-color="#fff" stop-opacity=".07"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>';
+    p += '<linearGradient id="' + g('sheen2') + '" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".2"/><stop offset=".5" stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>';
     // 金属唱臂
     p += '<linearGradient id="' + g('arm') + '" x1="0" y1="0" x2="1" y2="0">';
-    p += '<stop offset="0" stop-color="#6f7785"/><stop offset=".3" stop-color="#f8fafc"/><stop offset=".55" stop-color="#cfd5df"/><stop offset=".78" stop-color="#8b93a1"/><stop offset="1" stop-color="#e6eaf1"/></linearGradient>';
-    p += '<radialGradient id="' + g('pivotCap') + '" cx="36%" cy="30%" r="72%"><stop offset="0" stop-color="#f5f7fb"/><stop offset=".5" stop-color="#aab1bd"/><stop offset="1" stop-color="#5c6472"/></radialGradient>';
-    p += '<radialGradient id="' + g('glow') + '" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ff8e63" stop-opacity=".8"/><stop offset=".55" stop-color="#ff6a4d" stop-opacity=".28"/><stop offset="1" stop-color="#ff6a4d" stop-opacity="0"/></radialGradient>';
-    p += '<radialGradient id="' + g('drop') + '" cx="50%" cy="50%" r="50%"><stop offset=".55" stop-color="#000" stop-opacity=".5"/><stop offset=".78" stop-color="#000" stop-opacity=".26"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>';
-    p += '<clipPath id="' + g('labelClip') + '"><circle cx="0" cy="0" r="38"/></clipPath>';
+    p += '<stop offset="0" stop-color="#6b7381"/><stop offset=".22" stop-color="#ffffff"/><stop offset=".42" stop-color="#cfd5df"/><stop offset=".62" stop-color="#7e8694"/><stop offset=".82" stop-color="#eef2f7"/><stop offset="1" stop-color="#9aa2af"/></linearGradient>';
+    p += '<radialGradient id="' + g('pivotCap') + '" cx="34%" cy="28%" r="74%"><stop offset="0" stop-color="#ffffff"/><stop offset=".4" stop-color="#c3cad5"/><stop offset=".8" stop-color="#7a8390"/><stop offset="1" stop-color="#545c6a"/></radialGradient>';
+    p += '<radialGradient id="' + g('glow') + '" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ff9a6e" stop-opacity=".85"/><stop offset=".5" stop-color="#ff6a4d" stop-opacity=".3"/><stop offset="1" stop-color="#ff6a4d" stop-opacity="0"/></radialGradient>';
+    p += '<radialGradient id="' + g('drop') + '" cx="50%" cy="50%" r="50%"><stop offset=".55" stop-color="#000" stop-opacity=".55"/><stop offset=".8" stop-color="#000" stop-opacity=".26"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>';
+    p += '<radialGradient id="' + g('led') + '" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#b9ffd9"/><stop offset=".45" stop-color="#4fe09a" stop-opacity=".8"/><stop offset="1" stop-color="#4fe09a" stop-opacity="0"/></radialGradient>';
+    p += '<clipPath id="' + g('labelClip') + '"><circle cx="0" cy="0" r="37.5"/></clipPath>';
+    p += '<filter id="' + g('soft') + '" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="2.4"/></filter>';
     p += '</defs>';
 
     // 机箱底影
-    p += '<ellipse cx="182" cy="346" rx="172" ry="12" fill="url(#' + g('drop') + ')"/>';
+    p += '<ellipse cx="182" cy="348" rx="176" ry="13" fill="url(#' + g('drop') + ')"/>';
     // 胡桃木机箱
-    p += '<rect x="6" y="8" width="348" height="338" rx="26" fill="url(#' + g('wood') + ')"/>';
-    p += '<rect x="6" y="8" width="348" height="338" rx="26" fill="url(#' + g('woodSheen') + ')"/>';
-    // 木纹线条（几道柔和年轮曲线）
-    p += '<g fill="none" stroke="#2a160b" stroke-opacity=".34" stroke-linecap="round">';
-    p += '<path d="M 20 54 C 96 40, 190 62, 340 44" stroke-width="1.4"/>';
-    p += '<path d="M 16 78 C 120 64, 232 88, 344 70" stroke-width="1"/>';
-    p += '<path d="M 18 112 C 84 104, 148 122, 214 112" stroke-width=".9"/>';
-    p += '<path d="M 30 322 C 120 306, 240 330, 338 310" stroke-width="1.3"/>';
-    p += '<path d="M 24 296 C 96 288, 168 300, 260 290" stroke-width=".8"/>';
+    p += '<rect x="5" y="7" width="350" height="340" rx="27" fill="url(#' + g('wood') + ')"/>';
+    p += '<rect x="5" y="7" width="350" height="340" rx="27" fill="url(#' + g('woodSheen') + ')"/>';
+    // 木纹：深浅交错的年轮曲线
+    p += '<g fill="none" stroke="#2a160b" stroke-opacity=".36" stroke-linecap="round">';
+    p += '<path d="M 20 52 C 96 38, 190 60, 342 42" stroke-width="1.5"/>';
+    p += '<path d="M 16 76 C 120 62, 232 86, 346 68" stroke-width="1.1"/>';
+    p += '<path d="M 18 110 C 84 102, 148 120, 214 110" stroke-width=".9"/>';
+    p += '<path d="M 26 324 C 120 306, 240 332, 342 310" stroke-width="1.4"/>';
+    p += '<path d="M 22 298 C 96 290, 168 302, 260 292" stroke-width=".9"/>';
     p += '</g>';
-    p += '<g fill="none" stroke="#d8a273" stroke-opacity=".12" stroke-linecap="round">';
-    p += '<path d="M 24 64 C 110 52, 200 74, 336 56" stroke-width="1"/>';
-    p += '<path d="M 26 306 C 120 292, 220 310, 334 298" stroke-width="1"/>';
+    p += '<g fill="none" stroke="#e0ab7c" stroke-opacity=".15" stroke-linecap="round">';
+    p += '<path d="M 24 62 C 110 50, 200 72, 338 54" stroke-width="1"/>';
+    p += '<path d="M 26 308 C 120 294, 220 312, 336 298" stroke-width="1"/>';
     p += '</g>';
-    // 机箱倒角描边
-    p += '<rect x="8.5" y="10.5" width="343" height="333" rx="24" fill="none" stroke="rgba(255,226,196,0.30)" stroke-width="1.4"/>';
-    p += '<rect x="12" y="14" width="336" height="326" rx="21" fill="none" stroke="rgba(20,10,4,0.45)" stroke-width="1"/>';
+    // 清漆斜向高光
+    p += '<rect x="5" y="7" width="350" height="340" rx="27" fill="url(#' + g('woodGloss') + ')"/>';
+    // 机箱倒角高光 + 内侧暗边 + 底部厚度
+    p += '<rect x="7.5" y="9.5" width="345" height="335" rx="25" fill="none" stroke="rgba(255,230,202,0.42)" stroke-width="1.5"/>';
+    p += '<rect x="12" y="14" width="336" height="326" rx="21" fill="none" stroke="rgba(18,9,4,0.5)" stroke-width="1.2"/>';
+    p += '<path d="M 24 345 C 120 351, 240 351, 336 345" fill="none" stroke="rgba(0,0,0,0.42)" stroke-width="2" stroke-linecap="round"/>';
 
     // 拉丝铝面板
     p += '<rect x="20" y="22" width="320" height="310" rx="16" fill="url(#' + g('plate') + ')"/>';
     p += '<rect x="20" y="22" width="320" height="310" rx="16" fill="url(#' + g('plateSheen') + ')"/>';
-    // 面板拉丝细纹
-    p += '<g stroke="rgba(255,255,255,0.03)" stroke-width="1">';
-    for (var ly = 34; ly < 330; ly += 9) p += '<line x1="24" y1="' + ly + '" x2="336" y2="' + ly + '"/>';
+    p += '<g stroke="rgba(255,255,255,0.032)" stroke-width="1">';
+    for (var ly = 34; ly < 330; ly += 7) p += '<line x1="24" y1="' + ly + '" x2="336" y2="' + ly + '"/>';
     p += '</g>';
-    p += '<rect x="20" y="22" width="320" height="310" rx="16" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>';
-    // 面板四角螺丝
-    p += '<g fill="#4c5260" stroke="#0c0e12" stroke-width=".9">';
-    p += '<circle cx="34" cy="36" r="3.2"/><circle cx="326" cy="36" r="3.2"/><circle cx="34" cy="318" r="3.2"/><circle cx="326" cy="318" r="3.2"/></g>';
-    p += '<g stroke="rgba(255,255,255,0.28)" stroke-width=".8" stroke-linecap="round">';
-    p += '<line x1="32" y1="35" x2="36" y2="37"/><line x1="324" y1="35" x2="328" y2="37"/><line x1="32" y1="317" x2="36" y2="319"/><line x1="324" y1="317" x2="328" y2="319"/></g>';
+    p += '<rect x="20" y="22" width="320" height="310" rx="16" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="1"/>';
+    p += '<rect x="21" y="23" width="318" height="308" rx="15" fill="none" stroke="rgba(0,0,0,0.55)" stroke-width="1" opacity=".5"/>';
+    // 面板四角螺丝（带一字槽与高光）
+    var screws = [[34, 36], [326, 36], [34, 318], [326, 318]];
+    for (i = 0; i < screws.length; i++) {
+      var sx = screws[i][0], sy = screws[i][1], rot = (i % 2 ? 35 : -25);
+      p += '<g transform="rotate(' + rot + ' ' + sx + ' ' + sy + ')">';
+      p += '<circle cx="' + sx + '" cy="' + sy + '" r="3.9" fill="#3c4250" stroke="#0b0d11" stroke-width=".9"/>';
+      p += '<circle cx="' + sx + '" cy="' + sy + '" r="3" fill="url(#' + g('pivotCap') + ')"/>';
+      p += '<line x1="' + (sx - 2.6) + '" y1="' + sy + '" x2="' + (sx + 2.6) + '" y2="' + sy + '" stroke="rgba(20,24,32,0.75)" stroke-width=".9" stroke-linecap="round"/>';
+      p += '</g>';
+    }
 
     // 转盘凹槽阴影 + 底座
-    p += '<circle cx="142" cy="186" r="132" fill="#08090c" opacity=".55"/>';
-    p += '<circle cx="142" cy="186" r="129" fill="#101218" stroke="#2a2e38" stroke-width="1.5"/>';
+    p += '<circle cx="142" cy="186" r="133" fill="#05060a" opacity=".62"/>';
+    p += '<circle cx="142" cy="186" r="130" fill="#11131a" stroke="#2d313c" stroke-width="1.6"/>';
+    p += '<circle cx="142" cy="186" r="128" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="1"/>';
 
     // 同步旋转组：铝盘边（频闪点）+ 黑胶 + 标签
     p += '<g id="ttSpin" transform="rotate(0 142 186)">';
     p += '<circle cx="142" cy="186" r="125.5" fill="url(#' + g('rim') + ')"/>';
-    p += '<circle cx="142" cy="186" r="124.5" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width=".8"/>';
-    p += '<circle cx="142" cy="186" r="119" fill="#0b0c10"/>';
+    p += '<circle cx="142" cy="186" r="125.4" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width=".8"/>';
+    p += '<circle cx="142" cy="186" r="122" fill="none" stroke="rgba(0,0,0,0.35)" stroke-width="1.2"/>';
+    p += '<circle cx="142" cy="186" r="119" fill="#0a0b0f"/>';
     p += strobes;
-    p += '<circle cx="142" cy="186" r="117" fill="url(#' + g('vinyl') + ')"/>';
+    p += '<circle cx="142" cy="186" r="117.2" fill="url(#' + g('vinyl') + ')"/>';
     p += grooves;
-    // 唱片内圈压纹与导引槽
-    p += '<circle cx="142" cy="186" r="116.2" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>';
-    p += '<circle cx="142" cy="186" r="46" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="1.4"/>';
-    // 中心标签（封面色纸标，随盘旋转）
+    p += '<circle cx="142" cy="186" r="116.4" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="1.1"/>';
+    p += '<circle cx="142" cy="186" r="46" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1.4"/>';
+    // 中心标签（封面色纸标）
     p += '<g transform="translate(142 186)">';
-    p += '<circle cx="0" cy="0" r="41" fill="#16181f"/>';
-    p += '<circle cx="0" cy="0" r="39.2" fill="rgba(255,255,255,0.1)"/>';
-    p += '<image id="ttCoverImg" x="-38" y="-38" width="76" height="76" preserveAspectRatio="xMidYMid slice" clip-path="url(#' + g('labelClip') + ')"/>';
-    p += '<circle cx="0" cy="0" r="38" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="1"/>';
-    p += '<circle cx="0" cy="0" r="40.5" fill="none" stroke="rgba(0,0,0,0.45)" stroke-width="1.4"/>';
+    p += '<circle cx="0" cy="0" r="41.5" fill="#101218"/>';
+    p += '<circle cx="0" cy="0" r="40" fill="rgba(255,255,255,0.12)"/>';
+    p += '<image id="ttCoverImg" x="-37.5" y="-37.5" width="75" height="75" preserveAspectRatio="xMidYMid slice" clip-path="url(#' + g('labelClip') + ')"/>';
+    p += '<circle cx="0" cy="0" r="37.5" fill="none" stroke="rgba(0,0,0,0.35)" stroke-width=".9"/>';
+    p += '<circle cx="0" cy="0" r="40.2" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="1"/>';
+    p += '<circle cx="0" cy="0" r="42.4" fill="none" stroke="rgba(0,0,0,0.5)" stroke-width="1.5"/>';
+    p += '<circle cx="0" cy="0" r="36" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width=".7"/>';
     p += '</g>';
     p += '</g>'; // spin end
 
     // 固定高光反射（盖在黑胶上，不随盘转动）
-    p += '<path d="M 142 186 L 46 132 A 116 116 0 0 1 88 82 Z" fill="url(#' + g('sheen') + ')"/>';
-    p += '<path d="M 142 186 L 238 240 A 116 116 0 0 1 196 290 Z" fill="url(#' + g('sheen2') + ')"/>';
-    p += '<path d="M 60 236 A 116 116 0 0 0 132 301" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="1.2" stroke-linecap="round"/>';
+    p += '<path d="M 142 186 L 44 134 A 116 116 0 0 1 86 82 Z" fill="url(#' + g('sheen') + ')" filter="url(#' + g('soft') + ')"/>';
+    p += '<path d="M 142 186 L 236 238 A 116 116 0 0 1 198 290 Z" fill="url(#' + g('sheen2') + ')" filter="url(#' + g('soft') + ')"/>';
+    p += '<path d="M 148 186 L 51 147 A 116 116 0 0 1 64 114 Z" fill="rgba(255,255,255,0.10)"/>';
+    p += '<path d="M 136 186 L 233 225 A 116 116 0 0 1 220 258 Z" fill="rgba(255,255,255,0.07)"/>';
+    p += '<path d="M 58 238 A 116 116 0 0 0 130 302" fill="none" stroke="rgba(255,255,255,0.13)" stroke-width="1.3" stroke-linecap="round"/>';
+    p += '<path d="M 226 128 A 116 116 0 0 0 197 100" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="1.1" stroke-linecap="round"/>';
 
-    // 主轴（不旋转）
-    p += '<circle cx="142" cy="186" r="6.4" fill="#14161c"/>';
-    p += '<circle cx="142" cy="186" r="5" fill="url(#' + g('pivotCap') + ')" stroke="#2c313b" stroke-width=".9"/>';
-    p += '<circle cx="140.4" cy="184.4" r="1.6" fill="rgba(255,255,255,0.75)"/>';
+    // 主轴（不旋转，带高光）
+    p += '<circle cx="142" cy="186" r="7" fill="#0c0e13"/>';
+    p += '<circle cx="142" cy="186" r="5.4" fill="url(#' + g('pivotCap') + ')" stroke="#2c313b" stroke-width=".9"/>';
+    p += '<circle cx="140.2" cy="184.2" r="1.8" fill="rgba(255,255,255,0.85)"/>';
 
     // 唱针落点光斑
-    p += '<circle id="ttStylusGlow" class="tt-needle-light" cx="92" cy="96" r="30" fill="url(#' + g('glow') + ')"/>';
+    p += '<circle id="ttStylusGlow" class="tt-needle-light" cx="92" cy="96" r="32" fill="url(#' + g('glow') + ')"/>';
 
     // 铭牌文字
     p += '<text x="36" y="322" class="tt-plinth-text">FAIRY · DIRECT DRIVE TURNTABLE</text>';
     p += '<text x="36" y="46" class="tt-plinth-text tt-plinth-sub">33⅓ · 45 RPM  ·  HI-FI ANALOG</text>';
+    // 左上角装饰细线
+    p += '<path d="M 36 54 L 132 54" stroke="rgba(255,255,255,0.14)" stroke-width=".8"/>';
 
-    // 速度按钮 33 / 45 与电源灯（面板左下）
+    // 速度按钮 33 / 45 与电源灯
     p += '<g>';
-    p += '<rect x="248" y="300" width="34" height="18" rx="4" fill="#232833" stroke="#565e6e" stroke-width="1"/>';
-    p += '<text x="258" y="313" class="tt-btn-text">33</text>';
-    p += '<rect x="288" y="300" width="34" height="18" rx="4" fill="#1b1f28" stroke="#3f4553" stroke-width="1"/>';
-    p += '<text x="298" y="313" class="tt-btn-text tt-btn-dim">45</text>';
-    p += '<circle id="ttPowerLed" class="tt-power-led" cx="236" cy="309" r="3.4" fill="#69707d"/>';
+    p += '<rect x="246" y="299" width="36" height="19" rx="4.5" fill="#262b36" stroke="#6a7282" stroke-width="1"/>';
+    p += '<rect x="247" y="300" width="34" height="6" rx="3" fill="rgba(255,255,255,0.12)"/>';
+    p += '<text x="257.4" y="312.6" class="tt-btn-text">33</text>';
+    p += '<rect x="288" y="299" width="36" height="19" rx="4.5" fill="#1a1e27" stroke="#3f4553" stroke-width="1"/>';
+    p += '<text x="299.4" y="312.6" class="tt-btn-text tt-btn-dim">45</text>';
+    p += '<circle cx="236" cy="308.5" r="8" fill="url(#' + g('led') + ')" opacity=".42"/>';
+    p += '<circle id="ttPowerLed" class="tt-power-led" cx="236" cy="308.5" r="3.5" fill="#69707d"/>';
+    p += '<circle cx="235" cy="307.5" r="1.1" fill="rgba(255,255,255,0.7)"/>';
     p += '</g>';
 
-    // 唱臂支架（右侧臂托）
+    // 唱臂支架（右侧臂托）+ 升降拨杆
     p += '<g>';
-    p += '<rect x="318" y="252" width="14" height="44" rx="5" fill="#3d434f" stroke="rgba(255,255,255,0.28)" stroke-width="1"/>';
-    p += '<path d="M 314 256 Q 325 246 336 256" fill="none" stroke="url(#' + g('arm') + ')" stroke-width="3" stroke-linecap="round"/>';
+    p += '<rect x="317" y="250" width="15" height="46" rx="5.5" fill="#2e333e" stroke="rgba(255,255,255,0.3)" stroke-width="1"/>';
+    p += '<rect x="319" y="252" width="3.5" height="42" rx="1.7" fill="rgba(255,255,255,0.14)"/>';
+    p += '<path d="M 312 254 Q 324.5 243 337 254" fill="none" stroke="url(#' + g('arm') + ')" stroke-width="3.2" stroke-linecap="round"/>';
+    p += '<rect x="338" y="286" width="12" height="8" rx="2.5" fill="#3a404c" stroke="rgba(255,255,255,0.28)" stroke-width=".8"/>';
+    p += '<path d="M 340 290 L 350 284" stroke="url(#' + g('arm') + ')" stroke-width="2.6" stroke-linecap="round"/>';
     p += '</g>';
 
-    // 唱臂总成：支点 (298,84)，臂沿局部 -Y 方向伸出，长 L=176
+    // 唱臂总成：支点 (298,84)，臂沿局部 -Y 伸出，长 L=176；唱针朝臂的末端（远离支点）
     p += '<g class="tt-arm-wrap is-lifted" id="ttArmWrap">';
     p += '<g transform="translate(298 84)">';
     p += '<g id="ttArmPivot" class="tt-arm-pivot-group" style="transform-origin:0px 0px;transform:rotate(172deg)">';
-    // 尾部配重锤（向 +Y 延伸）
-    p += '<rect x="-13" y="10" width="26" height="34" rx="6" fill="#3a404c" stroke="rgba(255,255,255,0.35)" stroke-width="1.2"/>';
-    p += '<rect x="-13" y="14" width="26" height="4" rx="2" fill="url(#' + g('arm') + ')"/>';
-    p += '<rect x="-11" y="36" width="22" height="5" rx="2.5" fill="#20242d" stroke="rgba(255,255,255,0.22)" stroke-width=".8"/>';
-    // S 形弯管唱臂
-    p += '<path d="M 0 12 C 8 -24, -8 -68, 0 -126 L 0 -160" fill="none" stroke="#14171d" stroke-width="7.4" stroke-linecap="round"/>';
-    p += '<path d="M 0 12 C 8 -24, -8 -68, 0 -126 L 0 -160" fill="none" stroke="url(#' + g('arm') + ')" stroke-width="5" stroke-linecap="round"/>';
-    p += '<path d="M 1.4 8 C 8.6 -26, -6.6 -68, 1.4 -126 L 1.4 -156" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="1.1" stroke-linecap="round"/>';
-    // 唱头壳 + 唱头（可独立抬落）
+    // 唱臂在唱片上的柔和投影
+    p += '<path d="M 0 12 C 8 -24, -8 -68, 0 -126 L 0 -158" transform="translate(3 5)" fill="none" stroke="rgba(0,0,0,0.42)" stroke-width="7" stroke-linecap="round" filter="url(#' + g('soft') + ')"/>';
+    // 尾部配重锤（向 +Y 延伸，带滚花环与高光）
+    p += '<rect x="-13" y="10" width="26" height="35" rx="6.5" fill="#343a45" stroke="rgba(255,255,255,0.38)" stroke-width="1.2"/>';
+    p += '<rect x="-11" y="12" width="22" height="5" rx="2.5" fill="url(#' + g('arm') + ')"/>';
+    p += '<rect x="-13" y="20" width="26" height="2.2" fill="rgba(255,255,255,0.16)"/>';
+    p += '<rect x="-13" y="25" width="26" height="2.2" fill="rgba(0,0,0,0.35)"/>';
+    p += '<rect x="-13" y="31" width="26" height="2" fill="rgba(255,255,255,0.12)"/>';
+    p += '<rect x="-11" y="37" width="22" height="5" rx="2.5" fill="#20242d" stroke="rgba(255,255,255,0.24)" stroke-width=".8"/>';
+    // 锁紧环
+    p += '<rect x="-7" y="-6" width="14" height="8" rx="2.4" fill="url(#' + g('pivotCap') + ')" stroke="rgba(0,0,0,0.4)" stroke-width=".7"/>';
+    // S 形弯管唱臂（深色底 + 镀铬渐变 + 细高光）
+    p += '<path d="M 0 12 C 8 -24, -8 -68, 0 -126 L 0 -160" fill="none" stroke="#101318" stroke-width="7.6" stroke-linecap="round"/>';
+    p += '<path d="M 0 12 C 8 -24, -8 -68, 0 -126 L 0 -160" fill="none" stroke="url(#' + g('arm') + ')" stroke-width="5.2" stroke-linecap="round"/>';
+    p += '<path d="M 1.5 8 C 8.8 -26, -6.4 -68, 1.5 -126 L 1.5 -156" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="1" stroke-linecap="round"/>';
+    p += '<path d="M -1.8 4 C 4.6 -24, -10 -66, -1.8 -122" fill="none" stroke="rgba(0,0,0,0.35)" stroke-width="1" stroke-linecap="round"/>';
+    // 唱头壳 + 唱头（可独立抬落）：针尖朝外（-Y，远离支点）
     p += '<g class="tt-cartridge-lift">';
-    p += '<g transform="translate(0 -166) rotate(16)">';
-    p += '<path d="M -9 -10 L 9 -10 L 11 4 L 6 12 L -6 12 L -11 4 Z" fill="#1b1f28" stroke="rgba(255,255,255,0.55)" stroke-width="1.2"/>';
-    p += '<rect x="-7" y="-7" width="14" height="7" rx="1.6" fill="url(#' + g('arm') + ')" opacity=".9"/>';
-    p += '<path d="M -5 12 L 5 12 L 2.4 18 L -2.4 18 Z" fill="#e04a4a"/>';
-    p += '<path d="M 0.6 17 L 0.6 22" stroke="#f3f5f9" stroke-width="1.3" stroke-linecap="round"/>';
+    p += '<g transform="translate(0 -166) rotate(14)">';
+    p += '<path d="M -9 12 L 9 12 L 11.5 -3 L 5.5 -12 L -5.5 -12 L -11.5 -3 Z" fill="#171b23" stroke="rgba(255,255,255,0.6)" stroke-width="1.2"/>';
+    p += '<path d="M -8.4 10.4 L 8.4 10.4 L 10.4 -2" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width=".9"/>';
+    p += '<rect x="-7" y="1" width="14" height="7" rx="1.6" fill="url(#' + g('arm') + ')" opacity=".92"/>';
+    // 唱针杆（红）+ 金刚石针尖（白），朝外伸出
+    p += '<path d="M -4.6 -12 L 4.6 -12 L 2.2 -17.5 L -2.2 -17.5 Z" fill="#e04545"/>';
+    p += '<path d="M -1.4 -17.5 L 1.4 -17.5 L 0.7 -23" fill="none" stroke="#f7f9fc" stroke-width="1.4" stroke-linecap="round"/>';
+    p += '<circle cx="-3.4" cy="-14" r=".9" fill="rgba(255,255,255,0.55)"/>';
     p += '</g>';
     p += '</g>';
     p += '</g>';
-    // 云台轴承座（不旋转）
-    p += '<circle cx="0" cy="0" r="21" fill="#1a1e26" stroke="rgba(255,255,255,0.32)" stroke-width="1.6"/>';
-    p += '<circle cx="0" cy="0" r="15" fill="url(#' + g('pivotCap') + ')" stroke="#3a3f4b" stroke-width="1.2"/>';
-    p += '<circle cx="0" cy="0" r="6" fill="#232833" stroke="rgba(255,255,255,0.3)" stroke-width="1"/>';
-    p += '<circle cx="-1.6" cy="-1.8" r="1.8" fill="rgba(255,255,255,0.7)"/>';
+    // 云台轴承座（不旋转，带金属环与红宝石轴承）
+    p += '<circle cx="0" cy="0" r="22" fill="#151920" stroke="rgba(255,255,255,0.36)" stroke-width="1.6"/>';
+    p += '<circle cx="0" cy="0" r="19.5" fill="none" stroke="rgba(0,0,0,0.55)" stroke-width="1.4"/>';
+    p += '<circle cx="0" cy="0" r="15.5" fill="url(#' + g('pivotCap') + ')" stroke="#333a45" stroke-width="1.2"/>';
+    p += '<circle cx="0" cy="0" r="9.5" fill="#1f242e" stroke="rgba(255,255,255,0.35)" stroke-width="1"/>';
+    p += '<circle cx="0" cy="0" r="4.6" fill="#a3263a" stroke="rgba(255,255,255,0.55)" stroke-width=".8"/>';
+    p += '<circle cx="-1.4" cy="-1.6" r="1.5" fill="rgba(255,255,255,0.82)"/>';
     p += '</g>';
     p += '</g>';
     p += '</svg>';
@@ -272,16 +311,19 @@
       if (!art) return;
       if (!host.isConnected || host.parentNode !== art) art.appendChild(host);
     }
-    function syncVisualFlags() {
+    // 每帧同步挂载状态（不依赖在插件沙箱中会静默失效的 MutationObserver）
+    function syncStage() {
       var active = isModeActive();
-      host.classList.toggle('is-visible', active);
       var art = document.getElementById('npArt');
-      if (active) {
-        mountIfNeeded();
-        if (art) art.classList.add('tt-mounted');
-      } else if (art) {
-        art.classList.remove('tt-mounted');
+      if (active && art) {
+        if (!host.isConnected || host.parentNode !== art) art.appendChild(host);
+        if (!art.classList.contains('tt-mounted')) art.classList.add('tt-mounted');
+        if (!host.classList.contains('is-visible')) host.classList.add('is-visible');
+      } else {
+        if (host.classList.contains('is-visible')) host.classList.remove('is-visible');
+        if (art && art.classList.contains('tt-mounted')) art.classList.remove('tt-mounted');
       }
+      return active;
     }
     function applyCover(song) {
       var url = '';
@@ -302,42 +344,50 @@
       }
     }
 
+    function armToRest(returning) {
+      armWrapEl.classList.add('is-lifted');
+      armWrapEl.classList.remove('is-tracking');
+      setArmAngle(REST_DEG, returning !== false);
+    }
+    function armDrop(delayMs) {
+      later(function () {
+        if (disposed) return;
+        if (!getPlaying()) return;
+        st.tracking = true;
+        st.phase = 'tracking';
+        armWrapEl.classList.remove('is-lifted');
+        armWrapEl.classList.add('is-tracking');
+      }, delayMs);
+    }
+
     // 换曲：抬针 → 摆回臂托 → 摆到起播纹槽 → 落针
     function choreographNewTrack(wantPlay) {
       clearTimers();
       st.phase = 'rest';
       st.tracking = false;
-      armWrapEl.classList.add('is-lifted');
-      armWrapEl.classList.remove('is-tracking');
-      setArmAngle(REST_DEG, true);
+      armToRest(true);
       later(function () {
-        if (!wantPlay) { st.phase = 'rest'; return; }
+        if (disposed || !wantPlay) return;
         setArmAngle(grooveDeg(), false);
-        later(function () {
-          if (disposed) return;
-          st.tracking = true;
-          st.phase = 'tracking';
-          armWrapEl.classList.remove('is-lifted');
-          armWrapEl.classList.add('is-tracking');
-        }, 900);
+        armDrop(900);
       }, 820);
     }
+    // 暂停：抬针并自动收臂回到右侧臂托（真实唱机的自动回臂）
     function onPauseState() {
-      if (!st.tracking) return;
+      clearTimers();
       st.tracking = false;
-      armWrapEl.classList.add('is-lifted');
-      armWrapEl.classList.remove('is-tracking');
+      st.phase = 'rest';
+      armToRest(true);
     }
+    // 继续播放：从臂托摆回当前进度对应的纹槽位置，再落针起转
     function onResumeState() {
       clearTimers();
-      if (st.phase === 'rest' || !st.tracking) setArmAngle(grooveDeg(), false);
-      later(function () {
-        if (disposed || !getPlaying()) return;
-        st.tracking = true;
-        st.phase = 'tracking';
-        armWrapEl.classList.remove('is-lifted');
-        armWrapEl.classList.add('is-tracking');
-      }, 440);
+      st.tracking = false;
+      st.phase = 'moving';
+      armWrapEl.classList.add('is-lifted');
+      armWrapEl.classList.remove('is-tracking');
+      setArmAngle(grooveDeg(), false);
+      armDrop(820);
     }
     function getPlaying() {
       try { return !!(api.player.get() && api.player.get().playing); } catch (e) { return false; }
@@ -363,21 +413,6 @@
       } catch (e) { /* ignore */ }
     }
 
-    // v6.10.8：每一帧都同步挂载状态，不依赖 MutationObserver（插件沙箱里 observe(代理节点) 会静默失败，
-    // 导致运行中从其他封面切到唱片机时不加 tt-mounted、不显示唱片机而留成方框）
-    function syncStage() {
-      var active = isModeActive();
-      var art = document.getElementById('npArt');
-      if (active && art) {
-        if (!host.isConnected || host.parentNode !== art) art.appendChild(host);
-        if (!art.classList.contains('tt-mounted')) art.classList.add('tt-mounted');
-        if (!host.classList.contains('is-visible')) host.classList.add('is-visible');
-      } else {
-        if (host.classList.contains('is-visible')) host.classList.remove('is-visible');
-        if (art && art.classList.contains('tt-mounted')) art.classList.remove('tt-mounted');
-      }
-      return active;
-    }
     function tick(ts) {
       if (disposed) return;
       var activeNow = syncStage();
@@ -413,14 +448,8 @@
     }
     host.addEventListener('click', onClickMachine);
 
-    var mo = null;
-    try {
-      mo = new MutationObserver(function () { syncVisualFlags(); });
-      mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-cover-mode'] });
-    } catch (e) { /* ignore */ }
-
     mountIfNeeded();
-    syncVisualFlags();
+    syncStage();
     readPlayer();
     choreographNewTrack(!!st.playing);
     rafId = requestAnimationFrame(tick);
@@ -439,7 +468,6 @@
       cancelAnimationFrame(rafId);
       clearInterval(timer);
       clearTimers();
-      if (mo) { try { mo.disconnect(); } catch (e) { /* ignore */ } }
       try { offTrack(); } catch (e) { /* ignore */ }
       try { offState(); } catch (e) { /* ignore */ }
       host.removeEventListener('click', onClickMachine);
