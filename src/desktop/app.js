@@ -4337,9 +4337,6 @@ import { createInitialState } from './modules/initial-state.js';
       if (fill.style.strokeDasharray !== '1000') fill.style.strokeDasharray = '1000';
       fill.style.strokeDashoffset = off;
     }
-    // 流光高亮段：52/1000 光带尾端与进度圆点 v 同源同步，不再按独立 6.5s 墙钟漂移
-    const sheen = $('#pbArcSheen');
-    if (sheen) { sheen.setAttribute('stroke-dasharray', '52 948'); sheen.style.strokeDashoffset = (52 - v).toFixed(2); }
     const waveLit = $('#pbChorusWaveLit');
     if (waveLit) waveLit.style.strokeDashoffset = off;
     const arc = $('#pbArc');

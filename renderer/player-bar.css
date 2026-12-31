@@ -274,6 +274,9 @@ html[data-fairy-theme-kind="poweramp"] #playerbar .pb-arc-fill { stroke: var(--p
 html[data-fairy-theme-kind="poweramp"] #playerbar .pb-arc-thumb { border-radius: 1px; border-color: var(--pa-accent, var(--accent)); background: var(--pa-accent, var(--accent)); box-shadow: none; }
 html[data-fairy-theme-kind="poweramp"] .pb-arc-tip { border-radius: 4px; }
 
+/* ==================== v6.10.3 主界面播放栏：恢复贴顶单层小圆角水晶卡（去掉整条白色流光带），控件行上下留白对称垂直居中 ==================== */
+#playerbar .pb-center { padding-top: 11px; padding-bottom: 11px; }
+
 /* 播放栏「更多」菜单：定时 / 倍速 / 评论 / 歌曲信息 */
 .pb-more-menu { position: fixed; z-index: 880; width: 196px; padding: 8px; border-radius: 16px; display: flex; flex-direction: column; gap: 2px; background: var(--menu-bg, rgba(24, 24, 30, 0.96)); border: 1px solid var(--menu-stroke, var(--glass-stroke, rgba(255, 255, 255, 0.14))); box-shadow: var(--shadow-lg, 0 18px 48px rgba(0, 0, 0, 0.46)); color: var(--text, #fff); opacity: 0; transform: translateY(6px) scale(0.97); transform-origin: 50% 100%; transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1); }
 .pb-more-menu[hidden] { display: none !important; }

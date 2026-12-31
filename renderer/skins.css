@@ -575,16 +575,7 @@ html #topbar { background: transparent !important; background-color: transparent
 .hr-pl-row.home-car-track::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
 .hr-pl-row.home-car-track { scrollbar-width: none !important; -ms-overflow-style: none; }
 
-/* 进度条流光高亮带：52/1000 光带尾端与进度圆点同位置，随进度逐帧同步 */
-.pb-arc-sheen, #pbArcSheen {
-  stroke: url(#pbSheenGrad);
-  stroke-width: 2.8px;
-  fill: none;
-  stroke-linecap: round;
-  stroke-dasharray: 52 948;
-  vector-effect: non-scaling-stroke;
-  pointer-events: none;
-}
+/* 进度条流光高亮带已移除（v6.10.3）：恢复单层小圆角水晶卡 + 三色流光槽，不再叠加整条白色光带 */
 #pbChorusWaveBase, #pbChorusWaveLit {
   fill: none;
   pointer-events: none;
@@ -1205,3 +1196,88 @@ html[data-theme="light"] .pl-discover-grid.pl9-group {
 
 /* 主界面各板块标题旁的介绍性副标题统一隐藏（保持画面干净） */
 #view-home .home-sec-sub { display: none !important; }
+
+
+/* ==================== v6.10.3 频谱在主界面背景继续显示（歌词页收起时） ==================== */
+body > .np-spec.is-home-bg {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  max-height: none !important;
+  z-index: 0 !important;
+  opacity: calc(var(--spec-opacity, 0.92) * 0.72) !important;
+  visibility: visible !important;
+  pointer-events: none !important;
+  user-select: none;
+  transform: none !important;
+  transition: opacity 0.34s ease;
+}
+body > .np-spec.is-home-bg .np-spec-canvas,
+body > .np-spec.is-home-bg canvas {
+  display: block !important;
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-height: none !important;
+  transform: none !important;
+  opacity: 1 !important;
+  pointer-events: none !important;
+}
+body > .np-spec.is-home-bg.is-home-bars {
+  inset: auto 0 calc(var(--player-h, 88px) + 26px) 0 !important;
+  width: 100vw !important;
+  height: calc(clamp(96px, 17vh, 170px) * var(--spec-scale, 1)) !important;
+  opacity: calc(var(--spec-opacity, 0.92) * 0.6) !important;
+}
+html.perf-eco body > .np-spec.is-home-bg { opacity: calc(var(--spec-opacity, 0.92) * 0.5) !important; }
+html.perf-eco body > .np-spec.is-home-bg.is-home-bars { opacity: calc(var(--spec-opacity, 0.92) * 0.42) !important; }
+html[data-theme="light"] body > .np-spec.is-home-bg { opacity: calc(var(--spec-opacity, 0.92) * 0.62) !important; }
+html[data-theme="light"] body > .np-spec.is-home-bg.is-home-bars { opacity: calc(var(--spec-opacity, 0.92) * 0.55) !important; }
+
+/* ==================== v6.10.3 浅色歌词界面：控件白色背景调更透明 ==================== */
+html #nowplaying.np-tone-light .np-controls > button:not(.np-play),
+html #nowplaying.np-tone-light .np-extra-icons button,
+html #nowplaying.np-tone-light .np-side-btn,
+html #nowplaying.np-tone-light .np-dock-btn,
+html #nowplaying.np-tone-light .np-dock button {
+  background: rgba(255, 255, 255, 0.24) !important;
+  border: 1px solid rgba(20, 30, 60, 0.07) !important;
+  box-shadow: 0 3px 10px rgba(20, 28, 48, 0.04) !important;
+}
+html #nowplaying.np-tone-light .np-controls > button:not(.np-play)::before {
+  background: rgba(255, 255, 255, 0.18) !important;
+  box-shadow: inset 0 0 0 1px rgba(24, 32, 52, 0.06) !important;
+}
+html #nowplaying.np-tone-light .np-controls > button:not(.np-play):hover::before {
+  background: rgba(255, 255, 255, 0.42) !important;
+}
+html #nowplaying.np-tone-light :is(.np-dock, .np-side-dock, .np-side-dock .np-side-dock-inner, .np-vol-dock, .np-side-float) {
+  background: rgba(255, 255, 255, 0.26) !important;
+  border-color: rgba(24, 32, 52, 0.07) !important;
+  box-shadow: 0 4px 14px rgba(18, 26, 48, 0.04) !important;
+}
+html #nowplaying.np-tone-light .np-dock {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+html #nowplaying.np-tone-light .np-lt-fab {
+  background: rgba(255, 255, 255, 0.24) !important;
+  color: #222b40 !important;
+  border-color: rgba(24, 32, 52, 0.10) !important;
+  box-shadow: 0 6px 18px rgba(20, 28, 48, 0.07) !important;
+}
+html #nowplaying.np-tone-light .np-lt-panel {
+  background: rgba(250, 251, 254, 0.82) !important;
+  color: #242d42 !important;
+  border-color: rgba(24, 32, 52, 0.10) !important;
+}
+html #nowplaying.np-tone-light :is(#npWin button, #npCollapse, #npHeart, #npInfo, #npToolsBtn, #npMoreBtn, .np-extra > button, .np-extra-icons > button, .np-top-actions button, .np-top .np-collapse) {
+  background: rgba(255, 255, 255, 0.22) !important;
+  border-color: rgba(24, 32, 52, 0.06) !important;
+}
+html #nowplaying.np-tone-light :is(#npWin button, #npCollapse, #npHeart, #npInfo, #npToolsBtn, #npMoreBtn, .np-extra > button, .np-extra-icons > button):hover {
+  background: rgba(255, 255, 255, 0.42) !important;
+}

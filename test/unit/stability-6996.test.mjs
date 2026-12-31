@@ -17,7 +17,7 @@ test('v6.9.96 契约：sona-manifest 由 preload.js 实时生成且与磁盘一�
   const res = generateContracts({ write: false });
   assert.equal(res.changed.length, 0, 'contracts 目录未同步：请运行 node tools/gen-contracts.mjs');
   assert.ok(res.manifest.leafCount >= 170, 'sona 方法数过少：' + res.manifest.leafCount);
-  assert.equal(res.manifest.desktopVersion, '6.10.2');
+  assert.equal(res.manifest.desktopVersion, '6.10.3');
   const paths = new Set(res.manifest.apis.map((a) => a.path));
   assert.equal(paths.size, res.manifest.apis.length, '契约 API 路径存在重复');
 });
