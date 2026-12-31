@@ -288,7 +288,7 @@ export function createV610Ui(deps) {
       </div>
       ${o.mode === 'sun' ? `
       <div class="solar-grid">
-        <label class="solar-field">城市位置
+        <label class="solar-field">匹配城市
           <select class="set-input" id="solarCitySelect">
             <option value="">选择常用城市…</option>
             ${CITY_PRESETS.map((c) => `<option value="${esc(c.name)}" data-lat="${c.lat}" data-lon="${c.lon}">${esc(c.name)}</option>`).join('')}
@@ -308,7 +308,7 @@ export function createV610Ui(deps) {
     if (segHost && !document.getElementById('solarThemePanel')) {
       const row = segHost.closest('.set-group') || segHost.parentElement;
       if (row && row.insertAdjacentHTML) {
-        row.insertAdjacentHTML('afterend', '<div class="solar-panel" id="solarThemePanel" hidden></div>');
+        row.insertAdjacentHTML('beforeend', '<div class="solar-panel" id="solarThemePanel" hidden></div>');
       }
       document.addEventListener('click', (e) => {
         const b = e.target.closest('#solarThemePanel [data-sun-mode]');
@@ -599,7 +599,6 @@ export function createV610Ui(deps) {
       sec.innerHTML = `
       <div class="home-sec-head">
         <div class="home-sec-title"><span class="home-sec-ic">${ic('disc')}</span><h2>歌单推荐</h2></div>
-        <span class="home-sec-sub">三列九宫格 · 仅渲染可见内容</span>
       </div>
       <div class="pl9-stack" id="plDiscoverGrid"></div>
       <div class="pl-discover-more"><div id="plDiscoverSentinel" class="pl-discover-sentinel">下拉加载下一组九宫格</div></div>`;

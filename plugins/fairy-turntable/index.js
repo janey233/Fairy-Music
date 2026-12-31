@@ -187,10 +187,14 @@
     function syncVisualFlags() {
       var active = isModeActive();
       host.classList.toggle('is-visible', active);
-      if (!active) { visible = false; return; }
-      if (!visible) {
-        visible = true;
+      var art = document.getElementById('npArt');
+      if (active) {
         mountIfNeeded();
+        if (art) art.classList.add('tt-mounted');
+        visible = true;
+      } else {
+        if (art) art.classList.remove('tt-mounted');
+        visible = false;
       }
     }
 
@@ -199,9 +203,9 @@
     }
 
     function mountIfNeeded() {
-      if (host.isConnected) return;
       var art = document.getElementById('npArt');
-      if (art) art.appendChild(host);
+      if (!art) return;
+      if (!host.isConnected || host.parentNode !== art) art.appendChild(host);
     }
 
     function applyCover(song) {
@@ -292,6 +296,7 @@
 
     function tick(ts) {
       if (disposed) return;
+      if (isModeActive() && !host.isConnected && document.getElementById('npArt')) { mountIfNeeded(); var artT = document.getElementById('npArt'); if (artT) artT.classList.add('tt-mounted'); }
       if (!isModeActive() || document.hidden || !host.isConnected) {
         lastTs = 0;
         setTimeout(function () { if (!disposed) requestAnimationFrame(tick); }, 600);
@@ -355,7 +360,7 @@
       try { offTrack(); } catch (e) { /* ignore */ }
       try { offState(); } catch (e) { /* ignore */ }
       host.removeEventListener('click', onClickMachine);
-      if (host.parentNode) host.parentNode.removeChild(host);
+      var pNode = host.parentNode; if (pNode && pNode.classList) pNode.classList.remove('tt-mounted'); if (pNode) pNode.removeChild(host);
     };
   }
 

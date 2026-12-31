@@ -1,7 +1,7 @@
 {
   "id": "fairy-mv-video",
   "name": "看 MV · 哔哩哔哩",
-  "version": "2.0.0",
+  "version": "1.0.2",
   "author": "Fairy Music",
   "description": "搜索并播放 MV 与 B 站视频；支持在歌词背景播放当前歌曲的无声 MV 画面、一键暂停/继续画面，以及在 MV 弹窗内自由拖动进度与快退快进。",
   "category": "player",

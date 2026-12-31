@@ -343,8 +343,19 @@ class PluginManager {
       this.builtinIds.add(m.id);
       const dst = path.join(this.baseDir, m.id);
       const curRaw = readJson(path.join(dst, 'plugin.json'));
-      // 已安装且版本相同则跳过；旧版本内置插件升级时覆盖为内置版本
-      if (curRaw && String(curRaw.version || '') === m.version && fs.existsSync(path.join(dst, m.entry))) continue;
+      // 版本号与内置文件内容均一致才跳过，避免代码已修复但版本号未变导致用户目录残留旧缓存插件
+      if (curRaw && String(curRaw.version || '') === m.version && fs.existsSync(path.join(dst, m.entry))) {
+        try {
+          let same = true;
+          for (const fn of fs.readdirSync(src)) {
+            const st = fs.statSync(path.join(src, fn));
+            if (!st.isFile()) continue;
+            const dp = path.join(dst, fn);
+            if (!fs.existsSync(dp) || fs.readFileSync(dp).compare(fs.readFileSync(path.join(src, fn))) !== 0) { same = false; break; }
+          }
+          if (same) continue;
+        } catch { /* 读取异常则继续覆盖同步 */ }
+      }
       try {
         fs.rmSync(dst, { recursive: true, force: true });
         fs.cpSync(src, dst, { recursive: true });

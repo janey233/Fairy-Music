@@ -1911,7 +1911,7 @@ import { createInitialState } from './modules/initial-state.js';
     }
   }
   function homeSecHTML(ic, title, sub, inner, cls = '') {
-    return `<section class="home-sec ${cls}"> <div class="home-sec-head"><div class="home-sec-title"><span class="home-sec-ic">${icon(ic)}</span><h2>${title}</h2></div>${sub ? `<span class="home-sec-sub">${sub}</span>` : ''}</div>
+    return `<section class="home-sec ${cls}"> <div class="home-sec-head"><div class="home-sec-title"><span class="home-sec-ic">${icon(ic)}</span><h2>${title}</h2></div></div>
       ${inner}
     </section>`;
   }
@@ -4359,56 +4359,55 @@ import { createInitialState } from './modules/initial-state.js';
         dot.style.top = ((pt[1] / 14) * pbArcH).toFixed(2) + 'px';
       }
     }
+    const seekEl = $('#pbSeek');
+    if (seekEl && !(state.seeking && document.activeElement === seekEl)) {
+      const sv = String(Math.round(v));
+      if (seekEl.value !== sv) seekEl.value = sv;
+      seekEl.style.setProperty('--p', (v / 10).toFixed(2) + '%');
+    }
   }
   let pbSmoothPos = 0;
-  let pbSmoothWall = 0;
-  let pbSmoothKey = '';
-  let pbSmoothLastWrite = 0;
   let pbSmoothLastSec = -1;
+  let pbArcRaf = 0;
   let pbArcTimer = 0;
-  let pbArcRunning = false;
+  let pbArcSettleFrames = 12;
   function pbArcCanRun() {
-    return !!(state.isPlaying && !document.hidden && state.duration > 0);
+    return !document.hidden && state.isPlaying;
   }
-  function smoothPbArcLoop(nowWall) {
+  function smoothPbArcLoop() {
+    pbArcRaf = 0;
     try {
       const dur = Number(state.duration) || 0;
-      const trackKey = (state.current && state.current.uid ? state.current.uid : '') + '|' + state.loadSeq;
-      const realPos = currentPos();
-      if (trackKey !== pbSmoothKey || !state.isPlaying || Math.abs(realPos - pbSmoothPos) > 0.5) {
-        pbSmoothPos = realPos;
-        pbSmoothKey = trackKey;
-      } else if (state.isPlaying) {
-        const dt = Math.min(0.2, Math.max(0, (nowWall - pbSmoothWall) / 1000));
-        const rate = audio && Number.isFinite(audio.playbackRate) ? audio.playbackRate : 1;
-        pbSmoothPos += dt * rate;
-      }
-      pbSmoothWall = nowWall;
-      if (dur > 0 && !state.seeking && nowWall - pbSmoothLastWrite >= 38) {
-        pbSmoothLastWrite = nowWall;
-        updatePbArc((Math.min(dur, Math.max(0, pbSmoothPos)) / dur) * 1000);
-        const sec = Math.floor(Math.min(dur, Math.max(0, pbSmoothPos)));
+      // 与歌词逐字/标点同一 currentPos() 时钟源，每帧直接对齐、不做积分累加与毫秒级节流滞后
+      const pos = state.seeking ? pbSmoothPos : Math.max(0, Number(currentPos()) || 0);
+      pbSmoothPos = pos;
+      if (dur > 0) {
+        if (!state.seeking) updatePbArc((Math.min(dur, pos) / dur) * 1000);
+        const sec = Math.floor(Math.min(dur, pos));
         if (sec !== pbSmoothLastSec) {
           pbSmoothLastSec = sec;
           const txt = U.fmtTime(sec);
-          const c1 = $('#pbCur'); if (c1) c1.textContent = txt;
-          const c2 = $('#npCur'); if (c2) c2.textContent = txt;
+          const c1 = $('#pbCur'); if (c1 && c1.textContent !== txt) c1.textContent = txt;
+          const c2 = $('#npCur'); if (c2 && c2.textContent !== txt) c2.textContent = txt;
         }
       }
+      const trackKey = (state.current && state.current.uid ? state.current.uid : '') + '|' + state.loadSeq;
       if (state.chorusWaveLoadedUid !== trackKey && !state.chorusWaveFetching) {
         state.chorusWaveLoadedUid = trackKey;
         refreshChorusWave();
       }
     } catch (e) { /* ignore */ }
     if (pbArcCanRun()) {
-      pbArcTimer = setTimeout(() => { pbArcTimer = 0; requestAnimationFrame(smoothPbArcLoop); }, 30);
-    } else {
-      pbArcTimer = setTimeout(() => { pbArcTimer = 0; requestAnimationFrame(smoothPbArcLoop); }, 400);
+      pbArcRaf = requestAnimationFrame(smoothPbArcLoop);
+    } else if (pbArcSettleFrames > 0 && !document.hidden) {
+      pbArcSettleFrames--;
+      pbArcRaf = requestAnimationFrame(smoothPbArcLoop);
     }
   }
   function wakePbArcLoop() {
     if (pbArcTimer) { clearTimeout(pbArcTimer); pbArcTimer = 0; }
-    requestAnimationFrame(smoothPbArcLoop);
+    pbArcSettleFrames = 12;
+    if (!pbArcRaf) pbArcRaf = requestAnimationFrame(smoothPbArcLoop);
   }
   function refreshChorusWave() {
     const baseP = $('#pbChorusWaveBase');
@@ -4467,17 +4466,17 @@ import { createInitialState } from './modules/initial-state.js';
     const d = state.duration || 0;
     const t = state.currentTime || 0;
     const p = d > 0 ? Math.max(0, Math.min(1000, (t / d) * 1000)) : 0;
-    for (const [seekId, curId, durId] of [
+    for (const [seekId, curId, durId] of (state.isPlaying && !state.seeking ? [['#npSeek', '#npCur', '#npDur']] : [
       ['#pbSeek', '#pbCur', '#pbDur'],
       ['#npSeek', '#npCur', '#npDur'],
-    ]) {
+    ])) {
       const slider = $(seekId);
       if (!slider) continue;
       if (!(document.activeElement === slider && state.seeking) && slider.value !== String(p)) slider.value = p;
       slider.style.setProperty('--p', `${p / 10}%`);
       $(curId).textContent = U.fmtTime(t);
       $(durId).textContent = d > 0 ? U.fmtTime(d) : '0:00';
-      if (seekId === '#pbSeek') updatePbArc(p);
+      if (seekId === '#pbSeek' && (!state.isPlaying || state.seeking)) updatePbArc(p);
     }
     if (!state.waveSeeking) updateWaveProgress(p, t, d);
     if (state.route === 'home') syncHomeProgress(t, d);
@@ -9651,13 +9650,22 @@ let shareSong = null;
   /* v5.59：封面形状（方形 / 圆形 / 唱片 / 全屏封面） */
   /* ------------------------------------------------------------------ v5.73 封面形状：新增「动态 MV」 */
   const COVER_SHAPE_LABEL = { square: '方形', circle: '圆形', vinyl: '唱片', bg: '全屏封面', mv: '动态MV', turntable: '唱片机' };
+  let ttBooting = null;
+  function ensureTurntablePluginActive() {
+    if (window.FairyPlugins && window.FairyPlugins.isActive('fairy-turntable')) return;
+    if (ttBooting) return ttBooting;
+    ttBooting = Promise.resolve(api.plugins && api.plugins.setEnabled ? api.plugins.setEnabled('fairy-turntable', true) : null).then(() => {
+      return window.FairyPlugins && window.FairyPlugins.boot ? window.FairyPlugins.boot() : null;
+    }).catch(() => {}).then(() => { setTimeout(() => { ttBooting = null; }, 1200); });
+    return ttBooting;
+  }
   function applyCoverShape() {
     const shape = COVER_SHAPE_LABEL[state.settings.coverShape] ? state.settings.coverShape : 'square';
     const effShape = shape;
     // 动态 MV 沿用方形的版式与收起布局（data-cover-shape="square"），另用 data-cover-mode="mv" 开启 MV 封面层
     document.documentElement.dataset.coverShape = (effShape === 'mv' || effShape === 'turntable') ? 'square' : effShape;
     if (effShape === 'mv') document.documentElement.dataset.coverMode = 'mv';
-    else if (effShape === 'turntable') document.documentElement.dataset.coverMode = 'turntable';
+    else if (effShape === 'turntable') { document.documentElement.dataset.coverMode = 'turntable'; ensureTurntablePluginActive(); }
     else document.documentElement.removeAttribute('data-cover-mode');
     if (window.FairySpectrum) {
       try { window.FairySpectrum.refresh(); } catch { /* ignore */ }
@@ -9868,7 +9876,7 @@ let shareSong = null;
     const hint = $('#specHint');
     if (hint) {
       let base;
-      if (isBgStyle) base = '背景律动样式铺满歌词页后方、置于歌词文字之下随音乐律动（光圈波纹/粒子碰撞/极光丝带/星尘隧道）；底部 / 封面内 / 播放条位置仅作用于律动柱。';
+      if (isBgStyle) base = '背景律动样式铺满歌词页后方、置于歌词文字之下随音乐律动（光圈波纹/粒子碰撞/丝线飘荡/星尘隧道）；底部 / 封面内 / 播放条位置仅作用于律动柱。';
       else if (!allowCover && mode === 'cover') base = '当前封面不支持封面内频谱，已临时显示在窗口底部。';
       else if (!allowCover) base = '当前封面不支持封面内频谱（唱片 / 全屏封面 / 动态 MV），切换为方形或圆形后可用。';
       else if (mode === 'cover') base = '频谱叠在封面底部，唱片 / 全屏封面 / 动态 MV 不可用。';
@@ -23838,7 +23846,9 @@ let shareSong = null;
         },
       });
     }
-    if (window.FairyPlugins && typeof window.FairyPlugins.boot === 'function') window.FairyPlugins.boot();
+    if (window.FairyPlugins && typeof window.FairyPlugins.boot === 'function') {
+      try { const bp = window.FairyPlugins.boot(); if (bp && bp.then) bp.then(() => { try { applyCoverShape(); } catch {} }).catch(() => {}); } catch { window.FairyPlugins.boot(); }
+    }
     // v5.52：注册一起听在线身份（用于好友在线检测与一键邀请）
     ensureIceServers().catch(() => {});
     startPresence();

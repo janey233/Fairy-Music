@@ -1202,3 +1202,6 @@ html[data-theme="light"] .pl-discover-grid.pl9-group {
 @media (max-width: 980px) {
   .pl-discover-grid.pl9-group { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 14px; padding: 14px; }
 }
+
+/* 主界面各板块标题旁的介绍性副标题统一隐藏（保持画面干净） */
+#view-home .home-sec-sub { display: none !important; }

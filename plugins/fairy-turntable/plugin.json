@@ -1,7 +1,7 @@
 {
   "id": "fairy-turntable",
   "name": "真实黑胶唱片机",
-  "version": "1.0.0",
+  "version": "1.0.3",
   "author": "Fairy Music",
   "description": "拟真台式黑胶唱片机封面格式：木质机箱、铝盘转速惯性、真实落针抬针摆臂轨迹与盘面反光。封面格式选择「唱片机」即可启用。",
   "category": "appearance",

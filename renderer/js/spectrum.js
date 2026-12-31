@@ -510,64 +510,66 @@
     }
   }
 
-  /* 极光丝带：4 条横向流动的多谐波光带，振幅随低中频呼吸，FFT 逐点驱动波峰 */
+  /* 丝线飘荡：22 缕纤细丝线横贯背景交错起伏，微相位差编织感 + FFT 呼吸驱动，无宽带填充 */
   function drawAurora(t, w, h, playing, frame, dtSec, B) {
     var pal = bgPalette();
-    var bass = bgBand(0, 8), lowMid = bgBand(8, 20), mid = bgBand(20, 44);
-    var configs = [
-      { y: 0.30, th: 0.085, col: pal.c1, sp: 0.55, ph: 0.4, a: 0.21 },
-      { y: 0.44, th: 0.10, col: pal.c2, sp: 0.42, ph: 2.1, a: 0.19 },
-      { y: 0.58, th: 0.095, col: pal.c1, sp: 0.48, ph: 4.0, a: 0.18 },
-      { y: 0.70, th: 0.08, col: pal.c2, sp: 0.36, ph: 5.3, a: 0.15 },
-    ];
-    var SAMPLES = 64;
-    for (var k = 0; k < configs.length; k++) {
-      var cf = configs[k];
-      var cyBase = h * cf.y;
-      var thick = h * (cf.th + bass * 0.045 + lowMid * 0.03);
-      var amp1 = h * (0.025 + bass * 0.045 + lowMid * 0.03);
-      var topPts = [], botPts = [];
+    var bass = bgBand(0, 8), lowMid = bgBand(8, 20), mid = bgBand(20, 44), hi = bgBand(44, 72);
+    var N = 22;
+    var SAMPLES = 72;
+    // 横向两端淡出、中段柔亮的共享描边渐变（每帧创建一次供全部丝线复用）
+    var grad = ctx.createLinearGradient(0, 0, w, 0);
+    grad.addColorStop(0, rgba(pal.c1, 0));
+    grad.addColorStop(0.12, rgba(pal.c1, 0.42 * pal.k));
+    grad.addColorStop(0.5, rgba(mix(pal.c1, pal.c2, 0.35), 0.62 * pal.k));
+    grad.addColorStop(0.88, rgba(pal.c2, 0.42 * pal.k));
+    grad.addColorStop(1, rgba(pal.c2, 0));
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = grad;
+    for (var k = 0; k < N; k++) {
+      var fk = k / (N - 1); // 0..1 丝束纵向分布
+      var spread = (fk - 0.5); // -0.5..0.5
+      var baseY = h * (0.52 + spread * 0.44) + Math.sin(t * 0.19 + k * 0.37) * h * 0.025;
+      var ph1 = k * 0.31;      // 相邻丝线小相位差 -> 丝线编织交叉而非平行带
+      var ph2 = k * 0.19;
+      var ampA = h * (0.018 + bass * 0.055 + lowMid * 0.035) * (0.65 + 0.35 * Math.sin(fk * 3.14));
+      var ampB = h * (0.01 + mid * 0.03) * (0.6 + 0.4 * Math.cos(fk * 6.0 + t * 0.2));
+      var spA = 0.55 + (k % 5) * 0.045;
+      var spB = 0.92 - (k % 4) * 0.05;
+      ctx.globalAlpha = 0.36 + 0.52 * (0.5 + 0.5 * Math.sin(k * 1.7 + t * 0.6));
+      ctx.lineWidth = k % 5 === 0 ? 1.35 : (k % 2 === 0 ? 0.95 : 0.65);
+      ctx.beginPath();
       for (var i = 0; i <= SAMPLES; i++) {
         var u = i / SAMPLES;
         var x = u * w;
-        var binLv = levels[Math.min(barCount - 1, Math.floor(u * barCount * 0.75))] || 0;
-        var wave = Math.sin(u * 4.4 + t * cf.sp * 2 + cf.ph) * amp1
-          + Math.sin(u * 9.2 - t * cf.sp * 1.35 + cf.ph * 1.7) * amp1 * 0.42
-          + (binLv - 0.2) * h * 0.055;
-        var yc = cyBase + wave;
-        topPts.push([x, yc - thick * 0.5]);
-        botPts.push([x, yc + thick * 0.5]);
-      }
-      var grad = ctx.createLinearGradient(0, cyBase - thick * 1.4, 0, cyBase + thick * 1.4);
-      grad.addColorStop(0, rgba(cf.col, 0));
-      grad.addColorStop(0.32, rgba(cf.col, cf.a * 0.72 * pal.k));
-      grad.addColorStop(0.52, rgba(cf.col, cf.a * 1.2 * pal.k));
-      grad.addColorStop(0.75, rgba(cf.col, cf.a * 0.55 * pal.k));
-      grad.addColorStop(1, rgba(cf.col, 0));
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.moveTo(topPts[0][0], topPts[0][1]);
-      for (var p = 1; p <= SAMPLES; p++) {
-        var prev = topPts[p - 1], cur = topPts[p];
-        ctx.quadraticCurveTo(prev[0], prev[1], (prev[0] + cur[0]) * 0.5, (prev[1] + cur[1]) * 0.5);
-      }
-      ctx.lineTo(topPts[SAMPLES][0], topPts[SAMPLES][1]);
-      for (var q = SAMPLES - 1; q >= 0; q--) {
-        ctx.lineTo(botPts[q][0], botPts[q][1]);
-      }
-      ctx.closePath();
-      ctx.fill();
-
-      // Crisp crest highlight line along ribbon top
-      ctx.strokeStyle = rgba(mix(cf.col, pal.light ? [20, 30, 70] : [255, 255, 255], 0.3), 0.26 * pal.k);
-      ctx.lineWidth = 1.3;
-      ctx.beginPath();
-      for (var r = 0; r <= SAMPLES; r++) {
-        if (r === 0) ctx.moveTo(topPts[r][0], topPts[r][1]);
-        else ctx.lineTo(topPts[r][0], topPts[r][1]);
+        var binLv = levels[Math.min(barCount - 1, Math.floor(u * barCount * 0.8))] || 0;
+        var y = baseY
+          + Math.sin(u * 3.6 + t * spA + ph1) * ampA
+          + Math.sin(u * 8.4 - t * spB + ph2) * ampB
+          + Math.cos(u * 14.2 + t * 0.72 + k * 0.4) * (h * 0.004 + hi * h * 0.012)
+          + (binLv - 0.2) * h * 0.042 * Math.sin(fk * Math.PI);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
       }
       ctx.stroke();
     }
+    // 丝线游走的高光小亮点（丝线反光，数量克制不增负担）
+    ctx.globalAlpha = 1;
+    for (var g = 0; g < 12; g++) {
+      var gk = (g * 5 + 1) % N;
+      var gu = ((t * (0.035 + (g % 4) * 0.008) + g * 0.091) % 1);
+      var gfk = gk / (N - 1) - 0.5;
+      var gY = h * (0.52 + gfk * 0.44) + Math.sin(t * 0.19 + gk * 0.37) * h * 0.025
+        + Math.sin(gu * 3.6 + t * (0.55 + (gk % 5) * 0.045) + gk * 0.31) * h * (0.018 + bass * 0.055 + lowMid * 0.035) * 0.8
+        + Math.sin(gu * 8.4 - t * (0.92 - (gk % 4) * 0.05) + gk * 0.19) * h * 0.01;
+      var gx = gu * w;
+      ctx.fillStyle = rgba(mix(pal.c2, pal.light ? [30, 40, 80] : [255, 255, 255], 0.65), 0.28 * pal.k);
+      ctx.beginPath();
+      ctx.arc(gx, gY, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   /* 星尘隧道：透视几何环自灭点推进 + 110 颗透视拖尾星点随低频加速 */

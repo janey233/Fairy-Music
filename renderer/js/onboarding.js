@@ -231,7 +231,7 @@
             '<button type="button" class="fob-chip' + (st.npTone === 'light' ? ' is-on' : '') + '" data-fob-nptone="light">浅色封面渲染</button>' +
           '</div>' +
           '<div class="fob-opt-label">频谱动画（开启歌词页背景律动）</div><div class="fob-chips">' +
-            [['bars', '律动柱'], ['halo', '光圈波纹'], ['orbit', '粒子环绕碰撞'], ['aurora', '极光丝带'], ['tunnel', '星尘隧道']].map(function (p) {
+            [['bars', '律动柱'], ['halo', '光圈波纹'], ['orbit', '粒子环绕碰撞'], ['aurora', '丝线飘荡'], ['tunnel', '星尘隧道']].map(function (p) {
               return '<button type="button" class="fob-chip' + ((st.lyricsSpecStyle || 'bars') === p[0] ? ' is-on' : '') + '" data-fob-spec="' + p[0] + '">' + p[1] + '</button>';
             }).join('') +
           '</div></div>';

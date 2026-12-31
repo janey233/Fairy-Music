@@ -352,3 +352,73 @@ html[data-motion="reduced"] #setFxDeck .fx-deck-top { transition-duration: 0.01s
 #view-settings .st-panel-head { padding: var(--space-1) var(--space-1) var(--space-3); }
 #view-settings .set-title, #view-settings .set-desc { text-align: left; }
 .set-group-cover-shape .set-row { gap: var(--space-4); }
+
+/* v6.10.2 日出日落 / 匹配城市面板：收在明暗模式卡片内，紧凑自适应不溢出 */
+.solar-panel {
+  margin: 0 16px 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-sizing: border-box;
+  width: calc(100% - 32px);
+  max-width: calc(100% - 32px);
+  overflow: hidden;
+  min-width: 0;
+}
+.solar-panel[hidden] { display: none !important; }
+.solar-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+  min-width: 0;
+}
+.solar-bar .segmented { flex: none; }
+.solar-today {
+  flex: 1 1 160px;
+  min-width: 0;
+  font-size: var(--fs-12);
+  line-height: 1.45;
+  color: var(--text-2, rgba(235, 240, 255, 0.72));
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.solar-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 10px;
+  width: 100%;
+  min-width: 0;
+}
+.solar-clock-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.solar-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  font-size: var(--fs-12);
+  line-height: 1.3;
+  color: var(--text-2, rgba(235, 240, 255, 0.72));
+}
+.solar-field .set-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  text-overflow: ellipsis;
+}
+html[data-theme="light"] .solar-panel {
+  background: rgba(20, 30, 60, 0.03);
+  border-color: rgba(20, 30, 60, 0.08);
+}
+html[data-theme="light"] .solar-today, html[data-theme="light"] .solar-field { color: rgba(28, 36, 60, 0.75); }
+@media (max-width: 920px) {
+  .solar-grid { grid-template-columns: minmax(0, 1fr); }
+  .solar-today { text-align: left; }
+}
