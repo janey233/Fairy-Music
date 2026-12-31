@@ -88,6 +88,14 @@ test('v6.10.7 播放条进度点样式插件：至少 6 种内置样式 + 自定
   assert.ok(!html.includes('setPbDotStyle') && !html.includes('setPbDotFile'), '主设置中不再保留旧的进度点设置行');
 });
 
+test('v6.10.8 播放条不裁剪进度点，唱片机运行中可切换显示', () => {
+  const pb = fs.readFileSync(path.join(root, 'renderer', 'player-bar.css'), 'utf8');
+  assert.ok(!/\{ overflow: hidden; grid-row: 2;/.test(pb), '播放条不再 overflow:hidden 裁剪进度点顶部');
+  assert.ok(pb.includes('#playerbar { overflow: visible; }'), '播放条显式允许进度点向上溢出显示');
+  const tt = fs.readFileSync(path.join(root, 'plugins', 'fairy-turntable', 'index.js'), 'utf8');
+  assert.ok(tt.includes('function syncStage()'), '唱片机每帧同步挂载状态，不依赖在沙箱中失效的 MutationObserver');
+});
+
 test('v6.10.7 唱片机封面：封面格式白名单保留 turntable，插件版本已升级', () => {
   const store = fs.readFileSync(path.join(root, 'main', 'store.js'), 'utf8');
   assert.ok(/includes\(out\.coverShape\)/.test(store) && store.includes("'turntable'"), '归一化设置不再把 turntable 重置为 square');

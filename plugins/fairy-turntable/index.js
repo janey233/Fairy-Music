@@ -363,16 +363,27 @@
       } catch (e) { /* ignore */ }
     }
 
+    // v6.10.8：每一帧都同步挂载状态，不依赖 MutationObserver（插件沙箱里 observe(代理节点) 会静默失败，
+    // 导致运行中从其他封面切到唱片机时不加 tt-mounted、不显示唱片机而留成方框）
+    function syncStage() {
+      var active = isModeActive();
+      var art = document.getElementById('npArt');
+      if (active && art) {
+        if (!host.isConnected || host.parentNode !== art) art.appendChild(host);
+        if (!art.classList.contains('tt-mounted')) art.classList.add('tt-mounted');
+        if (!host.classList.contains('is-visible')) host.classList.add('is-visible');
+      } else {
+        if (host.classList.contains('is-visible')) host.classList.remove('is-visible');
+        if (art && art.classList.contains('tt-mounted')) art.classList.remove('tt-mounted');
+      }
+      return active;
+    }
     function tick(ts) {
       if (disposed) return;
-      if (isModeActive() && !host.isConnected) {
-        mountIfNeeded();
-        var artT = document.getElementById('npArt');
-        if (artT) artT.classList.add('tt-mounted');
-      }
-      if (!isModeActive() || document.hidden || !host.isConnected) {
+      var activeNow = syncStage();
+      if (!activeNow || document.hidden || !host.isConnected) {
         lastTs = 0;
-        setTimeout(function () { if (!disposed) requestAnimationFrame(tick); }, 600);
+        setTimeout(function () { if (!disposed) requestAnimationFrame(tick); }, 350);
         return;
       }
       rafId = requestAnimationFrame(tick);
