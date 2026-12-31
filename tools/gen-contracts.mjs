@@ -341,7 +341,8 @@ export function generateContracts({ write = true } = {}) {
     const text = JSON.stringify(obj, null, 2) + '\n';
     const fp = path.join(outDir, name);
     const old = fs.existsSync(fp) ? fs.readFileSync(fp, 'utf8') : '';
-    if (old !== text) changed.push(name);
+    const norm = (s) => s.replace(/\r\n/g, '\n');
+    if (norm(old) !== norm(text)) changed.push(name);
     if (write) fs.writeFileSync(fp, text, 'utf8');
   }
   return { manifest, files, changed };

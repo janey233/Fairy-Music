@@ -5,3 +5,4 @@ renderer/index.html text eol=lf
 # GitHub Linguist 语言统计：排除打包压缩产物与第三方 vendored 代码，反映真实自研代码占比
 renderer/dist-web/** linguist-generated=true
 renderer/js/vendor/** linguist-vendored=true
+contracts/*.json text eol=lf
