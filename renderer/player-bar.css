@@ -405,3 +405,99 @@ html[data-theme="light"] .pb-more-menu .pb-more-item:hover { background: rgba(20
 
 /* v6.10.15：播放栏改为整面磨砂底座，关闭背景高斯模糊，消除两端透底糊边并降低 GPU 占用 */
 #playerbar { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+
+/* ==================== v6.10.16 主界面播放条：整条上沿包裹卡片（只做上方包裹，无底部外框；平时隐藏，鼠标移入/键盘聚焦/拖动时显现） ==================== */
+#playerbar #pbArc {
+  --pb-card-c1: color-mix(in srgb, var(--accent, #e85c80) 10%, #30333f);
+  --pb-card-c2: #242731;
+  --pb-card-c3: #181a23;
+  --pb-card-line: rgba(255, 255, 255, 0.16);
+  --pb-card-filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.34));
+  --pb-socket: rgba(255, 255, 255, 0.15);
+  left: 2%;
+  right: 2%;
+  top: -10px;
+  width: auto;
+  height: 10px;
+  overflow: visible;
+  opacity: 0;
+  transform: translateY(10px);
+  pointer-events: none;
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+  will-change: transform, opacity;
+}
+html[data-theme="light"] #playerbar #pbArc {
+  --pb-card-c1: color-mix(in srgb, var(--accent, #e85c80) 11%, #ffffff);
+  --pb-card-c2: #f4f7fc;
+  --pb-card-c3: #e7edf7;
+  --pb-card-line: rgba(24, 32, 56, 0.14);
+  --pb-card-filter: drop-shadow(0 3px 6px rgba(26, 34, 58, 0.14)) drop-shadow(0 1px 0 rgba(255, 255, 255, 0.95));
+  --pb-socket: rgba(24, 32, 56, 0.14);
+}
+html[data-fairy-theme-kind="hifi"] #playerbar #pbArc {
+  --pb-card-c1: color-mix(in srgb, var(--accent, #f4c264) 12%, #23242b);
+  --pb-card-c2: #191a1f;
+  --pb-card-c3: #111216;
+  --pb-card-line: #343741;
+  --pb-card-filter: none;
+  --pb-socket: rgba(0, 0, 0, 0.55);
+}
+html[data-fairy-theme-kind="paper"] #playerbar #pbArc {
+  --pb-card-c1: #fffdf8;
+  --pb-card-c2: #f6f0e4;
+  --pb-card-c3: #ebe2d2;
+  --pb-card-line: rgba(120, 90, 50, 0.30);
+  --pb-card-filter: drop-shadow(0 1px 2px rgba(90, 66, 36, 0.16));
+  --pb-socket: rgba(96, 72, 52, 0.18);
+}
+html[data-fairy-theme-kind="poweramp"] #playerbar #pbArc {
+  --pb-card-c1: color-mix(in srgb, var(--pa-accent, var(--accent, #e85c80)) 16%, var(--pa-bg2, #1c1c1f));
+  --pb-card-c2: var(--pa-bg2, #1c1c1f);
+  --pb-card-c3: var(--pa-bg, #17171a);
+  --pb-card-line: var(--pa-border, rgba(255, 255, 255, 0.12));
+  --pb-card-filter: none;
+  --pb-socket: transparent;
+}
+/* 显现：鼠标移入整条播放栏、移入卡片本体、拖动进度或键盘聚焦进度条时滑出 */
+#playerbar:hover #pbArc,
+#playerbar #pbArc:hover,
+#playerbar #pbArc.is-dragging,
+#playerbar #pbArc:has(.pb-arc-range:focus-visible) {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+#playerbar #pbArc .pb-arc-svg { overflow: visible; }
+#playerbar #pbArc .pb-card-plate {
+  fill: url(#pbCardSurfaceGrad);
+  stroke: var(--pb-card-line);
+  stroke-width: 1px;
+  stroke-linejoin: round;
+  filter: var(--pb-card-filter);
+}
+#playerbar #pbArc .pb-card-rim-bottom { display: none; }
+#playerbar #pbArc #pbCardSurfaceGrad .cs1 { stop-color: var(--pb-card-c1); }
+#playerbar #pbArc #pbCardSurfaceGrad .cs2 { stop-color: var(--pb-card-c2); }
+#playerbar #pbArc #pbCardSurfaceGrad .cs3 { stop-color: var(--pb-card-c3); }
+#playerbar #pbArc .pb-crys-socket { stroke: var(--pb-socket); stroke-width: 2.9px; }
+/* 其余主题圆角与播放栏一致：Hi-Fi / 纸感 24px，Poweramp 默认 6px */
+html[data-fairy-theme-kind="hifi"] #playerbar #pbArc .pb-card-plate,
+html[data-fairy-theme-kind="paper"] #playerbar #pbArc .pb-card-plate {
+  d: path("M -25.05 47.6 A 26 47.6 0 0 1 0.95 0 L 1199.05 0 A 26 47.6 0 0 1 1225.05 47.6 A 22.5 33.6 0 0 0 1202.55 14 L -2.55 14 A 22.5 33.6 0 0 0 -25.05 47.6 Z");
+}
+html[data-fairy-theme-kind="poweramp"] #playerbar #pbArc .pb-card-plate {
+  d: path("M -25.05 22.4 A 8 22.4 0 0 1 -17.05 0 L 1217.05 0 A 8 22.4 0 0 1 1225.05 22.4 A 5.62 8.4 0 0 0 1219.43 14 L -19.43 14 A 5.62 8.4 0 0 0 -25.05 22.4 Z");
+}
+/* 进度输入区与轨道同宽（左右各留 2% 圆角安全边），平时不拦截点击，显现后可点可拖 */
+#playerbar #pbArc .pb-arc-range { left: 0; top: 0; width: 100%; height: 16px; pointer-events: none; }
+#playerbar #pbArc .pb-arc-range::-webkit-slider-runnable-track { height: 16px; }
+#playerbar #pbArc .pb-arc-range::-webkit-slider-thumb { width: 1px; height: 16px; opacity: 0; }
+#playerbar:hover #pbArc .pb-arc-range,
+#playerbar #pbArc.is-dragging .pb-arc-range,
+#playerbar #pbArc:has(.pb-arc-range:focus-visible) .pb-arc-range {
+  pointer-events: auto;
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  #playerbar #pbArc { transition-duration: 0.01ms; }
+}

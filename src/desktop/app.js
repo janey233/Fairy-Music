@@ -4317,9 +4317,9 @@ import { createInitialState } from './modules/initial-state.js';
     const pts = [];
     const cub = (p0, p1, p2, p3, t) => { const u = 1 - t; return [u*u*u*p0[0] + 3*u*u*t*p1[0] + 3*u*t*t*p2[0] + t*t*t*p3[0], u*u*u*p0[1] + 3*u*u*t*p1[1] + 3*u*t*t*p2[1] + t*t*t*p3[1]]; };
     const quad = (p0, p1, p2, t) => { const u = 1 - t; return [u*u*p0[0] + 2*u*t*p1[0] + t*t*p2[0], u*u*p0[1] + 2*u*t*p1[1] + t*t*p2[1]]; };
-    for (let i = 0; i <= 20; i++) { const u = i / 20; const a = [1, 11], b = [3, 3.2], c = [24, 3.2]; pts.push([(1-u)*(1-u)*a[0] + 2*(1-u)*u*b[0] + u*u*c[0], (1-u)*(1-u)*a[1] + 2*(1-u)*u*b[1] + u*u*c[1]]); }
-    for (let i = 1; i <= 280; i++) pts.push([24 + (1176 - 24) * (i / 280), 3.2]);
-    for (let i = 1; i <= 20; i++) { const u = i / 20; const a = [1176, 3.2], b = [1197, 3.2], c = [1199, 11]; pts.push([(1-u)*(1-u)*a[0] + 2*(1-u)*u*b[0] + u*u*c[0], (1-u)*(1-u)*a[1] + 2*(1-u)*u*b[1] + u*u*c[1]]); }
+    for (let i = 0; i <= 20; i++) { const u = i / 20; const a = [0, 7], b = [12, 7], c = [24, 7]; pts.push([(1-u)*(1-u)*a[0] + 2*(1-u)*u*b[0] + u*u*c[0], (1-u)*(1-u)*a[1] + 2*(1-u)*u*b[1] + u*u*c[1]]); }
+    for (let i = 1; i <= 280; i++) pts.push([24 + (1176 - 24) * (i / 280), 7]);
+    for (let i = 1; i <= 20; i++) { const u = i / 20; const a = [1176, 7], b = [1188, 7], c = [1200, 7]; pts.push([(1-u)*(1-u)*a[0] + 2*(1-u)*u*b[0] + u*u*c[0], (1-u)*(1-u)*a[1] + 2*(1-u)*u*b[1] + u*u*c[1]]); }
     const cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
     return { pts, cum, total: cum[cum.length - 1] || 1 };
