@@ -5513,7 +5513,8 @@ import { createInitialState } from './modules/initial-state.js';
       state.currentStream = r.stream;
       renderLoudnessControls(); // 独占 / 原生直通自动旁路提示
       const nativeOnly = !!(r.stream && r.stream.nativeOnly && r.stream.localPath);
-      const exclusiveWanted = !!state.settings.exclusive && !(state.together.role === 'guest' && state.together.selfDj) && (Number(state.settings.playbackSpeed) || 1) === 1;
+      const karaokeOn = !!(window.FairyKaraoke && window.FairyKaraoke.get && (window.FairyKaraoke.get().mode || 'off') !== 'off');
+      const exclusiveWanted = !!state.settings.exclusive && !(state.together.role === 'guest' && state.together.selfDj) && (Number(state.settings.playbackSpeed) || 1) === 1 && !state.karaokeShared && !karaokeOn;
       if (exclusiveWanted || nativeOnly) {
         const hostMode = exclusiveWanted ? 'exclusive' : 'shared';
         const outcome = await startExclusive(seq, r.stream, autoplay, hostMode);
@@ -9895,7 +9896,7 @@ let shareSong = null;
       btn.title = isBgStyle ? '背景律动样式自动铺满歌词页背景，切换回律动柱可选位置' : (m === 'cover' && !allowCover ? '当前封面形状不支持封面内频谱' : '');
     });
     const focusChk = $('#setSpecFocus');
-    if (focusChk) focusChk.checked = focus;
+    if (focusChk) { focusChk.checked = true; focusChk.disabled = true; }
     const opRange = $('#setSpecOpacity');
     const opVal = $('#setSpecOpacityVal');
     if (opRange) opRange.value = String(op);
@@ -9913,9 +9914,7 @@ let shareSong = null;
       else if (mode === 'cover') base = '频谱叠在封面底部，唱片 / 全屏封面 / 动态 MV 不可用。';
       else if (mode === 'bar') base = '频谱吸附在播放页歌曲进度条上方。';
       else base = '频谱铺满播放页窗口底部，无背景无边框。';
-      hint.textContent = base + (focus
-        ? ' 收起界面时排在封面下方或窗口底部安全区，不遮挡歌词。'
-        : ' 收起界面时隐藏频谱。');
+      hint.textContent = base + ' 收起界面时也会显示在封面下方或窗口底部安全区，不遮挡歌词。';
     }
   }
   function patchLyricsSpec(patch) {
@@ -23717,7 +23716,7 @@ let shareSong = null;
     api.onDownloads(handleTasksUpdate);
     bindLocalEvents();
     bindAudioHost();
-    bindSharedAudioUnlock();
+    bindSharedAudioUnlock(); window.addEventListener('sona-karaoke-on', () => { state.karaokeShared = true; if (state.exclusiveActive && state.current) { const t = state.currentTime || 0; stopExclusive().then(() => { if (state.current) loadCurrent(state.wantPlay, { resumeAt: t }); }); } });
     updateNavBadge();
     updateAccountBadge();
     if (api.accounts && api.accounts.onUpdate) {

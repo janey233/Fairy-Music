@@ -529,8 +529,8 @@ export function createV610Ui(deps) {
     const srcOf = (o) => coverUrl(o && o.cover, 'netease') || '';
     card.innerHTML = `
       <div class="pl9-cover" role="img" aria-label="${esc(it.name)}">
-        <span class="pl9-sheet pl9-sheet-b"><img src="${esc(srcOf(sheetB))}" alt="" decoding="async" referrerpolicy="no-referrer" loading="lazy"></span>
-        <span class="pl9-sheet pl9-sheet-a"><img src="${esc(srcOf(sheetA))}" alt="" decoding="async" referrerpolicy="no-referrer" loading="lazy"></span>
+        <span class="pl9-sheet pl9-sheet-b"><img src="${esc(srcOf(sheetB))}" alt="" decoding="async" referrerpolicy="no-referrer"></span>
+        <span class="pl9-sheet pl9-sheet-a"><img src="${esc(srcOf(sheetA))}" alt="" decoding="async" referrerpolicy="no-referrer"></span>
         <span class="pl9-front"><img class="pl9-main" src="${esc(coverSrcVal)}" alt="" decoding="async" referrerpolicy="no-referrer"><span class="pl9-play">${ic('play')}</span></span>
         <span class="pl9-count">${ic('play')} ${pcTxt}</span>
       </div>

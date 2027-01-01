@@ -208,6 +208,21 @@
         karaokeSideBus.connect(merge, 0, 0);
         karaokeSideBus.connect(sideNeg);
         sideNeg.connect(merge, 0, 1);
+        // v6.10.17 卡拉OK增强：消除中置人声时单独补回 170Hz 以下低频，避免把鼓点与贝斯一起抽空；
+        // 人声突出时再叠加 180Hz–8kHz 中置人声频段，让滑块产生清晰可辨的人声/伴奏变化。
+        // 原声（vm=1,bm=1）两条补偿支路增益均为 0，输出与未开启完全一致。
+        const karaokeBassLp = ctx.createBiquadFilter();
+        karaokeBassLp.type = 'lowpass'; karaokeBassLp.frequency.value = 170; karaokeBassLp.Q.value = 0.707;
+        const karaokeBassKeep = ctx.createGain(); karaokeBassKeep.gain.value = 0;
+        mid.connect(karaokeBassLp); karaokeBassLp.connect(karaokeBassKeep);
+        karaokeBassKeep.connect(merge, 0, 0); karaokeBassKeep.connect(merge, 0, 1);
+        const karaokeVocalHp = ctx.createBiquadFilter();
+        karaokeVocalHp.type = 'highpass'; karaokeVocalHp.frequency.value = 180; karaokeVocalHp.Q.value = 0.707;
+        const karaokeVocalLp = ctx.createBiquadFilter();
+        karaokeVocalLp.type = 'lowpass'; karaokeVocalLp.frequency.value = 8000; karaokeVocalLp.Q.value = 0.707;
+        const karaokeVocalFocus = ctx.createGain(); karaokeVocalFocus.gain.value = 0;
+        mid.connect(karaokeVocalHp); karaokeVocalHp.connect(karaokeVocalLp); karaokeVocalLp.connect(karaokeVocalFocus);
+        karaokeVocalFocus.connect(merge, 0, 0); karaokeVocalFocus.connect(merge, 0, 1);
 
         const balance = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
         // v2 第二阶段：智能响度均衡节点（在平衡之后、干湿分路与限幅之前，+6dB 封顶由限幅器兜底）
@@ -311,6 +326,8 @@
         Engine.freq = new Uint8Array(analyser.frequencyBinCount);
         Engine.karaokeMidBus = karaokeMidBus;
         Engine.karaokeSideBus = karaokeSideBus;
+        Engine.karaokeBassKeep = karaokeBassKeep;
+        Engine.karaokeVocalFocus = karaokeVocalFocus;
         Engine.applyKaraoke();
         Engine.applyEq();
         Engine.applyGain();
@@ -685,6 +702,17 @@ Engine.applyKaraoke = function () {
       const g = Engine.karaokeSideBus.gain;
       g.cancelScheduledValues(t); g.setTargetAtTime(bm, t, 0.045);
     }
+    // 低切人声时保留低频节奏（170Hz 以下）；拉高人声时补足中置人声频段
+    const bassKeep = vm < 0.995 ? Math.min(1.0, Math.pow(1 - vm, 1.15) * Math.max(0.55, Math.min(1.15, bm)) * 0.95) : 0;
+    const vocalFocus = vm > 1.005 ? Math.min(0.95, (vm - 1) * 1.25 * Math.max(0.35, Math.min(1, bm))) : 0;
+    if (Engine.karaokeBassKeep && Engine.karaokeBassKeep.gain) {
+      const g = Engine.karaokeBassKeep.gain;
+      g.cancelScheduledValues(t); g.setTargetAtTime(bassKeep, t, 0.045);
+    }
+    if (Engine.karaokeVocalFocus && Engine.karaokeVocalFocus.gain) {
+      const g = Engine.karaokeVocalFocus.gain;
+      g.cancelScheduledValues(t); g.setTargetAtTime(vocalFocus, t, 0.045);
+    }
     if (Engine.stereoSideNeg && Engine.stereoSideNeg.gain) {
       Engine.stereoSideNeg.gain.setTargetAtTime(-1, t, 0.02);
     }
@@ -693,12 +721,17 @@ Engine.applyKaraoke = function () {
 Engine.setKaraoke = function (cfg) {
   cfg = cfg || {};
   const mode = String(cfg.mode || 'off');
+  const wasOff = !Engine.karaokeState || !Engine.karaokeState.mode || Engine.karaokeState.mode === 'off';
   Engine.karaokeState = {
     mode,
     vocalPct: cfg.vocalPct !== undefined ? Number(cfg.vocalPct) : (mode === 'instrumental' ? 0 : 100),
     bgPct: cfg.bgPct !== undefined ? Number(cfg.bgPct) : (mode === 'instrumental' ? 115 : 100),
   };
   Engine.applyKaraoke();
+  // 开启卡拉OK时通知主界面退出独占直通，改用共享 WebAudio 音频图，确保人声/伴奏调节真正生效
+  if (mode !== 'off' && wasOff) {
+    try { window.dispatchEvent(new CustomEvent('sona-karaoke-on')); } catch (e) { /* ignore */ }
+  }
   return Engine.karaokeState;
 };
 Engine.fadeInDeck = function (el, sec) {

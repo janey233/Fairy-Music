@@ -586,6 +586,25 @@ function installTrayManager(ctx) {
   } catch { /* ignore */ }
   ctx.trayPanelShowAt = Date.now();
   ctx.trayPanelBlurHideAt = 0;
+  // v6.10.17：WinRust 的 topbar_preview 由更高完整性进程绘制，无法从前台隐藏；
+  // 迷你面板与它等宽且略高，悬停后分几次把面板提到最前，完整盖住系统预览卡片。
+  clearTimeout(ctx.trayPanelTopTimer);
+  ctx.trayPanelTopTimer = 0;
+  let topTries = 0;
+  const keepPanelAbovePreview = () => {
+    ctx.trayPanelTopTimer = 0;
+    if (ctx.appQuitting || !ctx.trayPanelRevealed) return;
+    const p = ctx.trayPanel;
+    if (!p || p.isDestroyed()) return;
+    try { p.moveTop(); } catch { /* ignore */ }
+    topTries++;
+    if (topTries < 6) {
+      ctx.trayPanelTopTimer = setTimeout(keepPanelAbovePreview, 360);
+      if (ctx.trayPanelTopTimer && typeof ctx.trayPanelTopTimer.unref === 'function') ctx.trayPanelTopTimer.unref();
+    }
+  };
+  ctx.trayPanelTopTimer = setTimeout(keepPanelAbovePreview, 380);
+  if (ctx.trayPanelTopTimer && typeof ctx.trayPanelTopTimer.unref === 'function') ctx.trayPanelTopTimer.unref();
   clearTimeout(ctx.trayHoverHideTimer);
   ctx.trayHoverHideTimer = 0;
 };

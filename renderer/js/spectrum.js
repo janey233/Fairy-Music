@@ -144,6 +144,9 @@
   function seatFor(mode) {
     if (mode === 'focus') {
       if (np.dataset.focusLayout === 'corner') return np;
+      // v6.10.17：收起歌词界面时始终保留频谱。方形/圆形封面放在封面下方；
+      // 唱片 / 全屏封面 / MV（封面列可能被隐藏或不适合叠放）改为底部居中安全区，避免频谱消失。
+      if (!coverAllowed()) return np;
       return artColVisible() || np;
     }
     if (mode === 'cover') return document.getElementById('npArt') || np;
@@ -188,7 +191,8 @@
       return changedBg;
     }
     box.classList.remove('is-bg-spec');
-    var focus = inFocus() && c.focus;
+    // v6.10.17：收起歌词界面始终显示频谱，不再因“收起隐藏频谱”开关而消失
+    var focus = inFocus();
     if (focus) np.setAttribute('data-spec-focus', '1');
     else np.removeAttribute('data-spec-focus');
     var mode = focus ? 'focus' : c.mode;
@@ -267,7 +271,7 @@
     if (!(np.classList.contains('open') && !document.hidden && box.isConnected)) return false;
     if (document.documentElement && document.documentElement.classList.contains('win-anim-paused')) return false;
     if (isBgStyleMode(c)) return true;
-    if (np.classList.contains('np-focus')) return !!(c.focus && box.dataset.mode === 'focus');
+    if (np.classList.contains('np-focus')) return box.dataset.mode === 'focus';
     if (c.mode === 'cover' && !coverAllowed()) return false;
     return true;
   }

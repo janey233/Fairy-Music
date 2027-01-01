@@ -532,7 +532,10 @@ function normalizeSettings(raw, base) {
   }
   out.lyricKaraoke = out.lyricKaraoke !== false;
   if (!['off', 'ja', 'zh', 'both'].includes(out.lyricRuby)) out.lyricRuby = 'off';
-  out.desktopLyric = out.desktopLyric === true;
+  // v6.10.17：桌面歌词开关持久化契约（仅布尔 true 开启）；旧存档的一次性默认关闭迁移放在 Store._normalize 里，
+  // 避免影响 normalizeSettings 的纯函数契约与单测。
+  out.desktopLyric = raw && raw.desktopLyric === true;
+  out.desktopLyricMem = raw && raw.desktopLyricMem === true;
   out.desktopLyricLock = out.desktopLyricLock === true;
   if (!['sm', 'md', 'lg'].includes(out.desktopLyricSize)) out.desktopLyricSize = 'md';
   // v5.15：桌面歌词字号改为 50%–140% 连续比例（基准 44px），旧版三档 size 自动换算
@@ -717,10 +720,16 @@ class Store {
 
   _normalize(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const settings = normalizeSettings(raw.settings, DEFAULTS.settings);
+    // v6.10.17：旧存档没有桌面歌词“用户开关记忆”标记时，先默认关闭一次；之后用户每次开关都会持久化。
+    if (!raw.settings || raw.settings.desktopLyricMem !== true) {
+      settings.desktopLyric = false;
+      settings.desktopLyricMem = true;
+    }
     return {
       ...JSON.parse(JSON.stringify(DEFAULTS)),
       ...raw,
-      settings: normalizeSettings(raw.settings, DEFAULTS.settings),
+      settings,
       localPlaylists: normalizeLocalPlaylists(raw.localPlaylists),
       stats: normalizeStats(raw.stats),
       accounts: raw.accounts && typeof raw.accounts === 'object' ? raw.accounts : {},

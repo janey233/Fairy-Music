@@ -174,6 +174,13 @@ namespace FairyTaskbar
         {
             IntPtr tray = FindWindow("Shell_TrayWnd", null);
             if (tray != IntPtr.Zero && RectHasPoint(tray, p)) return tray;
+            // v6.10.17：WinRust 的 topbar 是分层/穿透窗口，WindowFromPoint 在任务栏按钮上会返回桌面 Progman/SHELLDLL_DefView，
+            // 因此这里不能只看 WindowFromPoint，还要用 topbar 及其 Shell_TrayWnd 根窗口的屏幕矩形判断。
+            if (tray != IntPtr.Zero && IsWinRustTaskbar(tray))
+            {
+                RECT br;
+                if (GetWinRustBarRect(tray, out br) && p.X >= br.L && p.X < br.R && p.Y >= br.T && p.Y < br.B) return tray;
+            }
             IntPtr found = IntPtr.Zero;
             EnumWindows(delegate(IntPtr h, IntPtr l)
             {
@@ -181,6 +188,55 @@ namespace FairyTaskbar
                 return true;
             }, IntPtr.Zero);
             return found;
+        }
+
+        // v6.10.17：按屏幕坐标判断光标是否位于任务栏（含 WinRust topbar）
+        static bool IsPointOnTaskbar(POINT p)
+        {
+            IntPtr at = WindowFromPoint(p);
+            if (IsTaskbarAt(at)) return true;
+            try
+            {
+                IntPtr tray = FindWindow("Shell_TrayWnd", null);
+                if (tray != IntPtr.Zero && IsWinRustTaskbar(tray))
+                {
+                    RECT br;
+                    if (GetWinRustBarRect(tray, out br) && p.X >= br.L && p.X < br.R && p.Y >= br.T && p.Y < br.B) return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        static bool GetWinRustBarRect(IntPtr root, out RECT bar)
+        {
+            bar = new RECT();
+            if (root == IntPtr.Zero || !IsWinRustTaskbar(root)) return false;
+            try
+            {
+                if (!GetWindowRect(root, out bar) || bar.R <= bar.L || bar.B <= bar.T) return false;
+                uint pid;
+                GetWindowThreadProcessId(root, out pid);
+                IntPtr topbar = FindTopbarWindow(pid);
+                RECT realBar;
+                if (topbar != IntPtr.Zero && GetWindowRect(topbar, out realBar) && realBar.R > realBar.L && realBar.B > realBar.T) bar = realBar;
+                return bar.R > bar.L && bar.B > bar.T;
+            }
+            catch { return false; }
+        }
+
+        static IntPtr FindTopbarWindow(uint pid)
+        {
+            IntPtr topbar = IntPtr.Zero;
+            if (pid == 0) return IntPtr.Zero;
+            EnumWindows(delegate(IntPtr h, IntPtr l)
+            {
+                uint hp;
+                if (GetWindowThreadProcessId(h, out hp) == 0 || hp != pid) return true;
+                if (ClassOf(h) == "topbar") { topbar = h; return false; }
+                return true;
+            }, IntPtr.Zero);
+            return topbar;
         }
 
         static AutomationElement FindButton(IntPtr root)
@@ -269,19 +325,7 @@ namespace FairyTaskbar
             try
             {
                 RECT bar;
-                if (!GetWindowRect(root, out bar) || bar.R <= bar.L || bar.B <= bar.T) return false;
-                uint pid;
-                GetWindowThreadProcessId(root, out pid);
-                IntPtr topbar = IntPtr.Zero;
-                EnumWindows(delegate(IntPtr h, IntPtr l)
-                {
-                    uint hp;
-                    if (GetWindowThreadProcessId(h, out hp) == 0 || hp != pid) return true;
-                    if (ClassOf(h) == "topbar") { topbar = h; return false; }
-                    return true;
-                }, IntPtr.Zero);
-                RECT realBar;
-                if (topbar != IntPtr.Zero && GetWindowRect(topbar, out realBar) && realBar.R > realBar.L && realBar.B > realBar.T) bar = realBar;
+                if (!GetWinRustBarRect(root, out bar)) return false;
                 int barH = bar.B - bar.T;
                 if (barH < 28) return false;
                 double scale = barH / 72.0;
@@ -395,9 +439,8 @@ namespace FairyTaskbar
             long now = Environment.TickCount;
             POINT p;
             GetCursorPos(out p);
-            // 只有光标真的落在任务栏窗口上时才去问 UI Automation，平时几乎零开销
-            IntPtr at = WindowFromPoint(p);
-            if (!IsTaskbarAt(at))
+            // 只有光标真的落在任务栏窗口 / WinRust 任务栏矩形上时才去刷新，平时几乎零开销
+            if (!IsPointOnTaskbar(p))
             {
                 nowTick = now;
                 return false;
@@ -788,7 +831,7 @@ namespace FairyTaskbar
                 long sinceTry = unchecked(now - lastHookRectTry);
                 if (sinceTry < 0 || sinceTry >= 500)
                 {
-                    if (!IsTaskbarAt(WindowFromPoint(p))) return;
+                    if (!IsPointOnTaskbar(p)) return;
                     lastHookRectTry = now;
                     IntPtr root = FindTaskbarUnderCursor(p);
                     if (root != IntPtr.Zero) RefreshRectForRoot(root, true);
@@ -801,7 +844,7 @@ namespace FairyTaskbar
                 {
                     long now = Environment.TickCount;
                     long sinceTry = unchecked(now - lastHookRectTry);
-                    if ((sinceTry < 0 || sinceTry >= 500) && IsTaskbarAt(WindowFromPoint(p)))
+                    if ((sinceTry < 0 || sinceTry >= 500) && IsPointOnTaskbar(p))
                     {
                         lastHookRectTry = now;
                         IntPtr root = FindTaskbarUnderCursor(p);
@@ -985,7 +1028,7 @@ namespace FairyTaskbar
                         bool rDown = (GetAsyncKeyState(0x02) & 0x8000) != 0;
                         if ((lDown && !prevLButtonDown) || (rDown && !prevRButtonDown))
                         {
-                            if (IsTaskbarAt(WindowFromPoint(p))) lastTaskbarClickTick = nowTick32;
+                            if (IsPointOnTaskbar(p)) lastTaskbarClickTick = nowTick32;
                         }
                         prevLButtonDown = lDown;
                         prevRButtonDown = rDown;
@@ -996,14 +1039,15 @@ namespace FairyTaskbar
                             lastCursorX = p.X;
                             lastCursorY = p.Y;
                             lastCursorProbeTick = nowTick32;
-                            cachedOnTaskbar = IsTaskbarAt(WindowFromPoint(p));
+                            cachedOnTaskbar = IsPointOnTaskbar(p);
                         }
                         bool onTaskbar = cachedOnTaskbar;
                         onTaskbarNow = onTaskbar;
                         // v5.86：悬停期间绝不再跨进程调用 UI Automation（读取 BoundingRectangle 可能阻塞数十毫秒，
                         // 会堵住窗口显示事件钩子的消息泵，让系统预览浮出层闪现一帧）。只要光标还在缓存矩形内就直接判定悬停。
                         long sinceFind = unchecked((long)nowTick32 - lastFindTick);
-                        if (hasRect && rectTrusted && PointInButton(p) && btnEl != null && sinceFind >= 0 && sinceFind <= 20000 && onTaskbar)
+                        bool hasButton = btnEl != null || winRustFallback;
+                        if (hasRect && rectTrusted && PointInButton(p) && hasButton && sinceFind >= 0 && sinceFind <= 20000 && onTaskbar)
                         {
                             over = true;
                             nowTick = Environment.TickCount;
@@ -1019,7 +1063,7 @@ namespace FairyTaskbar
                                     // 自动隐藏任务栏滑动时缓存的按钮矩形会滞后：光标仍在任务栏上就强制刷新一次再判断
                                     try
                                     {
-                                        if (IsTaskbarAt(WindowFromPoint(p)))
+                                        if (IsPointOnTaskbar(p))
                                         {
                                             RefreshRect(true);
                                             over = PointInButton(p);
@@ -1039,7 +1083,7 @@ namespace FairyTaskbar
                         if (!over && wasOver)
                         {
                             long nowMs = Environment.TickCount;
-                            bool stillInsideBtn = hasRect && rectTrusted && PointInButton(p, 6) && btnEl != null && sinceFind >= 0 && sinceFind <= 20000;
+                            bool stillInsideBtn = hasRect && rectTrusted && PointInButton(p, 6) && (btnEl != null || winRustFallback) && sinceFind >= 0 && sinceFind <= 20000;
                             if (stillInsideBtn)
                             {
                                 over = true;

@@ -1,5 +1,5 @@
-/* Fairy Music 全新精致引导页（6.10.0 · v2 引导流程）
- * 5 步：语言包选择（简中内置，其余下载）→ 外观实时调节 → 功能导览 → 选择性开启功能 → 5 秒阅读开源用户协议。
+/* Fairy Music 全新精致引导页（6.10.17 · v2 引导流程）
+ * 6 步：语言包选择 → 外观实时调节 → 功能导览 → 选择性开启功能 → 界面图标说明 → 5 秒阅读开源用户协议。
  * 通过 JS 注入 <style>（不占用 10 个 CSS 构建预算文件），不使用 backdrop-filter 与 emoji，图标用内联 SVG。
  */
 (function () {
@@ -31,7 +31,7 @@
     '.fob-skip{border:none;background:rgba(255,255,255,0.06);color:rgba(238,241,248,0.76);border-radius:10px;padding:7px 12px;font-size:12px;cursor:pointer;transition:background .18s}' +
     '.fob-skip:hover{background:rgba(255,255,255,0.12);color:#fff}' +
     '.fob-steps{position:relative;display:flex;gap:8px;padding:4px 28px 14px}' +
-    '.fob-step-pill{flex:1;display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:12px;background:rgba(255,255,255,0.04);font-size:12px;color:rgba(238,241,248,0.5);transition:all .25s ease}' +
+    '.fob-step-pill{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px 6px;border-radius:12px;background:rgba(255,255,255,0.04);font-size:12px;color:rgba(238,241,248,0.5);transition:all .25s ease;white-space:nowrap}' +
     '.fob-step-pill i{font-style:normal;width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:rgba(255,255,255,0.08);font-size:11px;flex:none}' +
     '.fob-step-pill.is-cur{background:rgba(var(--accent-rgb,232,92,128),0.16);color:#fff;box-shadow:inset 0 0 0 1px rgba(var(--accent-rgb,232,92,128),0.35)}' +
     '.fob-step-pill.is-cur i{background:var(--accent,#e85c80);color:#fff}' +
@@ -61,6 +61,13 @@
     '.fob-tour-item{border-radius:16px;padding:16px;background:rgba(255,255,255,0.045);border:1px solid rgba(255,255,255,0.09)}' +
     '.fob-tour-ic{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:rgba(var(--accent-rgb,232,92,128),0.16);color:var(--accent,#ff8fa8);margin-bottom:10px}' +
     '.fob-tour-item b{font-size:14px;display:block;margin-bottom:5px}.fob-tour-item p{margin:0;font-size:12px;line-height:1.55;opacity:.66}' +
+    '.fob-glyph-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}' +
+    '.fob-glyph{display:flex;align-items:flex-start;gap:10px;padding:12px;border-radius:13px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.085);min-width:0}' +
+    '.fob-glyph-ic{flex:none;width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--accent,#ff8fa8);background:rgba(var(--accent-rgb,232,92,128),0.15);box-shadow:inset 0 0 0 1px rgba(var(--accent-rgb,232,92,128),0.18)}' +
+    '.fob-glyph-ic svg{width:18px;height:18px}' +
+    '.fob-glyph b{display:block;font-size:12.5px;margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '.fob-glyph span{display:block;font-size:11px;line-height:1.5;opacity:.62}' +
+    '.fob-glyph-note{margin-top:12px;padding:10px 12px;border-radius:11px;background:rgba(var(--accent-rgb,232,92,128),0.08);border:1px solid rgba(var(--accent-rgb,232,92,128),0.16);font-size:11.5px;line-height:1.6;opacity:.8}' +
     '.fob-feat-list{display:flex;flex-direction:column;gap:9px}' +
     '.fob-feat{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px;border-radius:13px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);cursor:pointer}' +
     '.fob-feat:hover{background:rgba(255,255,255,0.075)}.fob-feat-tx b{display:block;font-size:13.5px;margin-bottom:3px}.fob-feat-tx span{font-size:11.5px;opacity:.62}' +
@@ -94,6 +101,15 @@
       tour: '<rect x="3" y="4" width="18" height="14" rx="3"/><path d="M8 21h8M10 9l5 2-5 2z"/>',
       pick: '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
       doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
+      grid: '<rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/>',
+      home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>',
+      search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4.2-4.2"/>',
+      library: '<path d="M4 4v16M9 4v16M14 5l6 15"/>',
+      heart: '<path d="M12 21s-7.5-4.6-9.3-9.2C1.4 8.3 3.4 5 6.6 5c2 0 3.6 1.1 4.4 2.6C11.8 6.1 13.4 5 15.4 5c3.2 0 5.2 3.3 3.9 6.8C19.5 16.4 12 21 12 21z"/>',
+      lyrics: '<path d="M4 6h16M4 11h12M4 16h8"/><path d="M19 14v5M19 19a2 2 0 1 0-2-2"/>',
+      volume: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
+      more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+      queue: '<path d="M4 6h12M4 12h12M4 18h8"/><path d="M18 15v6M15 18l3 3 3-3"/>',
       disc: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>',
       wave: '<path d="M2 12c3-8 6 8 9 0s6 8 11 0"/>',
       plug: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/><path d="M11 7.5h4v9M7.5 11v4"/>',
@@ -142,6 +158,7 @@
       { label: '外观', ic: 'look' },
       { label: '导览', ic: 'tour' },
       { label: '功能', ic: 'pick' },
+      { label: '图标', ic: 'grid' },
       { label: '协议', ic: 'doc' },
     ];
 
@@ -238,7 +255,7 @@
         nextBtn.textContent = '下一步：认识功能';
       } else if (curStep === 2) {
         bodyEl.innerHTML = '<div class="fob-pane"><h2 class="fob-h">两分钟看懂核心玩法</h2>' +
-          '<p class="fob-p">软件已按桌面端与移动端易用习惯重新整理，常用功能都能在两步内找到。</p>' +
+          '<p class="fob-p">软件已按 Windows 桌面使用习惯重新整理，常用功能都能在两步内找到。</p>' +
           '<div class="fob-tour-grid">' +
           '  <div class="fob-tour-item"><div class="fob-tour-ic">' + iconSvg('disc') + '</div><b>全网音乐与无限歌单推荐</b><p>聚合多平台搜索；首页「为你推荐」下方是封面堆叠式歌单广场，宽度与上方模块两端对齐，无限下滑不重复。「音乐库」整合收藏、自建歌单与「下载歌曲」，支持链接导入外部歌单。</p></div>' +
           '  <div class="fob-tour-item"><div class="fob-tour-ic">' + iconSvg('wave') + '</div><b>歌词、注音与卡拉 OK</b><p>日文注音覆盖假名与汉字且不误伤英文；支持简繁转换、智能逐字对齐、高潮波浪进度条。浅色歌词界面采用低过曝奶白面板，音量与播控不再出现多余方框。卡拉OK 在播放栏「更多」与歌词页「更多」中一键开启。</p></div>' +
@@ -262,6 +279,25 @@
             return '<div class="fob-feat' + (optFlags[f[0]] ? ' is-checked' : '') + '" data-fob-flag="' + f[0] + '" role="checkbox" aria-checked="' + (optFlags[f[0]] ? 'true' : 'false') + '" tabindex="0">' +
               '<div class="fob-feat-tx"><b>' + f[1] + '</b><span>' + f[2] + '</span></div><span class="fob-check">' + iconSvg('check') + '</span></div>';
           }).join('') + '</div></div>';
+        nextBtn.textContent = '下一步：图标说明';
+      } else if (curStep === 4) {
+        var glyphs = [
+          ['home', '首页', '推荐、每日推荐与平台歌单广场'],
+          ['search', '搜索', '多平台聚合搜索歌曲、歌手与歌单'],
+          ['library', '音乐库', '收藏、自建歌单、下载歌曲与本地音乐'],
+          ['heart', '收藏', '点亮红心，加入喜欢与歌单'],
+          ['lyrics', '桌面歌词', '悬浮歌词窗口，可切换桌面歌词显示'],
+          ['queue', '播放队列', '查看接下来要播放的歌曲并拖动排序'],
+          ['more', '更多', '卡拉 OK、倍速、定时与音效等工具入口'],
+          ['volume', '音量', '调节音量与静音，也可切换输出设备'],
+          ['grid', '设置', '主题、外观、歌词与插件等功能开关'],
+        ];
+        bodyEl.innerHTML = '<div class="fob-pane"><h2 class="fob-h">认识界面里的图标</h2>' +
+          '<p class="fob-p">第一次打开软件时，先花十秒认一认常用按钮，之后就能更快找到想用的功能。</p>' +
+          '<div class="fob-glyph-grid">' + glyphs.map(function (g) {
+            return '<div class="fob-glyph"><span class="fob-glyph-ic">' + iconSvg(g[0]) + '</span><div><b>' + g[1] + '</b><span>' + g[2] + '</span></div></div>';
+          }).join('') + '</div>' +
+          '<div class="fob-glyph-note">左侧栏在鼠标移入时会自动展开，显示对应文字标签；右上角的悬浮按钮与播放栏「更多」里也使用同一套图标语言。忘记图标含义时，把鼠标停在按钮上就能看到文字提示。</div></div>';
         nextBtn.textContent = '下一步：用户协议';
       } else {
         footHint.textContent = '感谢阅读，祝你在 Fairy Music 找到喜欢的歌';
@@ -334,9 +370,9 @@
     mask.addEventListener('click', function (e) {
       var target = e.target;
       if (!target || !target.closest) return;
-      if (target.closest('[data-fob-skip]')) { curStep = 4; render(); return; }
+      if (target.closest('[data-fob-skip]')) { curStep = 5; render(); return; }
       if (target.closest('#fobPrevBtn')) { if (curStep > 0) { curStep--; render(); } return; }
-      if (target.closest('#fobNextBtn')) { if (curStep < 4) { curStep++; render(); } else if (!nextBtn.disabled) finish(); return; }
+      if (target.closest('#fobNextBtn')) { if (curStep < 5) { curStep++; render(); } else if (!nextBtn.disabled) finish(); return; }
 
       var lb = target.closest('[data-fob-lang]');
       if (lb) {
