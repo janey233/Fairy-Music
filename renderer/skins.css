@@ -1403,3 +1403,53 @@ html .btn-accent:active { box-shadow: 0 2px 6px rgba(var(--accent-rgb, 232, 92, 
 html[data-motion="reduced"] #nowplaying .np-art-col, html[data-motion="reduced"] #nowplaying .np-layout, html[data-motion="reduced"] #nowplaying .np-left, html[data-motion="reduced"] #nowplaying .np-right, html[data-motion="reduced"] #nowplaying .np-lyrics-col, html[data-motion="reduced"] #nowplaying .np-controls, html[data-motion="reduced"] #nowplaying .np-top { transition: none !important; }
 html[data-cover-mode="turntable"] #nowplaying.open #npArt.tt-mounted > .np-disc { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }
 html[data-cover-mode="turntable"] #nowplaying.open #npArt.tt-mounted > .tt-stage.is-visible { display: flex !important; pointer-events: auto !important; }
+
+/* ================= v6.10.14 ================= */
+/* 1) 歌单推荐沉浸入背景：去掉每个分组容器的卡片底、描边、阴影与内边距，宽度与上方模块两端对齐 */
+#plDiscoverSec .pl-discover-grid.pl9-group,
+html[data-theme="light"] #plDiscoverSec .pl-discover-grid.pl9-group {
+  width: 100%; max-width: none; margin: 0; padding: 4px 0 26px;
+  background: transparent !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+}
+#plDiscoverSec .pl-discover-more { padding: 4px 0 10px; }
+#plDiscoverSec .pl-discover-sentinel { background: transparent !important; color: var(--text-3); padding: 6px 10px; }
+#plDiscoverSec .pl9-front { box-shadow: 0 12px 26px rgba(18,24,40,0.22); }
+#plDiscoverSec .pl9-sheet { box-shadow: 0 8px 18px rgba(18,24,40,0.16); }
+#plDiscoverSec .pl9-card:hover .pl9-front { box-shadow: 0 18px 34px rgba(18,24,40,0.28); }
+
+/* 2) 浅色歌词界面文字可读性：以 html:root 提高权重，压制浅色主题旧白字与低对比高亮 */
+html:root #nowplaying.np.np-tone-light { color: #1b2234 !important; }
+html:root #nowplaying.np.np-tone-light .np-titles h2,
+html:root #nowplaying.np.np-tone-light #npTitle,
+html:root #nowplaying.np.np-tone-light .np-left h2 { color: #121828 !important; -webkit-text-fill-color: #121828 !important; text-shadow: none !important; }
+html:root #nowplaying.np.np-tone-light .np-artist { color: rgba(26,34,52,0.78) !important; -webkit-text-fill-color: rgba(26,34,52,0.78) !important; text-shadow: none !important; }
+html:root #nowplaying.np.np-tone-light :is(.np-album, .np-times, .np-times span, .np-progress, #npCur, #npDur, .np-device-name, .np-device-src) { color: rgba(26,34,52,0.62) !important; -webkit-text-fill-color: rgba(26,34,52,0.62) !important; text-shadow: none !important; }
+html:root #nowplaying.np.np-tone-light .lyric-line,
+html:root #nowplaying.np.np-tone-light .np-lyrics .lyric-line { color: rgba(24,32,50,0.62) !important; -webkit-text-fill-color: rgba(24,32,50,0.62) !important; text-shadow: none !important; }
+html:root #nowplaying.np.np-tone-light .lyric-line.is-near:not(.active) { color: rgba(24,32,50,0.58) !important; -webkit-text-fill-color: rgba(24,32,50,0.58) !important; }
+html:root #nowplaying.np.np-tone-light .lyric-line:hover { color: rgba(24,32,50,0.78) !important; -webkit-text-fill-color: rgba(24,32,50,0.78) !important; }
+html:root #nowplaying.np.np-tone-light .lyric-line.active { color: #121828 !important; -webkit-text-fill-color: #121828 !important; text-shadow: none !important; }
+html:root #nowplaying.np.np-tone-light .lyrics-empty,
+html:root #nowplaying.np.np-tone-light .lyrics-empty .le-title { color: #1d263b !important; -webkit-text-fill-color: #1d263b !important; text-shadow: none !important; }
+html:root #nowplaying.np.np-tone-light .lyrics-empty .le-desc { color: rgba(26,33,50,0.58) !important; -webkit-text-fill-color: rgba(26,33,50,0.58) !important; text-shadow: none !important; }
+
+/* 浅色歌词界面的播放队列：统一为浅色面板 + 深色文字，修复浅色主题下深底被旧规则套成暗底而列表文字发黑/标题发白 */
+html:root #nowplaying.np.np-tone-light .np-queue { --text: #1b2438; --text-2: rgba(28,36,54,0.66); --text-3: rgba(28,36,54,0.52); --hover: rgba(20,30,60,0.06); --accent-soft: rgba(var(--accent-rgb, 232, 92, 128), 0.12); }
+html:root #nowplaying.np.np-tone-light .np-queue.np-side-panel { background: rgba(252,253,255,0.97) !important; color: #1b2438 !important; border: 1px solid rgba(20,30,60,0.10) !important; box-shadow: 0 16px 40px rgba(20,28,48,0.14) !important; }
+html:root #nowplaying.np.np-tone-light .np-queue.np-side-panel :is(.qp-title, .qp-name, .qp-empty, .np-side-chip, .np-side-chip b, .np-side-chip small, .np-side-val, .np-side-toggle, .np-step-btn, .np-num-input) { color: #1b2438 !important; }
+html:root #nowplaying.np.np-tone-light .np-queue.np-side-panel .qp-item { color: #1b2438 !important; background: transparent; }
+html:root #nowplaying.np.np-tone-light .np-queue.np-side-panel .qp-item:hover { background: rgba(20,30,60,0.06) !important; }
+html:root #nowplaying.np.np-tone-light .np-queue.np-side-panel .qp-item.current { background: rgba(var(--accent-rgb, 232, 92, 128), 0.12) !important; }
+html:root #nowplaying.np.np-tone-light .np-queue.np-side-panel .qp-item.current .qp-name { color: color-mix(in srgb, var(--accent, #e85c80) 72%, #141b2c) !important; }
+html:root #nowplaying.np.np-tone-light .np-queue.np-side-panel :is(.qp-artist, .qp-dur, .qp-count, .qp-index, .np-side-cap, .np-num-wrap span) { color: rgba(28,36,54,0.56) !important; }
+html:root #nowplaying.np.np-tone-light .np-queue.np-side-panel .qp-eq { color: color-mix(in srgb, var(--accent, #e85c80) 78%, #141b2c) !important; }
+html:root #nowplaying.np.np-tone-light .np-queue.np-side-panel .qp-item img { box-shadow: 0 0 0 1px rgba(20,30,60,0.10) !important; }
+
+/* 浅色歌词界面工具页签与浮动按钮：深色字，避免白字叠在浅底/浅粉上 */
+html:root #nowplaying.np.np-tone-light { --fx-tab-active-ink: #1b1f29; --fx-tab-active-shadow: none; }
+html:root #nowplaying.np.np-tone-light .np-tools-tab.active { color: #1b1f29 !important; text-shadow: none !important; }
+html:root #nowplaying.np.np-tone-light .np-top-actions .np-focus-fab { color: #252e44 !important; }
+html:root #nowplaying.np.np-tone-light .np-top-actions .np-focus-fab:hover { color: #111726 !important; }
+html:root #nowplaying.np.np-tone-light .np-focus-dock .np-focus-fab { color: #252e44 !important; border-color: rgba(24,32,52,0.28) !important; filter: none !important; }
+html:root #nowplaying.np.open.np-tone-light:not(.np-focus) .np-focus-dock:hover .np-focus-fab { color: #111726 !important; border-color: rgba(24,32,52,0.46) !important; }
+html:root #nowplaying.np.np-tone-light .np-focus-dock .np-focus-fab:focus-visible { outline-color: rgba(24,32,52,0.55) !important; }

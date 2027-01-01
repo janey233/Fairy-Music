@@ -930,8 +930,8 @@ export function createV610Ui(deps) {
     const nav = document.getElementById('sideTogether');
     if (nav) {
       nav.title = title;
-      const label = nav.querySelector('span:not(.nav-ic)');
-      if (label && label.id !== 'sideAcctIc') label.textContent = title;
+      const label = nav.querySelector(':scope > span:not(.nav-ic)');
+      if (label) label.textContent = title;
     }
   }
   function acctAvatarHtml(avatar, m) {

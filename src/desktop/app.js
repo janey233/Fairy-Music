@@ -1289,7 +1289,7 @@ import { createInitialState } from './modules/initial-state.js';
     icEl.dataset.sig = html; icEl.innerHTML = html;
     icEl.querySelectorAll('img.sa-av').forEach((im) => im.addEventListener('error', () => { im.style.display = 'none'; const ph = im.parentNode && im.parentNode.querySelector('.sa-ph'); if (ph) ph.style.display = 'grid'; }));
     const btn = $('#sideTogether');
-    if (btn) { btn.title = plats.length ? '账号管理（已登录：' + plats.map((p) => (PLATFORM_ACCOUNT_INFO[p] && PLATFORM_ACCOUNT_INFO[p].name) || p).join('、') + '）' : '登录与账号'; const lb = btn.querySelector('span:not(.nav-ic)'); if (lb) lb.textContent = plats.length ? '账号管理' : '登录与账号'; }
+    if (btn) { const acctName = plats.length ? '账号管理' : '登录与账号'; btn.title = plats.length ? '账号管理（已登录：' + plats.map((p) => (PLATFORM_ACCOUNT_INFO[p] && PLATFORM_ACCOUNT_INFO[p].name) || p).join('、') + '）' : '登录与账号'; const lb = btn.querySelector(':scope > span:not(.nav-ic)'); if (lb) lb.textContent = acctName; }
   }
 
   function navItemHTML(d, editing) {
