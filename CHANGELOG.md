@@ -2,6 +2,13 @@
 
 本文件保存 Fairy Music 的历史版本更新说明。历史段落按原样从 README 迁移，未改动当时的文案与格式；最新版本亮点见 [README.md](README.md) 顶部。
 
+## v6.10.19 更新
+
+- 任务栏迷你播放面板与 WinRust 0.9.1 任务栏悬停预览兼容：通过 `%APPDATA%\topbar-hover-skip.txt` 外部悬停接管协议，守护进程 `FairyTaskbar.exe` 存活时 WinRust 不再为本软件弹出 `topbar_preview` 预览窗和 `topbar_tip` 提示条，改由迷你播放面板直接接管；守护进程退出或关闭「屏蔽系统任务栏预览」后自动恢复 WinRust 原生预览。
+- WinRust 任务栏适配直接走 D2D 布局计算，跳过每 15 秒一次的跨进程 UI Automation 遍历；按进程缓存 `topbar` 判定，并在 WinRust 模式下跳过 explorer 传统预览/XAML 浮层扫描，降低悬停时的 CPU 占用与拦截延迟。
+- `FairyTaskbar.exe` 悬停兜底扫描周期在 WinRust 模式下放宽到 160ms，仍保留对未打补丁 WinRust 的兜底隐藏能力。
+- 修复 WinRust 任务栏、`topbar_preview` 与系统预览冲突导致的预览闪现问题；经典 Windows 任务栏行为保持不变。
+
 ## v6.10.18 更新
 
 - 封面取色改由 Rust 边车计算并在主进程缓存，切歌时的取色不再占用渲染进程 canvas 与主线程。

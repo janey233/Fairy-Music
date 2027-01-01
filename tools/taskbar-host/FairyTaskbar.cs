@@ -128,6 +128,10 @@ namespace FairyTaskbar
         static bool wasOver = false;
         static long overLeaveSince = 0; // v6.5.2：离开任务栏按钮的消抖起点，防止预览浮层遮挡探测点导致 over 抖动重弹面板
         static uint trayPid = 0;
+        // v6.10.19：按 pid 缓存 topbar 进程名判定，避免每次光标探测都创建 Process 对象
+        static uint wrPid = 0;
+        static bool wrPidChecked = false;
+        static bool wrPidIsTopbar = false;
         // v5.86.1：Win11 的 XAML 预览宿主窗口（Xaml_WindowedPopupClass「主机弹出窗口」）会被系统复用且长期保持可见状态，
         // 如果悬停开始时它刚好可见并被记入 xamlPreexisting，后续预览内容复用到同一窗口就再也不会被隐藏（系统预览暴露）。
         // 因此只有用户在任务栏上刚刚点过鼠标（右键菜单 / 音量等系统浮出层）时才豁免已存在的浮出层，普通悬停一律隐藏。
@@ -288,10 +292,20 @@ namespace FairyTaskbar
             {
                 uint pid;
                 if (GetWindowThreadProcessId(root, out pid) == 0 || pid == 0) return false;
-                using (Process p = Process.GetProcessById((int)pid))
+                if (wrPidChecked && wrPid == pid) return wrPidIsTopbar;
+                bool ok = false;
+                try
                 {
-                    return string.Equals(p.ProcessName, "topbar", StringComparison.OrdinalIgnoreCase);
+                    using (Process p = Process.GetProcessById((int)pid))
+                    {
+                        ok = string.Equals(p.ProcessName, "topbar", StringComparison.OrdinalIgnoreCase);
+                    }
                 }
+                catch { ok = false; }
+                wrPid = pid;
+                wrPidIsTopbar = ok;
+                wrPidChecked = true;
+                return ok;
             }
             catch { return false; }
         }
@@ -376,6 +390,26 @@ namespace FairyTaskbar
             long now = Environment.TickCount;
             nowTick = now;
             if (root == IntPtr.Zero) { rectTrusted = false; return false; }
+            // v6.10.19：WinRust 任务栏 UIA 子树为空，直接走 D2D 布局计算，避免每 15 秒一次跨进程 UIA 遍历阻塞钩子消息泵
+            if (IsWinRustTaskbar(root))
+            {
+                btnRoot = root;
+                btnEl = null;
+                lastFindTick = now;
+                RECT wr;
+                if (TryGetWinRustRect(root, out wr))
+                {
+                    rect = wr;
+                    hasRect = true;
+                    rectTrusted = true;
+                    winRustFallback = true;
+                    lastRectTick = now;
+                    return true;
+                }
+                winRustFallback = false;
+                rectTrusted = false;
+                return false;
+            }
             if (forceFind || btnEl == null || btnRoot != root || lastFindTick == 0 || now - lastFindTick > 15000)
             {
                 btnRoot = root;
@@ -703,6 +737,7 @@ namespace FairyTaskbar
         // 它的 GetWindowRect 在枚举时并不可靠）。因此直接用 WindowFromPoint 探测预览区域并隐藏命中的缩略图窗口。
         static void HidePreviewAtProbes()
         {
+            if (winRustFallback) return; // WinRust 的 topbar_preview 由 EnumWindows 按窗口类处理，无需探测命中
             try
             {
                 POINT[] pts = ProbePoints();
@@ -724,26 +759,30 @@ namespace FairyTaskbar
 
         static void HideThumbnailPreviews()
         {
-            // 1) Win10 / 旧版任务栏：传统 TaskListThumbnailWnd 缩略图窗口（顶层 EnumWindows 兜底）
-            try
+            // v6.10.19：WinRust 外壳下不存在 explorer 的 TaskListThumbnailWnd / XAML 预览层，跳过对应全量扫描降低悬停 CPU
+            if (!winRustFallback)
             {
-                EnumWindows(delegate(IntPtr h, IntPtr l)
+                // 1) Win10 / 旧版任务栏：传统 TaskListThumbnailWnd 缩略图窗口（顶层 EnumWindows 兜底）
+                try
                 {
-                    if (!IsWindowVisible(h)) return true;
-                    string c = ClassOf(h);
-                    if (IsLegacyPreviewClass(c) && InOurPreviewCorridor(h, false))
+                    EnumWindows(delegate(IntPtr h, IntPtr l)
                     {
-                        RECT r;
-                        if (GetWindowRect(h, out r)) HideWindowNow(h, false);
-                    }
-                    return true;
-                }, IntPtr.Zero);
+                        if (!IsWindowVisible(h)) return true;
+                        string c = ClassOf(h);
+                        if (IsLegacyPreviewClass(c) && InOurPreviewCorridor(h, false))
+                        {
+                            RECT r;
+                            if (GetWindowRect(h, out r)) HideWindowNow(h, false);
+                        }
+                        return true;
+                    }, IntPtr.Zero);
+                }
+                catch { }
+                // 2) 当前 Win11 任务栏的缩略图预览窗口（按钮上方探测区域命中即隐藏）
+                HidePreviewAtProbes();
+                // 3) Win11 的 XAML 预览浮出层（「主机弹出窗口」）
+                HideXamlFlyoutWindows();
             }
-            catch { }
-            // 2) 当前 Win11 任务栏的缩略图预览窗口（按钮上方探测区域命中即隐藏）
-            HidePreviewAtProbes();
-            // 3) Win11 的 XAML 预览浮出层（「主机弹出窗口」）
-            HideXamlFlyoutWindows();
             // 3.5) v6.10.13：WinRust 任务栏预览窗 topbar_preview 与提示浮层 topbar_tip（按 topbar 进程归属 + 光标在我们的按钮上隐藏）
             if (CursorNearOurButton() && !TaskbarClickRecent() && suppressPreview)
             {
@@ -763,7 +802,7 @@ namespace FairyTaskbar
                 catch { }
             }
             // 4) v5.90：隐藏 explorer 在悬停约 1 秒后弹出的任务栏提示条（tooltips_class32，会叠在迷你面板上）
-            if (CursorNearOurButton() && !TaskbarClickRecent() && suppressPreview)
+            if (!winRustFallback && CursorNearOurButton() && !TaskbarClickRecent() && suppressPreview)
             {
                 try
                 {
@@ -911,6 +950,7 @@ namespace FairyTaskbar
                 ",\"sup\":" + (suppressPreview ? 1 : 0).ToString(CultureInfo.InvariantCulture) +
                 ",\"hidden\":" + hidTotal.ToString(CultureInfo.InvariantCulture) +
                 ",\"xh\":" + xamlHidTotal.ToString(CultureInfo.InvariantCulture) +
+                ",\"wr\":" + (winRustFallback ? 1 : 0).ToString(CultureInfo.InvariantCulture) +
                 ",\"ck\":" + cloaked.Count.ToString(CultureInfo.InvariantCulture) + "}";
             try { Console.Out.WriteLine(line); Console.Out.Flush(); } catch { }
         }
@@ -1013,6 +1053,7 @@ namespace FairyTaskbar
                         hasRect = false;
                         rectTrusted = false;
                         trayPid = 0;
+                        wrPidChecked = false;
                         xamlPreexisting.Clear();
                     }
                     if (trayPid == 0)
@@ -1122,7 +1163,7 @@ namespace FairyTaskbar
                                 lastProbeScan = scanNow;
                                 HidePreviewAtProbes();
                             }
-                            if (lastScan == 0 || scanNow - lastScan >= 45 || scanNow - lastScan < 0)
+                            if (lastScan == 0 || scanNow - lastScan >= (winRustFallback ? 160 : 45) || scanNow - lastScan < 0)
                             {
                                 lastScan = scanNow;
                                 HideThumbnailPreviews();

@@ -819,6 +819,58 @@ function installTrayManager(ctx) {
   return p.x >= r.x - d && p.x <= r.x + r.width + d && p.y >= r.y - d && p.y <= r.y + r.height + d;
 };
 
+  ctx.winRustHoverSkipPath = function winRustHoverSkipPath() {
+    try { return path.join(process.env.APPDATA || app.getPath('appData'), 'topbar-hover-skip.txt'); } catch { return ''; }
+  };
+
+  // v6.10.19：与 WinRust topbar 的悬停外部接管协议（%APPDATA%\topbar-hover-skip.txt）
+  // 每行可写「应用 exe 全路径或文件名|守护进程名」：守护进程 FairyTaskbar.exe 存活时，topbar 不显示该应用的预览窗和提示条，
+  // 改由本软件的迷你播放面板接管；守护进程退出（崩溃/退出/重启间隙）后 topbar 自动恢复原生预览，不会留下无面板可用的死区。
+  ctx.syncWinRustHoverSkip = function syncWinRustHoverSkip(on) {
+    const file = ctx.winRustHoverSkipPath();
+    if (!file) return;
+    try {
+      const exeRaw = String(process.execPath || '').trim();
+      if (!exeRaw) return;
+      const token = exeRaw.toLowerCase();
+      const base = path.basename(exeRaw).toLowerCase();
+      const guard = 'FairyTaskbar.exe';
+      const guardLower = guard.toLowerCase();
+      let lines = [];
+      try { lines = fs.readFileSync(file, 'utf8').split(/\r?\n/); } catch { /* 文件不存在时按空处理 */ }
+      const kept = [];
+      for (const ln of lines) {
+        const t = String(ln || '').trim();
+        if (!t) continue;
+        if (t.startsWith('#')) { kept.push(t); continue; }
+        const bar = t.indexOf('|');
+        const appTok = (bar >= 0 ? t.slice(0, bar) : t).trim().toLowerCase();
+        const guardTok = bar >= 0 ? t.slice(bar + 1).trim().toLowerCase() : '';
+        const ours = appTok === token || (guardTok === guardLower && (appTok === base || appTok.endsWith('\\' + base)));
+        if (!ours) kept.push(t);
+      }
+      if (on) {
+        if (!kept.some((l) => l.startsWith('# topbar-hover-skip'))) {
+          kept.unshift('# topbar-hover-skip: app-exe|guard-exe; while the guard process runs, topbar skips the app hover preview/tip');
+        }
+        kept.push(token + '|' + guard);
+      }
+      if (kept.length === 0 || (!on && kept.every((l) => l.startsWith('#')))) {
+        try { fs.unlinkSync(file); } catch { /* ignore */ }
+        return;
+      }
+      const body = kept.join('\n') + '\n';
+      const tmp = file + '.tmp-' + process.pid;
+      try {
+        fs.writeFileSync(tmp, body, 'utf8');
+        fs.renameSync(tmp, file);
+      } catch {
+        try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+        try { fs.writeFileSync(file, body, 'utf8'); } catch { /* ignore */ }
+      }
+    } catch { /* ignore */ }
+  };
+
   ctx.taskbarHelperPath = function taskbarHelperPath() {
   const name = 'FairyTaskbar.exe';
   if (app.isPackaged) return path.join(process.resourcesPath, 'audio', name);
@@ -848,7 +900,15 @@ function installTrayManager(ctx) {
     if (ctx.store && ctx.store.set) ctx.store.set('settings', s);
   } catch { /* ignore */ }
   const child = ctx.taskbarHelper;
+  // v6.10.19：切换时重启任务栏助手，让新进程直接以对应 --suppress 参数启动并同步 WinRust 规则，
+  // 避免旧进程切换 suppress 状态后残留状态导致原生预览不恢复或拦截延迟。
+  if (child && !ctx.appQuitting) {
+    ctx.stopTaskbarHelper();
+    ctx.startTaskbarHelper();
+    return;
+  }
   try { if (child && child.stdin && !child.stdin.destroyed) child.stdin.write(JSON.stringify({ ev: 'cmd', suppress: val }) + '\n'); } catch { /* ignore */ }
+  try { ctx.syncWinRustHoverSkip(false); } catch { /* ignore */ }
 };
 
   ctx.startTaskbarHelper = function startTaskbarHelper() {
@@ -862,6 +922,7 @@ function installTrayManager(ctx) {
     const child = spawn(exe, built.args, { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     ctx.taskbarHelper = child;
     ctx.taskbarHelperBuf = '';
+    try { ctx.syncWinRustHoverSkip(built.suppress); } catch { /* ignore */ }
     let lastOver = false;
     let lastGen = -1;
     let shellGen = ctx.taskbarHelperShellGen || 0;
@@ -937,6 +998,7 @@ function installTrayManager(ctx) {
       if (ctx.taskbarHelper !== child) return;
       ctx.taskbarHelper = null;
       ctx.taskbarHelperInfo = { ready: false, over: false, rect: (ctx.taskbarHelperInfo && ctx.taskbarHelperInfo.rect) || null, shellGen, hidden: (ctx.taskbarHelperInfo && ctx.taskbarHelperInfo.hidden) || 0, at: Date.now() };
+      try { ctx.syncWinRustHoverSkip(false); } catch { /* ignore */ }
       if (ctx.appQuitting) return;
       clearTimeout(ctx.taskbarHelperRestartTimer);
       // v6.9.96：重启退避 1s → 2s → 4s → 8s → 30s 封顶（替代原固定 12s 快重试/慢恢复），并设独立开关
@@ -964,6 +1026,7 @@ function installTrayManager(ctx) {
   const child = ctx.taskbarHelper;
   ctx.taskbarHelper = null;
   ctx.taskbarHelperInfo = { ready: false, over: false, rect: null, hidden: ctx.taskbarHelperInfo.hidden || 0, at: Date.now() };
+  try { ctx.syncWinRustHoverSkip(false); } catch { /* ignore */ }
   if (!child) return;
   try { if (child.stdin) { child.stdin.write('quit\n'); child.stdin.end(); } } catch { /* ignore */ }
   try { child.kill(); } catch { /* ignore */ }

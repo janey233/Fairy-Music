@@ -17,7 +17,7 @@ test('v6.9.96 契约：sona-manifest 由 preload.js 实时生成且与磁盘一�
   const res = generateContracts({ write: false });
   assert.equal(res.changed.length, 0, 'contracts 目录未同步：请运行 node tools/gen-contracts.mjs');
   assert.ok(res.manifest.leafCount >= 170, 'sona 方法数过少：' + res.manifest.leafCount);
-  assert.equal(res.manifest.desktopVersion, '6.10.18');
+  assert.equal(res.manifest.desktopVersion, '6.10.19');
   const paths = new Set(res.manifest.apis.map((a) => a.path));
   assert.equal(paths.size, res.manifest.apis.length, '契约 API 路径存在重复');
 });
@@ -170,4 +170,18 @@ test('v6.9.96 任务栏预览治理源码约束：禁止全屏长期 cloak、四
   const lp = { x: 50, y: 240, width: 280, height: 160 };
   assert.equal(f({ x: 45, y: 320 }, la, lp), true, '左侧任务栏横向走廊应连通');
   assert.equal(f({ x: 120, y: 180 }, la, lp), false, '相邻图标上方预览不应命中走廊');
+});
+
+test('v6.10.19 WinRust 外部悬停接管协议与任务栏探测优化约束', () => {
+  const tm = read('main/tray-manager.js');
+  assert.ok(tm.includes('topbar-hover-skip.txt'), '需写入 WinRust 悬停接管规则文件');
+  assert.ok(tm.includes("ctx.syncWinRustHoverSkip = function"), '需提供同步函数');
+  assert.ok(tm.includes("syncWinRustHoverSkip(built.suppress)"), 'helper 启动时应同步规则');
+  assert.ok(tm.includes('ctx.syncWinRustHoverSkip(false)'), '停止/异常退出时应移除规则');
+  assert.ok(tm.includes('ctx.stopTaskbarHelper();\n    ctx.startTaskbarHelper();'), '切换屏蔽开关时应重启助手以干净应用 suppress 状态');
+  const cs = read('tools/taskbar-host/FairyTaskbar.cs');
+  assert.ok(cs.includes('winRustFallback ? 160 : 45'), 'WinRust 模式应放宽兜底扫描周期');
+  assert.ok(cs.includes('if (winRustFallback) return;'), 'WinRust 模式应跳过 WindowFromPoint 探测');
+  assert.ok(cs.includes('if (!winRustFallback)'), 'WinRust 模式应跳过 explorer 预览扫描');
+  assert.ok(cs.includes('wrPidChecked') && cs.includes('\\"wr\\":'), '应缓存 topbar 进程判定并上报模式');
 });
