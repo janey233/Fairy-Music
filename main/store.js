@@ -244,6 +244,8 @@ const DEFAULTS = {
     motion: 'full',
     // v5.53：全局界面字体（空字符串表示默认系统字体）；桌面歌词默认跟随，可单独覆盖 desktopLyricFont
     uiFont: '',
+    userCredential: '',
+    uiTextColor: '',
     lyricSize: 'md',
     lyricScale: 0.9,
     lyricTrans: true,
@@ -553,6 +555,8 @@ function normalizeSettings(raw, base) {
   out.desktopLyricFont = String((raw && raw.desktopLyricFont) || '').replace(/[\r\n]/g, '').trim().slice(0, 80);
   // v5.53：全局字体（本机字体家族名；空字符串回落默认系统字体）
   out.uiFont = String((raw && raw.uiFont) || '').replace(/[\r\n]/g, '').trim().slice(0, 80);
+  out.userCredential = /^FM-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/.test(String((raw && raw.userCredential) || '').toUpperCase()) ? String(raw.userCredential).toUpperCase() : '';
+  out.uiTextColor = /^#[0-9a-fA-F]{6}$/.test(String((raw && raw.uiTextColor) || '')) ? String(raw.uiTextColor) : '';
   // v5.36：桌面歌词文字颜色（跟随封面 / 自定义颜色）
   out.desktopLyricColorMode = raw && raw.desktopLyricColorMode === 'custom' ? 'custom' : 'cover';
   {

@@ -240,10 +240,10 @@
         bodyEl.innerHTML = '<div class="fob-pane"><h2 class="fob-h">两分钟看懂核心玩法</h2>' +
           '<p class="fob-p">软件已按桌面端与移动端易用习惯重新整理，常用功能都能在两步内找到。</p>' +
           '<div class="fob-tour-grid">' +
-          '  <div class="fob-tour-item"><div class="fob-tour-ic">' + iconSvg('disc') + '</div><b>全网音乐与无限歌单推荐</b><p>聚合多平台搜索；首页「为你推荐」下方新增九宫格歌单广场，无限下滑不重复。「音乐库」整合收藏、自建歌单与「下载歌曲」，支持链接导入外部歌单。</p></div>' +
-          '  <div class="fob-tour-item"><div class="fob-tour-ic">' + iconSvg('wave') + '</div><b>歌词、注音与卡拉 OK</b><p>日文注音覆盖假名与汉字且不误伤英文；支持简繁转换、智能逐字对齐、高潮波浪进度条。卡拉OK 在播放栏「更多」与歌词页「更多」中一键开启。</p></div>' +
-          '  <div class="fob-tour-item"><div class="fob-tour-ic">' + iconSvg('plug') + '</div><b>唱片机封面与背景 MV</b><p>封面格式新增真实拟物唱片机（落针摆臂、转速惯性）；「看 MV」插件支持歌词背景播放无声 MV、暂停画面以及 MV 内自由调节时长。</p></div>' +
-          '  <div class="fob-tour-item"><div class="fob-tour-ic">' + iconSvg('sync') + '</div><b>账号与一起听已集中收纳</b><p>所有平台登录、Fairy 跨设备同步与「一起听」入口统一移到左下角「登录 / 账号」页，主界面保持清爽，不再被昵称提示打扰。</p></div>' +
+          '  <div class="fob-tour-item"><div class="fob-tour-ic">' + iconSvg('disc') + '</div><b>全网音乐与无限歌单推荐</b><p>聚合多平台搜索；首页「为你推荐」下方是封面堆叠式歌单广场，宽度与上方模块两端对齐，无限下滑不重复。「音乐库」整合收藏、自建歌单与「下载歌曲」，支持链接导入外部歌单。</p></div>' +
+          '  <div class="fob-tour-item"><div class="fob-tour-ic">' + iconSvg('wave') + '</div><b>歌词、注音与卡拉 OK</b><p>日文注音覆盖假名与汉字且不误伤英文；支持简繁转换、智能逐字对齐、高潮波浪进度条。浅色歌词界面采用低过曝奶白面板，音量与播控不再出现多余方框。卡拉OK 在播放栏「更多」与歌词页「更多」中一键开启。</p></div>' +
+          '  <div class="fob-tour-item"><div class="fob-tour-ic">' + iconSvg('plug') + '</div><b>唱片机封面与收起布局动画</b><p>封面形状新增真实拟物唱片机（落针摆臂、转速惯性与真实黑胶材质）；任何收起布局（经典、左栏、中轴、角落、舞台）都保持唱片机样式，展开与收起带流畅的 FLIP 位移缩放过渡。「看 MV」插件支持歌词背景播放无声 MV。</p></div>' +
+          '  <div class="fob-tour-item"><div class="fob-tour-ic">' + iconSvg('sync') + '</div><b>账号管理与一起听</b><p>多平台登录、Fairy 跨设备同步与用户唯一凭证生成/刷新集中在「账号管理」卡片页，已登录平台优先展示并堆叠头像，更多未登录平台收纳展开；「一起听」与设备管理同处主播放栏，连接房客稳定可用。</p></div>' +
           '</div></div>';
         nextBtn.textContent = '下一步：定制功能';
       } else if (curStep === 3) {

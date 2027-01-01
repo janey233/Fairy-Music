@@ -201,6 +201,16 @@ function registerV610Ipc(ctx) {
     if (!I18N_LANGS.has(code)) return ok({ ok: false, error: '不支持该语言包' });
     const dir = i18nDir();
     try { fs.mkdirSync(dir, { recursive: true }); } catch { /* ignore */ }
+    // v6.10.13：优先使用安装包内置语言包（locales/*.json），校园网等无法访问 GitHub/CDN 时也能正常切换
+    try {
+      const data = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'locales', `${code}.json`), 'utf8'));
+      if (data && data.dict && typeof data.dict === 'object' && Object.keys(data.dict).length) {
+        const tmp0 = path.join(dir, `${code}.json.tmp`);
+        fs.writeFileSync(tmp0, JSON.stringify(data, null, 2), 'utf8');
+        fs.renameSync(tmp0, path.join(dir, `${code}.json`));
+        return ok({ ok: true, lang: code, dict: data.dict, meta: data.meta || { lang: code }, source: 'builtin' });
+      }
+    } catch { /* 内置缺失时继续走网络 */ }
     const errors = [];
     for (const base of [JSDELIVR_RAW, GITHUB_RAW]) {
       try {
@@ -239,7 +249,10 @@ function registerV610Ipc(ctx) {
       const data = JSON.parse(fs.readFileSync(path.join(i18nDir(), `${code}.json`), 'utf8'));
       return ok({ ok: true, lang: code, dict: data.dict || {}, meta: data.meta || {} });
     } catch {
-      return ok({ ok: false, error: '尚未下载该语言包' });
+      try {
+        const data = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'locales', `${code}.json`), 'utf8'));
+        return ok({ ok: true, lang: code, dict: data.dict || {}, meta: data.meta || {}, builtin: true });
+      } catch { return ok({ ok: false, error: '尚未下载该语言包' }); }
     }
   });
 }

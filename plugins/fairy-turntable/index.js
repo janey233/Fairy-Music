@@ -319,17 +319,30 @@
       if (!host.isConnected || host.parentNode !== art) art.appendChild(host);
     }
     // 每帧同步挂载状态（不依赖在插件沙箱中会静默失效的 MutationObserver）
+    var hideTid = 0;
+    function doHideStage() {
+      var art = document.getElementById('npArt');
+      if (host.classList.contains('is-visible')) host.classList.remove('is-visible');
+      if (art && art.classList.contains('tt-mounted')) art.classList.remove('tt-mounted');
+    }
     function syncStage() {
       // 只有歌词界面打开且封面格式为唱片机时才显示并接收点击；退出歌词界面立即隐藏，避免透明层挡住主界面
-      var active = isModeActive() && isNpOpen();
+      var modeOn = isModeActive();
+      var active = modeOn && isNpOpen();
       var art = document.getElementById('npArt');
       if (active && art) {
+        if (hideTid) { clearTimeout(hideTid); hideTid = 0; }
         if (!host.isConnected || host.parentNode !== art) art.appendChild(host);
         if (!art.classList.contains('tt-mounted')) art.classList.add('tt-mounted');
         if (!host.classList.contains('is-visible')) host.classList.add('is-visible');
+      } else if (modeOn && art) {
+        // 唱片机仍是当前封面形式：歌词界面开关状态可能正处于布局过渡的瞬间，延迟 240ms 再隐藏，避免闪回默认封面
+        if (!hideTid && (host.classList.contains('is-visible') || art.classList.contains('tt-mounted'))) {
+          hideTid = setTimeout(function () { hideTid = 0; if (isModeActive() && isNpOpen()) return; doHideStage(); }, 240);
+        }
       } else {
-        if (host.classList.contains('is-visible')) host.classList.remove('is-visible');
-        if (art && art.classList.contains('tt-mounted')) art.classList.remove('tt-mounted');
+        if (hideTid) { clearTimeout(hideTid); hideTid = 0; }
+        doHideStage();
       }
       return active;
     }
@@ -426,7 +439,7 @@
       var activeNow = syncStage();
       if (!activeNow || document.hidden || !host.isConnected) {
         lastTs = 0;
-        setTimeout(function () { if (!disposed) requestAnimationFrame(tick); }, 350);
+        setTimeout(function () { if (!disposed) requestAnimationFrame(tick); }, 120);
         return;
       }
       rafId = requestAnimationFrame(tick);

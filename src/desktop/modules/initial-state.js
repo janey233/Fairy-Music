@@ -116,6 +116,8 @@ export function createInitialState(NAV_DEFAULT_ORDER) {
       motion: 'full',
       // v5.53：全局界面字体（空字符串 = 默认系统字体）；桌面歌词默认跟随，可单独覆盖
       uiFont: '',
+    userCredential: '',
+    uiTextColor: '',
       lyricSize: 'md',
       lyricScale: 0.9,
       lyricTrans: true,

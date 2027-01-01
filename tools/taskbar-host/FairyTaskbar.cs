@@ -7,7 +7,9 @@
 // 进程只通过 stdout 输出单行 JSON 事件，stdin 收到 quit 或关闭时退出。
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -57,6 +59,8 @@ namespace FairyTaskbar
         static extern bool GetWindowRect(IntPtr h, out RECT r);
         [DllImport("user32.dll")]
         static extern bool EnumWindows(EnumProc cb, IntPtr l);
+        [DllImport("user32.dll")]
+        static extern bool EnumChildWindows(IntPtr h, EnumProc cb, IntPtr l);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         static extern IntPtr FindWindow(string cls, string title);
         [DllImport("user32.dll")]
@@ -213,6 +217,114 @@ namespace FairyTaskbar
             return null;
         }
 
+        // v6.10.13：WinRust（rust-explorer 的 topbar.exe 任务栏外壳）适配
+        // WinRust 任务栏同样是 Shell_TrayWnd 类窗口，但按钮由 Direct2D 自绘、UIA 子树为空（descendants=0），
+        // 因此无法通过 UIA 找到 Fairy Music 按钮；且它的悬停预览窗是顶层窗口 topbar_preview（360x270，位于按钮正上方）。
+        static bool IsWinRustPreviewClass(string c)
+        {
+            return c == "topbar_preview" || (c != null && c.StartsWith("topbar_preview"));
+        }
+
+        static bool IsWinRustTaskbar(IntPtr root)
+        {
+            if (root == IntPtr.Zero) return false;
+            try
+            {
+                uint pid;
+                if (GetWindowThreadProcessId(root, out pid) == 0 || pid == 0) return false;
+                using (Process p = Process.GetProcessById((int)pid))
+                {
+                    return string.Equals(p.ProcessName, "topbar", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            catch { return false; }
+        }
+
+        static bool ReadWinRustPinIndex(out int pinIndex, out int pinCount)
+        {
+            pinIndex = -1; pinCount = 0;
+            try
+            {
+                string fp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "topbar-pin-order.txt");
+                if (!File.Exists(fp)) return false;
+                string[] lines = File.ReadAllLines(fp);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string ln = (lines[i] ?? "").Trim();
+                    if (ln.Length == 0) continue;
+                    if (pinIndex < 0 && ln.IndexOf("fairy music", StringComparison.OrdinalIgnoreCase) >= 0) pinIndex = pinCount;
+                    pinCount++;
+                }
+                return pinCount > 0;
+            }
+            catch { return false; }
+        }
+
+        // WinRust 任务栏布局：图标行从参数栏左内边距开始等距排列（实测 72px 高任务栏间距 74px、首图标中心距左边 31px），
+        // 依次为开始/设置(等系统按钮) -> 固定应用(topbar-pin-order.txt 顺序) -> 运行中未固定应用(追加在末尾)；右侧为托盘区 TrayNotifyWnd。
+        static bool TryGetWinRustRect(IntPtr root, out RECT outRect)
+        {
+            outRect = new RECT();
+            if (!IsWinRustTaskbar(root)) return false;
+            try
+            {
+                RECT bar;
+                if (!GetWindowRect(root, out bar) || bar.R <= bar.L || bar.B <= bar.T) return false;
+                uint pid;
+                GetWindowThreadProcessId(root, out pid);
+                IntPtr topbar = IntPtr.Zero;
+                EnumWindows(delegate(IntPtr h, IntPtr l)
+                {
+                    uint hp;
+                    if (GetWindowThreadProcessId(h, out hp) == 0 || hp != pid) return true;
+                    if (ClassOf(h) == "topbar") { topbar = h; return false; }
+                    return true;
+                }, IntPtr.Zero);
+                RECT realBar;
+                if (topbar != IntPtr.Zero && GetWindowRect(topbar, out realBar) && realBar.R > realBar.L && realBar.B > realBar.T) bar = realBar;
+                int barH = bar.B - bar.T;
+                if (barH < 28) return false;
+                double scale = barH / 72.0;
+                double pitch = Math.Max(40.0, 74.0 * scale);
+                double firstCx = bar.L + 31.0 * scale;
+                double trayL = bar.R;
+                EnumChildWindows(root, delegate(IntPtr h, IntPtr l)
+                {
+                    if (ClassOf(h) == "TrayNotifyWnd")
+                    {
+                        RECT cr;
+                        if (GetWindowRect(h, out cr) && cr.R > cr.L) trayL = cr.L;
+                        return false;
+                    }
+                    return true;
+                }, IntPtr.Zero);
+                int pinIdx = -1, pinCount = 0;
+                ReadWinRustPinIndex(out pinIdx, out pinCount);
+                double cx;
+                if (pinIdx >= 0)
+                {
+                    // 开始 + 2 个系统按钮之后依次是固定应用
+                    cx = firstCx + (3 + pinIdx) * pitch;
+                }
+                else
+                {
+                    // 未固定：运行中的 Fairy Music 图标追加在图标行末尾（紧邻托盘区左侧）
+                    cx = trayL - Math.Max(48.0, 59.0 * scale);
+                }
+                double bw = Math.Max(34.0, 44.0 * scale);
+                double bh = Math.Max(34.0, barH - 16.0);
+                double cy = bar.T + barH / 2.0;
+                outRect.L = (int)Math.Round(cx - bw / 2.0);
+                outRect.R = (int)Math.Round(cx + bw / 2.0);
+                outRect.T = (int)Math.Round(cy - bh / 2.0 - 3.0);
+                outRect.B = (int)Math.Round(cy + bh / 2.0 + 3.0);
+                return outRect.R > outRect.L && outRect.B > outRect.T;
+            }
+            catch { return false; }
+        }
+
+        static bool winRustFallback = false;
+
         // v5.91：对指定任务栏根窗口定位按钮并读取矩形，不要求光标先落在任务栏上。
         // 这样后台可以提前预热（启动时立刻缓存、平时低频刷新），光标进入按钮的瞬间钩子就能用上准确的矩形。
         static bool RefreshRectForRoot(IntPtr root, bool forceFind)
@@ -227,7 +339,24 @@ namespace FairyTaskbar
                 lastFindTick = now;
                 lastRectTick = 0;
             }
-            if (btnEl == null) { rectTrusted = false; return false; }
+            if (btnEl == null)
+            {
+                RECT wr;
+                if (TryGetWinRustRect(root, out wr))
+                {
+                    rect = wr;
+                    hasRect = true;
+                    rectTrusted = true;
+                    winRustFallback = true;
+                    lastFindTick = now;
+                    lastRectTick = now;
+                    return true;
+                }
+                winRustFallback = false;
+                rectTrusted = false;
+                return false;
+            }
+            winRustFallback = false;
             // UIA 跨进程读取 BoundingRectangle 较慢：250ms 内复用缓存，后台预热保证缓存足够新
             if (lastRectTick != 0 && now - lastRectTick <= 250 && rectTrusted) return true;
             try
@@ -378,7 +507,7 @@ namespace FairyTaskbar
 
         static bool IsLegacyPreviewClass(string c)
         {
-            return c == "TaskListThumbnailWnd" || c == "TaskListThumbnailWndEx";
+            return c == "TaskListThumbnailWnd" || c == "TaskListThumbnailWndEx" || IsWinRustPreviewClass(c);
         }
 
         static bool SetCloak(IntPtr h, bool on)
@@ -572,6 +701,24 @@ namespace FairyTaskbar
             HidePreviewAtProbes();
             // 3) Win11 的 XAML 预览浮出层（「主机弹出窗口」）
             HideXamlFlyoutWindows();
+            // 3.5) v6.10.13：WinRust 任务栏预览窗 topbar_preview 与提示浮层 topbar_tip（按 topbar 进程归属 + 光标在我们的按钮上隐藏）
+            if (CursorNearOurButton() && !TaskbarClickRecent() && suppressPreview)
+            {
+                try
+                {
+                    EnumWindows(delegate(IntPtr h, IntPtr l)
+                    {
+                        if (!IsWindowVisible(h)) return true;
+                        string c = ClassOf(h);
+                        if (!IsWinRustPreviewClass(c) && c != "topbar_tip") return true;
+                        uint pid;
+                        if (GetWindowThreadProcessId(h, out pid) == 0 || pid != trayPid) return true;
+                        if (!cloaked.Contains(h)) HideWindowNow(h, false);
+                        return true;
+                    }, IntPtr.Zero);
+                }
+                catch { }
+            }
             // 4) v5.90：隐藏 explorer 在悬停约 1 秒后弹出的任务栏提示条（tooltips_class32，会叠在迷你面板上）
             if (CursorNearOurButton() && !TaskbarClickRecent() && suppressPreview)
             {

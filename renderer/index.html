@@ -405,18 +405,47 @@
         <!-- ---------- 设置（v4：分类面板） ---------- -->
         <section class="view" id="view-account" data-title="登录与账号">
         <div class="page-head">
-          <h1>登录与账号</h1>
-          <p class="page-sub">平台音乐登录与 Fairy 跨设备同步</p>
+          <h1 id="acctPageTitle">登录与账号</h1>
+          <p class="page-sub" id="acctPageSub">登录音乐平台账号，同步你的歌单与用户唯一凭证</p>
         </div>
-        <div class="acct-page-grid">
-          <div class="set-group acct-card">
-            <div class="set-title acct-card-title">音乐平台账号</div>
-            <p class="set-desc">登录后可使用对应平台的每日推荐、歌单收藏与会员曲库。</p>
+        <div class="acct-page-grid acct-tile-grid">
+          <div class="set-group acct-card acct-tile acct-tile-wide" id="acctPlatformCard">
+            <div class="acct-card-head">
+              <span class="acct-card-ic" data-icon="user"></span>
+              <div>
+                <div class="set-title acct-card-title">音乐平台账号</div>
+                <p class="set-desc">已登录的平台会常显在此，未登录的平台收纳在下方「更多平台」中；登录后可使用对应平台的每日推荐、歌单收藏与会员曲库。</p>
+              </div>
+            </div>
             <div id="acctPlatformList" class="acct-platform-list"></div>
+            <details class="acct-more-pf" id="acctMorePlatforms">
+              <summary class="acct-more-sum"><span>更多平台</span><span class="acct-more-count" id="acctMoreCount">0</span></summary>
+              <div id="acctMorePlatformList" class="acct-platform-list acct-platform-more"></div>
+            </details>
           </div>
-          <div class="set-group acct-card">
-            <div class="set-title acct-card-title">Fairy 跨端账号 · 与手机同步</div>
-            <p class="set-desc">无需第三方服务器，同一局域网下生成 6 位配对码，手机版输入配对码即可同步账号 Cookie、自建歌单与收藏。</p>
+          <div class="set-group acct-card acct-tile" id="acctCredCard">
+            <div class="acct-card-head">
+              <span class="acct-card-ic" data-icon="shield"></span>
+              <div>
+                <div class="set-title acct-card-title">用户唯一凭证</div>
+                <p class="set-desc">本机专属的唯一身份凭证，用于跨端同步、账号找回与问题反馈时核验身份；请勿分享给不可信的人。</p>
+              </div>
+            </div>
+            <div class="acct-cred-box"><code id="acctCredential" class="acct-cred-code is-empty">尚未生成</code></div>
+            <div class="acct-cred-actions">
+              <button type="button" class="btn btn-sm btn-accent" id="acctCredGen">生成凭证</button>
+              <button type="button" class="btn btn-sm" id="acctCredRefresh" hidden>刷新凭证</button>
+              <button type="button" class="btn btn-sm" id="acctCredCopy" disabled>复制凭证</button>
+            </div>
+          </div>
+          <div class="set-group acct-card acct-tile">
+            <div class="acct-card-head">
+              <span class="acct-card-ic" data-icon="link"></span>
+              <div>
+                <div class="set-title acct-card-title">Fairy 跨端账号 · 与手机同步</div>
+                <p class="set-desc">同一局域网下生成 6 位配对码，在另一台设备输入即可同步账号 Cookie、自建歌单与收藏。</p>
+              </div>
+            </div>
             <div class="acct-pair-row">
               <div class="acct-pair-code" id="acctPairCode">------</div>
               <div class="acct-pair-btns">
@@ -430,9 +459,14 @@
             <div class="acct-members-title">已绑定设备</div>
             <div id="acctMembersList" class="acct-members-list"><div class="empty-hint">尚未绑定其他设备</div></div>
           </div>
-          <div class="set-group acct-card">
-            <div class="set-title acct-card-title">个人身份</div>
-            <p class="set-desc">一起听与跨设备同步中好友看到的昵称（一起听已移至主界面底部播放栏）：</p>
+          <div class="set-group acct-card acct-tile">
+            <div class="acct-card-head">
+              <span class="acct-card-ic" data-icon="share"></span>
+              <div>
+                <div class="set-title acct-card-title">个人身份</div>
+                <p class="set-desc">一起听与跨设备同步中好友看到的昵称（一起听入口已在主界面底部播放栏）。</p>
+              </div>
+            </div>
             <div class="acct-id-row">
               <div class="acct-fairy-name" id="acctFairyName">朋友</div>
               <button type="button" class="btn" id="acctEditNick">修改身份与昵称</button>
@@ -505,22 +539,32 @@
                   </div>
 
                 </div>
-                <!-- v5.53：全局字体（界面 / 弹窗 / 歌词页继承；桌面歌词默认跟随、可独立覆盖） -->
+                <!-- v5.53：界面字体（界面 / 弹窗 / 歌词页继承；桌面歌词默认跟随、可独立覆盖） -->
                 <div class="set-group set-group-font">
                   <div class="set-row">
                     <div class="set-grow">
-                      <div class="set-title">全局字体 <span class="set-state" id="setUiFontState">默认</span></div>
+                      <div class="set-title">界面字体 <span class="set-state" id="setUiFontState">默认</span></div>
                       <div class="set-desc">界面、弹窗与歌词页的统一字体</div>
                     </div>
                     <div class="gf-ctl">
                       <button class="btn btn-sm gf-reset" id="gfFontReset" type="button" hidden>恢复默认</button>
                       <div class="font-pick" id="gfFontPick">
-                        <button class="font-pick-btn" id="gfFontBtn" type="button" aria-haspopup="listbox" aria-expanded="false" title="选择全局字体"><span class="font-pick-name" id="gfFontName">默认（跟随系统）</span><span class="font-pick-chev" data-icon="chevron-down"></span></button>
+                        <button class="font-pick-btn" id="gfFontBtn" type="button" aria-haspopup="listbox" aria-expanded="false" title="选择界面字体"><span class="font-pick-name" id="gfFontName">默认（跟随系统）</span><span class="font-pick-chev" data-icon="chevron-down"></span></button>
                         <div class="font-pick-pop" id="gfFontPop" hidden>
                           <div class="font-pick-search"><span class="font-pick-search-ic" data-icon="search"></span><input id="gfFontSearch" type="text" placeholder="搜索本机字体…" autocomplete="off" spellcheck="false" maxlength="40"></div>
                           <div class="font-pick-list" id="gfFontList" role="listbox" aria-label="本机字体"></div>
                         </div>
                       </div>
+                    </div>
+                  </div>
+                  <div class="set-row set-row-ui-text-color">
+                    <div class="set-grow">
+                      <div class="set-title">界面字体颜色 <span class="set-state" id="setUiTextColorVal">跟随主题</span></div>
+                      <div class="set-desc">自定义软件界面文字颜色，留空或恢复默认时跟随主题</div>
+                    </div>
+                    <div class="ui-text-color-ctl">
+                      <input type="color" id="setUiTextColor" class="ui-text-color-input" aria-label="界面字体颜色" value="#eef0f6">
+                      <button class="btn btn-sm" id="setUiTextColorReset" type="button" disabled>恢复默认</button>
                     </div>
                   </div>
                   <div class="gf-preview" aria-hidden="true">
@@ -1329,17 +1373,19 @@
                             <div class="set-row about-changelog-row about-collapsed-card">
             <div class="about-changelog-head">
               <div class="set-title">更新内容</div>
-              <span class="about-ver-chip">v6.10.12</span>
+              <span class="about-ver-chip">v6.10.13</span>
             </div>
             <ul class="about-changelog about-changelog-latest">
-              <li>修复切换页面后「登录与账号」仍残留选中高亮的问题；入口图标改为个人平台头像，多个账号登录时堆叠显示。</li>
-              <li>一起听移入底部播放栏设备管理按钮旁，登录与账号页只保留平台账号、跨端同步和个人昵称。</li>
-              <li>修复创建一起听或连接房客时提示音频输出不可用的问题，并修正立体声矩阵与卡拉 OK 接线。</li>
-              <li>优化一起听备用静音轨复用与远端音频自动重试、输出设备对齐，减少断连与无声情况。</li>
+              <li>浅色歌词界面右侧音量面板去掉多层嵌套方框只留单层奶白胶囊；自定义主题下按钮、开关与分段控件去掉顶部突兀亮线。</li>
+              <li>已登录平台后「登录与账号」更名为「账号管理」，以卡片式平铺展示已登录平台并收纳未登录平台，新增用户唯一凭证生成、刷新与复制。</li>
+              <li>语言包改为内置优先加载并可离线下载，离线或网络受限时不再卡在检查网络并重试；界面字体新增颜色自定义，插件设置改为平铺卡片布局。</li>
+              <li>全部收起布局保持真实唱片机封面并加入流畅展开/收起过渡动画；首页歌单推荐扩宽两端对齐并改为封面堆叠样式。</li>
+              <li>修复歌曲封面瞬间变空白的问题，优化内存与 CPU 占用；任务栏辅助程序适配 WinRust，悬停图标显示音乐控制弹窗。</li>
             </ul>
             <details class="about-fold">
               <summary>历史版本更新说明（点击展开 / 收起）</summary>
               <div class="about-fold-body"><ul class="about-changelog">
+                        <li><b>v6.10.13 账号头像与一起听修复</b>：修复页面切换后登录与账号残留选中高亮，入口改为平台头像堆叠；一起听移入播放栏并修复音频输出不可用。</li>
                         <li><b>v6.10.11 独占播放进度修复</b>：修复 WASAPI 独占音频播放时主界面播放进度条不推进的问题。</li>
                         <li><b>v6.10.10 唱片机修复与黑胶材质</b>：修复退出歌词界面后唱片机仍可点击拦截鼠标的问题；黑胶去掉光泽改为哑光压片密纹质感。</li>
                         <li><b>v6.10.9 唱片机唱针与材质</b>：修正唱针方向，暂停自动抬针回臂托、继续回到当前纹槽落针；升级木箱、铝盘、镀铬唱臂与红宝石轴承等材质光泽。</li>

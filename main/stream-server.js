@@ -107,6 +107,8 @@ class StreamServer {
     this.fileTokens = new Map(); // filePath -> token
     // v6.3：图片内存缓存改为字节 + 条数双上限 LRU（.get 自动刷新热度，超限自动驱逐最老项）
     this.imageCache = createByteLru({ maxEntries: 160, maxBytes: 96 * 1024 * 1024, sizeOf: (v) => (v && v.buf ? v.buf.length : 0) });
+    // v6.10.13：最近成功过的原图备份（不受后台 trim 影响），网络瞬时抖动时以 stale-if-error 方式兜底，避免整页封面空白
+    this.imageStale = createByteLru({ maxEntries: 64, maxBytes: 40 * 1024 * 1024, sizeOf: (v) => (v && v.buf ? v.buf.length : 0) });
     this.thumbCache = createByteLru({ maxEntries: 480, maxBytes: 32 * 1024 * 1024, sizeOf: (v) => (v && v.buf ? v.buf.length : 0) });
     this.imageInflight = new Map(); // key -> Promise
     this.thumbDiskDir = '';
@@ -556,19 +558,31 @@ class StreamServer {
     if (hit) return hit; // LRU .get 命中即刷新热度
     if (this.imageInflight.has(key)) return this.imageInflight.get(key);
     const task = (async () => {
-      const r = await fetch(url, {
-        headers: { 'User-Agent': DEFAULT_UA, Accept: 'image/*,*/*;q=0.8', ...(referer ? { Referer: referer } : {}) },
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!r.ok) throw new Error(`image http ${r.status}`);
-      const declared = Number(r.headers.get('content-length') || 0);
-      if (declared > 20 * 1024 * 1024) throw new Error('image too large');
-      const buf = Buffer.from(await r.arrayBuffer());
-      if (!buf.length) throw new Error('empty image');
-      if (buf.length > 20 * 1024 * 1024) throw new Error('image too large');
-      const item = { buf, type: guessImageType(buf) };
-      this.imageCache.set(key, item); // LRU 按条数 + 96MB 字节预算自动驱逐最老项
-      return item;
+      let lastErr = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const r = await fetch(url, {
+            headers: { 'User-Agent': DEFAULT_UA, Accept: 'image/*,*/*;q=0.8', ...(referer ? { Referer: referer } : {}) },
+            signal: AbortSignal.timeout(15000),
+          });
+          if (!r.ok) throw new Error(`image http ${r.status}`);
+          const declared = Number(r.headers.get('content-length') || 0);
+          if (declared > 20 * 1024 * 1024) throw new Error('image too large');
+          const buf = Buffer.from(await r.arrayBuffer());
+          if (!buf.length) throw new Error('empty image');
+          if (buf.length > 20 * 1024 * 1024) throw new Error('image too large');
+          const item = { buf, type: guessImageType(buf) };
+          this.imageCache.set(key, item); // LRU 按条数 + 96MB 字节预算自动驱逐最老项
+          try { this.imageStale.set(key, item); } catch { /* ignore */ }
+          return item;
+        } catch (e) {
+          lastErr = e;
+          if (attempt === 0) await new Promise((r) => setTimeout(r, 240));
+        }
+      }
+      const stale = this.imageStale && this.imageStale.get(key);
+      if (stale) return stale;
+      throw lastErr || new Error('image failed');
     })();
     this.imageInflight.set(key, task);
     try {

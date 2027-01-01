@@ -1,11 +1,12 @@
 /* Fairy Music 6.10.0 UI 扩展模块
- * 包含：日出日落主题、不喜欢（仅每日推荐/心动电波/私人雷达）、歌单推荐九宫格无限流、
+ * 包含：日出日落主题、不喜欢（仅每日推荐/心动电波/私人雷达）、歌单推荐封面堆叠无限流、
  * 节日祝贺胶囊、歌单链接导入弹窗、大型软件自动减负、账号与连接页面、语言选择面板。
  * 约束：不使用 emoji、不写 backdrop-filter；图标一律走 window.icon。
  */
 import { sunTimesForDate, themeLightDecision, CITY_PRESETS } from '../../../shared/solar-time.js';
 import { getFestivalInfo } from '../../../shared/festival.js';
 import { I18N_LANGS } from './i18n.js';
+import { initV61013Ui, captureLayout as v61013CaptureLayout, playLayoutFlip as v61013PlayLayoutFlip } from './v61013-ui.js';
 
 export function createV610Ui(deps) {
   const cleanCoverBase = (u) => {
@@ -489,9 +490,12 @@ export function createV610Ui(deps) {
   }
   function estimateGroupHeight(grp) {
     const w = grp && grp.clientWidth ? grp.clientWidth : Math.max(300, Math.min(1000, window.innerWidth - 280));
-    const gap = 24;
-    const cardW = Math.max(120, (w - gap * 2) / 3);
-    return Math.round(cardW * 3 + 3 * 86 + gap * 2 + 24);
+    const gap = 20;
+    const cols = Math.max(2, Math.floor((w + gap) / (216 + gap)));
+    const cardW = Math.max(140, (w - gap * (cols - 1)) / cols);
+    const rows = Math.max(1, Math.ceil(9 / cols));
+    const coverH = cardW * 0.59 + 24;
+    return Math.round(rows * (coverH + 66) + (rows - 1) * 26 + 10);
   }
   function mountGroupShell(items) {
     if (!discover.host || !Array.isArray(items) || !items.length) return null;
@@ -504,16 +508,30 @@ export function createV610Ui(deps) {
     if (discover.groupIo) discover.groupIo.observe(grp);
     return grp;
   }
-  function buildDiscoverCardEl(it) {
+  function buildDiscoverCardEl(it, idx, all) {
+    const list = Array.isArray(all) ? all : [];
     const card = document.createElement('div');
     card.className = 'pl9-card';
     card.dataset.pid = String(it.id);
     const pc = Number(it.playCount || 0);
     const pcTxt = pc >= 100000000 ? (pc / 100000000).toFixed(1) + '亿' : pc >= 10000 ? (pc / 10000).toFixed(1) + '万' : String(pc || 0);
     const coverSrcVal = coverUrl(it.cover, 'netease') || '';
+    const pick = (off) => {
+      if (!list.length) return it;
+      for (let k = 1; k <= list.length; k++) {
+        const cand = list[(idx + k * off) % list.length];
+        if (cand && cand !== it && cleanCoverBase(cand.cover) !== cleanCoverBase(it.cover)) return cand;
+      }
+      return list[(idx + off) % list.length] || it;
+    };
+    const sheetA = pick(1);
+    const sheetB = pick(2);
+    const srcOf = (o) => coverUrl(o && o.cover, 'netease') || '';
     card.innerHTML = `
       <div class="pl9-cover" role="img" aria-label="${esc(it.name)}">
-        <img class="pl9-main" src="${esc(coverSrcVal)}" alt="" decoding="async" referrerpolicy="no-referrer">
+        <span class="pl9-sheet pl9-sheet-b"><img src="${esc(srcOf(sheetB))}" alt="" decoding="async" referrerpolicy="no-referrer" loading="lazy"></span>
+        <span class="pl9-sheet pl9-sheet-a"><img src="${esc(srcOf(sheetA))}" alt="" decoding="async" referrerpolicy="no-referrer" loading="lazy"></span>
+        <span class="pl9-front"><img class="pl9-main" src="${esc(coverSrcVal)}" alt="" decoding="async" referrerpolicy="no-referrer"><span class="pl9-play">${ic('play')}</span></span>
         <span class="pl9-count">${ic('play')} ${pcTxt}</span>
       </div>
       <div class="pl9-name" title="${esc(it.name)}">${esc(it.name)}</div>
@@ -522,9 +540,9 @@ export function createV610Ui(deps) {
     if (mainImg) mainImg.addEventListener('error', () => {
       const fb = cleanCoverBase(it.cover);
       if (!mainImg.dataset.fbTried && fb && mainImg.src !== fb) { mainImg.dataset.fbTried = '1'; mainImg.src = fb; return; }
-      mainImg.style.opacity = '0';
       card.classList.add('pl9-img-fail');
     });
+    card.querySelectorAll('.pl9-sheet img').forEach((im) => im.addEventListener('error', () => { im.style.opacity = '0'; }));
     card.addEventListener('click', () => {
       openPlaylist('netease', it.id, { origin: 'home', meta: { name: it.name, cover: it.cover, count: it.trackCount } });
     });
@@ -535,7 +553,7 @@ export function createV610Ui(deps) {
     const items = grp._v610Items;
     if (!Array.isArray(items) || !items.length) return;
     const frag = document.createDocumentFragment();
-    for (const it of items) frag.appendChild(buildDiscoverCardEl(it));
+    items.forEach((it, idx) => frag.appendChild(buildDiscoverCardEl(it, idx, items)));
     grp.replaceChildren(frag);
     grp.style.minHeight = '';
     grp.dataset.built = '1';
@@ -601,7 +619,7 @@ export function createV610Ui(deps) {
         <div class="home-sec-title"><span class="home-sec-ic">${ic('disc')}</span><h2>歌单推荐</h2></div>
       </div>
       <div class="pl9-stack" id="plDiscoverGrid"></div>
-      <div class="pl-discover-more"><div id="plDiscoverSentinel" class="pl-discover-sentinel">下拉加载下一组九宫格</div></div>`;
+      <div class="pl-discover-more"><div id="plDiscoverSentinel" class="pl-discover-sentinel">继续下滑加载更多歌单</div></div>`;
       discover.sec = sec;
     }
     discover.host = sec.querySelector('#plDiscoverGrid');
@@ -645,7 +663,7 @@ export function createV610Ui(deps) {
     if (discover.loading) return;
     if (!force && !canDiscoverWork()) return;
     discover.loading = true;
-    if (discover.sentinel) discover.sentinel.textContent = '正在发现新一组九宫格歌单…';
+    if (discover.sentinel) discover.sentinel.textContent = '正在发现更多歌单…';
     try {
       let slice = [];
       for (let attempt = 0; attempt < 3 && slice.length < 9; attempt++) {
@@ -686,7 +704,7 @@ export function createV610Ui(deps) {
       if (discover.seenCovers.size > 6000) discover.seenCovers = new Set(Array.from(discover.seenCovers).slice(-4000));
       discover.errCount = 0;
       discover.loading = false;
-      if (discover.sentinel) discover.sentinel.textContent = '继续下滑加载下一组九宫格';
+      if (discover.sentinel) discover.sentinel.textContent = '继续下滑加载更多歌单';
       // 只有当哨兵仍在当前屏幕内（首屏未铺满）才最多补 1 组；屏幕外绝不预请求
       const sTop = discover.sentinel ? discover.sentinel.getBoundingClientRect().top : Infinity;
       if (canDiscoverWork() && sTop < window.innerHeight * 0.95 && (discover.autoFill || 0) < 1) {
@@ -878,16 +896,83 @@ export function createV610Ui(deps) {
     }
   }
 
-  /* ---------------- 账号与连接页 ---------------- */
+  /* ---------------- 账号管理页（v6.10.13：全平台卡片平铺、已登录常显、未登录收纳、用户唯一凭证） ---------------- */
   const PF_LIST = [
-    { key: 'netease', name: '网易云音乐' },
-    { key: 'qq', name: 'QQ音乐' },
-    { key: 'kugou', name: '酷狗音乐' },
-    { key: 'bilibili', name: '哔哩哔哩' },
+    { key: 'netease', name: '网易云音乐', color: '#d94c4c', short: '云' },
+    { key: 'qq', name: 'QQ音乐', color: '#36a35c', short: 'Q' },
+    { key: 'kugou', name: '酷狗音乐', color: '#3b83f6', short: '酷' },
+    { key: 'bilibili', name: '哔哩哔哩', color: '#ec6a9c', short: 'B' },
+    { key: 'qishui', name: '汽水音乐', color: '#22c55e', short: '汽' },
+    { key: 'youtube', name: 'YouTube Music', color: '#ff4e45', short: 'Y' },
+    { key: 'spotify', name: 'Spotify', color: '#1db954', short: 'S' },
+    { key: 'apple', name: 'Apple Music', color: '#fa5c78', short: 'A' },
   ];
-
+  const CRED_RE = /^FM-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/;
+  function makeCredential() {
+    try {
+      const buf = new Uint8Array(8);
+      crypto.getRandomValues(buf);
+      const hex = Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+      return 'FM-' + hex.slice(0, 4) + '-' + hex.slice(4, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16);
+    } catch {
+      const s = () => Math.random().toString(16).slice(2, 6).toUpperCase().padEnd(4, '0');
+      return 'FM-' + s() + '-' + s() + '-' + s() + '-' + s();
+    }
+  }
+  function syncAccountPageTitle(hasLogin) {
+    const title = hasLogin ? '账号管理' : '登录与账号';
+    const h = document.getElementById('acctPageTitle');
+    if (h) h.textContent = title;
+    const sec = document.getElementById('view-account');
+    if (sec) sec.dataset.title = title;
+    const sub = document.getElementById('acctPageSub');
+    if (sub) sub.textContent = hasLogin ? '管理已登录的音乐平台、用户唯一凭证与 Fairy 跨端账号' : '登录音乐平台账号，同步你的歌单与用户唯一凭证';
+    const nav = document.getElementById('sideTogether');
+    if (nav) {
+      nav.title = title;
+      const label = nav.querySelector('span:not(.nav-ic)');
+      if (label && label.id !== 'sideAcctIc') label.textContent = title;
+    }
+  }
+  function acctAvatarHtml(avatar, m) {
+    const fb = '<span class="acct-pf-fallback" style="background:' + m.color + '">' + esc(m.short) + '</span>';
+    if (!avatar) return fb;
+    return '<img src="' + esc(avatar) + '" alt="" referrerpolicy="no-referrer" loading="lazy" class="acct-pf-img"><span class="acct-pf-fallback" style="background:' + m.color + ';display:none">' + esc(m.short) + '</span>';
+  }
+  function buildPfCard(p, st) {
+    const a = st[p.key] || {};
+    const m = p;
+    const inPlat = !!(a.loggedIn || a.isLogin || a.vipInfo || a.vip_label);
+    const nick = a.nickname || a.name || a.username || '已登录账号';
+    const vip = a.vipLabel || a.vip_label || '';
+    const avatar = a.avatar || a.avatarUrl || a.face || a.headImg || '';
+    return '<div class="acct-pf-card' + (inPlat ? ' is-logged' : '') + '" data-pf-card="' + p.key + '" title="' + esc(m.name) + '">' +
+      '<div class="acct-pf-avatar">' + acctAvatarHtml(avatar, m) + '</div>' +
+      '<div class="acct-pf-tx"><b>' + esc(m.name) + '</b>' +
+      '<span class="acct-pf-status' + (inPlat ? ' ok' : '') + '">' + (inPlat ? esc(nick) + (vip ? ' · ' + esc(vip) : '') : '未登录') + '</span></div>' +
+      '<button type="button" class="btn btn-sm ' + (inPlat ? '' : 'btn-accent') + '" data-acct-pf="' + p.key + '">' + (inPlat ? '管理' : '登录') + '</button></div>';
+  }
+  function syncCredentialUi() {
+    const codeEl = document.getElementById('acctCredential');
+    const genBtn = document.getElementById('acctCredGen');
+    const refBtn = document.getElementById('acctCredRefresh');
+    const copyBtn = document.getElementById('acctCredCopy');
+    const raw = String((state.settings && state.settings.userCredential) || '').toUpperCase();
+    const code = CRED_RE.test(raw) ? raw : '';
+    if (codeEl) {
+      codeEl.textContent = code || '尚未生成';
+      codeEl.classList.toggle('is-empty', !code);
+    }
+    if (genBtn) { genBtn.hidden = !!code; genBtn.textContent = '生成凭证'; }
+    if (refBtn) refBtn.hidden = !code;
+    if (copyBtn) copyBtn.disabled = !code;
+  }
   async function renderAccountPage() {
     const pfHost = document.getElementById('acctPlatformList');
+    const moreHost = document.getElementById('acctMorePlatformList');
+    const moreBox = document.getElementById('acctMorePlatforms');
+    const moreCount = document.getElementById('acctMoreCount');
+    const moreTile = document.getElementById('acctMoreTile');
     let st = {};
     try {
       const r = await api.accounts.status();
@@ -899,39 +984,33 @@ export function createV610Ui(deps) {
         st[k] = Object.assign({}, localAcc[k], st[k] || {}, { loggedIn: true });
       }
     }
+    const isIn = (p) => { const a = st[p.key] || {}; return !!(a.loggedIn || a.isLogin || a.vipInfo || a.vip_label); };
+    const logged = PF_LIST.filter(isIn);
+    const rest = PF_LIST.filter((p) => !isIn(p));
+    syncAccountPageTitle(logged.length > 0);
     if (pfHost) {
-      const metaMap = {
-        netease: { color: '#d94c4c', short: '云', name: '网易云音乐' },
-        qq: { color: '#36a35c', short: 'Q', name: 'QQ音乐' },
-        kugou: { color: '#3b83f6', short: '酷', name: '酷狗音乐' },
-        bilibili: { color: '#ec6a9c', short: 'B', name: '哔哩哔哩' },
-      };
-      pfHost.innerHTML = PF_LIST.map((p) => {
-        const a = st[p.key] || {};
-        const m = metaMap[p.key] || { color: '#667', short: p.name.slice(0, 1), name: p.name };
-        const inPlat = !!(a.loggedIn || a.isLogin || a.vipInfo || a.vip_label);
-        const nick = a.nickname || a.name || a.username || '已登录账号';
-        const vip = a.vipLabel || a.vip_label || '';
-        const avatar = a.avatar || a.avatarUrl || a.face || a.headImg || '';
-        const avatarHtml = avatar ? '<img src="' + esc(avatar) + '" alt="" referrerpolicy="no-referrer" loading="lazy" class="acct-pf-img"><span class="acct-pf-fallback" style="background:' + m.color + ';display:none">' + esc(m.short) + '</span>' : '<span class="acct-pf-fallback" style="background:' + m.color + '">' + esc(m.short) + '</span>';
-        return '<div class="acct-pf-row' + (inPlat ? ' is-logged' : '') + '">' +
-          '<div class="acct-pf-avatar">' + avatarHtml + '</div>' +
-          '<div class="acct-pf-tx"><b>' + esc(m.name) + '</b>' +
-          '<span class="acct-pf-status' + (inPlat ? ' ok' : '') + '">' + (inPlat ? esc(nick) + (vip ? ' · ' + esc(vip) : '') : '未登录') + '</span></div>' +
-          '<button type="button" class="btn btn-sm ' + (inPlat ? '' : 'btn-accent') + '" data-acct-pf="' + p.key + '">' + (inPlat ? '管理' : '登录') + '</button></div>';
-      }).join('');
-      pfHost.querySelectorAll('.acct-pf-img').forEach((im) => {
-        im.addEventListener('error', () => {
-          im.style.display = 'none';
-          const fb = im.nextElementSibling;
-          if (fb) fb.style.display = 'flex';
-        });
-      });
-      pfHost.onclick = (e) => {
-        const b = e.target.closest('[data-acct-pf]');
-        if (b) openAccountModal(b.dataset.acctPf);
-      };
+      pfHost.innerHTML = logged.length
+        ? logged.map((p) => buildPfCard(p, st)).join('')
+        : '<div class="acct-pf-empty">还没有已登录的音乐平台，展开下方「更多平台」开始登录</div>';
     }
+    if (moreHost) moreHost.innerHTML = rest.map((p) => buildPfCard(p, st)).join('');
+    if (moreCount) moreCount.textContent = String(rest.length);
+    if (moreTile) moreTile.hidden = rest.length === 0;
+    if (moreBox && rest.length === 0) moreBox.open = false;
+    document.querySelectorAll('#acctPlatformList .acct-pf-img, #acctMorePlatformList .acct-pf-img').forEach((im) => {
+      im.addEventListener('error', () => {
+        im.style.display = 'none';
+        const fb = im.nextElementSibling;
+        if (fb) fb.style.display = 'flex';
+      });
+    });
+    const onPfClick = (e) => {
+      const b = e.target.closest('[data-acct-pf]');
+      if (b) openAccountModal(b.dataset.acctPf);
+    };
+    if (pfHost) pfHost.onclick = onPfClick;
+    if (moreHost) moreHost.onclick = onPfClick;
+    syncCredentialUi();
     const nameEl = document.getElementById('acctFairyName');
     if (nameEl) nameEl.textContent = (state.profile && state.profile.name) ? state.profile.name : '尚未设置昵称';
 
@@ -968,6 +1047,21 @@ export function createV610Ui(deps) {
     page.addEventListener('click', async (e) => {
       const b = e.target.closest('button');
       if (!b) return;
+      if (b.id === 'acctCredGen' || b.id === 'acctCredRefresh') {
+        const code = makeCredential();
+        if (state.settings) state.settings.userCredential = code;
+        syncCredentialUi();
+        try { await persistSettings({ userCredential: code }); } catch { /* ignore */ }
+        toast(b.id === 'acctCredGen' ? '已生成用户唯一凭证' : '已刷新用户唯一凭证', 'ok', null, 2200);
+        return;
+      }
+      if (b.id === 'acctCredCopy') {
+        const code = String((state.settings && state.settings.userCredential) || '');
+        if (!code) { toast('请先生成用户唯一凭证', 'info', null, 2000); return; }
+        try { await navigator.clipboard.writeText(code); toast('凭证已复制到剪贴板', 'ok', null, 2000); }
+        catch { toast('复制失败，请手动选择凭证文本', 'warn', null, 2200); }
+        return;
+      }
       if (b.id === 'acctEditNick' || b.id === 'acctEditNick2') {
         openProfileDialog({ first: false });
         setTimeout(() => renderAccountPage(), 800);
@@ -1001,6 +1095,7 @@ export function createV610Ui(deps) {
     initSolarTheme();
     initHeavyGuard();
     initAccountPageEvents();
+    try { initV61013Ui({ api, state, persistSettings, toast, escapeHtml: esc }); } catch { /* ignore */ }
 
     // 音乐库导入按钮（音乐库标题栏）
     const favActions = document.querySelector('#view-favorites .fav-head-actions') || document.getElementById('favIndexHead');
@@ -1125,5 +1220,7 @@ export function createV610Ui(deps) {
     renderAccountPage,
     onRouteChanged,
     renderSolarPanel,
+    captureLayout: v61013CaptureLayout,
+    playLayoutFlip: v61013PlayLayoutFlip,
   };
 }

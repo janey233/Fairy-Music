@@ -110,7 +110,7 @@ test('v6.10.9 唱片机唱针方向、暂停自动回臂与材质', () => {
 test('v6.10.10 唱片机退出歌词界面不可点、黑胶改哑光实体材质', () => {
   const tt = fs.readFileSync(path.join(root, 'plugins', 'fairy-turntable', 'index.js'), 'utf8');
   assert.ok(tt.includes('function isNpOpen()'), '提供歌词界面打开状态判断');
-  assert.ok(tt.includes('var active = isModeActive() && isNpOpen();'), 'syncStage 仅在歌词界面打开时显示唱片机');
+  assert.ok(tt.includes('var modeOn = isModeActive();') && tt.includes('var active = modeOn && isNpOpen();'), 'syncStage 仅在歌词界面打开时显示唱片机');
   assert.ok(tt.includes("!isModeActive() || !isNpOpen() || !host.classList.contains('is-visible')"), '点击唱片机播放前检查歌词界面已打开且唱片机可见');
   assert.ok(!tt.includes("g('sheen')") && !tt.includes('固定高光反射'), '黑胶唱片已去掉光泽反光层');
   assert.ok(tt.includes('密纹槽') && tt.includes('曲间静音带') && tt.includes('导出槽'), '黑胶改为哑光压片实体材质');

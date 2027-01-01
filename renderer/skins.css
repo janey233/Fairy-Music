@@ -1304,3 +1304,102 @@ html #nowplaying.np-tone-light #npSeek::-webkit-slider-runnable-track {
   box-shadow: none;
 }
 
+
+/* ================= v6.10.13 ================= */
+/* 1) 浅色歌词界面：右侧音量胶囊只保留一层外框，内部控件透明，去掉重复方框 */
+html #nowplaying.np-tone-light .np-side-dock { background: rgba(255,255,255,0.72) !important; border: 1px solid rgba(24,32,52,0.08) !important; box-shadow: 0 8px 22px rgba(24,32,52,0.08) !important; }
+html #nowplaying.np-tone-light .np-side-dock :is(.np-side-dock-inner, .np-vol-dock, .np-side-float, .np-vol-pop, .np-vol-panel, .np-side-panel) { background: transparent !important; border-color: transparent !important; box-shadow: none !important; }
+html #nowplaying.np-tone-light .np-dock :is(.np-controls, .np-extra, .np-more, .np-vol-dock) { background: transparent !important; border-color: transparent !important; box-shadow: none !important; }
+html #nowplaying.np-tone-light .np-dock { background: rgba(255,255,255,0.72) !important; border-color: rgba(24,32,52,0.08) !important; box-shadow: 0 8px 22px rgba(24,32,52,0.08) !important; }
+html #nowplaying.np-tone-light .np-lt-fab { box-shadow: 0 6px 16px rgba(24,32,52,0.10) !important; }
+
+/* 2) 自定义配色主题下，按钮/控件顶部不再出现突兀的 1px 硬高光线 */
+html .btn, html .btn-accent, html .btn-sm, html .chip, html .scopes button, html .search-types button,
+html .segmented button, html .segmented button.active, html .cover-shape-seg button, html .cover-shape-seg button.is-active,
+html .accent-presets button, html .accent-presets button.is-active, html .font-pick-btn, html .font-pick-reset {
+  box-shadow: var(--fm-ctl-shadow, 0 1px 2px rgba(0,0,0,0.10)) !important;
+}
+html .btn-accent, html .btn-accent.btn-sm { box-shadow: 0 6px 16px rgba(var(--accent-rgb, 232, 92, 128), 0.24) !important; }
+html .btn-accent:active { box-shadow: 0 2px 6px rgba(var(--accent-rgb, 232, 92, 128), 0.20) !important; }
+
+/* 3) 账号管理：卡片平铺网格 + 已登录/更多平台 + 用户唯一凭证 */
+#view-account .acct-tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; align-items: start; max-width: none; width: 100%; }
+#view-account .acct-tile { display: flex; flex-direction: column; gap: 12px; padding: 18px 18px 16px !important; border-radius: 20px; min-width: 0; }
+#view-account .acct-tile-wide { grid-column: 1 / -1; }
+#view-account .acct-card-head { display: flex; align-items: flex-start; gap: 12px; }
+#view-account .acct-card-ic { flex: 0 0 36px; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; color: var(--accent); background: rgba(var(--accent-rgb, 232, 92, 128), 0.12); }
+#view-account .acct-card-ic svg { width: 18px; height: 18px; }
+#view-account .acct-card-head > div { min-width: 0; flex: 1; }
+#view-account .acct-card-title { margin-bottom: 4px !important; }
+#view-account .acct-card-head .set-desc { margin: 0; line-height: 1.55; }
+#view-account .acct-platform-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; width: 100%; margin-top: 0; }
+#view-account .acct-pf-empty { grid-column: 1 / -1; padding: 14px; border-radius: 14px; border: 1px dashed rgba(128,128,160,0.26); color: var(--text-3); font-size: var(--fs-12); text-align: center; }
+#view-account .acct-pf-card { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; min-width: 0; padding: 16px 12px 12px; border-radius: 16px; background: rgba(128,128,160,0.07); border: 1px solid rgba(128,128,160,0.14); transition: background-color .16s ease, border-color .16s ease, transform .16s ease; }
+#view-account .acct-pf-card:hover { transform: translateY(-2px); }
+#view-account .acct-pf-card.is-logged { border-color: rgba(var(--accent-rgb, 232, 92, 128), 0.28); background: rgba(var(--accent-rgb, 232, 92, 128), 0.07); }
+#view-account .acct-pf-avatar { flex: none; width: 48px; height: 48px; border-radius: 50%; }
+#view-account .acct-pf-tx { width: 100%; align-items: center; gap: 3px; }
+#view-account .acct-pf-tx b { font-size: var(--fs-13); }
+#view-account .acct-pf-status { max-width: 100%; }
+#view-account .acct-pf-card .btn { width: 100%; justify-content: center; margin-top: 2px; }
+#view-account .acct-more-pf { margin-top: 4px; border-top: 1px dashed rgba(128,128,160,0.18); padding-top: 10px; }
+#view-account .acct-more-pf > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 4px 2px; font-size: var(--fs-13); font-weight: 600; color: var(--text-2); user-select: none; }
+#view-account .acct-more-pf > summary::-webkit-details-marker { display: none; }
+#view-account .acct-more-pf > summary::before { content: ''; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .2s ease; }
+#view-account .acct-more-pf[open] > summary::before { transform: rotate(45deg); }
+#view-account .acct-more-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: rgba(128,128,160,0.16); font-size: var(--fs-11); color: var(--text-2); }
+#view-account .acct-platform-more { margin-top: 12px; }
+#view-account .acct-cred-box { display: flex; align-items: center; justify-content: center; padding: 14px 12px; border-radius: 14px; background: rgba(128,128,160,0.08); border: 1px dashed rgba(128,128,160,0.24); }
+#view-account .acct-cred-code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: var(--fs-15); font-weight: 700; letter-spacing: 0.06em; color: var(--text-1); word-break: break-all; text-align: center; user-select: all; }
+#view-account .acct-cred-code.is-empty { color: var(--text-3); font-weight: 500; letter-spacing: 0; }
+#view-account .acct-cred-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#view-account .acct-cred-actions .btn { flex: 1 1 auto; justify-content: center; }
+#view-account .acct-pair-row, #view-account .acct-pair-join, #view-account .acct-id-row { margin-top: 0; }
+#view-account .acct-tile .set-desc { margin: 0; }
+
+/* 界面字体颜色控件 */
+.ui-text-color-ctl { display: flex; align-items: center; gap: 8px; flex: none; }
+.ui-text-color-input { width: 44px; height: 30px; padding: 2px; border-radius: 10px; border: 1px solid rgba(128,128,160,0.28); background: rgba(128,128,160,0.08); cursor: pointer; }
+.ui-text-color-input::-webkit-color-swatch-wrapper { padding: 0; }
+.ui-text-color-input::-webkit-color-swatch { border: none; border-radius: 6px; }
+
+/* 8) 插件设置：平铺卡片式（多列流式卡片，额外配置面板紧跟其所属卡片） */
+#pluginsList.plg-list { column-count: 2; column-gap: 12px; display: block; }
+#pluginsList.plg-list > .plg-item { break-inside: avoid; margin: 0 0 12px; display: inline-flex; width: 100%; box-sizing: border-box; flex-direction: row; align-items: flex-start; gap: 12px; padding: 14px; border-radius: 16px; border: 1px solid rgba(128,128,160,0.14); background: rgba(128,128,160,0.06); vertical-align: top; }
+#pluginsList.plg-list > .plg-extra { break-inside: avoid; margin: 0 0 12px; display: inline-block; width: 100%; box-sizing: border-box; vertical-align: top; }
+@media (max-width: 980px) { #pluginsList.plg-list { column-count: 1; } }
+
+/* 9) 歌单推荐：与上方模块等宽两端对齐；封面堆叠卡片（与平台歌单一致） */
+#plDiscoverSec.pl-discover-sec { width: 100%; max-width: none; margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; box-sizing: border-box; }
+#plDiscoverSec .pl9-stack { width: 100%; max-width: none; display: block; }
+#plDiscoverSec .pl-discover-grid { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)) !important; gap: 26px 20px; width: 100%; padding: 4px 0 0; box-sizing: border-box; align-items: start; }
+#plDiscoverSec .pl9-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0; border: none; border-radius: 0; background: transparent; cursor: pointer; transition: transform .18s ease; }
+#plDiscoverSec .pl9-card:hover { transform: translateY(-3px); background: transparent; border-color: transparent; }
+#plDiscoverSec .pl9-cover { position: relative; width: 100%; aspect-ratio: 1 / 0.62; overflow: visible; background: transparent; border-radius: 0; margin: 24px 0 6px; isolation: isolate; }
+#plDiscoverSec .pl9-front { position: absolute; left: 0; top: 0; width: 59%; height: 100%; border-radius: 14px; overflow: hidden; z-index: 2; background: rgba(128,128,160,0.12); box-shadow: 0 12px 26px rgba(0,0,0,0.24), 0 0 0 1px var(--surface-border, rgba(255,255,255,0.1)); transition: box-shadow .28s ease; }
+#plDiscoverSec .pl9-front .pl9-main { width: 100%; height: 100%; display: block; object-fit: cover; transition: transform .35s ease; }
+#plDiscoverSec .pl9-card:hover .pl9-front .pl9-main { transform: scale(1.04); }
+#plDiscoverSec .pl9-sheet { position: absolute; top: 50%; width: 35%; aspect-ratio: 1; height: auto; border-radius: 12px; overflow: hidden; background: rgba(128,128,160,0.14); pointer-events: none; box-shadow: 0 8px 18px rgba(0,0,0,0.2), 0 0 0 1px var(--surface-border, rgba(255,255,255,0.12)); transition: transform .36s cubic-bezier(0.22,1,0.36,1), box-shadow .36s ease; will-change: transform; }
+#plDiscoverSec .pl9-sheet img { width: 100%; height: 100%; display: block; object-fit: cover; }
+#plDiscoverSec .pl9-sheet-b { right: 2%; z-index: 0; transform: translateY(-50%) rotate(4deg) scale(0.92); }
+#plDiscoverSec .pl9-sheet-a { right: 15%; z-index: 1; transform: translateY(-50%) rotate(1.6deg); }
+#plDiscoverSec .pl9-card:hover .pl9-sheet-a { transform: translateY(-52%) rotate(4deg) translateX(4px); }
+#plDiscoverSec .pl9-card:hover .pl9-sheet-b { transform: translateY(-50%) rotate(8deg) translateX(8px) scale(0.94); }
+#plDiscoverSec .pl9-card:hover .pl9-front { box-shadow: 0 18px 36px rgba(0,0,0,0.32), 0 0 0 1px rgba(var(--accent-rgb, 232, 92, 128), 0.32); }
+#plDiscoverSec .pl9-play { position: absolute; right: 8px; bottom: 8px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: rgba(18,20,28,0.62); color: #fff; opacity: 0; transform: translateY(4px); transition: opacity .2s ease, transform .2s ease; }
+#plDiscoverSec .pl9-play svg { width: 14px; height: 14px; }
+#plDiscoverSec .pl9-card:hover .pl9-play { opacity: 1; transform: translateY(0); }
+#plDiscoverSec .pl9-count { position: absolute; top: 6px; left: 6px; right: auto; z-index: 3; }
+#plDiscoverSec .pl9-name { font-size: var(--fs-13); font-weight: 600; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#plDiscoverSec .pl9-meta { font-size: var(--fs-11); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#plDiscoverSec .pl9-card.pl9-img-fail .pl9-front { background: linear-gradient(135deg, rgba(var(--accent-rgb, 232, 92, 128), 0.26), rgba(128, 128, 180, 0.22)); }
+#plDiscoverSec .pl9-card.pl9-img-fail .pl9-front .pl9-main { opacity: 0; }
+
+/* 5) 收起布局过渡：封面与歌词栏在布局切换时平滑移动，唱片机保持挂载不回退 */
+#nowplaying .np-art-col { transition: width .52s cubic-bezier(0.22, 1, 0.36, 1), height .52s cubic-bezier(0.22, 1, 0.36, 1), transform .52s cubic-bezier(0.22, 1, 0.36, 1), opacity .4s ease; will-change: transform; }
+#nowplaying .np-layout { transition: gap .48s cubic-bezier(0.22, 1, 0.36, 1), padding .48s cubic-bezier(0.22, 1, 0.36, 1); }
+#nowplaying .np-left, #nowplaying .np-right, #nowplaying .np-lyrics-col { transition: width .5s cubic-bezier(0.22, 1, 0.36, 1), max-width .5s cubic-bezier(0.22, 1, 0.36, 1), flex-basis .5s cubic-bezier(0.22, 1, 0.36, 1), opacity .36s ease, transform .5s cubic-bezier(0.22, 1, 0.36, 1), left .5s cubic-bezier(0.22, 1, 0.36, 1), right .5s cubic-bezier(0.22, 1, 0.36, 1), top .5s cubic-bezier(0.22, 1, 0.36, 1), bottom .5s cubic-bezier(0.22, 1, 0.36, 1); }
+#nowplaying .np-controls, #nowplaying .np-top { transition: opacity .34s ease, transform .46s cubic-bezier(0.22, 1, 0.36, 1), left .46s cubic-bezier(0.22, 1, 0.36, 1), right .46s cubic-bezier(0.22, 1, 0.36, 1), bottom .46s cubic-bezier(0.22, 1, 0.36, 1); }
+html[data-motion="reduced"] #nowplaying .np-art-col, html[data-motion="reduced"] #nowplaying .np-layout, html[data-motion="reduced"] #nowplaying .np-left, html[data-motion="reduced"] #nowplaying .np-right, html[data-motion="reduced"] #nowplaying .np-lyrics-col, html[data-motion="reduced"] #nowplaying .np-controls, html[data-motion="reduced"] #nowplaying .np-top { transition: none !important; }
+html[data-cover-mode="turntable"] #nowplaying.open #npArt.tt-mounted > .np-disc { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }
+html[data-cover-mode="turntable"] #nowplaying.open #npArt.tt-mounted > .tt-stage.is-visible { display: flex !important; pointer-events: auto !important; }

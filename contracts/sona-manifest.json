@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "desktopVersion": "6.10.12",
+  "desktopVersion": "6.10.13",
   "generatedFrom": "main/preload.js (exposeInMainWorld sona)",
   "topLevelCount": 49,
   "groupCount": 23,

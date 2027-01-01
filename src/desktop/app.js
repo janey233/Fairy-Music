@@ -662,6 +662,7 @@ import { createInitialState } from './modules/initial-state.js';
       delete root.dataset.uiFont;
       root.style.removeProperty('--font');
     }
+    try { if (window.__fmApplyUiTextColor) window.__fmApplyUiTextColor(); } catch { /* ignore */ }
   }
   function syncGlobalFontControls() {
     const name = uiFontName();
@@ -1288,7 +1289,7 @@ import { createInitialState } from './modules/initial-state.js';
     icEl.dataset.sig = html; icEl.innerHTML = html;
     icEl.querySelectorAll('img.sa-av').forEach((im) => im.addEventListener('error', () => { im.style.display = 'none'; const ph = im.parentNode && im.parentNode.querySelector('.sa-ph'); if (ph) ph.style.display = 'grid'; }));
     const btn = $('#sideTogether');
-    if (btn) btn.title = plats.length ? '登录与账号（已登录：' + plats.map((p) => (PLATFORM_ACCOUNT_INFO[p] && PLATFORM_ACCOUNT_INFO[p].name) || p).join('、') + '）' : '登录与账号';
+    if (btn) { btn.title = plats.length ? '账号管理（已登录：' + plats.map((p) => (PLATFORM_ACCOUNT_INFO[p] && PLATFORM_ACCOUNT_INFO[p].name) || p).join('、') + '）' : '登录与账号'; const lb = btn.querySelector('span:not(.nav-ic)'); if (lb) lb.textContent = plats.length ? '账号管理' : '登录与账号'; }
   }
 
   function navItemHTML(d, editing) {
@@ -7101,14 +7102,14 @@ import { createInitialState } from './modules/initial-state.js';
     on = !!on;
     const changed = state.npFocus !== on;
     const art = $('#npArt');
-    const from = changed && art ? art.getBoundingClientRect() : null;
+    const from = changed && art ? art.getBoundingClientRect() : null; const snapFocus = changed && v610Ui ? v610Ui.captureLayout(el) : null;
     state.npFocus = on;
     if (on) {
       setNpToolsOpen(false);
       toggleNpToolsPanel(false);
       if (state.queueOpen) toggleQueuePanel(false);
     }
-    el.classList.toggle('np-focus', on);
+    el.classList.toggle('np-focus', on); if (snapFocus && v610Ui) v610Ui.playLayoutFlip(el, snapFocus);
     // FLIP：让封面在左右栏之间平滑滑到新位置
     if (from && art && from.width > 8 && !reduceMotion()) {
       const to = art.getBoundingClientRect();
@@ -9955,7 +9956,7 @@ let shareSong = null;
   function applyNpFocusLayout(layout, opts = {}) {
     const key = FOCUS_LAYOUT_KEYS.includes(layout) ? layout : 'classic';
     state.settings.npFocusLayout = key;
-    const np = $('#nowplaying');
+    const np = $('#nowplaying'); const snapLayout = np && v610Ui ? v610Ui.captureLayout(np) : null;
     if (np) {
       np.dataset.focusLayout = key;
       np.classList.remove('corner-cover-hover');
@@ -9968,7 +9969,7 @@ let shareSong = null;
       b.classList.toggle('active', on);
       b.setAttribute('aria-checked', String(on));
     });
-    syncFocusLyricMode();
+    syncFocusLyricMode(); if (snapLayout && v610Ui) { v610Ui.playLayoutFlip(np, snapLayout); requestAnimationFrame(() => { try { if (v610Ui) v610Ui.playLayoutFlip(np, snapLayout); } catch { /* ignore */ } }); }
     if (!opts.silent) {
       persistSettings({ npFocusLayout: key }).catch(() => {});
       if (np && np.classList.contains('np-focus')) {

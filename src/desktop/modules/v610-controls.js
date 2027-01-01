@@ -189,7 +189,6 @@ export function createV610Controls(deps) {
         api.plugins.setEnabled('fairy-turntable', true).then(() => {
           try {
             if (window.FairyPlugins && !window.FairyPlugins.isActive('fairy-turntable')) {
-              window.FairyPlugins.shutdown();
               window.FairyPlugins.boot();
             }
           } catch (err) { /* ignore */ }

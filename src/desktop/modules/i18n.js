@@ -150,8 +150,8 @@ export function createI18n({ api, onLangChange, toast }) {
     if (!nextDict) {
       try {
         const r = await api.v610.i18nLoad(target);
-        if (r && r.ok && r.pack && r.pack.dict && Object.keys(r.pack.dict).length) {
-          nextDict = r.pack.dict;
+        if (r && r.ok && r.dict && Object.keys(r.dict).length) {
+          nextDict = r.dict;
           downloadedCache.set(target, nextDict);
         }
       } catch { /* ignore */ }

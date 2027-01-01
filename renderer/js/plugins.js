@@ -872,10 +872,16 @@
   async function boot() {
     if (!bridge) return;
     await refreshCatalog();
-    var ids = active.size ? Array.from(active.keys()) : [];
-    ids.forEach(function (id) { teardown(id); });
+    // v6.10.13：增量启动——已在运行的插件不重建 iframe，避免重复 boot 时唱片机等插件短暂卸载而闪回默认封面
+    var want = Object.create(null);
+    for (var j = 0; j < catalog.length; j++) {
+      if (catalog[j] && catalog[j].enabled) want[catalog[j].id] = true;
+    }
+    Array.from(active.keys()).forEach(function (id) {
+      if (!want[id]) teardown(id);
+    });
     for (var i = 0; i < catalog.length; i++) {
-      if (catalog[i] && catalog[i].enabled) await activate(catalog[i].id);
+      if (catalog[i] && catalog[i].enabled && !active.has(catalog[i].id)) await activate(catalog[i].id);
     }
     renderPanel();
   }
