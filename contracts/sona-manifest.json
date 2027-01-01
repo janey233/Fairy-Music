@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "desktopVersion": "6.10.17",
+  "desktopVersion": "6.10.18",
   "generatedFrom": "main/preload.js (exposeInMainWorld sona)",
-  "topLevelCount": 49,
+  "topLevelCount": 50,
   "groupCount": 23,
-  "leafCount": 187,
+  "leafCount": 188,
   "apis": [
     {
       "path": "bootstrap",
@@ -120,6 +120,11 @@
       "path": "saveCover",
       "kind": "invoke",
       "channel": "cover:save"
+    },
+    {
+      "path": "coverPalette",
+      "kind": "invoke",
+      "channel": "cover:palette"
     },
     {
       "path": "getTurnCreds",

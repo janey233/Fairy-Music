@@ -63,6 +63,7 @@ contextBridge.exposeInMainWorld('sona', {
   },
   getLyric: (song) => invoke('lyric', song),
   saveCover: (payload) => invoke('cover:save', payload),
+  coverPalette: (src) => invoke('cover:palette', src),
   // v5.69：一起听临时 TURN 中继凭据
   getTurnCreds: (force = false) => invoke('turn:creds', { force: !!force }),
   annotateLyric: (lines, mode) => invoke('lyric:annotate', { lines, mode }),

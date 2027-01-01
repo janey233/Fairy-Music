@@ -164,7 +164,7 @@ html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus #npFocusBar .np
 html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-s-play > button { background: #2b2722 !important; color: #f7f2e8 !important; box-shadow: none !important; }
 html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-s-play > button svg { color: #f7f2e8 !important; }
 html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-rail-fill { background: var(--fb-hl); }
-html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-rail-dot { background: var(--fb-hl); box-shadow: 0 1px 4px rgba(30, 22, 12, 0.25); }
+html[data-fairy-theme-kind="paper"]:not([data-pb-dot]) #nowplaying.np.open.np-focus #npFocusBar .np-fb-rail-dot { background: var(--fb-hl); box-shadow: 0 1px 4px rgba(30, 22, 12, 0.25); }
 html[data-fairy-theme-kind="paper"] #nowplaying.np.open.np-focus .np-fb-style-menu {
   --fb-bg-menu: #f7f2e8;
   --fb-fg: #2b2722;

@@ -128,6 +128,87 @@ html[data-pb-dot][data-pb-dot="custom"] #playerbar .pb-arc-thumb {
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
 }
 
+/* ==================== v6.10.18：歌词界面进度点同步播放条样式 ====================
+ * 适用对象：展开歌词页进度条 #npSeek 的滑块圆点 + 收起布局底部进度条 .np-fb-rail-dot。
+ * 与播放条共用 --pbd-* 变量；自定义 PNG 通过插件写入 html 的 --pbd-img 供伪元素与圆点共用。
+ */
+html[data-pb-dot][data-pb-dot] #nowplaying #npSeek::-webkit-slider-thumb,
+html[data-pb-dot][data-pb-dot] #nowplaying.np.open.np-focus #npFocusBar .np-fb-rail-dot {
+  box-sizing: border-box;
+  width: var(--pbd-w) !important;
+  height: var(--pbd-h) !important;
+  border-radius: var(--pbd-r) !important;
+  border: var(--pbd-bw) solid var(--pbd-edge) !important;
+  background: var(--pbd-grad) !important;
+  box-shadow: 0 0 0 1px var(--pbd-rim), 0 0 8px var(--pbd-halo) !important;
+  filter: none;
+  opacity: 1 !important;
+  rotate: var(--pbd-rot, 0deg);
+}
+html[data-pb-dot][data-pb-dot] #nowplaying #npSeek::-webkit-slider-thumb {
+  margin-top: calc((4px - var(--pbd-h)) / 2) !important;
+}
+/* 光环 */
+html[data-pb-dot][data-pb-dot="ring"] #nowplaying #npSeek::-webkit-slider-thumb,
+html[data-pb-dot][data-pb-dot="ring"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-rail-dot {
+  background: transparent !important;
+  border-color: var(--pbd-solid) !important;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55), 0 0 9px var(--pbd-halo) !important;
+}
+/* 光柱 */
+html[data-pb-dot][data-pb-dot="beam"] #nowplaying #npSeek::-webkit-slider-thumb,
+html[data-pb-dot][data-pb-dot="beam"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-rail-dot {
+  background: linear-gradient(180deg, #ffffff 0%, var(--pbd-solid) 48%, var(--pbd-solid2) 100%) !important;
+  box-shadow: 0 0 0 1px var(--pbd-rim), 0 0 10px var(--pbd-halo) !important;
+}
+/* 星芒 */
+html[data-pb-dot][data-pb-dot="star"] #nowplaying #npSeek::-webkit-slider-thumb,
+html[data-pb-dot][data-pb-dot="star"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-rail-dot {
+  clip-path: polygon(50% 0%, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0% 50%, 40% 40%);
+  background: var(--pbd-grad) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 0 4px var(--pbd-halo)) !important;
+}
+/* 像素方块 */
+html[data-pb-dot][data-pb-dot="pixel"] #nowplaying #npSeek::-webkit-slider-thumb,
+html[data-pb-dot][data-pb-dot="pixel"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-rail-dot {
+  box-shadow: 0 0 0 1.5px var(--pbd-rim), inset 0 0 0 1px rgba(255, 255, 255, 0.5), 0 0 8px var(--pbd-halo) !important;
+}
+/* 迷你黑胶 */
+html[data-pb-dot][data-pb-dot="vinyl"] #nowplaying #npSeek::-webkit-slider-thumb,
+html[data-pb-dot][data-pb-dot="vinyl"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-rail-dot {
+  background:
+    radial-gradient(circle at 50% 50%, var(--pbd-label) 0 22%, #14151a 24% 31%, #33363f 33% 37%, #0c0d11 39% 50%, #24262d 52% 55%, #0b0c10 57% 70%, #2c2f37 72% 75%, #0a0b0e 77% 100%) !important;
+  box-shadow: 0 0 0 1px var(--pbd-rim), 0 0 8px var(--pbd-halo) !important;
+}
+/* 自定义 PNG：原图显示、不旋转、无边框 */
+html[data-pb-dot][data-pb-dot="custom"] #nowplaying #npSeek::-webkit-slider-thumb,
+html[data-pb-dot][data-pb-dot="custom"] #nowplaying.np.open.np-focus #npFocusBar .np-fb-rail-dot {
+  width: 20px !important;
+  height: 20px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background-color: transparent !important;
+  background-image: var(--pbd-img, none) !important;
+  background-position: center !important;
+  background-size: contain !important;
+  background-repeat: no-repeat !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
+  rotate: 0deg !important;
+}
+html[data-pb-dot][data-pb-dot="custom"] #nowplaying #npSeek::-webkit-slider-thumb {
+  margin-top: -8px !important;
+}
+/* 经典波浪竖向播放条：SVG 进度点同步主题配色 */
+html[data-pb-dot][data-pb-dot] #nowplaying .np-wave-dot {
+  fill: var(--pbd-solid) !important;
+  stroke: var(--pbd-edge) !important;
+  opacity: 0.95;
+  filter: drop-shadow(0 0 6px var(--pbd-halo)) !important;
+}
+
 /* ---------- 设置 → 插件 内的样式选择面板 ---------- */
 .pbd-panel { display: flex; flex-direction: column; gap: 10px; }
 .pbd-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }

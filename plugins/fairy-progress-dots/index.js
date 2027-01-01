@@ -50,6 +50,7 @@
       function apply() {
         var eff = effective();
         try { document.documentElement.setAttribute('data-pb-dot', eff); } catch (e) { /* ignore */ }
+        try { document.documentElement.style.setProperty('--pbd-img', eff === 'custom' ? 'url("' + image + '")' : 'none'); } catch (e) { /* ignore */ }
         var dot = document.getElementById('pbArcDot');
         if (dot) {
           try { dot.style.backgroundImage = eff === 'custom' ? 'url("' + image + '")' : ''; } catch (e) { /* ignore */ }
@@ -177,6 +178,7 @@
       activeCleanup = function () {
         try { if (unpanel) unpanel(); } catch (e) { /* ignore */ }
         try { document.documentElement.removeAttribute('data-pb-dot'); } catch (e) { /* ignore */ }
+        try { document.documentElement.style.removeProperty('--pbd-img'); } catch (e) { /* ignore */ }
         try { var d = document.getElementById('pbArcDot'); if (d) d.style.backgroundImage = ''; } catch (e) { /* ignore */ }
         offs.forEach(function (off) { try { off(); } catch (e) { /* ignore */ } });
       };
@@ -185,6 +187,7 @@
       try { if (activeCleanup) activeCleanup(); } catch (e) { /* ignore */ }
       activeCleanup = null;
       try { document.documentElement.removeAttribute('data-pb-dot'); } catch (e) { /* ignore */ }
+      try { document.documentElement.style.removeProperty('--pbd-img'); } catch (e) { /* ignore */ }
       try { var d = document.getElementById('pbArcDot'); if (d) d.style.backgroundImage = ''; } catch (e) { /* ignore */ }
       try { var panel = document.querySelector('.pbd-panel'); if (panel && panel.parentNode) panel.parentNode.removeChild(panel); } catch (e) { /* ignore */ }
     },

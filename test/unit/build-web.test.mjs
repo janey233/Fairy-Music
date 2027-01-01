@@ -50,7 +50,7 @@ test('build-web：package.json / pack-release 均已接入桌面自动构建钩�
   const pkgLock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
   const issSrc = fs.readFileSync(path.join(ROOT, 'installer/FairyMusic.iss'), 'utf8');
   const issVer = (issSrc.match(/#define AppVersion "([^"]+)"/) || [])[1];
-  assert.equal(pkg.version, '6.10.17');
+  assert.equal(pkg.version, '6.10.18');
   assert.equal(pkgLock.version, pkg.version);
   assert.equal(pkgLock.packages[''].version, pkg.version);
   assert.equal(issVer, pkg.version);

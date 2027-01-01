@@ -274,6 +274,17 @@
     V.tween = requestAnimationFrame(step);
   }
 
+  /** v6.10.18：优先交给主进程 Rust 边车取色（结果带 LRU 缓存），不可用时回退旧 canvas 采样 */
+  async function extractFromSidecar(src) {
+    try {
+      const api = window.sona;
+      if (!api || typeof api.coverPalette !== 'function' || !/^https?:\/\//i.test(src)) return null;
+      const pal = await api.coverPalette(src);
+      if (pal && pal.c1 && pal.c2 && pal.c3) return pal;
+    } catch { /* ignore */ }
+    return null;
+  }
+
   function extractFromImage(src) {
     return new Promise((resolve) => {
       if (!src || /^data:image\/svg/.test(src)) { resolve(null); return; }
@@ -318,7 +329,9 @@
       applyPalette(paletteFromKey(key), false, false);
       const token = ++V.coverToken;
       if (!src) return;
-      const pal = await extractFromImage(src);
+      let pal = await extractFromSidecar(src);
+      if (token !== V.coverToken) return;
+      if (!pal) pal = await extractFromImage(src);
       if (token !== V.coverToken) return;
       if (pal) applyPalette(pal, false, true);
     },

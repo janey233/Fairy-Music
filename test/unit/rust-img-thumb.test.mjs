@@ -79,6 +79,24 @@ test('Rust 缩略图引擎：真实生成精确尺寸 JPEG，且遵守 1.15 倍�
   assert.equal(core.child, null);
 });
 
+test('Rust 图像边车：封面取色返回主色/辅色/点缀色，坏数据安全回退', async (t) => {
+  const core = new NativeImgCore({ enabled: false });
+  t.after(() => core.dispose());
+  assert.equal(core.isPaletteAvailable(), true, 'FairyImgCore.exe 应已就位');
+  const pal = await core.palette(makePng(600, 600));
+  assert.ok(pal && pal.c1 && pal.c2 && pal.c3, '返回完整三色');
+  for (const key of ['c1', 'c2', 'c3']) {
+    const c = pal[key];
+    assert.ok(Number.isFinite(c.h) && c.h >= 0 && c.h <= 360, `${key}.h 合法`);
+    assert.ok(Number.isFinite(c.s) && c.s >= 0 && c.s <= 100, `${key}.s 合法`);
+    assert.ok(Number.isFinite(c.l) && c.l >= 0 && c.l <= 100, `${key}.l 合法`);
+  }
+  assert.ok(pal.c1.s >= 46 && pal.c1.s <= 90 && pal.c1.l >= 44 && pal.c1.l <= 58, '主色饱和度/明度落在设计范围');
+  assert.equal(await core.palette(Buffer.alloc(200, 1)), null, '坏图返回 null 供上层回退');
+  assert.equal(core.stats.paletteOk, 1);
+  assert.equal(core.stats.paletteFailed, 1);
+});
+
 test('缩略图内存/磁盘缓存命中零原图下载，Rust 输出与磁盘字节完全一致', async (t) => {
   resetSharedImgCoreForTest();
   process.env.SONA_ENABLE_RUST_THUMB = '1';

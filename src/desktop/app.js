@@ -9896,7 +9896,7 @@ let shareSong = null;
       btn.title = isBgStyle ? '背景律动样式自动铺满歌词页背景，切换回律动柱可选位置' : (m === 'cover' && !allowCover ? '当前封面形状不支持封面内频谱' : '');
     });
     const focusChk = $('#setSpecFocus');
-    if (focusChk) { focusChk.checked = true; focusChk.disabled = true; }
+    if (focusChk) { focusChk.checked = focus; focusChk.disabled = false; }
     const opRange = $('#setSpecOpacity');
     const opVal = $('#setSpecOpacityVal');
     if (opRange) opRange.value = String(op);
@@ -9914,7 +9914,7 @@ let shareSong = null;
       else if (mode === 'cover') base = '频谱叠在封面底部，唱片 / 全屏封面 / 动态 MV 不可用。';
       else if (mode === 'bar') base = '频谱吸附在播放页歌曲进度条上方。';
       else base = '频谱铺满播放页窗口底部，无背景无边框。';
-      hint.textContent = base + ' 收起界面时也会显示在封面下方或窗口底部安全区，不遮挡歌词。';
+      hint.textContent = base + (focus ? ' 收起歌词界面后也会显示当前频谱样式（包括背景律动样式）；可在下方关闭「收起布局显示频谱」。' : ' 已关闭收起布局频谱：收起歌词界面后不显示频谱，可在下方重新开启。');
     }
   }
   function patchLyricsSpec(patch) {

@@ -30,6 +30,51 @@ const mediaVideo = require('./media-video');
 const { ResourceGovernor } = require('./resource-governor');
 const { createThrottledSender } = require('./ipc-throttle');
 const gpuPolicy = require('./gpu-policy');
+const crypto = require('node:crypto');
+const { getSharedImgCore } = require('./img-native');
+
+// v6.10.18：封面取色 LRU 缓存（最多 96 张），换歌重复封面直接命中
+const coverPaletteCache = new Map();
+function cachePalette(key, pal) {
+  coverPaletteCache.set(key, pal);
+  if (coverPaletteCache.size > 96) {
+    const first = coverPaletteCache.keys().next().value;
+    if (first !== undefined) coverPaletteCache.delete(first);
+  }
+}
+async function computeCoverPalette(src) {
+  const core = getSharedImgCore();
+  if (!core || typeof core.palette !== 'function' || !core.isPaletteAvailable()) return null;
+  const key = crypto.createHash('sha1').update(src).digest('hex');
+  if (coverPaletteCache.has(key)) {
+    const hit = coverPaletteCache.get(key);
+    coverPaletteCache.delete(key);
+    coverPaletteCache.set(key, hit);
+    return hit;
+  }
+  try {
+    if (typeof fetch !== 'function' || typeof AbortController !== 'function') return null;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => { try { ctl.abort(); } catch { /* ignore */ } }, 3000);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+    let res;
+    try {
+      res = await fetch(src, { signal: ctl.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!res || !res.ok) return null;
+    const len = Number(res.headers.get('content-length') || 0);
+    if (len > 12 * 1024 * 1024) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length < 64 || buf.length > 12 * 1024 * 1024) return null;
+    const pal = await core.palette(buf);
+    cachePalette(key, pal || null);
+    return pal || null;
+  } catch {
+    return null;
+  }
+}
 
 function registerSearchIpc(ctx) {
   const h = ctx.ipc.h;
@@ -194,6 +239,15 @@ h('cover:save', async (e, payload = {}) => {
     }
   });
 h('home:feed', async (_e, opts) => ctx.ok(await ctx.accounts.homeFeed(opts || {})));
+h('cover:palette', async (_e, src) => {
+    try {
+      const raw = String(src || '').trim();
+      if (!raw || raw.length > 8192 || !/^https?:\/\//i.test(raw)) return ctx.ok(null);
+      return ctx.ok(await computeCoverPalette(raw));
+    } catch {
+      return ctx.ok(null);
+    }
+  });
 h('home:maybe', async (_e, opts) => ctx.ok(await ctx.accounts.maybeLike(opts || {})));
 }
 

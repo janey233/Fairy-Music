@@ -176,6 +176,12 @@
     }
     box.style.display = '';
     if (isBgStyleMode(c)) {
+      // v6.10.18：背景律动样式也支持收起布局；由「收起布局显示频谱」开关控制，关闭时隐藏并停止绘制
+      if (inFocus() && !c.focus) {
+        np.removeAttribute('data-spec-focus');
+        box.style.display = 'none';
+        return true;
+      }
       np.removeAttribute('data-spec-focus');
       var bgMode = 'bg-' + (c.style || 'halo');
       var changedBg = box.dataset.mode !== bgMode || box.parentNode !== np || !box.classList.contains('is-bg-spec');
@@ -191,8 +197,12 @@
       return changedBg;
     }
     box.classList.remove('is-bg-spec');
-    // v6.10.17：收起歌词界面始终显示频谱，不再因“收起隐藏频谱”开关而消失
     var focus = inFocus();
+    if (focus && !c.focus) {
+      box.style.display = 'none';
+      np.removeAttribute('data-spec-focus');
+      return true;
+    }
     if (focus) np.setAttribute('data-spec-focus', '1');
     else np.removeAttribute('data-spec-focus');
     var mode = focus ? 'focus' : c.mode;
@@ -218,7 +228,9 @@
     var w = Math.max(1, Math.round(canvas.clientWidth || r.width || 1280));
     var h = Math.max(1, Math.round(canvas.clientHeight || r.height || 140));
     if (r.width < 2 || r.height < 2) return false;
-    dpr = Math.min(2, window.devicePixelRatio || 1);
+    // v6.10.18：铺满整页的背景律动样式固定在 1x 像素比，减少大半画布像素与 GPU 填充开销；律动柱仍保留 2x 清晰度
+    var bgLayer = box.classList.contains('is-bg-spec');
+    dpr = Math.min(bgLayer ? 1 : 2, window.devicePixelRatio || 1);
     if (w === cssW && h === cssH && canvas.width === Math.round(w * dpr)) {
       needResize = false;
       return true;
@@ -270,8 +282,11 @@
     if (!c.enabled) return false;
     if (!(np.classList.contains('open') && !document.hidden && box.isConnected)) return false;
     if (document.documentElement && document.documentElement.classList.contains('win-anim-paused')) return false;
-    if (isBgStyleMode(c)) return true;
-    if (np.classList.contains('np-focus')) return box.dataset.mode === 'focus';
+    var bgLayer = box.classList.contains('is-bg-spec');
+    var focusOn = np.classList.contains('np-focus');
+    if (focusOn && !c.focus) return false;
+    if (bgLayer) return true;
+    if (focusOn) return box.dataset.mode === 'focus';
     if (c.mode === 'cover' && !coverAllowed()) return false;
     return true;
   }
@@ -744,7 +759,9 @@
     var playing = playingNow();
     /* v5.91：播放时限制到约 33fps（原 60fps），暂停时约 20fps；柔和律动观感基本不变，GPU / CPU 占用明显降低 */
     var eco = document.documentElement && document.documentElement.classList.contains('perf-eco');
-    var minGap = eco ? 56 : (playing ? 28 : 46);
+    // 背景律动样式铺满整页，限制在约 25fps，进一步降低 CPU/GPU 占用
+    var bgLayer = box.classList.contains('is-bg-spec');
+    var minGap = eco ? 56 : (bgLayer ? 40 : (playing ? 28 : 46));
     if (lastTs && ts - lastTs < minGap) {
       raf = requestAnimationFrame(loop);
       return;

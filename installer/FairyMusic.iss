@@ -6,7 +6,7 @@
 ; ============================================================
 
 #ifndef AppVersion
-  #define AppVersion "6.10.17"
+  #define AppVersion "6.10.18"
 #endif
 #ifndef ProjectRoot
   #define ProjectRoot ".."

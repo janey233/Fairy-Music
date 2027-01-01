@@ -763,6 +763,8 @@ html[data-cover-shape="bg"] #nowplaying.np.open.np-focus > .np-spec[data-mode="f
 #nowplaying.np.open:not(.np-focus) .np-spec { visibility: visible; opacity: var(--spec-opacity, 0.92); }
 #nowplaying.np.open.np-focus .np-spec { opacity: 0 !important; visibility: hidden !important; pointer-events: none; }
 #nowplaying.np.open.np-focus .np-spec[data-mode="focus"] { opacity: var(--spec-opacity, 0.92) !important; visibility: visible !important; }
+/* v6.10.18：收起布局也支持背景律动样式（光圈波纹/粒子碰撞/丝线飘荡/星尘隧道）；开关关闭时由脚本内联 display:none 隐藏 */
+#nowplaying.np.open.np-focus > .np-spec.is-bg-spec { opacity: 1 !important; visibility: visible !important; }
 #nowplaying.np.open.np-focus[data-spec-focus="1"][data-focus-layout="axis"] .np-layout { gap: clamp(10px, 2vh, 22px); }
 #nowplaying.np.open.np-focus[data-spec-focus="1"][data-focus-layout="axis"] .np-right { height: clamp(132px, 22vh, 230px) !important; }
 #nowplaying.np.open.np-focus[data-spec-focus="1"][data-focus-layout="stage"] .np-layout { gap: clamp(8px, 1.4vh, 16px); padding-bottom: 104px; }
@@ -1343,7 +1345,7 @@ html:not([data-fairy-theme-kind]) #nowplaying .np-wave-hud .np-hud-play svg { co
 #nowplaying.np.open.np-focus.np-tone-light #npFocusBar .np-fb-s-play > button svg { color: #ffffff !important; }
 #nowplaying.np.open.np-focus.np-tone-light #npFocusBar .np-fb-rail { background: rgba(24, 32, 52, 0.14) !important; }
 #nowplaying.np.open.np-focus.np-tone-light #npFocusBar .np-fb-rail-fill { background: #232d45 !important; }
-#nowplaying.np.open.np-focus.np-tone-light #npFocusBar .np-fb-rail-dot { background: #ffffff !important; border: 2px solid #232d45 !important; box-sizing: border-box; }
+html:not([data-pb-dot]) #nowplaying.np.open.np-focus.np-tone-light #npFocusBar .np-fb-rail-dot { background: #ffffff !important; border: 2px solid #232d45 !important; box-sizing: border-box; }
 
 html[data-fairy-theme-kind="paper"] #nowplaying.np.np-tone-light { background: #f4f0e7 !important; }
 html[data-fairy-theme-kind="paper"] #nowplaying.np-tone-light .np-backdrop { background: #f4f0e7 !important; }

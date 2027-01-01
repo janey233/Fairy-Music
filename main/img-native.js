@@ -34,8 +34,15 @@ class NativeImgCore {
     this.idleTimer = null;
     this.cooldownUntil = 0;
     this.consecFails = 0;
+    this.paletteFails = 0;
     this.disabled = process.env.SONA_DISABLE_RUST_THUMB === '1';
-    this.stats = { requests: 0, ok: 0, skipped: 0, failed: 0, spawns: 0, lastError: '' };
+    this.stats = { requests: 0, ok: 0, skipped: 0, failed: 0, spawns: 0, lastError: '', paletteRequests: 0, paletteOk: 0, paletteFailed: 0 };
+  }
+
+  /** v6.10.18：封面取色走 Rust 边车（不受缩略图 opt-in 开关影响；小图缩略图仍默认走 Skia） */
+  isPaletteAvailable() {
+    if (this.disabled || process.env.SONA_DISABLE_RUST_THUMB === '1' || Date.now() < this.cooldownUntil) return false;
+    return !!resolveExePath(this.explicitPath);
   }
 
   isAvailable() {
@@ -44,6 +51,59 @@ class NativeImgCore {
     const optIn = this.forceEnabled || process.env.SONA_ENABLE_RUST_THUMB === '1';
     if (!optIn || this.disabled || process.env.SONA_DISABLE_RUST_THUMB === '1' || Date.now() < this.cooldownUntil) return false;
     return !!resolveExePath(this.explicitPath);
+  }
+
+  /** 从封面字节提取主色/辅色/点缀色（Rust 解码+48x48采样），失败返回 null 由渲染层回退 canvas */
+  palette(buf) {
+    if (!this.isPaletteAvailable() || !Buffer.isBuffer(buf) || buf.length < 64 || buf.length > 20 * 1024 * 1024) return Promise.resolve(null);
+    const c = this.ensureChild();
+    if (!c) return Promise.resolve(null);
+    this.stats.paletteRequests = (this.stats.paletteRequests || 0) + 1;
+    const id = this.seq++;
+    const cleanColor = (v) => {
+      if (!v || typeof v !== 'object') return null;
+      const h = Number(v.h), s = Number(v.s), l = Number(v.l);
+      if (!Number.isFinite(h) || !Number.isFinite(s) || !Number.isFinite(l)) return null;
+      return { h, s, l };
+    };
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        if (!this.pending.has(id)) return;
+        this.pending.delete(id);
+        this.stats.paletteFailed++;
+        this.stats.lastError = 'palette_timeout';
+        if (++this.paletteFails >= 4) this.cooldownUntil = Date.now() + 120000;
+        resolve(null);
+        this.killChild();
+      }, 3500);
+      if (timer && typeof timer.unref === 'function') timer.unref();
+      this.pending.set(id, {
+        timer,
+        resolve: (msg) => {
+          const pal = msg && msg.ok && msg.palette;
+          const c1 = pal && cleanColor(pal.c1), c2 = pal && cleanColor(pal.c2), c3 = pal && cleanColor(pal.c3);
+          if (!c1 || !c2 || !c3) {
+            this.stats.paletteFailed++;
+            this.stats.lastError = 'palette_decode_or_ipc';
+            if (++this.paletteFails >= 6) this.cooldownUntil = Date.now() + 60000;
+            resolve(null);
+            return;
+          }
+          this.paletteFails = 0;
+          this.stats.paletteOk++;
+          this.armIdleTimer();
+          resolve({ c1, c2, c3 });
+        },
+      });
+      try {
+        c.stdin.write(JSON.stringify({ id, palette: true, b64: buf.toString('base64') }) + '\n');
+      } catch {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        this.stats.paletteFailed++;
+        resolve(null);
+      }
+    });
   }
 
   killChild() {
