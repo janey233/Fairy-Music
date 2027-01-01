@@ -402,3 +402,6 @@ html[data-theme="light"] .pb-more-menu .pb-more-item:hover { background: rgba(20
 #playerbar #pbTogetherBtn .pb-together-ic svg { width: 18px; height: 18px; }
 #playerbar #pbTogetherBtn.pb-together.is-on { color: var(--accent, #fa2d48); background: rgba(var(--accent-rgb, 250, 45, 72), 0.13); }
 #playerbar #pbTogetherBtn.pb-together.is-live::after { content: ""; position: absolute; right: 4px; bottom: 4px; width: 6px; height: 6px; border-radius: 50%; background: #34c759; box-shadow: 0 0 0 1.5px var(--bg-card, #1b1d24); }
+
+/* v6.10.15：播放栏改为整面磨砂底座，关闭背景高斯模糊，消除两端透底糊边并降低 GPU 占用 */
+#playerbar { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }

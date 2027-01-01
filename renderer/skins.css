@@ -1453,3 +1453,130 @@ html:root #nowplaying.np.np-tone-light .np-top-actions .np-focus-fab:hover { col
 html:root #nowplaying.np.np-tone-light .np-focus-dock .np-focus-fab { color: #252e44 !important; border-color: rgba(24,32,52,0.28) !important; filter: none !important; }
 html:root #nowplaying.np.open.np-tone-light:not(.np-focus) .np-focus-dock:hover .np-focus-fab { color: #111726 !important; border-color: rgba(24,32,52,0.46) !important; }
 html:root #nowplaying.np.np-tone-light .np-focus-dock .np-focus-fab:focus-visible { outline-color: rgba(24,32,52,0.55) !important; }
+
+/* ================= v6.10.15 ================= */
+/* 主界面底部播放条：去掉透底模糊与两端杂乱光晕，改为干净、顺滑、完整的磨砂面板（保持进度点可溢出） */
+html[data-theme]:not([data-fairy-theme-kind]):not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar,
+html[data-theme][data-fairy-theme-kind="glass"]:not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar {
+  --pb-surface-top: #ffffff;
+  --pb-surface-mid: #f8fafd;
+  --pb-surface-bot: #f1f4fa;
+  --pb-surface-border: rgba(24, 32, 56, 0.08);
+  --pb-cover-shadow: 0 2px 8px rgba(24, 32, 56, 0.14), 0 0 0 1px rgba(24, 32, 56, 0.06);
+  --pb-cover-shadow-hover: 0 5px 14px rgba(24, 32, 56, 0.18), 0 0 0 1px rgba(24, 32, 56, 0.09);
+  --pb-divider: rgba(24, 32, 56, 0.10);
+  padding: 0 20px 0 18px;
+  gap: 18px;
+  border: 1px solid var(--pb-surface-border) !important;
+  border-radius: 26px !important;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.18) 34%, rgba(255, 255, 255, 0) 62%, rgba(255, 255, 255, 0.28) 100%),
+    radial-gradient(72% 160% at 50% -62%, color-mix(in srgb, var(--accent, #e85c80) 9%, transparent), transparent 70%),
+    linear-gradient(180deg, var(--pb-surface-top) 0%, var(--pb-surface-mid) 54%, var(--pb-surface-bot) 100%) !important;
+  background-color: var(--pb-surface-mid) !important;
+  box-shadow: 0 10px 26px rgba(26, 34, 58, 0.10), 0 1px 3px rgba(26, 34, 58, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(24, 32, 56, 0.04) !important;
+}
+html[data-theme="dark"]:not([data-fairy-theme-kind]):not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar,
+html[data-theme="dark"][data-fairy-theme-kind="glass"]:not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar {
+  --pb-surface-top: #282a33;
+  --pb-surface-mid: #1f212a;
+  --pb-surface-bot: #171922;
+  --pb-surface-border: rgba(255, 255, 255, 0.09);
+  --pb-cover-shadow: 0 3px 10px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(255, 255, 255, 0.10);
+  --pb-cover-shadow-hover: 0 6px 16px rgba(0, 0, 0, 0.46), 0 0 0 1px rgba(255, 255, 255, 0.16);
+  --pb-divider: rgba(255, 255, 255, 0.10);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.015) 36%, rgba(255, 255, 255, 0) 64%, rgba(255, 255, 255, 0.02) 100%),
+    radial-gradient(72% 160% at 50% -62%, color-mix(in srgb, var(--accent, #e85c80) 12%, transparent), transparent 70%),
+    linear-gradient(180deg, var(--pb-surface-top) 0%, var(--pb-surface-mid) 54%, var(--pb-surface-bot) 100%) !important;
+  background-color: var(--pb-surface-mid) !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.07), inset 0 -1px 0 rgba(0, 0, 0, 0.30) !important;
+}
+/* 左端：封面阴影收敛为细腻贴边投影，不再在浅色底上晕出脏灰光圈 */
+html[data-theme]:not([data-fairy-theme-kind]):not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-cover,
+html[data-theme][data-fairy-theme-kind="glass"]:not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-cover {
+  border-radius: 16px;
+  box-shadow: var(--pb-cover-shadow) !important;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 260ms ease;
+}
+html[data-theme]:not([data-fairy-theme-kind]):not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-cover:hover,
+html[data-theme][data-fairy-theme-kind="glass"]:not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-cover:hover {
+  box-shadow: var(--pb-cover-shadow-hover) !important;
+}
+html[data-theme]:not([data-fairy-theme-kind]):not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-left,
+html[data-theme][data-fairy-theme-kind="glass"]:not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-left {
+  gap: 13px;
+}
+html[data-theme]:not([data-fairy-theme-kind]):not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-title,
+html[data-theme][data-fairy-theme-kind="glass"]:not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-title {
+  letter-spacing: -0.01em;
+}
+/* 右端：去掉玻璃珠高光与发光滤镜，统一为干净的圆形悬浮态；音量条前加细分隔线，收束成一列整齐的工具区 */
+html[data-theme]:not([data-fairy-theme-kind]):not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-right,
+html[data-theme][data-fairy-theme-kind="glass"]:not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-right {
+  gap: 2px;
+}
+html[data-theme]:not([data-fairy-theme-kind]):not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-right .pb-badges,
+html[data-theme][data-fairy-theme-kind="glass"]:not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-right .pb-badges {
+  margin-right: 6px;
+  gap: 6px;
+}
+html[data-theme]:not([data-fairy-theme-kind]):not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-icon-btn,
+html[data-theme][data-fairy-theme-kind="glass"]:not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-icon-btn {
+  border-radius: 50%;
+  color: var(--text-2);
+}
+html[data-theme]:not([data-fairy-theme-kind]):not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-icon-btn::before,
+html[data-theme][data-fairy-theme-kind="glass"]:not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-icon-btn::before {
+  inset: 1px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 6%, transparent);
+  transform: none;
+  transition: opacity 180ms ease, background-color 180ms ease;
+}
+html[data-theme]:not([data-fairy-theme-kind]):not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-icon-btn:hover::before,
+html[data-theme][data-fairy-theme-kind="glass"]:not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-icon-btn:hover::before {
+  opacity: 1;
+}
+html[data-theme]:not([data-fairy-theme-kind]):not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-icon-btn.is-on::before,
+html[data-theme][data-fairy-theme-kind="glass"]:not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-icon-btn.is-on::before {
+  opacity: 1;
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+html[data-theme]:not([data-fairy-theme-kind]):not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-icon-btn.is-on svg,
+html[data-theme][data-fairy-theme-kind="glass"]:not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-icon-btn.is-on svg {
+  filter: none !important;
+}
+html[data-theme]:not([data-fairy-theme-kind]):not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-heart.is-on::before,
+html[data-theme][data-fairy-theme-kind="glass"]:not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-heart.is-on::before {
+  content: none !important;
+  display: none !important;
+}
+html[data-theme]:not([data-fairy-theme-kind]):not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-volume-slot,
+html[data-theme][data-fairy-theme-kind="glass"]:not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-volume-slot {
+  margin-left: 8px;
+  padding-left: 12px;
+  border-left: 1px solid var(--pb-divider);
+}
+html[data-theme]:not([data-fairy-theme-kind]):not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-volume,
+html[data-theme][data-fairy-theme-kind="glass"]:not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-volume {
+  --track: color-mix(in srgb, var(--text) 13%, transparent);
+  height: 24px;
+}
+html[data-theme]:not([data-fairy-theme-kind]):not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-volume::-webkit-slider-runnable-track,
+html[data-theme][data-fairy-theme-kind="glass"]:not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-volume::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent, #e85c80) 0%, var(--accent-2, var(--accent, #e85c80)) var(--p), var(--track) var(--p), var(--track) 100%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 4%, transparent);
+}
+html[data-theme]:not([data-fairy-theme-kind]):not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-volume::-webkit-slider-thumb,
+html[data-theme][data-fairy-theme-kind="glass"]:not([data-theme-style="flat"]):not([data-glass="off"]):not(.perf-mode) #playerbar .pb-volume::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(22, 30, 52, 0.24), 0 0 0 1px rgba(22, 30, 52, 0.06);
+}

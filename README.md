@@ -10,7 +10,7 @@ Fairy Music 是一款以「玻璃风格」为视觉核心的 Windows 聚合音�
 
 **下载：** [**Releases 最新版直达（Windows 安装包）**](https://github.com/janey233/Fairy-Music/releases/latest)
 
-当前版本：**v6.10.14**（仅 Windows 桌面端；手机端方案已取消，相关手机工程与打包脚本已从仓库移除，专注电脑版开发与维护）。当前版本发布在 [GitHub Releases](https://github.com/janey233/Fairy-Music/releases)，项目代码以 [MIT License](LICENSE) 开源（第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。完整版本演进见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**v6.10.15**（仅 Windows 桌面端；手机端方案已取消，相关手机工程与打包脚本已从仓库移除，专注电脑版开发与维护）。当前版本发布在 [GitHub Releases](https://github.com/janey233/Fairy-Music/releases)，项目代码以 [MIT License](LICENSE) 开源（第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。完整版本演进见 [CHANGELOG.md](CHANGELOG.md)。
 
 > 仅供个人学习、技术研究与体验；音乐版权归各平台与版权方所有，账号凭证只保存在本机。
 
@@ -27,11 +27,11 @@ Fairy Music 是一款以「玻璃风格」为视觉核心的 Windows 聚合音�
 | 外观主题 | 4 套按需加载的正式主题（液态玻璃、扁平风、墨黑声场 Hi-Fi、奶油纸感）+ 自定义主题色 | 通常 1～2 套浅色 / 深色界面 |
 | 电脑与局域网互联 | 支持网盘同步文件夹、跨设备备份导入，以及一起听云端 / 局域网双模式 P2P 房间 | 跨设备同步与局域网直连较少同时提供 |
 
-## 最近更新（v6.10.14）
+## 最近更新（v6.10.15）
 
-- 主界面歌单推荐去掉分组外框与底色，改为沉浸入背景并与上方模块两端对齐。
-- 左侧栏账号入口恢复平台头像堆叠显示，展开时的名称改为账号管理。
-- 浅色歌词界面统一修正文字对比度，修复歌手名、无歌词提示、播放队列、歌词调节页签与工具按钮文字发白或过暗看不清的问题。
+- 主界面底部播放条改为干净顺滑的整面磨砂底座，去掉两端透底模糊与杂乱光晕。
+- 左侧封面阴影与右侧按钮高光收敛为细腻贴边效果，右侧工具区增加细分隔线并优化音量条配色。
+- 关闭播放条背景模糊，减少绘制开销。
 ## 快速上手
 
 1. 从 [Releases](https://github.com/janey233/Fairy-Music/releases/latest) 下载最新 Windows 安装包并安装。
