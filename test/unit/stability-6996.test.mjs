@@ -178,7 +178,7 @@ test('v6.10.19 WinRust 外部悬停接管协议与任务栏探测优化约束', 
   assert.ok(tm.includes("ctx.syncWinRustHoverSkip = function"), '需提供同步函数');
   assert.ok(tm.includes("syncWinRustHoverSkip(built.suppress)"), 'helper 启动时应同步规则');
   assert.ok(tm.includes('ctx.syncWinRustHoverSkip(false)'), '停止/异常退出时应移除规则');
-  assert.ok(tm.includes('ctx.stopTaskbarHelper();\n    ctx.startTaskbarHelper();'), '切换屏蔽开关时应重启助手以干净应用 suppress 状态');
+  assert.ok(/ctx\.stopTaskbarHelper\(\);\s*ctx\.startTaskbarHelper\(\);/.test(tm), '切换屏蔽开关时应重启助手以干净应用 suppress 状态');
   const cs = read('tools/taskbar-host/FairyTaskbar.cs');
   assert.ok(cs.includes('winRustFallback ? 160 : 45'), 'WinRust 模式应放宽兜底扫描周期');
   assert.ok(cs.includes('if (winRustFallback) return;'), 'WinRust 模式应跳过 WindowFromPoint 探测');
