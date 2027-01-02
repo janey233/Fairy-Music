@@ -31,7 +31,7 @@ import { createListenStatsModule } from './modules/listen-stats.js';
 import { createFxDeckPanelModule } from './modules/fx-deck-panel.js';
 import { createSpeedSleepModule } from './modules/speed-sleep.js';
 import { createInitialState } from './modules/initial-state.js';
-import { createHomeArtistUi } from './modules/home-artist.js';
+import { createHomeArtistUi } from './modules/home-artist.js'; import { createDailyUpdateReminder } from './modules/daily-update-reminder.js';
 import { createTogetherSourceTransfer } from './modules/together-source.js';
 import { createTogetherRelay } from './modules/together-relay.js';
 import { createTogetherRelayUi } from './modules/together-relay-ui.js';
@@ -23844,6 +23844,7 @@ let shareSong = null;
     startPresence();
     // v6.10.0：首启不再先弹昵称框，统一进入新版引导（含语言、外观、导览、功能勾选与 5 秒协议）
     initV610Modules();
+    createDailyUpdateReminder({ api, getSettings: () => state.settings, persist: persistSettings, toast, onInfo: (info) => { upState.info = info; try { renderUpdatePanel(info); } catch { /* ignore */ } }, openSettings: () => { state.settingsTab = 'about'; routeTo('settings'); try { renderSettings(); applySettingsTab(); } catch { /* ignore */ } } }).schedule();
     if (!state.settings.onbV2Done) setTimeout(openOnboarding, 520);
     else {
       schedulePrewarmViews(2400);

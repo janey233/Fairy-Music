@@ -1,9 +1,11 @@
 /* Fairy Music 首页「心动歌手」卡片 + 歌手详情页作品筛选
- * 首页卡片：根据用户收藏 / 下载 / 本地 / 最近收听里的歌手频次加权，选出一位最贴近口味的歌手；
+ * 首页卡片：根据用户收藏 / 下载 / 本地 / 最近收听里的歌手频次加权，每天固定推荐一位；
+ * 当日推荐持久化到 settings.homeArtistDaily（跨天自动换新，手动「不喜欢」可即时换一位并写回当日推荐）；
  * 封面满溢、左下角花体歌手名、右下角喜欢 / 划掉爱心按钮，偏好持久化到 settings.homeArtistPrefs。
  * 歌手详情：在既有歌手页上增加简介面板，以及「热门曲目 / 近期新歌 / 专辑分类」筛选；
  * 热门 / 新歌走平台 artist:songs，专辑分类走平台专辑搜索（与平台搜索同步）。
  */
+import { localDayKey, selectDailyCandidate } from '../../../shared/daily-once.js';
 export function createHomeArtistUi(ctx) {
   const { state, api, U, icon } = ctx;
   const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -20,6 +22,22 @@ export function createHomeArtistUi(ctx) {
   function setPrefs(next) {
     state.settings.homeArtistPrefs = next;
     try { const p = ctx.persistSettings({ homeArtistPrefs: next }); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch { /* ignore */ }
+  }
+  function todayKey() { return localDayKey(ctx.now ? ctx.now() : new Date()); }
+  function dailyInfo() {
+    const raw = (state.settings && state.settings.homeArtistDaily) || null;
+    if (!raw || typeof raw !== 'object') return null;
+    const date = typeof raw.date === 'string' ? raw.date : '';
+    const name = String(raw.name || '').trim();
+    const key = norm(raw.key || name);
+    const platform = String(raw.platform || 'netease').trim() || 'netease';
+    if (!date || !key || !name) return null;
+    return { date, key, name, platform };
+  }
+  function setDaily(cand, today) {
+    const next = cand ? { date: today, key: cand.key || norm(cand.name), name: cand.name, platform: cand.platform || 'netease' } : null;
+    state.settings.homeArtistDaily = next;
+    try { const p = ctx.persistSettings({ homeArtistDaily: next }); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch { /* ignore */ }
   }
   function splitArtists(name) {
     return String(name || '')
@@ -80,17 +98,32 @@ export function createHomeArtistUi(ctx) {
     }
     return list.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, 'zh-CN'));
   }
-  function pickCandidate() {
+  function rankedCandidates() {
     const p = prefs();
     const liked = new Set(p.liked.map(norm));
     const disliked = new Set(p.disliked.map(norm));
     const list = buildCandidates().filter((c) => !disliked.has(c.key));
+    for (const c of list) c.liked = liked.has(c.key);
+    list.sort((a, b) => (b.score + (b.liked ? 999 : 0)) - (a.score + (a.liked ? 999 : 0)) || b.score - a.score || a.name.localeCompare(b.name, 'zh-CN'));
+    return list;
+  }
+  function pickDailyCandidate(today, salt = '', avoidKey = '') {
+    const list = rankedCandidates();
     if (!list.length) return null;
-    list.sort((a, b) => (b.score + (liked.has(b.key) ? 999 : 0)) - (a.score + (liked.has(a.key) ? 999 : 0)) || b.score - a.score);
-    // 用户明确喜欢过的歌手排在前面；否则按歌曲权重取最高
-    const top = list[0];
-    top.liked = liked.has(top.key);
-    return top;
+    return selectDailyCandidate(list, today, { salt, avoidKey });
+  }
+  function resolveDailyCandidate(saved) {
+    const p = prefs();
+    if (p.disliked.map(norm).includes(saved.key)) return null;
+    const liked = new Set(p.liked.map(norm));
+    const found = buildCandidates().find((c) => c.key === saved.key);
+    if (found) {
+      found.platform = saved.platform || found.platform;
+      found.liked = liked.has(found.key);
+      return found;
+    }
+    // 曲库尚未加载或收藏被移除时保留当天已选歌手，避免同日重新抽成别人
+    return { key: saved.key, name: saved.name, platform: saved.platform, score: 0, songs: 0, platforms: {}, sampleCover: '', sampleSong: null, liked: liked.has(saved.key) };
   }
   function coverOf(a) {
     if (!a) return '';
@@ -116,7 +149,7 @@ export function createHomeArtistUi(ctx) {
     const metaBits = [];
     if (a.loading) metaBits.push('正在同步平台歌手档案…');
     else {
-      metaBits.push(a.reason || '根据你的收藏与常听歌曲');
+      metaBits.push(a.reason || '今日推荐 · 根据你的收藏与常听歌曲');
       if (a.songCount) metaBits.push(`${Number(a.songCount).toLocaleString('zh-CN')} 首歌曲`);
       if (a.albumCount) metaBits.push(`${Number(a.albumCount).toLocaleString('zh-CN')} 张专辑`);
       if (!a.id) metaBits.push(`${platformName}暂未匹配到档案`);
@@ -134,12 +167,32 @@ export function createHomeArtistUi(ctx) {
     return `<div class="home-artist-card${state.homeArtist && state.homeArtist.name ? '' : ' is-empty'}${state.homeArtist && state.homeArtist.loading ? ' is-loading' : ''}" id="homeArtistSlot">${cardInnerHTML()}</div>`;
   }
   function ensureArtist(force) {
-    const cand = pickCandidate();
+    const today = todayKey();
+    const savedAll = dailyInfo();
+    const savedToday = savedAll && savedAll.date === today ? savedAll : null;
+    let cand = null;
+    let dirty = false;
+    if (!force && savedToday) {
+      cand = resolveDailyCandidate(savedToday);
+      if (!cand) {
+        cand = pickDailyCandidate(today, `dislike:${prefs().disliked.length}`, savedToday.key);
+        dirty = true;
+      }
+    } else if (!force) {
+      cand = pickDailyCandidate(today, '', savedAll ? savedAll.key : '');
+      dirty = true;
+    } else {
+      cand = pickDailyCandidate(today, `dislike:${prefs().disliked.length}`, savedToday ? savedToday.key : (savedAll ? savedAll.key : ''));
+      dirty = true;
+    }
     if (!cand) {
+      if (dirty) setDaily(null, today);
       state.homeArtist = null;
       patchCard();
       return Promise.resolve(null);
     }
+    if (dirty) setDaily(cand, today);
+    else if (!savedToday) setDaily(cand, today);
     const key = `${cand.platform}:${cand.key}`;
     const cached = cache.get(key);
     if (cached && !force) {
@@ -191,7 +244,6 @@ export function createHomeArtistUi(ctx) {
     return out;
   }
   async function openHomeArtist() {
-    if (!state.homeArtist && !pickCandidate()) return;
     if (!state.homeArtist || !state.homeArtist.name) {
       await ensureArtist(false).catch(() => null);
     } else if (state.homeArtist.loading && pending) {

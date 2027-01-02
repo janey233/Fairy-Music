@@ -308,6 +308,10 @@ const DEFAULTS = {
     flatSkins: [],
     // v5.36：热补丁在线更新清单地址（留空表示未配置更新源）
     updateFeed: '',
+    // v6.10.29：首页心动歌手每日推荐记录（{ date,key,name,platform }，跨天重新选择）与更新提醒每日日期
+    homeArtistDaily: null,
+    updateReminderCheckedDate: '',
+    updateReminderShownDate: '',
     // v5.36：历史听歌保留的来源筛选（不记也无妨）
     historyMax: 1000,
     // v5.39：首次启动功能指引是否已跳过 / 完成
@@ -715,6 +719,21 @@ function normalizeSettings(raw, base) {
   {
     const v = String(out.updateFeed || '').trim().slice(0, 400);
     out.updateFeed = /^https?:\/\//i.test(v) || /^[\w.-]+\/[\w.-]+$/.test(v) ? v : '';
+  }
+  // v6.10.29：每日一次的持久化字段规范化（日期必须为本地 YYYY-MM-DD，心动歌手记录需完整有效）
+  {
+    const dayRx = /^\d{4}-\d{2}-\d{2}$/;
+    out.updateReminderCheckedDate = dayRx.test(String(out.updateReminderCheckedDate || '')) ? String(out.updateReminderCheckedDate) : '';
+    out.updateReminderShownDate = dayRx.test(String(out.updateReminderShownDate || '')) ? String(out.updateReminderShownDate) : '';
+    const hd = out.homeArtistDaily;
+    if (hd && typeof hd === 'object' && dayRx.test(String(hd.date || '')) && String(hd.key || '').trim() && String(hd.name || '').trim()) {
+      out.homeArtistDaily = {
+        date: String(hd.date),
+        key: String(hd.key).trim().slice(0, 160),
+        name: String(hd.name).trim().slice(0, 160),
+        platform: String(hd.platform || 'netease').trim().slice(0, 24) || 'netease',
+      };
+    } else out.homeArtistDaily = null;
   }
   out.historyMax = 1000;
   // v5.33：新增「首页」后，老用户第一次升级时把默认落点从搜索页迁到首页（之后仍尊重用户自己的选择）
