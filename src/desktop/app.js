@@ -6968,7 +6968,7 @@ import { createPlaylistMembership } from './modules/playlist-membership.js';
     else openNpMoreMenu();
   }
   function npChromeHovered() {
-    for (const sel of ['#npTopActions', '#npSideDock', '#npVolDock', '#npQueueBtn', '#npToolsBtn', '#npQueue', '#npToolsPanel', '#npRestoreBtn', '#npMoreBtn', '#npMoreMenu', '#npHeart', '#npInfo', '#npQuality']) {
+    for (const sel of ['#npTopActions', '#npCollapse', '#npWin', '#npSideDock', '#npVolDock', '#npQueueBtn', '#npToolsBtn', '#npQueue', '#npToolsPanel', '#npRestoreBtn', '#npMoreBtn', '#npMoreMenu', '#npHeart', '#npInfo', '#npQuality']) {
       const el = $(sel);
       if (el && el.matches(':hover')) return true;
     }
@@ -7045,12 +7045,13 @@ import { createPlaylistMembership } from './modules/playlist-membership.js';
   }
 
   /* v5.63：右侧控件（播放列表 + 音量）独立吸附状态，不再随全局鼠标移动唤醒，也不影响右上角收起控件 */
-  let npSideIdleTimer = 0;
+  let npSideIdleTimer = 0; let npSidePtr = null;
   function npSideDockPinned() {
     if (!state.npOpen || state.npFocus) return true;
     if (state.queueOpen || state.npToolsPanelOpen) return true;
-    const dock = $('#npSideDock');
-    if (dock && dock.matches(':hover')) return true;
+    const dock = $('#npSideDock'), strip = $('#npEdgeStrip');
+    if (dock && (dock.matches(':hover') || (strip && strip.matches(':hover')))) return true;
+    if (npSidePtr && dock) { const r = dock.getBoundingClientRect(), s = strip ? strip.getBoundingClientRect() : null, pad = 14; if (npSidePtr.x >= Math.min(r.left, s ? s.left : r.left) - pad && npSidePtr.x <= window.innerWidth && npSidePtr.y >= Math.min(r.top, s ? s.top : r.top) - pad && npSidePtr.y <= Math.max(r.bottom, s ? s.bottom : r.bottom) + pad) return true; }
     const vol = $('#npVolume');
     if (vol && vol.matches(':active')) return true;
     const ae = document.activeElement;
@@ -22673,11 +22674,16 @@ let shareSong = null;
       on('#msCancel', msExit);
     }
 
-    // v5.20：歌词页悬浮控件 15s 自动淡出——任意指针 / 滚轮 / 聚焦活动都会重新计时并唤回；右缘透明条负责唤回
+    // v5.20 / v6.10.30：歌词页悬浮控件自动淡出——任意活动重新计时；右缘唤醒区与停靠区内的静止指针也算悬停，避免滑入/停留时误收
     {
       const npEl = $('#nowplaying');
       if (npEl) {
-        npEl.addEventListener('pointermove', noteNpChromeActivity, { passive: true });
+        npEl.addEventListener('pointermove', (e) => {
+          npSidePtr = { x: e.clientX, y: e.clientY };
+          noteNpChromeActivity();
+          if (state.npOpen && npEl.classList.contains('np-side-idle') && npSideDockPinned()) wakeNpSideDock();
+        }, { passive: true });
+        npEl.addEventListener('pointerleave', () => { npSidePtr = null; }, { passive: true }); window.addEventListener('blur', () => { npSidePtr = null; });
         npEl.addEventListener('pointerdown', () => { if (state.npOpen) wakeNpChrome(); }, { passive: true });
         npEl.addEventListener('wheel', noteNpChromeActivity, { passive: true });
         npEl.addEventListener('focusin', () => { if (state.npOpen) wakeNpChrome(); });
@@ -22687,25 +22693,19 @@ let shareSong = null;
         const wakeFromStrip = () => {
           if (!state.npOpen) return;
           wakeNpChrome();
-          const np = $('#nowplaying');
-          if (np && np.classList.contains('np-side-idle')) wakeNpSideDock();
+          if ($('#nowplaying')?.classList.contains('np-side-idle')) wakeNpSideDock();
         };
-        strip.addEventListener('pointerenter', wakeFromStrip);
-        strip.addEventListener('click', wakeFromStrip);
+        strip.addEventListener('pointerenter', wakeFromStrip); strip.addEventListener('click', wakeFromStrip);
       }
       // v5.63：右侧控件保持可见时，鼠标停在控件上 / 键盘聚焦会延后吸附，离开后重新计 5s
       const sideDock = $('#npSideDock');
       if (sideDock) {
         const hold = () => {
           if (!state.npOpen) return;
-          const np = $('#nowplaying');
-          if (np && np.classList.contains('np-side-idle')) return;
+          if ($('#nowplaying')?.classList.contains('np-side-idle')) return;
           scheduleNpSideDock(NP_SIDE_IDLE_MS);
         };
-        sideDock.addEventListener('pointerenter', hold);
-        sideDock.addEventListener('pointerleave', hold);
-        sideDock.addEventListener('focusin', hold);
-        sideDock.addEventListener('focusout', hold);
+        for (const ev of ['pointerenter', 'pointerleave', 'focusin', 'focusout']) sideDock.addEventListener(ev, hold);
       }
     }
 
