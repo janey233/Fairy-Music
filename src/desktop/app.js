@@ -16582,14 +16582,14 @@ let shareSong = null;
       else if (ms <= 360) { label = '一般'; bars = 2; cls = 'fair'; }
       else { label = '偏慢'; bars = 1; cls = 'weak'; }
     }
-    const tr = linkKind === 'turn' ? 'TURN 中继' : (linkKind === 'p2p' ? 'P2P 直连' : (transport === 'mqtt' ? 'P2P / 中继协商' : (transport === 'peer' || transport === 'peerjs') ? 'P2P 直连' : '自动线路'));
+    const tr = linkKind === 'turn' ? 'TURN 中继' : (linkKind === 'p2p' ? 'P2P 直连' : (transport === 'mqtt' ? 'P2P / 中继协商' : (transport === 'peer' || transport === 'peerjs') ? 'P2P / 中继协商' : '自动线路'));
     return { ms, label, bars, cls, transport: tr };
   }
   // 一起听 2.1：延迟/线路只改数字和样式，不重建整个房间弹窗（输入框和聊天滚动位置都不会被打断）
   function tgUpdateLinkRow() {
     const T = state.together; if (T.role !== 'guest') return;
     const row = $('#tgLinkRow'); if (!row) return;
-    const lq = tgLinkInfo(T.rtt, T.transport, T.linkKind);
+    const lq = tgLinkInfo(Math.min(Number(T.rtt) || 0, Number(T.pathRtt) || 0) || T.rtt, T.transport, T.linkKind);
     const tierLabel = T.netTier === 'weak' ? '弱网省流' : T.netTier === 'mid' ? '均衡码率' : lq.label;
     const srcTxt = tgSrc ? tgSrc.guestStatusText() : '';
     row.className = `tg-link-row ${T.netTier === 'weak' ? 'weak' : lq.cls}`;
@@ -17570,8 +17570,7 @@ let shareSong = null;
         const sel = report.get(transportStat.selectedCandidatePairId);
         if (sel) pair = sel;
       }
-      if (pair) {
-        const localCand = report.get(pair.localCandidateId);
+      if (pair) { T.pathRtt = Math.max(0, Math.round((Number(pair.currentRoundTripTime) || 0) * 1000)); const localCand = report.get(pair.localCandidateId);
         if (localCand && localCand.candidateType) T.linkKind = localCand.candidateType === 'relay' ? 'turn' : 'p2p';
       }
       if (inb) {
@@ -18194,7 +18193,7 @@ let shareSong = null;
   function tgBentoCtx() {
     const T = state.together;
     const view = tgQueueView();
-    const lq = tgLinkInfo(T.rtt, T.transport, T.linkKind);
+    const lq = tgLinkInfo(Math.min(Number(T.rtt) || 0, Number(T.pathRtt) || 0) || T.rtt, T.transport, T.linkKind);
     const s = tgSanitizeSettings(T.settings);
     const oldInp = $('#tgChatInput');
     const inv = state.togetherInvite;
@@ -18838,7 +18837,7 @@ let shareSong = null;
       T.members = [];
       T.queue = null;
       T.rev = 0;
-      T.qRev = 0;
+      T.qRev = 0; T.pendingQueueAdds = []; T.queueFocusUid = '';
       T.lastQSig = '';
       T.lastQSigAt = 0;
       T.status = '';
@@ -18878,7 +18877,7 @@ let shareSong = null;
     const rev = Number(q.rev) || 0;
     if (!force && rev && rev < (Number(T.qRev) || 0)) return;
     if (rev) T.qRev = rev;
-    const songs = Array.isArray(q.songs) ? q.songs.slice(0, TG_SHARE_QUEUE_MAX).map((s) => ({ ...s, index: Number(s.index) || 0 })) : [];
+    const songs = TogetherCore.mergePendingQueueAdds(Array.isArray(q.songs) ? q.songs.slice(0, TG_SHARE_QUEUE_MAX).map((s) => ({ ...s, index: Number(s.index) || 0 })) : [], T.role === 'guest' && !T.selfDj ? T.pendingQueueAdds : [], Number(q.base) || 0);
     T.queue = {
       share: q.share !== false,
       index: Number(q.index),
@@ -18898,6 +18897,7 @@ let shareSong = null;
       state.queue = nextQueue;
       state.queueIndex = localIndex;
       state.autoSkip = 0;
+      if (T.queueFocusUid && !nextQueue.some((s) => s && String(s.uid) === String(T.queueFocusUid))) T.queueFocusUid = '';
       renderQueuePanel();
     }
   }
@@ -18924,6 +18924,7 @@ let shareSong = null;
         indexLocal: state.queueIndex,
         base: shareOn ? (Number(T.queue.base) || 0) : 0,
         total: shareOn ? (Number(T.queue.total) || state.queue.length) : state.queue.length,
+        focusUid: T.role === 'guest' && !T.selfDj ? (T.queueFocusUid || '') : '',
         mode: shareOn ? 'room' : 'local',
         canReorder: shareOn && T.connected && !T.hostOffline && state.queue.length > 1,
       };
@@ -19049,54 +19050,46 @@ let shareSong = null;
     const T = state.together;
     if (T.role !== 'guest') return false;
     const wantPlay = !!opts.play && !opts.next;
-    if (!opts.next && !T.selfDj && T.settings && T.settings.shareQueue === false) {
-      toast('房主未开启共享队列编辑，可改用「下一首播放」添加单曲', 'info', null, 2400);
-      return false;
-    }
+    if (!opts.next && !T.selfDj && T.settings && T.settings.shareQueue === false) { toast('房主未开启共享队列编辑，可改用「下一首播放」添加单曲', 'info', null, 2400); return false; }
     const clean = tgSanitizeSong(song);
     if (!clean || !clean.title) return false;
     clean.uid = clean.uid || `tg-${clean.platform || ''}-${clean.id || Date.now().toString(36)}`;
-    let pos = state.queue.length;
-    if (opts.next) pos = state.current ? Math.min(state.queue.length, (Number(state.queueIndex) || 0) + 1) : Math.min(1, state.queue.length);
-    if (wantPlay) {
-      const dup = state.queue.findIndex((q) => q && String(q.uid) === String(clean.uid));
-      if (dup >= 0) pos = dup;
-    }
-    pos = Math.max(0, Math.min(state.queue.length, pos));
     const dupIdx = state.queue.findIndex((q) => q && String(q.uid) === String(clean.uid));
+    const curNext = state.current ? Math.min(state.queue.length, (Number(state.queueIndex) || 0) + 1) : Math.min(1, state.queue.length);
+    let pos = state.queue.length;
+    if (opts.next || !wantPlay) pos = curNext;
+    if (wantPlay && dupIdx >= 0) pos = dupIdx;
+    pos = Math.max(0, Math.min(state.queue.length, pos));
+    const id = `q${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     if (dupIdx >= 0 && (wantPlay || opts.next)) {
       // 已在队列中：下一首播放直接移动到当前下一首；点歌直接由房主切到已有条目
-      if (opts.next) {
-        if (dupIdx !== pos) {
-          const [moved] = state.queue.splice(dupIdx, 1);
-          const insert = dupIdx < pos ? pos - 1 : pos;
-          state.queue.splice(Math.max(0, Math.min(state.queue.length, insert)), 0, moved);
-          if (dupIdx === state.queueIndex) state.queueIndex = insert;
-          else if (dupIdx < state.queueIndex && insert >= state.queueIndex) state.queueIndex -= 1;
-          else if (dupIdx > state.queueIndex && insert <= state.queueIndex) state.queueIndex += 1;
-        }
+      if (opts.next && dupIdx !== pos) {
+        const [moved] = state.queue.splice(dupIdx, 1);
+        const insert = dupIdx < pos ? pos - 1 : pos;
+        state.queue.splice(Math.max(0, Math.min(state.queue.length, insert)), 0, moved);
+        if (dupIdx === state.queueIndex) state.queueIndex = insert;
+        else if (dupIdx < state.queueIndex && insert >= state.queueIndex) state.queueIndex -= 1;
+        else if (dupIdx > state.queueIndex && insert <= state.queueIndex) state.queueIndex += 1;
       }
       renderQueuePanel();
     } else {
-      // 乐观插入本地视图让按钮立即有反馈（下次房主队列快照会校正为权威列表）
+      // 乐观插入本地视图让按钮立即有反馈（下次房主队列快照会校正为权威列表；待确认项会叠回旧快照）
       state.queue.splice(pos, 0, clean);
       if (pos <= state.queueIndex && !wantPlay) state.queueIndex += 1;
       renderQueuePanel();
     }
-    if (T.selfDj) {
-      tgGuestDjSendState('queue');
-      toast('已添加到我的播放列表', 'ok', null, 1800);
-      return true;
-    }
-    const id = `q${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    if (T.selfDj) { tgGuestDjSendState('queue'); toast('已添加到我的播放列表', 'ok', null, 1800); return true; }
     if (!T.connected || T.hostOffline || !T.conn || !T.conn.open) {
       tgQueueOfflinePush({ song: clean, next: !!opts.next });
       toast('已排入下一首，重连后自动同步给房主', 'ok', null, 2200);
       return true;
     }
-    try {
-      T.conn.send({ t: 'queue-add', id, song: clean, next: !!opts.next, play: wantPlay, pos: dupIdx >= 0 ? dupIdx : pos });
-    } catch {
+    const base = T.queue && T.queue.share ? (Number(T.queue.base) || 0) : 0;
+    T.pendingQueueAdds = TogetherCore.addPendingQueueAdd(T.pendingQueueAdds, { id, uid: clean.uid, song: clean, pos: base + pos, next: !!opts.next, play: wantPlay, at: Date.now() });
+    T.queueFocusUid = clean.uid;
+    try { T.conn.send({ t: 'queue-add', id, song: clean, next: !!opts.next, play: wantPlay, pos: base + pos }); }
+    catch {
+      T.pendingQueueAdds = TogetherCore.settlePendingQueueAdd(T.pendingQueueAdds, id, false);
       tgQueueOfflinePush({ song: clean, next: !!opts.next });
       toast('线路短暂波动，已暂存并在重连后同步到下一首', 'info', null, 2400);
       return true;
@@ -19348,8 +19341,9 @@ let shareSong = null;
       updateTogetherChrome();
       return;
     }
-    if (msg.t === 'queue-ack') return;
+    if (msg.t === 'queue-ack') { T.pendingQueueAdds = TogetherCore.settlePendingQueueAdd(T.pendingQueueAdds, msg.id, true); return; }
     if (msg.t === 'queue-denied') {
+      T.pendingQueueAdds = TogetherCore.settlePendingQueueAdd(T.pendingQueueAdds, msg.id, false); T.queueFocusUid = '';
       toast(msg.reason || '列表操作未同步，已请求最新列表', 'info', null, 2400);
       try { if (T.conn && T.conn.open) T.conn.send({ t: 'sync-req' }); } catch { /* ignore */ }
       return;
@@ -20268,7 +20262,7 @@ let shareSong = null;
       T.intentionalClose = false;
       T.clockEst = TogetherCore.createClockEstimator(8);
       T.playoutLagSec = 0;
-      T.linkKind = '';
+      T.linkKind = ''; T.pathRtt = 0;
       T.netTier = 'good';
       T.peer = null;
       T.conn = null;
@@ -20285,7 +20279,7 @@ let shareSong = null;
       T.rtt = 0;
       T.lastStateAt = 0;
       T.rev = 0;
-      T.qRev = 0;
+      T.qRev = 0; T.pendingQueueAdds = []; T.queueFocusUid = '';
       T.queue = null;
       T.members = [];
       T.settings = tgDefaultSettings();
@@ -23910,10 +23904,11 @@ let shareSong = null;
           if (!r || !r.ok || !r.stream || !r.stream.url) return null;
           const st = r.stream;
           const gotTier = st.qualityTier || '';
-          if (tier !== 'local' && (st.fallback === true || (gotTier && gotTier !== tier && gotTier !== 'local'))) return null;
+          if (st.trial === true) return null; // 试听片段不能替代房主的完整 VIP 音源
+          // 优先本机直连播放：即使当前账号只能解析到较低档位，也比把每首歌都走房主分片更稳、更低延迟
           return { url: st.url, quality: st.quality || '极高', qualityTier: gotTier || tier, qualityDetail: st.qualityDetail || st.quality || '' };
         },
-        onGuestCached: (e) => { const cur = state.currentStream || {}; const qd = e.qualityDetail || e.quality || ''; const isLocal = !!e.local; state.currentStream = Object.assign({}, cur, { url: e.url, quality: e.quality || cur.quality || (isLocal ? '极高' : '完整源'), qualityTier: e.qualityTier || '', qualityDetail: qd ? (isLocal ? `一起听 · 本机极高档音源（${qd}）` : `一起听 · 房主完整音源（${qd}）`) : (isLocal ? '一起听 · 本机极高档音源' : '一起听 · 房主完整音源 · 本机已缓存'), together: true, togetherCached: true }); try { renderCurrent(); } catch { /* ignore */ } } });
+        onGuestCached: (e) => { const cur = state.currentStream || {}; const qd = e.qualityDetail || e.quality || ''; const isLocal = !!e.local; state.currentStream = Object.assign({}, cur, { url: e.url, quality: e.quality || cur.quality || (isLocal ? '极高' : '完整源'), qualityTier: e.qualityTier || '', qualityDetail: qd ? (isLocal ? `一起听 · 本机解析音源（${qd}）` : `一起听 · 房主完整音源（${qd}）`) : (isLocal ? '一起听 · 本机解析音源' : '一起听 · 房主完整音源 · 本机已缓存'), together: true, togetherCached: true }); try { renderCurrent(); } catch { /* ignore */ } } });
       homeArtistUi = createHomeArtistUi({ state, api, U, icon, persistSettings, toast, openArtist: (p, id, meta, opts) => openArtist(p, id, meta, opts), resetPlaylistView, routeTo, renderPlaylistView, fetchArtistSongs, extCardHTML, hydrateIcons, isPlatformLogged: (p) => { const a = acctOf(p); return !!(a && a.loggedIn); } });
       togetherRelayUi = createTogetherRelayUi({ getUrl: () => (state.settings && state.settings.tgRelayUrl) || '', setUrl: (u) => { state.settings.tgRelayUrl = u; return persistSettings({ tgRelayUrl: u }); }, toast: (m) => { try { toast(m, 'info', null, 2200); } catch { /* ignore */ } } }); togetherRelayUi.bind();
       playlistMembership = createPlaylistMembership({

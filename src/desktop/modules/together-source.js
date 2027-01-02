@@ -12,14 +12,18 @@
 export function createTogetherSourceTransfer(deps) {
   const d = deps || {};
   const CHUNK = 16 * 1024;
-  const HIGH_WATER = 256 * 1024;
+  // 分片直传只保留很浅的发送队列（几 KB）：高延迟链路上堆几百 KB 分片会把 ping / 队列同步 / 切歌指令
+  // 一起堵在可靠 DataChannel 后面（实测造成数百毫秒“假 RTT”和卡顿），同时挤占实时音频。
+  const HIGH_WATER = 4 * 1024;
   const MAX_BYTES = 220 * 1024 * 1024;
   const STALL_MS = 14000;
   const REQ_INTERVAL_MS = 4000;
   const PROBE_MS = 8000;
   const MAX_BUSY = 5;
-  const MSE_INITIAL_SEC = 1.6;
-  const MSE_AHEAD_SEC = 0.8;
+  const MSE_INITIAL_SEC = 2.4;
+  const MSE_AHEAD_SEC = 1.6;
+  const MSE_ACTIVATE_SEC = 1.0;
+  const MSE_UNDERRUN_MS = Math.max(300, Number(d.mseUnderrunMs) || 1500);
   const MSE_APPEND_BATCH = 64 * 1024;
   const RELAY_PUT_CONCURRENCY = 3;
   const RELAY_FAIL_LIMIT = 8;
@@ -370,7 +374,11 @@ export function createTogetherSourceTransfer(deps) {
       entry.mseState.failed = true;
       try { entry.mseState.queue.length = 0; } catch { /* ignore */ }
       try { if (entry.mseState.failTimer) clearTimeout(entry.mseState.failTimer); } catch { /* ignore */ }
-      try { if (entry.mseState.audio && entry.mseState.onErr) entry.mseState.audio.removeEventListener('error', entry.mseState.onErr); } catch { /* ignore */ }
+      try {
+        const ma = entry.mseState.audio;
+        if (ma && entry.mseState.onErr) ma.removeEventListener('error', entry.mseState.onErr);
+        if (ma && entry.mseState.onWait) { ma.removeEventListener('waiting', entry.mseState.onWait); ma.removeEventListener('stalled', entry.mseState.onWait); }
+      } catch { /* ignore */ }
     }
     revokeUrl(entry.url);
   }
@@ -415,7 +423,11 @@ export function createTogetherSourceTransfer(deps) {
       entry.mseState.failed = true;
       try { entry.mseState.queue.length = 0; } catch { /* ignore */ }
       try { if (entry.mseState.failTimer) clearTimeout(entry.mseState.failTimer); } catch { /* ignore */ }
-      try { if (entry.mseState.audio && entry.mseState.onErr) entry.mseState.audio.removeEventListener('error', entry.mseState.onErr); } catch { /* ignore */ }
+      try {
+        const ma = entry.mseState.audio;
+        if (ma && entry.mseState.onErr) ma.removeEventListener('error', entry.mseState.onErr);
+        if (ma && entry.mseState.onWait) { ma.removeEventListener('waiting', entry.mseState.onWait); ma.removeEventListener('stalled', entry.mseState.onWait); }
+      } catch { /* ignore */ }
     }
     if (R && R.entry === entry) {
       R.entry = null;
@@ -450,7 +462,7 @@ export function createTogetherSourceTransfer(deps) {
     if (!a) return;
     const target = targetPos();
     const ahead = mseBufferedAhead(M.sb, target);
-    if (!(ahead >= 0.32 || (M.ended && ahead >= 0))) return;
+    if (!(ahead >= MSE_ACTIVATE_SEC || (M.ended && ahead >= 0))) return;
     M.activated = true;
     if (M.failTimer) { try { clearTimeout(M.failTimer); } catch { /* ignore */ } M.failTimer = 0; }
     try { a.currentTime = Math.max(0, target); } catch { /* ignore */ }
@@ -541,7 +553,7 @@ export function createTogetherSourceTransfer(deps) {
     };
     const M = {
       mediaSource: ms, url, type: R.mseType, sb: null, open: false, appending: false,
-      queue: R.chunks.slice(), ended: false, failed: false, activated: false, failTimer: 0, audio: a, onErr: null,
+      queue: R.chunks.slice(), ended: false, failed: false, activated: false, failTimer: 0, audio: a, onErr: null, onWait: null, lowAt: 0,
     };
     entry.mseState = M;
     R.mseStarted = true;
@@ -560,7 +572,24 @@ export function createTogetherSourceTransfer(deps) {
       a.muted = false;
       if (typeof d.applyGuestVolume === 'function') d.applyGuestVolume(a);
       M.onErr = () => { if (entry._dead) return; if (gs.cached === entry || (gs.recv && gs.recv.entry === entry)) failMseEntry(entry, 'audio-error'); };
-      try { if (typeof a.addEventListener === 'function') a.addEventListener('error', M.onErr); } catch { /* ignore */ }
+      // 边收边播一旦在播放中缓冲欠载，不把 <audio> 卡在等待上：短确认后立刻回落实时流/本机源
+      M.onWait = () => {
+        if (entry._dead || M.failed || !M.activated || M.ended || !guestPlaying()) return;
+        setTimeout(() => {
+          if (entry._dead || M.failed || M.ended || gs.cached !== entry || !guestPlaying()) return;
+          const cur = getAudio();
+          if (!cur) return;
+          const ahead = mseBufferedAhead(M.sb, Number(cur.currentTime) || targetPos());
+          if (Number(cur.readyState) < 3 || (ahead >= 0 && ahead < 0.12)) failMseEntry(entry, 'underrun');
+        }, MSE_UNDERRUN_MS);
+      };
+      try {
+        if (typeof a.addEventListener === 'function') {
+          a.addEventListener('error', M.onErr);
+          a.addEventListener('waiting', M.onWait);
+          a.addEventListener('stalled', M.onWait);
+        }
+      } catch { /* ignore */ }
     } catch {
       gs.cached = entry;
       failMseEntry(entry, 'attach-error');
@@ -600,6 +629,11 @@ export function createTogetherSourceTransfer(deps) {
     if (R.useRelay && !R.relay) return;
     if (targetPos() > 3.2) return;
     if (R.bytes < mseBytesNeeded(R)) return;
+    const rate = estBitrate(R);
+    if (!R.ended && rate > 0) {
+      const elapsed = Math.max(0, (now() - (Number(R.startedAt) || now())) / 1000);
+      if (elapsed >= 0.8 && (R.bytes / elapsed) < rate * 1.08) return;
+    }
     startMseEntry(R);
   }
 
@@ -1076,7 +1110,7 @@ export function createTogetherSourceTransfer(deps) {
       const R = {
         sid: String(msg.sid || ''), uid, size, mime, duration: Number(msg.duration) || 0, name: String(msg.name || ''),
         quality: String(msg.quality || ''), qualityTier: String(msg.qualityTier || ''), qualityDetail: String(msg.qualityDetail || ''),
-        chunks: [], bytes: 0, lastAt: now(), waiting: false,
+        chunks: [], bytes: 0, lastAt: now(), waiting: false, startedAt: now(),
         mseSupported: !!mseType, mseType, mseStarted: false, entry: null,
         useRelay: false, relay: null, relayKey: '', relayPumping: false, relayStopped: false, directFallback: false,
       };
@@ -1162,6 +1196,14 @@ export function createTogetherSourceTransfer(deps) {
     if (Number(a.readyState) < 2) {
       if (gs.cachedAt && now() - gs.cachedAt > 9000) failCachedEntry(gs.cached, 'not-ready');
       return;
+    }
+    if (gs.cached.streaming && gs.cached.mseState && gs.cached.mseState.activated && playing) {
+      const M = gs.cached.mseState;
+      const ahead = mseBufferedAhead(M.sb, Math.max(0, Number(a.currentTime) || targetPos()));
+      if (!M.ended && ahead >= 0 && ahead < 0.1) {
+        if (!M.lowAt) M.lowAt = now();
+        else if (now() - M.lowAt > MSE_UNDERRUN_MS) { failMseEntry(gs.cached, 'underrun'); return; }
+      } else M.lowAt = 0;
     }
     if (!playing) {
       if (!a.paused) { try { a.pause(); } catch { /* ignore */ } }
@@ -1363,7 +1405,7 @@ export function createTogetherSourceTransfer(deps) {
       if (c.streaming) return c.complete ? '完整音源边传边播 · 时钟对齐' : `边传边播 ${gs.recv && gs.recv.size > 0 ? Math.min(99, Math.round((gs.recv.bytes / gs.recv.size) * 100)) : 0}% · 时钟对齐`;
       return '完整音源已缓存 · 时钟对齐';
     }
-    if (gs.localPending) return '正在解析本机极高档音源…';
+    if (gs.localPending) return '正在解析本机可用音源…';
     if (gs.recv && gs.recv.uid === uid) {
       const R = gs.recv;
       const pct = R.size > 0 ? Math.min(99, Math.round((R.bytes / R.size) * 100)) : 0;
@@ -1378,11 +1420,11 @@ export function createTogetherSourceTransfer(deps) {
   function guestFooterHint() {
     const uid = currentUid();
     if (uid && gs.cached && gs.cached.uid === uid) {
-      if (gs.cached.local) return '本机极高档音源，已按双方时钟对齐。';
+      if (gs.cached.local) return '本机音源优先直连，已按双方时钟对齐。';
       if (gs.cached.streaming) return '房主音源加密边传边播，按双方时钟对齐。';
       return '已缓存房主完整音源，按双方时钟对齐播放。';
     }
-    return '普通歌曲本机极高档解析，VIP 歌曲由房主兜底传输，未就绪先听实时流。';
+    return '本机可解析音源优先直连；VIP 歌曲由房主兜底边传边播，弱网回落实时流。';
   }
 
   function reset() {

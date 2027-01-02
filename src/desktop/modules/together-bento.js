@@ -102,6 +102,9 @@ export function createTogetherBento(hooks = {}) {
     let rows = '';
     let start = 0;
     let end = 0;
+    let focusRow = '';
+    const focusUid = String(view.focusUid || '');
+    const focusIdx = focusUid ? songs.findIndex((s) => s && String(s.uid || '') === focusUid) : -1;
     if (!shareOff && songs.length) {
       const limit = expanded ? songs.length : Math.min(5, songs.length);
       const cur = Math.max(0, Number(view.indexLocal) || 0);
@@ -110,6 +113,9 @@ export function createTogetherBento(hooks = {}) {
       for (let i = start; i < end; i++) {
         try { rows += ctx.queueRow(songs[i], i); } catch { /* ignore */ }
       }
+      if (!expanded && focusIdx >= 0 && (focusIdx < start || focusIdx >= end)) {
+        try { focusRow = `<div class="tg-q-sep" aria-hidden="true">···</div>${ctx.queueRow(songs[focusIdx], focusIdx)}`; } catch { /* ignore */ }
+      }
     } else if (!shareOff) {
       rows = `<div class="tg-q-empty">${icon('queue')}<span>还没有歌曲</span><small>左键点歌立即播放 · 右键下一首</small></div>`;
     }
@@ -117,6 +123,7 @@ export function createTogetherBento(hooks = {}) {
     if (shareOff) hint = '房主未开启共享歌曲列表';
     else if (!songs.length) hint = '拖动可排序 · 右键下一首';
     else if (expanded) hint = `已展开 ${songs.length} 首 · 拖动排序`;
+    else if (focusRow) hint = `已定位到刚添加的歌曲 · 显示附近 ${end - start} / ${songs.length} 首`;
     else if (songs.length > 5) hint = `显示附近 ${end - start} / ${songs.length} 首 · 拖动排序`;
     else hint = '拖动排序 · 右键下一首';
     const toggle = songs.length > 5
@@ -124,7 +131,7 @@ export function createTogetherBento(hooks = {}) {
       : '';
     return `<section class="tg-block tg-bento-card tg-qcard tg-span-7${songs.length ? '' : ' is-empty'}${expanded ? ' is-expanded' : ''}" id="tgQueueCard">
       <div class="tg-block-title">${icon('queue')}<span>歌曲列表</span><small class="tg-count">${esc(String(total || songs.length))} 首</small>${toggle}</div>
-      <div class="tg-qlist" id="tgQueueList">${rows}</div>
+      <div class="tg-qlist" id="tgQueueList">${rows}${focusRow}</div>
       <div class="tg-qhint">${esc(hint)}</div>
     </section>`;
   }
@@ -142,7 +149,7 @@ export function createTogetherBento(hooks = {}) {
     const esc = ctx.esc;
     const html = ctx.html || {};
     const view = ctx.view || { songs: [], total: 0, indexLocal: 0, canReorder: false };
-    const qsig = `${(view.songs || []).map((s) => (s && s.uid) || '').join(',')}|${view.total || 0}|${view.indexLocal || 0}|${view.canReorder ? 1 : 0}|${expanded ? 1 : 0}`;
+    const qsig = `${(view.songs || []).map((s) => (s && s.uid) || '').join(',')}|${view.total || 0}|${view.indexLocal || 0}|${view.canReorder ? 1 : 0}|${view.focusUid || ''}|${expanded ? 1 : 0}`;
     const oldChat = ctx.oldChat || { draft: '', focus: false };
     const prevIdentity = body.querySelector('#tgIdentityBlock');
     dlg.classList.add('tg-bento-dialog');

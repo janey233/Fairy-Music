@@ -381,6 +381,68 @@ export function buildQueueWindow(queue, index, maxItems = 200) {
   return { share: true, index: idx - start, base: start, items, total: list.length };
 }
 
+/* ---------------- 一起听队列：听众乐观新增的待确认条目 ---------------- */
+export function addPendingQueueAdd(list, item, maxItems = 16) {
+  const out = Array.isArray(list) ? list.slice() : [];
+  if (!item || !item.song) return out;
+  const id = String(item.id || '').slice(0, 80);
+  if (!id) return out;
+  const clean = {
+    id,
+    uid: String(item.uid || item.song.uid || ''),
+    song: item.song,
+    pos: Math.max(0, Math.floor(Number(item.pos) || 0)),
+    next: !!item.next,
+    play: !!item.play,
+    at: Number(item.at) || Date.now(),
+    ackedAt: 0,
+  };
+  const idx = out.findIndex((x) => x && x.id === id);
+  if (idx >= 0) out[idx] = clean;
+  else out.push(clean);
+  return out.slice(-Math.max(1, Number(maxItems) || 16));
+}
+
+/** 房主确认（保留到权威队列快照里出现该 uid）或拒绝（立即移除） */
+export function settlePendingQueueAdd(list, id, accepted) {
+  if (!Array.isArray(list)) return [];
+  const key = String(id || '');
+  if (!key) return list;
+  if (!accepted) return list.filter((x) => x && x.id !== key);
+  const now = Date.now();
+  return list.map((x) => (x && x.id === key ? { ...x, ackedAt: x.ackedAt || now } : x));
+}
+
+/**
+ * 把尚未出现在房主权威队列里的乐观新增条目叠回快照，避免旧快照/高延迟期间
+ * 刚点进列表的歌从界面消失；权威快照已包含该 uid 或超时后自动清理待确认项。
+ */
+export function mergePendingQueueAdds(songs, pending, base = 0, nowMs = Date.now()) {
+  const out = Array.isArray(songs) ? songs.map((s) => ({ ...s })) : [];
+  if (!Array.isArray(pending) || !pending.length) return out;
+  const has = new Set(out.map((s) => s && String(s.uid || '')).filter(Boolean));
+  const b = Math.max(0, Number(base) || 0);
+  const keep = [];
+  for (const p of pending) {
+    if (!p || !p.song) continue;
+    const now = Number(nowMs) || Date.now();
+    const at = Number(p.at) || 0;
+    const ackedAt = Number(p.ackedAt) || 0;
+    if (now - at > 15000) continue;
+    if (ackedAt && now - ackedAt > 6000) continue;
+    const uid = String(p.uid || p.song.uid || '');
+    if (uid && has.has(uid)) continue;
+    const clean = { ...p.song };
+    delete clean.index;
+    const local = Math.max(0, Math.min(out.length, Math.floor((Number(p.pos) || 0) - b)));
+    out.splice(local, 0, clean);
+    if (uid) has.add(uid);
+    keep.push(p);
+  }
+  try { pending.length = 0; for (const p of keep) pending.push(p); } catch { /* ignore */ }
+  return out;
+}
+
 export function sanitizeVoteMap(raw, maxSongs = 400) {
   const out = {};
   if (!raw || typeof raw !== 'object') return out;

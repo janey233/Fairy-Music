@@ -656,6 +656,7 @@ html[data-motion="reduced"] :is(.dlp-dialog, .acct-dialog, .tg-dialog, .pf-dialo
 .tg-room-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
 .tg-room-meta span { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 999px; font-size: var(--fs-11); font-weight: 650; color: var(--text-2); background: color-mix(in srgb, var(--text) 6%, transparent); border: 1px solid color-mix(in srgb, var(--text) 8%, transparent); }
 .tg-qlist { display: flex; flex-direction: column; gap: 3px; max-height: 244px; overflow-y: auto; overscroll-behavior: contain; margin: 0 -4px; padding: 0 4px; }
+.tg-q-sep { flex: 0 0 auto; text-align: center; font-size: var(--fs-11); line-height: 14px; opacity: .45; user-select: none; }
 .tg-qrow { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: inherit; text-align: left; cursor: pointer; transition: background var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard); }
 .tg-qrow:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 7%, transparent); }
 .tg-qrow:active:not(:disabled) { transform: scale(0.992); }
