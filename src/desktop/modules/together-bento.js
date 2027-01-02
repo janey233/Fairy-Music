@@ -140,6 +140,29 @@ export function createTogetherBento(hooks = {}) {
     return `<section class="tg-block tg-bento-card ${cls || ''}">${inner}</section>`;
   }
 
+  // 房客自主选择线路方式：自动 / P2P 直连 / 中继；局域网模式固定直连
+  function lineSwitchHTML(ctx) {
+    if (!ctx || !ctx.T || ctx.T.role !== 'guest') return '';
+    const esc = ctx.esc || ((x) => String(x == null ? '' : x));
+    if ((ctx.netMode || 'cloud') === 'lan') {
+      return `<div class="tg-line-switch is-lan" id="tgLineSwitch">
+        <div class="tg-line-switch-head"><span>线路方式</span><b>局域网直连</b></div>
+        <div class="tg-line-switch-note">同一局域网内固定 P2P 直连，不走中继</div>
+      </div>`;
+    }
+    const cur = ctx.guestLine === 'direct' || ctx.guestLine === 'relay' ? ctx.guestLine : 'auto';
+    const names = { auto: '自动', direct: 'P2P 直连', relay: '中继' };
+    const opt = (val, label, tip) => `<button class="tg-line-opt${cur === val ? ' is-active' : ''}" type="button" data-tg-guest-line="${val}" aria-pressed="${cur === val ? 'true' : 'false'}" title="${esc(tip)}">${label}</button>`;
+    return `<div class="tg-line-switch" id="tgLineSwitch" role="group" aria-label="线路方式">
+      <div class="tg-line-switch-head"><span>线路方式</span><b>${names[cur]}</b></div>
+      <div class="tg-line-seg">
+        ${opt('auto', '自动', '优先 P2P 直连，打洞失败时自动改用 TURN 中继')}
+        ${opt('direct', 'P2P 直连', '只用本机网络直连，不经 TURN 中继转发')}
+        ${opt('relay', '中继', '强制经过 TURN 服务器转发，适合直连失败或延迟异常')}
+      </div>
+    </div>`;
+  }
+
   function render(body, dlg, ctx) {
     if (!body || !dlg || !ctx) return;
     bindOnce();
@@ -280,7 +303,7 @@ export function createTogetherBento(hooks = {}) {
 
     if (!T.connected) {
       const isReconnect = !!T.everConnected;
-      sig = `gwait|${isReconnect ? 1 : 0}|${T.room}|${T.status || ''}|${T.statusType || ''}|${T.peerName || ''}|${T.reconnectAttempt || 0}|${ctx.curSig || ''}|${ctx.meSig || ''}|${ctx.friendsSig || ''}|${qsig}`;
+      sig = `gwait|${isReconnect ? 1 : 0}|${T.room}|${T.status || ''}|${T.statusType || ''}|${T.peerName || ''}|${T.reconnectAttempt || 0}|${ctx.netMode || 'cloud'}|${ctx.guestLine || 'auto'}|${ctx.curSig || ''}|${ctx.meSig || ''}|${ctx.friendsSig || ''}|${qsig}`;
       if (dlg.dataset.sig === sig) return;
       dlg.dataset.sig = sig;
       out = `<div class="tg-bento tg-bento-guest tg-bento-wait">
@@ -290,6 +313,7 @@ export function createTogetherBento(hooks = {}) {
             <div class="tg-block-title">${icon('cupPhone')}<span>房间 ${esc(T.room)}</span></div>
             <div class="tg-waiting">${icon('loader', 'spin')}<span>${isReconnect ? '正在恢复与房主的连接…' : '正在连接房主…'}</span></div>
             <div class="tg-status${html.statusCls || ''}" id="tgStatus">${esc(T.status || (isReconnect ? '正在重新连接房主…' : '正在连接房主…'))}</div>
+            ${lineSwitchHTML(ctx)}
             ${isReconnect ? `<div class="tg-reconnect-note">${T.reconnectAttempt ? `第 ${T.reconnectAttempt} 次重连 · ` : ''}短暂波动保持播放，恢复后按房主进度同步。</div>` : ''}
           </section>
           ${card(html.now || '', 'tg-span-5 tg-now-card-wrap')}
@@ -311,7 +335,7 @@ export function createTogetherBento(hooks = {}) {
     const hostName = ctx.hostName || '';
     const lq = ctx.lq || { cls: '', label: '', ms: 0, transport: '' };
     const djStateSig = T.selfDj ? 'self' : (T.state && T.state.dj ? `dj:${T.state.dj.name || ''}` : '');
-    sig = `guest|${T.room}|${T.connected ? 1 : 0}|${T.hostOffline ? 1 : 0}|${hostName}|${ctx.curSig || ''}|${T.state ? (T.state.playing ? 1 : 0) : -1}|${T.status || ''}|${T.statusType || ''}|${ctx.settingsSig || ''}|${(T.members || []).length}|${ctx.meSig || ''}|${ctx.friendsSig || ''}|${djStateSig}|${lq.label}|${lq.ms}|${lq.transport}|${qsig}|${ctx.guestStatusText || ''}`;
+    sig = `guest|${T.room}|${T.connected ? 1 : 0}|${T.hostOffline ? 1 : 0}|${hostName}|${ctx.curSig || ''}|${T.state ? (T.state.playing ? 1 : 0) : -1}|${T.status || ''}|${T.statusType || ''}|${ctx.settingsSig || ''}|${(T.members || []).length}|${ctx.meSig || ''}|${ctx.friendsSig || ''}|${djStateSig}|${lq.label}|${lq.ms}|${lq.transport}|${qsig}|${ctx.guestStatusText || ''}|${ctx.netMode || 'cloud'}|${ctx.guestLine || 'auto'}`;
     if (dlg.dataset.sig === sig) return;
     dlg.dataset.sig = sig;
     const statusText = T.hostOffline ? (T.status || '已暂停等待房主恢复…') : (T.status || (T.state && !T.state.playing ? '已连接房主 · 已暂停' : '已连接房主 · 同步播放'));
@@ -323,6 +347,7 @@ export function createTogetherBento(hooks = {}) {
         <span class="tg-link-label">线路 ${esc(lq.label || '')}${lq.ms ? ` · ${lq.ms} ms` : ''} · ${esc(lq.transport || '')}</span>
         <button class="tg-link-sync" id="tgSyncNow" type="button" title="请房主补发当前歌曲与进度">重新同步</button>
       </div>
+      ${lineSwitchHTML(ctx)}
       ${html.guestSettings || ''}
     </section>`;
     out = `<div class="tg-bento tg-bento-guest tg-bento-room">

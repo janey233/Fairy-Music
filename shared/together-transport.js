@@ -42,17 +42,32 @@ export function expandTurnServers(list) {
 }
 
 /**
+ * 房客侧线路方式：auto 自动（优先直连，失败回落中继）/ direct 仅 P2P 直连 / relay 强制 TURN 中继。
+ */
+export function normalizeLineMode(raw) {
+  const v = String(raw == null ? '' : raw).trim().toLowerCase();
+  return v === 'direct' || v === 'relay' ? v : 'auto';
+}
+
+/**
  * 生成 WebRTC 连接配置（与 PeerJS options 及 RTCPeerConnection config 包装格式一致）。
- * policy 例如 'relay'（强制 TURN 中继）或 'all'；未传则不设置 iceTransportPolicy。
+ * policy 例如 'relay'（强制 TURN 中继）或 'all'；'direct' 仅保留 STUN、完全排除 TURN 候选；
+ * 'auto' / 未传则不设置 iceTransportPolicy。
  */
 export function buildIceOptions(turnServers, policy) {
+  const mode = String(policy == null ? '' : policy).trim().toLowerCase();
+  const directOnly = mode === 'direct';
   const turnEntries = expandTurnServers(turnServers);
   const iceServers = ICE_STUN_SERVERS.slice();
-  for (const entry of (turnEntries.length ? turnEntries : (turnServers || []))) {
-    if (entry && entry.urls) iceServers.push(entry);
+  if (!directOnly) {
+    for (const entry of (turnEntries.length ? turnEntries : (turnServers || []))) {
+      if (entry && entry.urls) iceServers.push(entry);
+    }
   }
   const config = { iceServers, iceCandidatePoolSize: 4 };
-  if (policy) config.iceTransportPolicy = policy;
+  if (mode === 'relay') config.iceTransportPolicy = 'relay';
+  else if (mode && mode !== 'all' && mode !== 'auto' && !directOnly) config.iceTransportPolicy = policy;
+  else if (mode === 'all') config.iceTransportPolicy = 'all';
   return { debug: 0, config };
 }
 

@@ -36,6 +36,7 @@ import { createTogetherSourceTransfer } from './modules/together-source.js';
 import { createTogetherRelay } from './modules/together-relay.js';
 import { createTogetherRelayUi } from './modules/together-relay-ui.js';
 import { createTogetherBento } from './modules/together-bento.js';
+import { createTogetherLineSwitch } from './modules/together-line.js';
 import { createPlaylistMembership } from './modules/playlist-membership.js';
 
 /* ==========================================================================
@@ -56,7 +57,7 @@ import { createPlaylistMembership } from './modules/playlist-membership.js';
   let i18nMgr = null;
   let v610Ctrl = null;
   let homeArtistUi = null;
-  let tgSrc = null, togetherRelayUi = null;
+  let tgSrc = null, togetherRelayUi = null, tgLineSwitch = null;
   let tgBento = null;
   let playlistMembership = null;
   const Engine = window.SonaEngine;
@@ -16172,7 +16173,7 @@ let shareSong = null;
       return;
     }
     let pc = null;
-    try { pc = new RTCPeerConnection(iceOptions().config); } catch { return; }
+    try { pc = new RTCPeerConnection(iceOptions(msg.line === 'direct' ? 'direct' : undefined).config); } catch { return; }
     try { tgTunePeerConnection(pc); } catch { /* ignore */ }
     const sess = { sig, peerId, pc, conn: null, pending: [], remoteSet: false, remoteSdp: '', offerSdp: msg.sdp || '', answerSdp: '', cands: [], sentSet: new Set(), seenIce: new Set(), initialIceSent: false, closed: false, deadline: 0, failTimer: 0, everConnected: false, negChain: Promise.resolve(), remoteStream: null };
     T.mqttHostPcs.set(sig, sess);
@@ -16439,7 +16440,7 @@ let shareSong = null;
       pingTimer: 0, watchdog: 0, hostOffline: false, reconnectAttempt: 0, reconnectTimer: 0,
       reconnecting: false, everConnected: false, gen: prev.gen || 0, linkGen: prev.linkGen || 0,
       hostId: '', selfId: '', selfName: '', lastQSig: '', lastQSigAt: 0,
-      transport: '', prefTransport: '', attempt: 0, attemptTimeout: 0,
+      transport: '', prefTransport: '', lineMode: '', attempt: 0, attemptTimeout: 0,
       peerDown: false, peerRetryTimer: 0,
       prevExclusive: false,
       mqttBus: null, mqttPc: null, mqttGuestSig: '',
@@ -16593,7 +16594,8 @@ let shareSong = null;
     const tierLabel = T.netTier === 'weak' ? '弱网省流' : T.netTier === 'mid' ? '均衡码率' : lq.label;
     const srcTxt = tgSrc ? tgSrc.guestStatusText() : '';
     row.className = `tg-link-row ${T.netTier === 'weak' ? 'weak' : lq.cls}`;
-    const label = row.querySelector('.tg-link-label'); if (label) label.textContent = `线路 ${tierLabel}${lq.ms ? ` · ${lq.ms} ms` : ''} · ${lq.transport}${srcTxt ? ` · ${srcTxt}` : ''}`;
+    const label = row.querySelector('.tg-link-label'); if (label) { label.textContent = `线路 ${tierLabel}${lq.ms ? ` · ${lq.ms} ms` : ''} · ${lq.transport}`; label.title = label.textContent; }
+    const srcEl = $('#tgSrcStatus'); if (srcEl && srcTxt) srcEl.textContent = srcTxt;
     const hint = $('#tgFootHint'); if (hint && tgSrc) hint.textContent = tgSrc.guestFooterHint();
   }
   /* ---------- 一起听 2.1：房间聊天 ---------- */
@@ -17570,8 +17572,8 @@ let shareSong = null;
         const sel = report.get(transportStat.selectedCandidatePairId);
         if (sel) pair = sel;
       }
-      if (pair) { T.pathRtt = Math.max(0, Math.round((Number(pair.currentRoundTripTime) || 0) * 1000)); const localCand = report.get(pair.localCandidateId);
-        if (localCand && localCand.candidateType) T.linkKind = localCand.candidateType === 'relay' ? 'turn' : 'p2p';
+      if (pair) { T.pathRtt = Math.max(0, Math.round((Number(pair.currentRoundTripTime) || 0) * 1000)); const localCand = report.get(pair.localCandidateId), remoteCand = report.get(pair.remoteCandidateId);
+        if ((localCand && localCand.candidateType) || (remoteCand && remoteCand.candidateType)) T.linkKind = ((localCand && localCand.candidateType === 'relay') || (remoteCand && remoteCand.candidateType === 'relay')) ? 'turn' : 'p2p';
       }
       if (inb) {
         const nowMs = inb.timestamp || Date.now();
@@ -18200,8 +18202,7 @@ let shareSong = null;
     const netMode = T.role ? (T.netMode || 'cloud') : (state.settings.tgNetMode || 'cloud');
     const hostName = sanitizeProfileName(T.peerName);
     return {
-      T, U, icon, esc: U.esc, view, lq, settings: s, settingsSig: JSON.stringify(s),
-      netMode, meSig: (() => { const me = publicProfile(); return `${me.id || ''}:${me.name || ''}`; })(), friendsSig: tgFriendsSig(),
+      T, U, icon, esc: U.esc, view, lq, settings: s, settingsSig: JSON.stringify(s), netMode, guestLine: T.lineMode || TogetherTransport.normalizeLineMode(state.settings && state.settings.tgGuestLine), meSig: (() => { const me = publicProfile(); return `${me.id || ''}:${me.name || ''}`; })(), friendsSig: tgFriendsSig(),
       curSig: state.current ? `${state.current.uid}:${state.current.title || ''}` : '',
       hostName,
       guests: [...T.guests.values()].filter((g) => g && g.hello),
@@ -19542,14 +19543,15 @@ let shareSong = null;
     T.transport = '';
     T.connected = false;
     if (!isReconnect) T.reconnecting = false;
-    T.status = isReconnect ? (T.status || '正在重新连接房主…') : (T.netMode === 'lan' ? '正在通过局域网直连房主…' : '正在通过公共信令连接房主…');
+    T.status = isReconnect ? (T.status || '正在重新连接房主…') : (T.netMode === 'lan' ? '正在通过局域网直连房主…' : (T.lineMode === 'direct' ? '正在尝试 P2P 直连房主（不经中继）…' : T.lineMode === 'relay' ? '正在通过 TURN 中继连接房主…' : '正在通过公共信令连接房主…'));
     T.statusType = '';
     const isCur = () => state.together === T && T.role === 'guest' && T.gen === seq && T.attempt === attempt;
     let order = T.prefTransport === 'peerjs' ? ['peerjs', 'mqtt'] : ['mqtt', 'peerjs'];
     order = order.filter((k) => (k === 'peerjs' ? typeof window.Peer === 'function' : !!window.TgSignal));
     if (T.netMode === 'lan') order = ['mqtt'];
     // v6.9.95：双通道竞速（400ms 对冲），失败过/已记住通道时抢跑。
-    if (T.prefTransport === 'peerjs' || (!T.prefTransport && (T.guestFailCount || 0) >= 1 && order[0] === 'mqtt')) order = order.slice().reverse();
+    if (T.netMode !== 'lan' && T.lineMode === 'direct') order = window.TgSignal ? ['mqtt'] : order.filter((k) => k === 'peerjs');
+    else if (T.lineMode !== 'relay' && (T.prefTransport === 'peerjs' || (!T.prefTransport && (T.guestFailCount || 0) >= 1 && order[0] === 'mqtt'))) order = order.slice().reverse();
     let finished = false, lastFail = '', parallelTimer = 0;
     const race = { owner: '', cleanups: new Map() };
     const cleanupAll = () => {
@@ -19687,7 +19689,7 @@ let shareSong = null;
       cleanup();
       onFail(msg);
     };
-    try { peer = new window.Peer(undefined, iceOptions()); } catch (err) {
+    try { peer = new window.Peer(undefined, iceOptions(T.lineMode === 'direct' ? 'direct' : T.lineMode === 'relay' ? 'relay' : undefined)); } catch (err) {
       const t = setTimeout(() => onFail(`无法创建连接：${(err && err.message) || '未知错误'}`), 0);
       return () => clearTimeout(t);
     }
@@ -19860,7 +19862,7 @@ let shareSong = null;
     const pub = (obj) => { try { if (bus) bus.publish(obj); } catch { /* ignore */ } };
     const sendOffer = () => {
       if (settled || done || answerGot || !offerSdp || !bus) return;
-      pub({ v: 1, room: T.room, from: 'g:' + sig, to: 'h', kind: 'offer', sdp: offerSdp, candidates: sentCands.slice(0, 64) });
+      pub({ v: 1, room: T.room, from: 'g:' + sig, to: 'h', kind: 'offer', line: T.lineMode || 'auto', sdp: offerSdp, candidates: sentCands.slice(0, 64) });
     };
     const cleanup = () => {
       if (done) return;
@@ -20004,8 +20006,8 @@ let shareSong = null;
     }, T.roomKey ? { topic: TogetherCore.secureRoomTopic(T.room, T.roomKey), cryptoKey: T.roomKey, allowPlain: false } : undefined);
     T.mqttBus = bus;
     conn = tgConnShim('host');
-    const relayPolicy = !T.connected && ((T.guestFailCount || 0) % 2 === 1) ? 'relay' : null;
-    try { pc = new RTCPeerConnection(iceOptions(relayPolicy).config); } catch (err) {
+    const lm = T.lineMode || 'auto', iceArg = lm === 'direct' ? 'direct' : lm === 'relay' ? 'relay' : (!T.connected && ((T.guestFailCount || 0) % 2 === 1) ? 'relay' : null);
+    try { pc = new RTCPeerConnection(iceOptions(iceArg).config); } catch (err) {
       fail('WebRTC 初始化失败，正在重试…');
       return cleanup;
     }
@@ -20263,6 +20265,7 @@ let shareSong = null;
       T.clockEst = TogetherCore.createClockEstimator(8);
       T.playoutLagSec = 0;
       T.linkKind = ''; T.pathRtt = 0;
+      T.lineMode = TogetherTransport.normalizeLineMode(state.settings && state.settings.tgGuestLine);
       T.netTier = 'good';
       T.peer = null;
       T.conn = null;
@@ -21985,6 +21988,8 @@ let shareSong = null;
           if (!fr.disabled) togetherInviteFriend(fr.dataset.inviteFid);
           return;
         }
+        const lineBtn = e.target.closest('[data-tg-guest-line]');
+        if (lineBtn) { e.stopPropagation(); if (tgLineSwitch) tgLineSwitch(lineBtn.dataset.tgGuestLine); return; }
         const voteBtn = e.target.closest('[data-tg-vote]');
         if (voteBtn) {
           e.stopPropagation();
@@ -23911,6 +23916,7 @@ let shareSong = null;
         onGuestCached: (e) => { const cur = state.currentStream || {}; const qd = e.qualityDetail || e.quality || ''; const isLocal = !!e.local; state.currentStream = Object.assign({}, cur, { url: e.url, quality: e.quality || cur.quality || (isLocal ? '极高' : '完整源'), qualityTier: e.qualityTier || '', qualityDetail: qd ? (isLocal ? `一起听 · 本机解析音源（${qd}）` : `一起听 · 房主完整音源（${qd}）`) : (isLocal ? '一起听 · 本机解析音源' : '一起听 · 房主完整音源 · 本机已缓存'), together: true, togetherCached: true }); try { renderCurrent(); } catch { /* ignore */ } } });
       homeArtistUi = createHomeArtistUi({ state, api, U, icon, persistSettings, toast, openArtist: (p, id, meta, opts) => openArtist(p, id, meta, opts), resetPlaylistView, routeTo, renderPlaylistView, fetchArtistSongs, extCardHTML, hydrateIcons, isPlatformLogged: (p) => { const a = acctOf(p); return !!(a && a.loggedIn); } });
       togetherRelayUi = createTogetherRelayUi({ getUrl: () => (state.settings && state.settings.tgRelayUrl) || '', setUrl: (u) => { state.settings.tgRelayUrl = u; return persistSettings({ tgRelayUrl: u }); }, toast: (m) => { try { toast(m, 'info', null, 2200); } catch { /* ignore */ } } }); togetherRelayUi.bind();
+      tgLineSwitch = createTogetherLineSwitch({ getState: () => state, toast: (m) => toast(m, 'info', null, 2400), persist: (p) => persistSettings(p), ensureIce: (f) => ensureIceServers(f), hasTurn: () => iceTurnState.servers.length > 0, closeLink: () => tgCloseGuestLink(false), pauseAudio: () => tgPauseGuestAudio(), clearPendingCmd: () => tgGuestClearPendingCmd(false), startAttempt: (seq) => tgGuestStartAttempt(seq, false), render: () => { const d = $('#tgDialog'); if (d) d.dataset.sig = ''; renderTogetherModal(); } });
       playlistMembership = createPlaylistMembership({
         getState: () => state, api, U, icon, toast,
         platformName: (p) => { try { return U.platformName(p); } catch { return p; } },

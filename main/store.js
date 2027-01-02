@@ -205,6 +205,7 @@ function normalizeSavedColors(raw, mode) {
 const DEFAULTS = {
   settings: {
     theme: 'dark',
+    tgGuestLine: 'auto',
     downloadDir: '',
     volume: 0.85,
     recentSearches: [],
@@ -492,6 +493,8 @@ function normalizeSettings(raw, base) {
   out.quality = normalizeQualityMap(raw && raw.quality, 'auto');
   out.downloadQuality = normalizeQualityMap(raw && raw.downloadQuality, 'same');
   if (typeof out.outputDeviceId !== 'string') out.outputDeviceId = '';
+  // 一起听房客线路方式：auto 自动 / direct 仅 P2P 直连 / relay 强制 TURN 中继
+  if (!['auto', 'direct', 'relay'].includes(out.tgGuestLine)) out.tgGuestLine = 'auto';
   out.exclusive = !!out.exclusive;
   out.weMirror = out.weMirror !== false;
   if (typeof out.mirrorDeviceId !== 'string') out.mirrorDeviceId = '';

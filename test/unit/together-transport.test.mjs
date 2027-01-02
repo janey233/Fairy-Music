@@ -4,6 +4,7 @@ import {
   ICE_STUN_SERVERS,
   expandTurnServers,
   buildIceOptions,
+  normalizeLineMode,
   tuneOpusLowLatencySdp,
   IceCandidateInbox,
   computeReconnectPlan,
@@ -44,6 +45,18 @@ test('buildIceOptions 合并 STUN 与 TURN 并保持 iceTransportPolicy 与返�
   assert.equal(relay.config.iceServers.length, 5);
   assert.equal(relay.config.iceServers[3].urls, 'turn:x.com:3478?transport=udp');
   assert.equal(relay.config.iceServers[4].urls, 'turn:x.com:80?transport=tcp');
+
+  // 房客线路方式：direct 完全排除 TURN、不强制 relay；relay 强制中继；auto 保持全部候选
+  assert.equal(normalizeLineMode('direct'), 'direct');
+  assert.equal(normalizeLineMode('RELAY'), 'relay');
+  assert.equal(normalizeLineMode('unknown'), 'auto');
+  const direct = buildIceOptions(turnList, 'direct');
+  assert.equal(direct.config.iceServers.length, 3, 'P2P 直连不得向 WebRTC 注入任何 TURN 凭据');
+  assert.ok(direct.config.iceServers.every((s) => !/^turns?:/i.test(String(s.urls))));
+  assert.equal('iceTransportPolicy' in direct.config, false, 'direct 不应强制 relay 策略');
+  const auto = buildIceOptions(turnList, 'auto');
+  assert.equal(auto.config.iceServers.length, 5);
+  assert.equal('iceTransportPolicy' in auto.config, false, 'auto 必须保持全候选且不设置非法 iceTransportPolicy');
 });
 
 test('tuneOpusLowLatencySdp 写入 10ms/低延迟参数、保留其他参数并规范 a=ptime', () => {

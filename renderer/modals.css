@@ -763,6 +763,17 @@ html[data-motion="reduced"] #togetherLayer.tg-first-enter #tgBody > .tg-block { 
 .tg-link-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tg-link-sync { margin-left: auto; flex: 0 0 auto; padding: 3px 8px; border-radius: 7px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06); color: rgba(255, 255, 255, 0.78); font: inherit; font-size: var(--fs-11); cursor: pointer; transition: background-color 0.2s ease, color 0.2s ease; }
 .tg-link-sync:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
+.tg-line-switch { display: flex; flex-direction: column; gap: 6px; margin-top: 9px; padding: 7px 8px 8px; border-radius: 10px; background: color-mix(in srgb, var(--text) 4.5%, transparent); border: 1px solid color-mix(in srgb, var(--text) 9%, transparent); }
+.tg-line-switch-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--fs-11); line-height: 15px; color: var(--text-2); }
+.tg-line-switch-head b { font-weight: 650; color: var(--text); }
+.tg-line-switch-note { font-size: var(--fs-11); line-height: 15px; color: var(--text-2); }
+.tg-line-seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: color-mix(in srgb, var(--text) 6%, transparent); }
+.tg-line-opt { flex: 1 1 0; min-width: 0; height: 26px; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--text-2); font: inherit; font-size: var(--fs-11); font-weight: 600; line-height: 26px; white-space: nowrap; cursor: pointer; transition: background-color var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard); }
+.tg-line-opt:hover { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
+.tg-line-opt:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 62%, transparent); outline-offset: 1px; }
+.tg-line-opt.is-active { color: var(--text); background: color-mix(in srgb, var(--accent) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 36%, transparent); }
+html[data-theme="light"] .tg-line-switch { background: color-mix(in srgb, var(--text) 4%, transparent); border-color: color-mix(in srgb, var(--text) 10%, transparent); }
+html[data-fairy-theme-tone="light"] .tg-line-switch { background: color-mix(in srgb, var(--text) 4%, transparent); border-color: color-mix(in srgb, var(--text) 10%, transparent); }
 html[data-theme="light"] .tg-link-row, html[data-theme="light"] .tg-vote { color: rgba(20, 22, 30, 0.72); border-color: rgba(20, 22, 30, 0.12); background: rgba(20, 22, 30, 0.05); }
 html[data-motion="reduced"] .btn, html[data-motion="reduced"] .tg-btn { transition: none !important; }
 .tg-chat-list { max-height: 188px; min-height: 68px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 9px; padding: 8px 5px 4px 2px; scrollbar-width: thin; }
