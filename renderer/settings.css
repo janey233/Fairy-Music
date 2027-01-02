@@ -422,3 +422,9 @@ html[data-theme="light"] .solar-today, html[data-theme="light"] .solar-field { c
   .solar-grid { grid-template-columns: minmax(0, 1fr); }
   .solar-today { text-align: left; }
 }
+
+/* 一起听音源中转站设置行 */
+.tg-relay-input-row { display: flex; align-items: center; gap: 8px; padding: 0 18px 16px; }
+#setTgRelayUrl { flex: 1 1 auto; min-width: 0; height: 36px; padding: 0 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); background: color-mix(in srgb, currentColor 6%, transparent); color: inherit; font-size: var(--fs-13); outline: none; }
+#setTgRelayUrl::placeholder { color: color-mix(in srgb, currentColor 45%, transparent); }
+#setTgRelayUrl:focus { border-color: var(--accent, #fa2d48); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #fa2d48) 18%, transparent); }

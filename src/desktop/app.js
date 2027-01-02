@@ -33,6 +33,10 @@ import { createSpeedSleepModule } from './modules/speed-sleep.js';
 import { createInitialState } from './modules/initial-state.js';
 import { createHomeArtistUi } from './modules/home-artist.js';
 import { createTogetherSourceTransfer } from './modules/together-source.js';
+import { createTogetherRelay } from './modules/together-relay.js';
+import { createTogetherRelayUi } from './modules/together-relay-ui.js';
+import { createTogetherBento } from './modules/together-bento.js';
+import { createPlaylistMembership } from './modules/playlist-membership.js';
 
 /* ==========================================================================
    Fairy Music — 渲染进程主逻辑
@@ -52,7 +56,9 @@ import { createTogetherSourceTransfer } from './modules/together-source.js';
   let i18nMgr = null;
   let v610Ctrl = null;
   let homeArtistUi = null;
-  let tgSrc = null;
+  let tgSrc = null, togetherRelayUi = null;
+  let tgBento = null;
+  let playlistMembership = null;
   const Engine = window.SonaEngine;
   /* v6.8 诊断日志：渲染层关键事件与错误上报（同一错误 60s 去重、每分钟最多 10 条） */
   let diagReportTimes = [];
@@ -2079,18 +2085,18 @@ import { createTogetherSourceTransfer } from './modules/together-source.js';
     }).join('');
     return homeSecHTML('sparkle', '每日推荐', '各平台今天为你准备的歌 · 点击封面直接播放', `<div class="hd-panel">${rows}</div>`, 'hd-sec');
   }
-  /* v5.49：心动电波从平台页搬到首页，与私人雷达并排 */
+  /* v5.49：心动歌曲从平台页搬到首页，与私人雷达并排 */
   function homeRadioPlatform() {
     const logged = loggedPlatforms();
     for (const p of PICK_RADIO_PLATFORMS) if (logged.includes(p)) return p;
     return '';
   }
-  /* v6.10.26：首页心动电波折叠成圆角方块卡片（去掉黑胶唱片），与推荐歌手卡片并排 */
+  /* v6.10.26：首页心动歌曲折叠成圆角方块卡片（去掉黑胶唱片），与推荐歌手卡片并排 */
   function homeRadioHTML() {
     const p = homeRadioPlatform();
     if (!p) return '';
     const info = PLATFORM_ACCOUNT_INFO[p] || { name: U.platformName(p), color: U.platformColor(p) };
-    return `<button class="hw-line hw-radio-hero" type="button" data-act="home-radio-open" data-platform="${p}" style="--pc:${info.color}" title="心动电波 · ${U.esc(info.name)}｜点击接收今日电波" aria-label="心动电波：${U.esc(info.name)}，点击接收今日电波"> <span class="hw-radio-main"> <span class="hw-radio-kicker"><i class="hw-radio-live"></i><span>ON AIR</span><b>${U.esc(info.name)}</b></span> <span class="hw-radio-title-row"><strong class="hw-radio-title">心动电波</strong><span class="hw-radio-badge">${icon('wave')} 今日推荐电台</span></span> <span class="hw-radio-sub">点击接收今日电波，让好歌顺着频率找到你</span> <span class="hw-radio-cta">${icon('play')}<span>立即收听</span></span> </span> </button>`;
+    return `<button class="hw-line hw-radio-hero" type="button" data-act="home-radio-open" data-platform="${p}" style="--pc:${info.color}" title="心动歌曲 · ${U.esc(info.name)}｜点击播放今日心动歌曲" aria-label="心动歌曲：${U.esc(info.name)}，点击播放今日心动歌曲"> <span class="hw-radio-main"> <span class="hw-radio-kicker"><i class="hw-radio-live"></i><span>ON AIR</span><b>${U.esc(info.name)}</b></span> <span class="hw-radio-title-row"><strong class="hw-radio-title">心动歌曲</strong><span class="hw-radio-badge">${icon('wave')} 今日心动歌曲</span></span> <span class="hw-radio-sub">点击播放今日心动歌曲，让好歌顺着频率找到你</span> <span class="hw-radio-cta">${icon('play')}<span>立即收听</span></span> </span> </button>`;
   }
   function homeRadarPlsHTML(feed) {
     const list = (feed && feed.radarPlaylists) || [];
@@ -5133,7 +5139,7 @@ import { createTogetherSourceTransfer } from './modules/together-source.js';
       const name = pl.name || '歌单';
       if (pl.kind === 'daily') return { type: 'daily', id: `${platform}:daily`, name: `${U.platformName(platform)}每日推荐`, platform };
       if (pl.kind === 'radar') return { type: 'radar', id: `${platform}:radar`, name: '私人雷达', platform };
-      if (pl.kind === 'radio') return { type: 'radio', id: `${platform}:radio`, name: '心动电波', platform };
+      if (pl.kind === 'radio') return { type: 'radio', id: `${platform}:radio`, name: '心动歌曲', platform };
       if (pl.kind === 'album') return pl.origin === 'favorites'
         ? { type: 'favorites', id: 'favorites', name: `专辑《${name}》`, platform: '' }
         : { type: 'album', id: `${platform}:${pl.id}`, name: `专辑《${name}》`, platform };
@@ -5487,7 +5493,7 @@ import { createTogetherSourceTransfer } from './modules/together-source.js';
     loadLyric(song, seq);
 
     try {
-      const r = await api.resolveStream(song);
+      const tgQual = (state.together.role || opts.togetherQuality) ? togetherTargetTier(song.platform) : ''; const r = await api.resolveStream(song, tgQual ? { quality: tgQual } : undefined);
       if (seq !== state.loadSeq) return;
       if (!r.ok) {
         const e = new Error((r.error && r.error.message) || '无法播放这首歌');
@@ -5679,9 +5685,11 @@ import { createTogetherSourceTransfer } from './modules/together-source.js';
     if (!song) return;
     try { warmImageUrl(U.coverSrc(song)); } catch { /* ignore */ }
   }
+  function togetherTargetTier(platform) {
+    return ({ netease: 'exhigh', qq: 'high', kugou: 'high', qishui: 'exhigh', bilibili: 'b192', youtube: 'higher' })[platform] || 'exhigh';
+  }
   function prefetchNextSong() {
     if (!state.current || !state.queue.length) return;
-    if (state.together && state.together.role === 'guest') return;
     if (state.repeat === 'one' || state.shuffle) return; // 单曲循环 / 随机播放的下一首不确定，不预取
     let idx = state.queueIndex + 1;
     if (idx >= state.queue.length) idx = state.repeat === 'all' ? 0 : -1;
@@ -5695,7 +5703,8 @@ import { createTogetherSourceTransfer } from './modules/together-source.js';
     K.prefetchUid = String(song.uid || '');
     K.prefetchAt = Date.now();
     if (song.local || !api || typeof api.prefetchStream !== 'function') return;
-    try { api.prefetchStream(song).catch(() => {}); } catch { /* ignore */ }
+    const opts = state.together.role ? { quality: togetherTargetTier(song.platform) } : undefined;
+    try { api.prefetchStream(song, opts).catch(() => {}); } catch { /* ignore */ }
   }
   function scheduleNextPrefetch() {
     clearTimeout(nextPrefetchTimer);
@@ -9344,6 +9353,7 @@ let shareSong = null;
     renderBackgroundSettings();
     renderLibrarySyncSettings();
     renderUpdatePanel();
+    try { if (togetherRelayUi) togetherRelayUi.render(); } catch { /* ignore */ }
   }
 
   /* ----- v6.0：个人音乐库跨端同步 / 备份导入导出 ----- */
@@ -9487,7 +9497,7 @@ let shareSong = null;
 
   /* ----- v5.25：后台与托盘设置 ----- */
   const BG_PLATFORMS = [
-    { id: 'netease', name: '网易云音乐', color: '#e5423e', icon: 'netease', picks: '每日推荐 · 心动电波' },
+    { id: 'netease', name: '网易云音乐', color: '#e5423e', icon: 'netease', picks: '每日推荐 · 心动歌曲' },
     { id: 'qq', name: 'QQ音乐', color: '#1fb56f', icon: 'qq', picks: '每日推荐（今日私享）' },
     { id: 'kugou', name: '酷狗音乐', color: '#2f8fff', icon: 'kugou', picks: '每日推荐 · 猜你喜欢' },
     { id: 'bilibili', name: '哔哩哔哩', color: '#fb7299', icon: 'bilibili', picks: '首页推荐 · 相关推荐' },
@@ -12525,27 +12535,28 @@ let shareSong = null;
   /** v6.0 设备监听：把当前正在发声的输出设备显示在播放栏与播放页 */
   function renderDeviceMonitor() {
     const sel = selectedDevice();
-    const dev = sel || defaultDevice();
+    const realDev = sel || defaultDevice();
+    const dev = realDev || { id: '', name: '系统默认输出', kind: 'builtin' };
     const mode = state.together.role ? '一起听共享' : (state.settings.exclusive ? '独占直通' : '共享输出');
-    const ic = deviceIconFor(dev);
+    const ic = deviceIconFor(realDev);
     const pb = $('#pbDevice');
     if (pb) {
-      pb.hidden = !dev;
-      if (dev) {
+      pb.hidden = false;
+      {
         const nm = $('#pbDeviceName');
         if (nm) nm.textContent = dev.name;
         const pic = $('#pbDeviceIc');
         if (pic && pic.dataset.ic !== ic) { pic.dataset.ic = ic; pic.innerHTML = icon(ic); }
       const src = sel ? '手动指定' : '系统默认';
-      pb.title = `当前输出设备：${dev.name}\n${src} · ${mode}${dev.kind ? ` · ${deviceKindLabel(dev)}` : ''}\n点击切换输出设备或开关独占直通`;
+      pb.title = `当前输出设备：${dev.name}\n${src} · ${mode}${realDev && realDev.kind ? ` · ${deviceKindLabel(realDev)}` : ''}\n点击切换输出设备或开关独占直通`;
       pb.setAttribute('aria-label', `输出设备：${dev.name}，${mode}，点击切换`);
       pb.classList.toggle('excl', !!state.settings.exclusive && !state.together.role);
       }
     }
     const np = $('#npDevice');
     if (np) {
-      np.hidden = !dev;
-      if (dev) {
+      np.hidden = false;
+      {
         const nm = $('#npDeviceName');
         if (nm) nm.textContent = `正在使用 ${dev.name}`;
         const src = $('#npDeviceSrc');
@@ -13212,7 +13223,7 @@ let shareSong = null;
     return `<div class="acct-card" data-platform="${p}" style="--pc:${info.color}"> <div class="acct-card-top"> <span class="acct-dot"></span><span class="acct-card-name">${U.esc(info.name)}</span> <span class="acct-off-tag">未关联</span> </div> <div class="acct-card-desc">${U.esc(info.hint)}</div> <div class="acct-actions"> <button class="btn btn-accent btn-sm" data-act="acct-open" data-platform="${p}" data-icon="${methodIcon}">${methodLabel}</button> </div> </div>`;
   }
 
-  /* 心动电波目前支持的平台（QQ 音乐暂无稳定接口） */
+  /* 心动歌曲目前支持的平台（QQ 音乐暂无稳定接口） */
   const PICK_RADIO_PLATFORMS = ['netease', 'kugou', 'bilibili'];
   const PICK_DESC = {
     netease: { daily: '根据你的音乐口味量身定制 · 每天 30 首', radio: '以红心歌单与当前歌曲为电波源，持续接收合拍的歌' },
@@ -14641,14 +14652,14 @@ let shareSong = null;
     }, 60);
   }
 
-  /* ----- 每日推荐 / 心动电波 ----- */
+  /* ----- 每日推荐 / 心动歌曲 ----- */
   function openPick(platform, kind, seed, origin) {
     resetPlaylistView();
     state.playlist = {
       platform,
       id: kind,
       kind,
-      name: kind === 'radio' ? '心动电波' : kind === 'radar' ? '私人雷达' : '每日推荐',
+      name: kind === 'radio' ? '心动歌曲' : kind === 'radar' ? '私人雷达' : '每日推荐',
       cover: '',
       desc: '',
       creator: '',
@@ -14677,7 +14688,7 @@ let shareSong = null;
     pl.loading = true;
     if (!fresh) pl.error = '';
     if (!skipLoadingRender && state.route === 'playlist') renderPlaylistView();
-    const failMsg = pl.kind === 'radio' ? '心动电波接收失败' : pl.kind === 'radar' ? '私人雷达读取失败' : '读取每日推荐失败';
+    const failMsg = pl.kind === 'radio' ? '心动歌曲加载失败' : pl.kind === 'radar' ? '私人雷达读取失败' : '读取每日推荐失败';
     try {
       let r;
       if (pl.kind === 'daily') {
@@ -14769,7 +14780,7 @@ let shareSong = null;
       origin === 'favorites' ? '我的歌 · 专辑'
         : kind === 'daily' ? '每日推荐'
         : kind === 'radar' ? '私人雷达'
-          : kind === 'radio' ? '心动电波'
+          : kind === 'radio' ? '心动歌曲'
             : kind === 'album' ? '专辑'
               : kind === 'artist' ? '歌手'
                 : origin === 'search' ? '歌单' : (pl.mine ? '我的歌单' : '歌单');
@@ -14784,7 +14795,7 @@ let shareSong = null;
         backBtn.innerHTML = `${icon('chevron-down')}<span>${U.esc(backLabel)}</span>`;
       }
     }
-    $('#plName').textContent = pl.name || (kind === 'radio' ? '心动电波' : kind === 'radar' ? '私人雷达' : kind === 'daily' ? '每日推荐' : kind === 'album' ? '专辑' : kind === 'artist' ? '歌手' : '歌单');
+    $('#plName').textContent = pl.name || (kind === 'radio' ? '心动歌曲' : kind === 'radar' ? '私人雷达' : kind === 'daily' ? '每日推荐' : kind === 'album' ? '专辑' : kind === 'artist' ? '歌手' : '歌单');
     $('#plDesc').textContent = pl.desc || '';
     $('#plDesc').style.display = pl.desc && kind !== 'artist' ? '' : 'none';
     if (homeArtistUi) homeArtistUi.syncPlaylistHeader(pl, info);
@@ -14905,13 +14916,13 @@ let shareSong = null;
     syncPlTools(pl, viewSongs);
     if (artistAlbumsMode) { homeArtistUi.renderAlbums(box, pl); return; }
     if (pl.error && !pl.songs.length) {
-      const title = kind === 'radio' ? '心动电波暂时没有信号' : kind === 'radar' ? '私人雷达读取失败' : kind === 'daily' ? '每日推荐读取失败' : kind === 'album' ? '专辑内容读取失败' : kind === 'artist' ? '歌手歌曲读取失败' : '歌单内容读取失败';
+      const title = kind === 'radio' ? '心动歌曲暂时没有内容' : kind === 'radar' ? '私人雷达读取失败' : kind === 'daily' ? '每日推荐读取失败' : kind === 'album' ? '专辑内容读取失败' : kind === 'artist' ? '歌手歌曲读取失败' : '歌单内容读取失败';
       box.innerHTML = `<div class="my-empty"><div class="my-empty-ic">${icon('info')}</div><div class="my-empty-title">${title}</div><div class="my-empty-desc">${U.esc(pl.error)}</div><button class="btn" data-act="pl-retry" data-icon="retry">重试</button></div>`;
       hydrateIcons(box);
       return;
     }
     if (pl.loading && !pl.songs.length) {
-      const text = kind === 'radio' ? '正在接收心动电波…' : kind === 'radar' ? '正在读取今天的私人雷达…' : kind === 'daily' ? '正在读取今天的推荐…' : kind === 'album' ? '正在读取专辑里的歌曲…' : kind === 'artist' ? '正在读取歌手的歌曲…' : '正在读取歌单里的歌曲…';
+      const text = kind === 'radio' ? '正在加载心动歌曲…' : kind === 'radar' ? '正在读取今天的私人雷达…' : kind === 'daily' ? '正在读取今天的推荐…' : kind === 'album' ? '正在读取专辑里的歌曲…' : kind === 'artist' ? '正在读取歌手的歌曲…' : '正在读取歌单里的歌曲…';
       box.innerHTML = `<div class="pl-loading"><span class="pl-spinner">${icon('loader', 'spin')}</span><span>${text}</span></div><div class="skel-rows">${Array.from({ length: 6 }, () => '<div class="skel-row"><i class="skel sq"></i><i class="skel-line"></i><i class="skel-line short"></i></div>').join('')}</div>`;
       hydrateIcons(box);
       return;
@@ -15622,7 +15633,7 @@ let shareSong = null;
   function tgMeStrip() {
     const me = publicProfile();
     const name = sanitizeProfileName(me.name) || '未命名听众';
-    return `<div class="tg-me"> <span class="tg-avatar" aria-hidden="true">${U.esc(profileInitial(name))}</span> <div class="tg-me-main"><b>${U.esc(name)}</b><small>你的昵称 · 好友会在邀请里看到</small></div> <button class="tg-me-edit" id="tgRename" type="button" title="修改昵称">${icon('sparkle')}<span>改名</span></button> </div>`;
+    return `<div class="tg-me"> <span class="tg-avatar" aria-hidden="true">${U.esc(profileInitial(name))}</span> <div class="tg-me-main"><b>${U.esc(name)}</b><small>一起听昵称</small></div> <button class="tg-me-edit" id="tgRename" type="button" title="修改昵称">${icon('sparkle')}<span>改名</span></button> </div>`;
   }
   function tgFriendsSig() {
     const P = state.presence;
@@ -15642,7 +15653,7 @@ let shareSong = null;
     const T = state.together;
     let rows = '';
     if (!list.length) {
-      rows = `<div class="tg-recent-empty">${icon('cupPhone')}<span>还没有一起听记录。和好友完成一次一起听后，会出现在这里，下次可以一键邀请。</span></div>`;
+      rows = `<div class="tg-recent-empty">${icon('cupPhone')}<span>还没有一起听记录，完成后好友会出现在这里。</span></div>`;
     } else {
       rows = list.map((f) => {
         const st = P.online[f.id];
@@ -15665,14 +15676,14 @@ let shareSong = null;
           : checking
             ? '正在检测在线状态…'
             : known
-              ? (online ? `在线 · 上次一起听 ${tgRelTime(f.lastAt)}` : `离线 · 上次一起听 ${tgRelTime(f.lastAt)}`)
+              ? (online ? `在线 · ${tgRelTime(f.lastAt)}` : `离线 · ${tgRelTime(f.lastAt)}`)
               : `上次一起听 ${tgRelTime(f.lastAt)}`;
         return `<div class="tg-friend${online ? ' is-online' : ''}${disabled && !online ? ' is-off' : ''}" data-fid="${U.esc(f.id)}"> <span class="tg-avatar" aria-hidden="true">${U.esc(profileInitial(showName))}<i class="tg-presence-dot" aria-hidden="true"></i></span> <div class="tg-friend-main"><b>${U.esc(showName)}</b><small>${U.esc(sub)}</small></div> <button class="tg-friend-btn" type="button" data-invite-fid="${U.esc(f.id)}" ${disabled ? 'disabled' : ''} title="${U.esc(tip)}">
             ${inviting ? `${icon('loader', 'spin')}<span>${label}</span>` : `<span>${label}</span>`}
           </button> </div>`;
       }).join('');
     }
-    return `<div class="tg-block tg-recent"> <div class="tg-block-title tg-recent-head"> <span class="tg-recent-title">${icon('history')}<span>以前一起听过</span></span> <button class="tg-recent-refresh${P.checking ? ' is-busy' : ''}" id="tgRefreshPresence" type="button" title="重新检测好友在线状态" ${P.checking ? 'disabled' : ''}>${icon('retry')}<span>刷新</span></button> </div> <div class="tg-recent-list">${rows}</div> <div class="tg-recent-tip">只有对方也在线（打开着 Fairy Music）时才能发送邀请；点击在线好友的「邀请」即可一键邀请进入你的一起听房间。</div> </div>`;
+    return `<div class="tg-block tg-recent"> <div class="tg-block-title tg-recent-head"> <span class="tg-recent-title">${icon('history')}<span>以前一起听过</span></span> <button class="tg-recent-refresh${P.checking ? ' is-busy' : ''}" id="tgRefreshPresence" type="button" title="重新检测好友在线状态" ${P.checking ? 'disabled' : ''}>${icon('retry')}<span>刷新</span></button> </div> <div class="tg-recent-list">${rows}</div> <div class="tg-recent-tip">对方在线时点「邀请」即可一键加入房间。</div> </div>`;
   }
   function waitPeerOpen(peer, ms = 6000) {
     return new Promise((resolve) => {
@@ -16453,7 +16464,7 @@ let shareSong = null;
     };
   }
   function tgDefaultSettings() {
-    return { allowMemberControl: true, autoPauseOnMemberChange: false, shareQueue: true, allowGuestSongs: false, roomLocked: false };
+    return { allowMemberControl: true, autoPauseOnMemberChange: false, shareQueue: true, allowGuestSongs: true, roomLocked: false };
   }
   function tgSanitizeSettings(raw) {
     const base = tgDefaultSettings();
@@ -16462,7 +16473,7 @@ let shareSong = null;
       allowMemberControl: raw.allowMemberControl !== false,
       autoPauseOnMemberChange: !!raw.autoPauseOnMemberChange,
       shareQueue: raw.shareQueue !== false,
-      allowGuestSongs: !!raw.allowGuestSongs,
+      allowGuestSongs: raw.allowGuestSongs !== false,
       roomLocked: !!raw.roomLocked,
     };
   }
@@ -17324,39 +17335,20 @@ let shareSong = null;
   function togetherGuestPlayOwn(list, index, opts = {}) {
     const T = state.together;
     if (T.role !== 'guest' || !list || !list[index]) return false;
+    const picked = list[index];
     if ((!T.connected || T.hostOffline) && !T.selfDj) {
-      quoteNextInQueue(list[index]);
+      quoteNextInQueue(picked);
       return true;
     }
-    if (!T.selfDj && !(T.settings && T.settings.allowGuestSongs)) {
-      // v6.9.93：任何歌单/他人歌单点击歌曲都能插队到下一首，不再只弹拒绝提示
-      quoteNextInQueue(list[index]);
+    if (!T.selfDj && T.settings && (T.settings.allowGuestSongs === false || T.settings.shareQueue === false)) {
+      // 房主关闭了听众点歌/共享队列时，回退为「下一首播放」
+      quoteNextInQueue(picked);
       return true;
     }
-    T.selfDj = true;
-    T.selfDjRev = (Number(T.selfDjRev) || 0) + 1;
-    T.djQueueSig = '';
-    tgGuestClearPendingCmd(false);
-    try { if (T.audio) T.audio.pause(); } catch { /* ignore */ }
-    state.queue = list.slice();
-    state.queueIndex = index;
-    state.autoSkip = 0;
-    state.queueSrc = opts && opts.src ? opts.src : inferPlaySrc();
-    ensureEngine();
-    try { Engine.resume(); } catch { /* ignore */ }
-    let outTrack = null;
-    try {
-      const st = Engine.captureStream(true);
-      outTrack = st && st.getAudioTracks ? st.getAudioTracks()[0] : null;
-    } catch { /* ignore */ }
-    if (!outTrack) {
-      T.selfDj = false;
-      toast('共享音频输出不可用，无法把你的歌曲传给房间', 'warn', null, 3000);
-      return false;
-    }
-    tgGuestReplaceOutTrack(outTrack);
-    tgGuestStartDjSync();
-    loadCurrent(true, Object.assign({}, opts, { fromGuestDj: true }));
+    if (T.selfDj) { try { tgGuestStopOwn(); } catch { /* ignore */ } }
+    // v6.10：听众左键点歌直接加入共享队列并由房主立即全员播放；右键才走「下一首播放」
+    if (tgGuestQueueAdd(picked, { play: true, src: opts && opts.src })) return true;
+    quoteNextInQueue(picked);
     return true;
   }
   // 把当前自播放状态通过播控通道送到房主（听众 DJ 主动结束）
@@ -17833,12 +17825,12 @@ let shareSong = null;
             </div> </div>`;
         }).join('')
       : '<div class="tg-hint">暂无其他已统一凭证的设备。两台设备绑定后，可双向同步平台登录与收藏歌单，并跨设备接力播放。</div>';
-    return `<div class="tg-block" id="tgIdentityBlock"> <div class="tg-block-title">${icon('cupPhone')}<span>跨设备身份与继续听</span></div> <div class="tg-hint" style="line-height:1.6">
+    return `<details class="tg-block tg-id-details" id="tgIdentityBlock"> <summary class="tg-id-summary">${icon('cupPhone')}<span>跨设备身份与继续听</span><small>${st.bound ? '已统一凭证' : '按需展开'}</small></summary> <div class="tg-id-body"> <div class="tg-hint" style="line-height:1.6">
         本机设备：<b>${esc(st.deviceName)}</b>（设备 ID ${myShort}）<br>
         身份凭证：${st.bound ? '<b>已与手机/电脑统一</b>' : '独立凭证（本机专属）'} · 凭证号 ${idShort}
       </div> <div class="tg-input-row" style="margin-top:8px;gap:6px"> <input class="tg-code-input" id="tgDeviceNameInput" type="text" maxlength="24" placeholder="给本设备起个名字" value="${esc(st.deviceName)}" style="flex:1;letter-spacing:normal"> <button class="tg-btn" type="button" data-tg-id-act="save-name" style="padding:6px 10px;font-size:12px">改名</button> </div>
       ${pairBox}
-      <div class="tg-input-row" style="margin-top:8px;gap:6px;flex-wrap:wrap"> <button class="tg-btn" type="button" data-tg-id-act="pair-host" style="font-size:12px">生成配对码（本机为主设备）</button> <input class="tg-code-input" id="tgPairCodeInput" type="text" maxlength="40" placeholder="6 位配对码或配对链接" style="flex:1;min-width:140px;letter-spacing:2px"> <button class="tg-btn tg-btn-primary" type="button" data-tg-id-act="pair-join" style="font-size:12px">绑定统一</button> </div> <div class="tg-input-row" style="margin-top:8px;gap:6px;flex-wrap:wrap"> <button class="tg-btn" type="button" data-tg-id-act="sync-now" style="font-size:12px">同步平台账号与收藏歌单</button> <button class="tg-btn" type="button" data-tg-id-act="unbind" style="font-size:12px">解绑恢复独立凭证</button> </div> <div class="tg-hint" style="margin-top:8px">已统一凭证的设备（对方点「推送到此设备」可把本机播放发到对方）：</div> <div style="margin-top:6px">${membersHtml}</div> <div class="tg-hint" id="tgIdSyncLast" style="margin-top:6px;font-size:11px">${st.lastSyncAt ? '上次同步：' + new Date(st.lastSyncAt).toLocaleTimeString() : '同步经端到端加密传输，Broker 无法读取账号与歌单内容'}</div> </div>`;
+      <div class="tg-input-row" style="margin-top:8px;gap:6px;flex-wrap:wrap"> <button class="tg-btn" type="button" data-tg-id-act="pair-host" style="font-size:12px">生成配对码（本机为主设备）</button> <input class="tg-code-input" id="tgPairCodeInput" type="text" maxlength="40" placeholder="6 位配对码或配对链接" style="flex:1;min-width:140px;letter-spacing:2px"> <button class="tg-btn tg-btn-primary" type="button" data-tg-id-act="pair-join" style="font-size:12px">绑定统一</button> </div> <div class="tg-input-row" style="margin-top:8px;gap:6px;flex-wrap:wrap"> <button class="tg-btn" type="button" data-tg-id-act="sync-now" style="font-size:12px">同步平台账号与收藏歌单</button> <button class="tg-btn" type="button" data-tg-id-act="unbind" style="font-size:12px">解绑恢复独立凭证</button> </div> <div class="tg-hint" style="margin-top:8px">已统一凭证的设备（对方点「推送到此设备」可把本机播放发到对方）：</div> <div style="margin-top:6px">${membersHtml}</div> <div class="tg-hint" id="tgIdSyncLast" style="margin-top:6px;font-size:11px">${st.lastSyncAt ? '上次同步：' + new Date(st.lastSyncAt).toLocaleTimeString() : '同步经端到端加密传输'}</div> </div> </details>`;
   }
   function tgBindIdentityDirty(block) {
     if (!block) return;
@@ -18163,20 +18155,20 @@ let shareSong = null;
   function tgHostSettingsBlock() {
     const s = tgSanitizeSettings(state.together.settings);
     return `<div class="tg-block"> <div class="tg-block-title">${icon('sliders')}<span>房间设置</span></div> <div class="tg-switch-list">
-        ${tgSettingRow('allowMemberControl', '允许成员控制播放', '关闭后只有房主能播放、切歌和拖动进度', s.allowMemberControl)}
-        ${tgSettingRow('autoPauseOnMemberChange', '成员进出时自动暂停', '有听众加入或离开房间时自动暂停，避免错过歌曲', s.autoPauseOnMemberChange)}
-        ${tgSettingRow('shareQueue', '共享播放队列', '成员可以在主播放队列里看歌、添加任意歌曲、拖动排序和点歌', s.shareQueue)}
-        ${tgSettingRow('allowGuestSongs', '允许听众播放自己的歌', '打开后，听众可以从自己的曲库点歌，声音实时传给房间里所有人', s.allowGuestSongs)}
-        ${tgSettingRow('roomLocked', '锁定房间（拒绝新听众加入）', '已在房间的成员不受影响，新加入请求会收到房间已锁定提示', s.roomLocked)}
-      </div> <div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(127,127,127,0.14)"> <div class="tg-hint" style="margin-bottom:6px">房间密码 ${state.together.passHash ? '<b>（当前已启用）</b>' : '（未启用）'}：设置后听众需输入密码通过校验才能同步</div> <div class="tg-input-row" style="gap:6px"> <input class="tg-code-input" id="tgRoomPassInput" type="password" maxlength="32" placeholder="输入 2–32 位密码" style="flex:1;letter-spacing:normal"> <button class="tg-btn" type="button" data-tg-pass-act="set">保存</button> <button class="tg-btn" type="button" data-tg-pass-act="clear">清除</button> </div> </div> </div>`;
+        ${tgSettingRow('allowMemberControl', '允许成员控制播放', '关闭后仅房主可播放、切歌', s.allowMemberControl)}
+        ${tgSettingRow('autoPauseOnMemberChange', '成员进出时自动暂停', '有人加入或离开时自动暂停', s.autoPauseOnMemberChange)}
+        ${tgSettingRow('shareQueue', '共享播放队列', '成员可点歌、看列表、拖动排序', s.shareQueue)}
+        ${tgSettingRow('allowGuestSongs', '允许听众点歌并立即播放', '左键点歌全员立即播放，右键下一首', s.allowGuestSongs)}
+        ${tgSettingRow('roomLocked', '锁定房间（拒绝新听众加入）', '房间内成员不受影响', s.roomLocked)}
+      </div> <div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(127,127,127,0.14)"> <div class="tg-hint" style="margin-bottom:6px">房间密码 ${state.together.passHash ? '<b>已启用</b>' : '未设置'}${state.together.passHash ? '' : '（设置后需输入密码加入）'}</div> <div class="tg-input-row" style="gap:6px"> <input class="tg-code-input" id="tgRoomPassInput" type="password" maxlength="32" placeholder="输入 2–32 位密码" style="flex:1;letter-spacing:normal"> <button class="tg-btn" type="button" data-tg-pass-act="set">保存</button> <button class="tg-btn" type="button" data-tg-pass-act="clear">清除</button> </div> </div> </div>`;
   }
   function tgGuestSettingsBlock() {
     const s = tgSanitizeSettings(state.together.settings);
     const chips = [
-      s.allowMemberControl ? '成员可控制播放' : '仅房主可控制',
-      s.shareQueue ? '可添加、拖动队列' : '未共享队列',
-      s.autoPauseOnMemberChange ? '成员进出自动暂停' : '成员进出不暂停',
-      s.allowGuestSongs ? '听众可播自己的歌' : '仅房主可放歌',
+      s.allowMemberControl ? '成员可控制' : '仅房主控制',
+      s.shareQueue ? '可拖动队列' : '未共享队列',
+      s.autoPauseOnMemberChange ? '进出自动暂停' : '进出不暂停',
+      s.allowGuestSongs ? '听众点歌即播' : '仅房主放歌',
     ];
     return `<div class="tg-room-meta">${chips.map((c) => `<span>${U.esc(c)}</span>`).join('')}</div>`;
   }
@@ -18184,131 +18176,61 @@ let shareSong = null;
     renderTogetherModalInner();
     try { bindTogetherSecurityAndSyncEvents(); mountIdentitySyncPanel(); } catch { /* ignore */ }
   }
-  function renderTogetherModalInner() {
+  function tgBentoHooks() {
+    return {
+      rerender: () => renderTogetherModal(),
+      onQueueMove: (from, to) => {
+        const T = state.together;
+        if (T.role === 'host') { if (tgHostMoveQueue(from, to)) tgHostQueueChanged(); renderTogetherModal(); }
+        else if (T.role === 'guest') { tgGuestQueueMove(from, to); renderTogetherModal(); }
+      },
+      hydrateIcons: (root) => hydrateIcons(root || document),
+      bindJoin: () => bindTgJoinInput(),
+      afterChat: (draft, focus) => tgAfterChatRender(draft, focus),
+      hydrateQr: () => hydrateTogetherInviteQr(),
+      mountIdentity: (root) => mountIdentitySyncPanel(root),
+    };
+  }
+  function tgBentoCtx() {
     const T = state.together;
-    const body = $('#tgBody');
-    const dlg = $('#tgDialog');
-    if (!body || !dlg) return;
-    let html = '';
-    let sig = '';
-    const friendsSig = tgFriendsSig();
-    const me = publicProfile();
-    const meSig = `${me.id || ''}:${me.name || ''}`;
-    const curSig = state.current ? `${state.current.uid}:${state.current.title || ''}` : '';
-    const setSig = JSON.stringify(tgSanitizeSettings(T.settings));
-    const oldChatInp = $('#tgChatInput');
-    const chatDraft = oldChatInp ? oldChatInp.value : '';
-    const chatFocus = !!(oldChatInp && document.activeElement === oldChatInp);
-    const prevIdentityBlock = body.querySelector('#tgIdentityBlock'); // 保留底部绑定面板 DOM 防止闪烁
-    if (!T.role) {
-      const inv = state.togetherInvite;
-      const invSig = inv ? `${inv.from && inv.from.id}:${inv.from && inv.from.name}:${inv.room}:${Math.floor((inv.at || 0) / 30000)}` : '';
-      sig = `idle|${state.settings.tgNetMode || 'cloud'}|${T.status || ''}|${T.statusType || ''}|${T.busy ? 1 : 0}|${meSig}|${friendsSig}|${invSig}`;
-      if (dlg.dataset.sig !== sig) {
-        const oldInp = $('#tgJoinCode');
-        const keepVal = oldInp ? oldInp.value : '';
-        const keepFocus = !!(oldInp && document.activeElement === oldInp);
-        html = `${tgInviteBanner()}${tgMeStrip()}${TogetherLan.switchHtml(state.settings.tgNetMode === 'lan' ? 'lan' : 'cloud', false, !!(api && api.together && api.together.lanStartHost), null)}
-          <p class="tg-lead">把纸杯电话递给好友：一方创建房间，另一方输入 6 位房间码，就能听到同一首歌。歌曲由房主的电脑实时传给你，房主有会员时，没有会员的好友也能一起听 VIP 歌曲。</p> <div class="tg-block"> <div class="tg-block-title">${icon('wave')}<span>我是房主 · 创建房间</span></div> <div class="tg-hint" style="margin-bottom:10px">你播放什么，房间里的好友就同步听到什么。现在支持多位好友同时加入、房间权限、共享歌单和断线自动重连；开启后会自动改用共享音频输出，独占直通会暂时关闭。</div> <button class="tg-btn tg-btn-primary" id="tgCreate" type="button" style="width:100%" ${T.busy ? 'disabled' : ''}>${T.busy ? '正在准备…' : '创建一起听房间'}</button> </div> <div class="tg-block"> <div class="tg-block-title">${icon('cupPhone')}<span>我是听众 · 输入房间码加入</span></div> <div class="tg-input-row"> <input class="tg-code-input" id="tgJoinCode" type="text" maxlength="220" spellcheck="false" autocomplete="off" placeholder="6 位房间码，或粘贴 fairymusic:// 邀请链接" aria-label="房间码或邀请链接" style="letter-spacing:normal"> <button class="tg-btn tg-btn-primary" id="tgJoin" type="button">加入</button> </div> <div class="tg-input-row" style="margin-top:8px;gap:8px"> <input class="tg-code-input" id="tgJoinPass" type="password" maxlength="32" placeholder="房间密码（如房主设置了密码）" style="flex:1;letter-spacing:normal"> <button class="tg-btn" id="tgPasteInvite" type="button">粘贴链接加入</button> </div> </div>
-          ${tgFriendsBlock()}
-          <div class="tg-status${togetherStatusClass()}" id="tgStatus">${U.esc(T.status || '')}</div>`;
-        dlg.dataset.sig = sig;
-        body.innerHTML = html;
-      if (prevIdentityBlock) { body.appendChild(prevIdentityBlock); }
-        hydrateIcons(body);
-        bindTgJoinInput();
-        const newInp = $('#tgJoinCode');
-        if (newInp && keepVal) newInp.value = keepVal;
-        if (newInp && keepFocus) { try { newInp.focus(); newInp.setSelectionRange(newInp.value.length, newInp.value.length); } catch { /* ignore */ } }
-        mountIdentitySyncPanel(body);
-      } else {
-        const st = $('#tgStatus');
-        if (st) { st.textContent = T.status || ''; st.className = `tg-status${togetherStatusClass()}`; }
-        const b = $('#tgCreate');
-        if (b) { b.disabled = !!T.busy; b.textContent = T.busy ? '正在准备…' : '创建一起听房间'; }
-      }
-      return;
-    }
-    if (T.role === 'host') {
-      const guests = [...T.guests.values()].filter((g) => g.hello);
-      const djSig = T.guestDj ? `dj:${T.guestDj.peerId}:${T.guestDj.song && T.guestDj.song.uid}:${T.guestDj.playing ? 1 : 0}:${T.guestDj.name || ''}` : '';
-      const guestSig = guests.map((g) => `${g.id || g.peerId}:${g.name || ''}${T.guestDj && T.guestDj.peerId === g.peerId ? '*' : ''}`).join(',');
-      sig = `host|${T.netMode || 'cloud'}|${T.room}|${guests.length}|${guestSig}|${curSig}|${T.status || ''}|${T.statusType || ''}|${T.busy ? 1 : 0}|${setSig}|${meSig}|${friendsSig}|${djSig}`;
-      if (dlg.dataset.sig === sig) return;
-      dlg.dataset.sig = sig;
-      const guestText = guests.length
-        ? `${guests.length} 位好友正在一起听${guests.length === 1 ? `：${U.esc(guests[0].name || '听众')}` : ''}`
-        : '';
-      html = `${tgMeStrip()}${TogetherLan.switchHtml(T.netMode === 'lan' ? 'lan' : 'cloud', true, !!(api && api.together && api.together.lanStartHost), T.lanHostInfo || null)}<p class="tg-lead">房间已开启。把下面的 6 位房间码告诉好友，或直接在「以前一起听过」里一键邀请在线好友；最多可同时容纳 ${TG_MAX_GUESTS} 位听众。</p> <div class="tg-block"> <div class="tg-block-title">${icon('cupPhone')}<span>房间码</span></div> <div class="tg-code-row"> <span class="tg-code" id="tgRoomCode">${U.esc(T.room)}</span> <button class="tg-copy" id="tgCopy" type="button" title="复制房间码">${icon('copy')}</button> </div> <div class="tg-input-row" style="margin-top:10px;gap:8px"> <button class="tg-btn" id="tgCopyInvite" type="button" style="flex:1">复制邀请链接</button> <button class="tg-btn" id="tgToggleInviteQr" type="button" style="flex:1">二维码邀请</button> </div> <div id="tgInviteQrWrap" style="display:none;margin-top:10px;text-align:center"> <img id="tgInviteQr" width="168" height="168" alt="房间邀请二维码" style="border-radius:12px;background:#fff;padding:8px"> <div class="tg-hint" style="margin-top:4px">${T.roomKey ? '邀请链接已内嵌加密密钥（MQTT 信令全程加密，Topic 不含房间号）' : '扫码或点链接即可加入本房间'}</div> </div>
-          ${guests.length
-            ? `<div class="tg-status ok" id="tgStatus">${guestText ? U.esc(guestText) + '，' : ''}实时同步中</div>`
-            : `<div class="tg-waiting"><span class="tg-pulse-dot"><i></i><i></i><i></i></span><span>等待好友输入房间码或接收邀请…</span></div>`}
-        </div> <div style="margin-top:10px">${tgNowCard(state.current)}</div>
-        ${T.guestDj ? `<div class="tg-dj-bar"><span>${U.esc(T.guestDj.name || '听众')} 正在播放自己的歌</span><button class="tg-btn" id="tgTakeBack" type="button">收回播放权</button></div>` : ''}
-        <div style="margin-top:10px">${tgMembersBlock('房间成员')}</div> <div style="margin-top:10px">${tgChatBlock()}</div> <div style="margin-top:10px">${tgHostSettingsBlock()}</div>
-        ${tgFriendsBlock()}
-        <div class="tg-foot"> <span class="tg-hint">播放、暂停、切歌、拖动进度都会实时同步；成员控制可在上方开关。退出即关闭房间。</span> <button class="tg-btn tg-btn-danger" id="tgLeave" type="button">关闭房间</button> </div>`;
-      const prevCodeEl = body.querySelector('#tgRoomCode');
-      const prevRoomBlock = prevCodeEl ? prevCodeEl.closest('.tg-block') : null;
-      body.innerHTML = html;
-      if (prevIdentityBlock) { body.appendChild(prevIdentityBlock); }
-      if (prevRoomBlock) {
-        // v6.9.93：房间码、复制/二维码按钮与二维码容器节点跨刷新原样保留，只原位交换底部状态行，彻底杜绝闪烁与二维码收起
-        const newCodeEl = body.querySelector('#tgRoomCode');
-        const sameRoom = newCodeEl && String(newCodeEl.textContent || '').trim() === String(prevCodeEl.textContent || '').trim();
-        if (sameRoom) {
-          const newRoomBlock = newCodeEl.closest('.tg-block');
-          const oldSlot = prevRoomBlock.querySelector('#tgStatus') || prevRoomBlock.querySelector('.tg-waiting');
-          const newSlot = newRoomBlock ? (newRoomBlock.querySelector('#tgStatus') || newRoomBlock.querySelector('.tg-waiting')) : null;
-          if (newRoomBlock) {
-            newRoomBlock.replaceWith(prevRoomBlock);
-            if (oldSlot && newSlot && oldSlot.parentNode) oldSlot.parentNode.replaceChild(newSlot, oldSlot);
-          }
-        }
-      }
-      hydrateIcons(body);
-      tgAfterChatRender(chatDraft, chatFocus);
-      hydrateTogetherInviteQr();
-      mountIdentitySyncPanel(body);
-      return;
-    }
-    // guest：连接中 / 断线重连
-    if (!T.connected) {
-      const isReconnect = !!T.everConnected;
-      sig = `gwait|${isReconnect ? 1 : 0}|${T.room}|${T.status || ''}|${T.statusType || ''}|${T.peerName || ''}|${T.reconnectAttempt || 0}|${curSig}|${meSig}|${friendsSig}`;
-      if (dlg.dataset.sig === sig) return;
-      dlg.dataset.sig = sig;
-      html = `${tgMeStrip()}
-        <div class="tg-block"> <div class="tg-block-title">${icon('cupPhone')}<span>房间 ${U.esc(T.room)}</span></div> <div class="tg-waiting">${icon('loader', 'spin')}<span>${isReconnect ? '正在恢复与房主的连接…' : '正在连接房主…'}</span></div> <div class="tg-status${togetherStatusClass()}" id="tgStatus">${U.esc(T.status || (isReconnect ? '正在重新连接房主…' : '正在连接房主…'))}</div>
-          ${isReconnect ? `<div class="tg-reconnect-note">${T.reconnectAttempt ? `第 ${T.reconnectAttempt} 次自动重连（持续守护）· ` : ''}短暂波动优先保持音乐并原地恢复，重连成功后自动按房主进度同步。</div>` : ''}
-        </div>
-        ${state.current ? `<div style="margin-top:10px">${tgNowCard(state.current)}</div>` : ''}
-        ${tgFriendsBlock()}
-        <div class="tg-foot"> <span class="tg-hint">${isReconnect ? '也可以直接退出，回到本机播放。' : '请确认房主已创建房间，且 6 位房间码正确。'}</span> <button class="tg-btn tg-btn-danger" id="tgLeave" type="button">${isReconnect ? '退出一起听' : '取消连接'}</button> </div>`;
-      body.innerHTML = html;
-      if (prevIdentityBlock) { body.appendChild(prevIdentityBlock); }
-      hydrateIcons(body);
-      return;
-    }
-    // guest：已连接
-    const s = tgSanitizeSettings(T.settings);
-    const hostName = sanitizeProfileName(T.peerName);
+    const view = tgQueueView();
     const lq = tgLinkInfo(T.rtt, T.transport, T.linkKind);
-    const djStateSig = T.selfDj ? '我唱' : (T.state && T.state.dj ? `dj:${T.state.dj.name || ''}` : '');
-    sig = `guest|${T.room}|${T.connected ? 1 : 0}|${T.hostOffline ? 1 : 0}|${hostName}|${curSig}|${T.state ? (T.state.playing ? 1 : 0) : -1}|${T.status || ''}|${T.statusType || ''}|${setSig}|${(T.members || []).length}|${meSig}|${friendsSig}|${djStateSig}`;
-    if (dlg.dataset.sig === sig) return;
-    dlg.dataset.sig = sig;
-    html = `${tgMeStrip()}<p class="tg-lead">你正在通过纸杯电话听${hostName ? `「${U.esc(hostName)}」` : '房主'}播放的歌。${s.allowMemberControl ? '播放、暂停、切歌、拖动进度和点歌都可以由你控制，' : '房主已关闭成员控制，播放由房主掌握，'}音乐会实时从房主那边传过来。${s.allowGuestSongs ? '房主已开启「允许听众播放自己的歌」：你在搜索、歌单或本地音乐里点歌，声音会实时传给房间里所有人，其他听众的播控也会同步到你的播放。' : ''}</p> <div class="tg-block"> <div class="tg-block-title">${icon('cupPhone')}<span>房间 ${U.esc(T.room)}</span></div> <div class="tg-status${T.hostOffline ? '' : ' ok'}" id="tgStatus">${U.esc(T.hostOffline ? (T.status || '已暂停等待房主恢复同步…') : (T.status || (T.state && !T.state.playing ? '已连接房主 · 已暂停' : '已连接房主，正在同步播放')))}</div> <div class="tg-link-row ${lq.cls}" id="tgLinkRow"> <span class="tg-link-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span> <span class="tg-link-label">线路 ${lq.label}${lq.ms ? ` · ${lq.ms} ms` : ''} · ${lq.transport}</span> <button class="tg-link-sync" id="tgSyncNow" type="button" title="请房主补发当前歌曲与进度">重新同步</button> </div>
-        ${tgGuestSettingsBlock()}
-      </div> <div style="margin-top:10px">${tgNowCard(state.current)}</div>
-      ${T.selfDj ? `<div class="tg-dj-bar"><span>你正在播放自己的歌，房间里的人都在听</span><button class="tg-btn tg-btn-primary" id="tgStopOwn" type="button">结束播放，切回房主</button></div>` : ''}
-      <div style="margin-top:10px">${tgMembersBlock('房间成员')}</div> <div style="margin-top:10px">${tgChatBlock()}</div>
-      ${tgFriendsBlock()}
-      <div class="tg-foot"> <span class="tg-hint" id="tgFootHint">${U.esc(tgSrc ? tgSrc.guestFooterHint() : '声音来自房主实时传过来的音频流，音量跟随本机音量滑杆；断线时会自动暂停并重连。')}</span> <button class="tg-btn tg-btn-danger" id="tgLeave" type="button">退出一起听</button> </div>`;
-    body.innerHTML = html;
-      if (prevIdentityBlock) { body.appendChild(prevIdentityBlock); }
-    hydrateIcons(body);
-    tgAfterChatRender(chatDraft, chatFocus);
+    const s = tgSanitizeSettings(T.settings);
+    const oldInp = $('#tgChatInput');
+    const inv = state.togetherInvite;
+    const netMode = T.role ? (T.netMode || 'cloud') : (state.settings.tgNetMode || 'cloud');
+    const hostName = sanitizeProfileName(T.peerName);
+    return {
+      T, U, icon, esc: U.esc, view, lq, settings: s, settingsSig: JSON.stringify(s),
+      netMode, meSig: (() => { const me = publicProfile(); return `${me.id || ''}:${me.name || ''}`; })(), friendsSig: tgFriendsSig(),
+      curSig: state.current ? `${state.current.uid}:${state.current.title || ''}` : '',
+      hostName,
+      guests: [...T.guests.values()].filter((g) => g && g.hello),
+      guestStatusText: tgSrc ? tgSrc.guestStatusText() : '',
+      inviteMeta: inv ? `${inv.from && inv.from.id}:${inv.from && inv.from.name}:${inv.room}:${Math.floor((inv.at || 0) / 30000)}` : '',
+      oldChat: { draft: oldInp ? oldInp.value : '', focus: !!(oldInp && document.activeElement === oldInp) },
+      html: {
+        invite: !T.role ? tgInviteBanner() : '',
+        me: tgMeStrip(),
+        netSwitch: TogetherLan.switchHtml(netMode === 'lan' ? 'lan' : 'cloud', T.role === 'host', !!(api && api.together && api.together.lanStartHost), T.lanHostInfo || null),
+        friends: tgFriendsBlock(),
+        now: state.current ? tgNowCard(state.current) : `<div class="tg-now tg-now-empty">${icon('music')}<span>还没有播放中的歌曲</span></div>`,
+        members: tgMembersBlock('房间成员'),
+        chat: tgChatBlock(),
+        hostSettings: tgHostSettingsBlock(),
+        guestSettings: tgGuestSettingsBlock(),
+        statusCls: togetherStatusClass(),
+        footHint: tgSrc ? tgSrc.guestFooterHint() : '普通歌曲优先由本机解析极高档音源，本机无法解析的 VIP 歌曲由房主兜底传输；断线时会自动暂停并重连。',
+      },
+      queueRow: (song, i) => queueItemHTML(song, i, view),
+    };
+  }
+  function renderTogetherModalInner() {
+    // Bento 模块输出房间底部提示节点（含 id="tgFootHint"）与所有 Bento 卡片
+    const body = $('#tgBody'), dlg = $('#tgDialog');
+    if (!body || !dlg) return;
+    if (!tgBento) tgBento = createTogetherBento(tgBentoHooks());
+    try { tgBento.render(body, dlg, tgBentoCtx()); } catch (e) { try { diagEvent('together.bento.render.error', { msg: String(e && e.message || e) }); } catch { /* ignore */ } }
   }
   function openTogetherModal() {
     const layer = $('#togetherLayer');
@@ -18828,8 +18750,8 @@ let shareSong = null;
         const rev = Number(msg.rev) || 0;
         if (rev) g.djEndedRev = Math.max(Number(g.djEndedRev) || 0, rev);
         if (T.guestDj && T.guestDj.peerId === peerId) tgHostEndGuestDj('guest-stop', { restoreHost: true, rev });
-      } else if (msg.t === 'src-req') {
-        if (tgSrc) tgSrc.hostOnRequest(g, msg);
+      } else if (msg.t === 'src-req' || msg.t === 'src-relay-ack') {
+        if (tgSrc) { if (msg.t === 'src-req') tgSrc.hostOnRequest(g, msg); else if (tgSrc.hostOnRelayAck) tgSrc.hostOnRelayAck(g, msg); }
       }
     });
     conn.on('close', () => {
@@ -18873,11 +18795,12 @@ let shareSong = null;
         }
         if (state.exclusiveActive || state.exInfo) await stopExclusive();
         if (had && state.current) {
-          await loadCurrent(wasPlaying, { resumeAt: at });
+          await loadCurrent(wasPlaying, { resumeAt: at, togetherQuality: true });
         }
         renderSettingsOutput();
         if (state.current) toast('一起听需要共享音频流，已暂时关闭独占直通', 'info', null, 3400);
       }
+      if (state.current && state.currentStream && !state.current.local && String(state.currentStream.qualityTier || '') !== togetherTargetTier(state.current.platform)) await loadCurrent(!!(state.isPlaying || state.wantPlay), { resumeAt: currentPos(), togetherQuality: true }).catch(() => {});
       ensureEngine();
       Engine.resume();
       // v5.76：等待音频上下文进入 running，但最多等 0.8 秒，避免声卡被独占占用时房间创建卡死
@@ -19032,8 +18955,11 @@ let shareSong = null;
       const base = state.current ? Math.min(state.queue.length, (Number(state.queueIndex) || 0) + 1) : Math.min(1, state.queue.length);
       const want = Number(opts.pos);
       pos = Number.isFinite(want) ? Math.max(base, Math.min(state.queue.length, Math.floor(want))) : base;
+    } else if (Number.isFinite(Number(opts.pos)) && opts.pos !== undefined && opts.pos !== null) {
+      pos = Math.max(0, Math.min(state.queue.length, Math.floor(Number(opts.pos))));
     }
     state.queue.splice(Math.max(0, Math.min(state.queue.length, pos)), 0, src);
+    if (pos <= (Number(state.queueIndex) || 0) && state.queue.length > 1 && state.current && String(state.current.uid) !== String(src.uid)) state.queueIndex += 1;
     return true;
   }
   function tgHostMoveQueue(from, to) {
@@ -19058,15 +18984,43 @@ let shareSong = null;
     const reply = (payload) => { try { if (g.conn && g.conn.open) g.conn.send(Object.assign({ t: 'queue-ack', id }, payload || {})); } catch { /* ignore */ } };
     const deny = (reason) => { try { if (g.conn && g.conn.open) g.conn.send({ t: 'queue-denied', id, reason }); } catch { /* ignore */ } };
     const wantNext = !!(msg && msg.next);
+    const wantPlay = !!(msg && msg.play) && !wantNext;
     if (!wantNext && T.guestDj) { deny('听众正在播放自己的歌，暂时只能由 TA 调整列表'); return; }
     if (!wantNext && (!T.settings || T.settings.shareQueue === false)) { deny('房主未开启共享播放队列，但你可以点「下一首播放」把单曲排到下一首'); return; }
+    if (wantPlay && (!T.settings || T.settings.allowGuestSongs === false)) { deny('房主未开启听众点歌播放'); return; }
     const song = tgSanitizeSong(msg && msg.song);
     if (!song || !song.title) { deny('歌曲信息不完整'); return; }
+    const existingIdx = state.queue.findIndex((q) => q && String(q.uid) === String(song.uid));
+    if (existingIdx >= 0 && wantNext) {
+      const to = state.current ? Math.min(state.queue.length - 1, (Number(state.queueIndex) || 0) + 1) : 0;
+      if (existingIdx !== to) tgHostMoveQueue(existingIdx, to);
+      reply({ kind: 'add', pos: to });
+      tgHostQueueChanged();
+      toast(`「${g.name || '听众'}」把《${song.title}》点到了下一首`, 'info', null, 2000);
+      return;
+    }
+    if (existingIdx >= 0 && wantPlay) {
+      reply({ kind: 'play', pos: existingIdx });
+      state.queueIndex = existingIdx;
+      state.autoSkip = 0;
+      loadCurrent(true);
+      tgHostQueueChanged();
+      toast(`「${g.name || '听众'}」点播了《${song.title}》`, 'info', null, 2000);
+      return;
+    }
     const rl = T.rateLimiter || (T.rateLimiter = new TogetherCore.RoomRateLimiter());
     if (!rl.allowQueue(g.id || g.peerId, song.uid || song.id || song.title).ok) { deny('点歌过于频繁，或 30 秒内重复点了同一首歌，请稍后再试'); return; }
     if (!tgHostAddQueueSong(song, { next: wantNext, pos: msg && msg.pos, fromGuest: true })) { deny('无法添加到播放列表'); return; }
-    reply({ kind: 'add' });
+    const addedIdx = state.queue.findIndex((q) => q && String(q.uid) === String(song.uid));
+    reply({ kind: wantPlay ? 'play' : 'add', pos: addedIdx });
     tgHostQueueChanged();
+    if (wantPlay && addedIdx >= 0) {
+      state.queueIndex = addedIdx;
+      state.autoSkip = 0;
+      loadCurrent(true);
+      toast(`「${g.name || '听众'}」点歌《${song.title}》，已为大家立即播放`, 'info', null, 2000);
+      return;
+    }
     toast(wantNext ? `「${g.name || '听众'}」把《${song.title}》点到了下一首` : `「${g.name || '听众'}」向一起听列表添加了《${song.title}》`, 'info', null, 2000);
   }
   function tgHostOnQueueMove(g, msg) {
@@ -19094,6 +19048,7 @@ let shareSong = null;
   function tgGuestQueueAdd(song, opts = {}) {
     const T = state.together;
     if (T.role !== 'guest') return false;
+    const wantPlay = !!opts.play && !opts.next;
     if (!opts.next && !T.selfDj && T.settings && T.settings.shareQueue === false) {
       toast('房主未开启共享队列编辑，可改用「下一首播放」添加单曲', 'info', null, 2400);
       return false;
@@ -19103,14 +19058,31 @@ let shareSong = null;
     clean.uid = clean.uid || `tg-${clean.platform || ''}-${clean.id || Date.now().toString(36)}`;
     let pos = state.queue.length;
     if (opts.next) pos = state.current ? Math.min(state.queue.length, (Number(state.queueIndex) || 0) + 1) : Math.min(1, state.queue.length);
-    pos = Math.max(0, Math.min(state.queue.length, pos));
-    // 乐观插入本地视图让按钮立即有反馈（下次房主队列快照会校正为权威列表）
-    const alreadyNext = state.queue[pos] && String(state.queue[pos].uid) === String(clean.uid) && state.queue[pos - 1] && state.queue[pos - 1].uid !== clean.uid;
-    if (!alreadyNext || !state.queue.some((q, idx) => idx !== pos && q && q.uid === clean.uid && Math.abs(idx - pos) <= 1)) {
-      state.queue.splice(pos, 0, clean);
-      if (pos < state.queueIndex) state.queueIndex += 1;
+    if (wantPlay) {
+      const dup = state.queue.findIndex((q) => q && String(q.uid) === String(clean.uid));
+      if (dup >= 0) pos = dup;
     }
-    renderQueuePanel();
+    pos = Math.max(0, Math.min(state.queue.length, pos));
+    const dupIdx = state.queue.findIndex((q) => q && String(q.uid) === String(clean.uid));
+    if (dupIdx >= 0 && (wantPlay || opts.next)) {
+      // 已在队列中：下一首播放直接移动到当前下一首；点歌直接由房主切到已有条目
+      if (opts.next) {
+        if (dupIdx !== pos) {
+          const [moved] = state.queue.splice(dupIdx, 1);
+          const insert = dupIdx < pos ? pos - 1 : pos;
+          state.queue.splice(Math.max(0, Math.min(state.queue.length, insert)), 0, moved);
+          if (dupIdx === state.queueIndex) state.queueIndex = insert;
+          else if (dupIdx < state.queueIndex && insert >= state.queueIndex) state.queueIndex -= 1;
+          else if (dupIdx > state.queueIndex && insert <= state.queueIndex) state.queueIndex += 1;
+        }
+      }
+      renderQueuePanel();
+    } else {
+      // 乐观插入本地视图让按钮立即有反馈（下次房主队列快照会校正为权威列表）
+      state.queue.splice(pos, 0, clean);
+      if (pos <= state.queueIndex && !wantPlay) state.queueIndex += 1;
+      renderQueuePanel();
+    }
     if (T.selfDj) {
       tgGuestDjSendState('queue');
       toast('已添加到我的播放列表', 'ok', null, 1800);
@@ -19123,13 +19095,13 @@ let shareSong = null;
       return true;
     }
     try {
-      T.conn.send({ t: 'queue-add', id, song: clean, next: !!opts.next, pos });
+      T.conn.send({ t: 'queue-add', id, song: clean, next: !!opts.next, play: wantPlay, pos: dupIdx >= 0 ? dupIdx : pos });
     } catch {
       tgQueueOfflinePush({ song: clean, next: !!opts.next });
       toast('线路短暂波动，已暂存并在重连后同步到下一首', 'info', null, 2400);
       return true;
     }
-    toast(opts.next ? '已排到下一首播放' : '已添加到一起听列表', 'ok', null, 1800);
+    toast(wantPlay ? '已点歌，马上由房主为大家播放' : (opts.next ? '已排到下一首播放' : '已添加到一起听列表'), 'ok', null, 1800);
     return true;
   }
   function tgFlushOfflineNext() {
@@ -19223,7 +19195,7 @@ let shareSong = null;
     T.everConnected = true;
     if (T.selfDjGraceTimer) { clearTimeout(T.selfDjGraceTimer); T.selfDjGraceTimer = 0; }
     if (T.audio && T.audio._inEngineGraph) tgRouteGuestAudio(T.audio);
-    if (!wasConnected) { try { applyTogetherGuestSink(false); } catch { /* ignore */ } }
+    if (!wasConnected) { try { applyTogetherGuestSink(false); } catch { /* ignore */ } if (!state.devicesLoaded) refreshDevices(); else renderDeviceMonitor(); }
     if (!wasConnected && T.transport) T.prefTransport = T.transport;
     T.reconnecting = false;
     if (!wasConnected && T.connEstablishedAt && Date.now() - T.connEstablishedAt < 8000 && (Number(T.reconnectAttempt) || 0) > 3) {
@@ -19326,6 +19298,7 @@ let shareSong = null;
       loadLyric(state.current, seq);
     }
     state.loading = false;
+    if (changed) scheduleNextPrefetch();
     if (tgSrc) { try { tgSrc.guestOnState(state.current, changed); } catch { /* ignore */ } }
     state.isPlaying = !!ts.playing;
     state.wantPlay = !!ts.playing;
@@ -21101,7 +21074,7 @@ let shareSong = null;
     if (!local && PICK_RADIO_PLATFORMS.includes(song.platform) && acctOf(song.platform).loggedIn) {
       items.push({
         icon: 'wave',
-        label: '以这首歌开启心动电波',
+        label: '以这首歌开启心动歌曲',
         fn: () =>
           openPick(song.platform, 'radio', {
             platform: song.platform,
@@ -21117,6 +21090,7 @@ let shareSong = null;
     items.push({ icon: fav ? 'heart-fill' : 'heart', label: fav ? '取消「我的歌」（黄心）' : '添加到「我的歌」（黄心）', fn: () => toggleFavorite(song, { silent: true }) });
     // v5.59.3：加入自建歌单（单选入口，与多选栏「加入歌单」一致）
     items.push({ icon: 'list', label: '加入自建歌单…', fn: () => openAddToPlaylistDialog([song]) });
+    items.push({ icon: 'list', label: '查看所属歌单', fn: () => { try { if (playlistMembership) playlistMembership.open(song); } catch { /* ignore */ } } });
     if (state.route === 'favorites' && favDetailIsCustom()) {
       const curPl = localPlayObj(state.favDetailId);
       if (curPl && (curPl.songs || []).some((s) => s && s.uid === song.uid)) {
@@ -23923,12 +23897,39 @@ let shareSong = null;
       });
       v610Ui.init();
       tgSrc = createTogetherSourceTransfer({
-        getHostSource: () => { const s = state.current, cs = state.currentStream; if (!s || !cs || cs.together || !cs.url) return { unsupported: !!(cs && cs.together) }; const uid = s.uid || `tg-${s.platform || ''}-${s.id || ''}`; return { uid, url: cs.url, quality: cs.quality || '', qualityTier: cs.qualityTier || '', qualityDetail: cs.qualityDetail || '', name: s.title || s.name || '' }; }, getGuestSongUid: () => { const s = state.current; return s ? String(s.uid || `tg-${s.platform || ''}-${s.id || ''}`) : ''; }, isHostGuestDj: () => !!(state.together && state.together.role === 'host' && state.together.guestDj),
+        relay: createTogetherRelay({ getBaseUrl: () => (state.settings && state.settings.tgRelayUrl) || '' }),
+        getHostRoom: () => (state.together && state.together.room) || '', getHostRoomKey: () => (state.together && state.together.roomKey) || '', getGuestRoomKey: () => (state.together && state.together.roomKey) || '',
+        getHostSource: () => { const s = state.current, cs = state.currentStream; if (!s || !cs || cs.together || !cs.url) return { unsupported: !!(cs && cs.together) }; const uid = s.uid || `tg-${s.platform || ''}-${s.id || ''}`; return { uid, url: cs.url, quality: cs.quality || '', qualityTier: cs.qualityTier || '', qualityDetail: cs.qualityDetail || '', name: s.title || s.name || '', duration: Number(state.duration) || 0 }; }, getGuestSongUid: () => { const s = state.current; return s ? String(s.uid || `tg-${s.platform || ''}-${s.id || ''}`) : ''; }, isHostGuestDj: () => !!(state.together && state.together.role === 'host' && state.together.guestDj),
         isGuestActive: () => { const T = state.together; return !!(T && T.role === 'guest' && T.connected && !T.selfDj && !T.hostOffline); }, isGuestPlaying: () => { const T = state.together; return !!(T && T.role === 'guest' && T.connected && !T.selfDj && !T.hostOffline && state.isPlaying && T.state && T.state.playing); }, getGuestConn: () => { const T = state.together; const c = T && T.role === 'guest' ? T.conn : null; return c && c.open && typeof c.sendBinary === 'function' ? c : null; },
         getGuestAudio: () => state.together && state.together.audio, getGuestPositionSec: () => tgGuestPositionSec(), applyGuestVolume: (a) => { try { a.volume = effectiveVolume(); } catch { /* ignore */ } }, routeGuestAudio: (a) => tgRouteGuestAudio(a), refreshTogetherUi: () => { try { tgUpdateLinkRow(); } catch { /* ignore */ } }, toast: (msg) => { try { toast(msg, 'info', null, 2200); } catch { /* ignore */ } },
-        onGuestCached: (e) => { const cur = state.currentStream || {}; const qd = e.qualityDetail || e.quality || ''; state.currentStream = Object.assign({}, cur, { url: e.url, quality: e.quality || cur.quality || '完整源', qualityTier: e.qualityTier || '', qualityDetail: qd ? `一起听 · 房主完整音源（${qd}）` : '一起听 · 房主完整音源 · 本机已缓存', together: true, togetherCached: true }); try { renderCurrent(); } catch { /* ignore */ } } });
+        getGuestSong: () => (state.current ? Object.assign({}, state.current) : null),
+        resolveGuestSource: async (song) => {
+          if (!song || !song.uid) return null;
+          const tier = song.local ? 'local' : togetherTargetTier(song.platform);
+          const r = await api.resolveStream(song, { quality: tier });
+          if (!r || !r.ok || !r.stream || !r.stream.url) return null;
+          const st = r.stream;
+          const gotTier = st.qualityTier || '';
+          if (tier !== 'local' && (st.fallback === true || (gotTier && gotTier !== tier && gotTier !== 'local'))) return null;
+          return { url: st.url, quality: st.quality || '极高', qualityTier: gotTier || tier, qualityDetail: st.qualityDetail || st.quality || '' };
+        },
+        onGuestCached: (e) => { const cur = state.currentStream || {}; const qd = e.qualityDetail || e.quality || ''; const isLocal = !!e.local; state.currentStream = Object.assign({}, cur, { url: e.url, quality: e.quality || cur.quality || (isLocal ? '极高' : '完整源'), qualityTier: e.qualityTier || '', qualityDetail: qd ? (isLocal ? `一起听 · 本机极高档音源（${qd}）` : `一起听 · 房主完整音源（${qd}）`) : (isLocal ? '一起听 · 本机极高档音源' : '一起听 · 房主完整音源 · 本机已缓存'), together: true, togetherCached: true }); try { renderCurrent(); } catch { /* ignore */ } } });
       homeArtistUi = createHomeArtistUi({ state, api, U, icon, persistSettings, toast, openArtist: (p, id, meta, opts) => openArtist(p, id, meta, opts), resetPlaylistView, routeTo, renderPlaylistView, fetchArtistSongs, extCardHTML, hydrateIcons, isPlatformLogged: (p) => { const a = acctOf(p); return !!(a && a.loggedIn); } });
+      togetherRelayUi = createTogetherRelayUi({ getUrl: () => (state.settings && state.settings.tgRelayUrl) || '', setUrl: (u) => { state.settings.tgRelayUrl = u; return persistSettings({ tgRelayUrl: u }); }, toast: (m) => { try { toast(m, 'info', null, 2200); } catch { /* ignore */ } } }); togetherRelayUi.bind();
+      playlistMembership = createPlaylistMembership({
+        getState: () => state, api, U, icon, toast,
+        platformName: (p) => { try { return U.platformName(p); } catch { return p; } },
+        platformShort: (p) => { try { return (U.platformShort && U.platformShort(p)) || U.platformName(p); } catch { return p; } },
+        loggedPlatforms: () => ['netease', 'qq', 'kugou', 'qishui', 'bilibili', 'youtube', 'apple', 'spotify'].filter((p) => { const a = acctOf(p); return !!(a && a.loggedIn); }),
+        openLocalPlaylist: (id) => {
+          if (id === '__downloads__') { routeTo('library'); return; }
+          routeTo('favorites');
+          openFavDetail(id || '__favorites__');
+        },
+        openPlatformPlaylist: (p, id, meta) => { openPlaylist(p, id, { origin: 'mymusic', meta: meta || null }); },
+      });
       window.FairySolarLight = () => v610Ui.isAutoLightNow();
+      window.__fairyPlaylistMembership = (song) => playlistMembership && playlistMembership.open(song);
       const langHost = document.getElementById('langSettingsHost');
       if (langHost) v610Ui.buildLanguagePanel(langHost);
       v610Ctrl = createV610Controls({

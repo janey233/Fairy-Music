@@ -151,9 +151,11 @@ h('loudness:batchGet', (_e, items) => {
     }
     return ctx.ok({ entries: out });
   });
-h('stream:resolve', async (_e, song) => {
+h('stream:resolve', async (_e, song, opts = {}) => {
     const t0 = Date.now();
     if (!song || !song.platform) throw new Error('无效的歌曲信息');
+    const wantTier = String((opts && opts.quality) || '').trim();
+    const wantQuality = wantTier && wantTier !== 'auto' ? wantTier : '';
     if (song.local) {
       if (!song.filePath || !fs.existsSync(song.filePath)) {
         throw Object.assign(new Error('本地文件不存在，可能已被移动或删除'), { code: 'MISSING' });
@@ -173,12 +175,12 @@ h('stream:resolve', async (_e, song) => {
     const p = providers[song.platform];
     if (!p) throw new Error('不支持的平台');
     // v5.82：命中上一首播放期间预解析好的流（已带开头预缓冲），免去二次解析与首段等待
-    const prefetched = ctx.takePrefetchedStream(song);
+    const prefetched = ctx.takePrefetchedStream(song, wantQuality);
     if (prefetched && prefetched.stream) {
       try { if (ctx.diag) ctx.diag.info('stream.resolve', { ok: true, prefetched: true, platform: song.platform, uid: song.uid || '', ms: Date.now() - t0 }); } catch { /* ignore */ }
       return ctx.ok({ stream: { ...prefetched.stream, prefetched: true } });
     }
-    const quality = ctx.qualityFor(song.platform);
+    const quality = wantQuality || ctx.qualityFor(song.platform);
     let r;
     try {
       r = await p.resolveUrl(song, { quality, cookie: ctx.accounts.getCookie(song.platform), ...ctx.accountTier(song.platform) });
@@ -204,16 +206,18 @@ h('stream:resolve', async (_e, song) => {
       },
     });
   });
-h('stream:prefetch', async (_e, song) => {
+h('stream:prefetch', async (_e, song, opts = {}) => {
     if (!song || !song.platform || song.local) return ctx.ok({ skipped: true });
-    const key = ctx.streamPrefetchKey(song);
+    const wantTier = String((opts && opts.quality) || '').trim();
+    const wantQuality = wantTier && wantTier !== 'auto' ? wantTier : '';
+    const key = ctx.streamPrefetchKey(song, wantQuality);
     if (!key) return ctx.ok({ skipped: true });
     const exist = ctx.streamPrefetchCache.get(key);
     if (exist && Date.now() - exist.at < ctx.STREAM_PREFETCH_TTL_MS) return ctx.ok({ cached: true, url: exist.stream.url });
     const p = providers[song.platform];
     if (!p) return ctx.ok({ skipped: true });
     try {
-      const quality = ctx.qualityFor(song.platform);
+      const quality = wantQuality || ctx.qualityFor(song.platform);
       const r = await p.resolveUrl(song, { quality, cookie: ctx.accounts.getCookie(song.platform), ...ctx.accountTier(song.platform) });
       const url = ctx.streamServer.registerStream({ url: r.url, headers: r.headers });
       try { ctx.streamServer.prefetch(url); } catch { /* ignore */ }

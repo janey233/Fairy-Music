@@ -2,7 +2,7 @@
 <html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:*; media-src 'self' blob: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-eval'; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* ws: wss://0.peerjs.com https://0.peerjs.com wss://broker.emqx.io:8084 wss://test.mosquitto.org:8081 wss://broker.hivemq.com:8884 wss://mqtt.eclipseprojects.io https://ntfy.sh">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:*; media-src 'self' blob: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-eval'; connect-src 'self' https: http: ws://127.0.0.1:* ws: wss://0.peerjs.com https://0.peerjs.com wss://broker.emqx.io:8084 wss://test.mosquitto.org:8081 wss://broker.hivemq.com:8884 wss://mqtt.eclipseprojects.io https://ntfy.sh">
   <title>Fairy Music</title>
   <!-- v5.72：首帧主题引导。必须在任何样式表之前同步执行，避免启动时先闪出默认深色界面 -->
   <script src="theme-boot.js"></script>
@@ -1023,7 +1023,7 @@
               <button type="button" class="switch" id="setBiliSkipSponsor" role="switch" aria-checked="false" aria-label="跳过推广片段"><span class="switch-knob"></span></button>
             </div>
             <div class="set-row">
-              <div class="set-grow"><div class="set-title">不喜欢记录管理</div><div class="set-desc">查看并清除已屏蔽的歌曲与歌手，仅作用于每日推荐、心动电波与私人雷达。</div></div>
+              <div class="set-grow"><div class="set-title">不喜欢记录管理</div><div class="set-desc">查看并清除已屏蔽的歌曲与歌手，仅作用于每日推荐、心动歌曲与私人雷达。</div></div>
               <button type="button" class="btn btn-sm" id="setHeavyGuardClearDislikes">管理不喜欢</button>
             </div>
           </div>
@@ -1357,6 +1357,20 @@
                   <div class="set-label">托盘迷你播放器</div>
                   <div class="set-note">左键打开主界面，右键打开迷你播放器</div>
                 </div>
+                <div class="set-group">
+                  <div class="set-label">一起听音源中转</div>
+                  <div class="set-row tg-relay-row">
+                    <div class="set-grow">
+                      <div class="set-title">音源中转站 <span class="set-state" id="setTgRelayState">未配置</span></div>
+                      <div class="set-desc">可选：VIP 歌曲的加密分片优先走该网站中转，中转不可用时自动回落直连，再回落实时流。填入自建 relay 根地址，留空即关闭。</div>
+                    </div>
+                  </div>
+                  <div class="tg-relay-input-row">
+                    <input type="text" id="setTgRelayUrl" maxlength="300" placeholder="https://relay.example.com" aria-label="一起听音源中转站地址">
+                    <button type="button" class="btn btn-primary" id="setTgRelaySave">保存</button>
+                    <button type="button" class="btn" id="setTgRelayClear">关闭</button>
+                  </div>
+                </div>
               </div>
 
               <!-- 插件（v5.32） -->
@@ -1392,7 +1406,7 @@
                             <div class="set-row about-changelog-row about-collapsed-card">
             <div class="about-changelog-head">
               <div class="set-title">更新内容</div>
-              <span class="about-ver-chip">v6.10.20</span>
+              <span class="about-ver-chip">v6.10.25</span>
             </div>
             <ul class="about-changelog about-changelog-latest">
               <li>主界面底部播放条新增整条上沿包裹卡片，只包裹播放栏顶部并承托进度条，去掉底部外框。</li>

@@ -223,6 +223,8 @@ test('一起听音源直传：接线契约与 app.js 行数上限', () => {
   assert.ok(app.includes('tgSrc.guestOnState(state.current, changed)'));
   assert.ok(app.includes('tgSrc.reset()'));
   assert.ok(app.includes('tgSrc.hostDropGuest(g)'));
+  assert.ok(app.includes('togetherQuality: true'), '一起听进入房间/切歌应强制统一目标音质');
+  assert.ok(app.includes("state.together.role || opts.togetherQuality"), 'loadCurrent 应在一听模式下传入统一音质');
   assert.ok(app.includes('tgSrc.guestUsingCached()'));
   assert.ok(app.includes("id=\"tgFootHint\""));
   assert.ok(app.includes("T.netTier === 'weak' ? '弱网省流'"));

@@ -32,13 +32,15 @@ const { createThrottledSender } = require('./ipc-throttle');
 const gpuPolicy = require('./gpu-policy');
 
 function installSharedHelpers(ctx) {
-  ctx.streamPrefetchKey = function streamPrefetchKey(song) {
+  ctx.streamPrefetchKey = function streamPrefetchKey(song, quality) {
   if (!song || song.local) return '';
-  return String(song.uid || `${song.platform || ''}:${song.id || song.songmid || song.hash || song.title || ''}`);
+  const base = String(song.uid || `${song.platform || ''}:${song.id || song.songmid || song.hash || song.title || ''}`);
+  const tier = String(quality || '').trim();
+  return tier ? `${base}@${tier}` : base;
 };
 
-  ctx.takePrefetchedStream = function takePrefetchedStream(song) {
-  const key = ctx.streamPrefetchKey(song);
+  ctx.takePrefetchedStream = function takePrefetchedStream(song, quality) {
+  const key = ctx.streamPrefetchKey(song, quality);
   if (!key) return null;
   const hit = ctx.streamPrefetchCache.get(key);
   if (!hit) return null;

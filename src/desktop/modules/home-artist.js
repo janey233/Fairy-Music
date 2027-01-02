@@ -1,4 +1,4 @@
-/* Fairy Music 首页「推荐歌手」卡片 + 歌手详情页作品筛选
+/* Fairy Music 首页「心动歌手」卡片 + 歌手详情页作品筛选
  * 首页卡片：根据用户收藏 / 下载 / 本地 / 最近收听里的歌手频次加权，选出一位最贴近口味的歌手；
  * 封面满溢、左下角花体歌手名、右下角喜欢 / 划掉爱心按钮，偏好持久化到 settings.homeArtistPrefs。
  * 歌手详情：在既有歌手页上增加简介面板，以及「热门曲目 / 近期新歌 / 专辑分类」筛选；
@@ -108,7 +108,7 @@ export function createHomeArtistUi(ctx) {
     const p = prefs();
     if (!a || !a.name) {
       const allDisliked = p.disliked.length > 0;
-      return `<button class="ha-open" type="button" data-act="home-artist-open" aria-label="推荐歌手"><span class="ha-ph">${icon('user')}</span></button><span class="ha-top"><span class="ha-badge">${icon('sparkle')} 推荐歌手</span></span><span class="ha-bottom"><span class="ha-name-wrap"><span class="ha-name">${allDisliked ? '再发现一位' : '等待你的歌单'}</span><span class="ha-meta">${allDisliked ? '把喜欢的歌手点回来，或先播放几首歌' : '收藏或播放歌曲后，这里会出现懂你的歌手'}</span></span></span>`;
+      return `<button class="ha-open" type="button" data-act="home-artist-open" aria-label="心动歌手"><span class="ha-ph">${icon('user')}</span></button><span class="ha-top"><span class="ha-badge">${icon('sparkle')} 心动歌手</span></span><span class="ha-bottom"><span class="ha-name-wrap"><span class="ha-name">${allDisliked ? '再发现一位' : '等待你的歌单'}</span><span class="ha-meta">${allDisliked ? '把喜欢的歌手点回来，或先播放几首歌' : '收藏或播放歌曲后，这里会出现懂你的歌手'}</span></span></span>`;
     }
     const liked = p.liked.map(norm).includes(norm(a.name));
     const cover = coverOf(a);
@@ -121,7 +121,7 @@ export function createHomeArtistUi(ctx) {
       if (a.albumCount) metaBits.push(`${Number(a.albumCount).toLocaleString('zh-CN')} 张专辑`);
       if (!a.id) metaBits.push(`${platformName}暂未匹配到档案`);
     }
-    return `<button class="ha-open" type="button" data-act="home-artist-open" title="查看 ${U.esc(a.name)} 的歌手主页" aria-label="查看 ${U.esc(a.name)} 的歌手主页">${cover ? `<img src="${U.esc(cover)}" alt="" loading="lazy" decoding="async" draggable="false" data-fallback="1">` : `<span class="ha-ph">${icon('user')}</span>`}</button><span class="ha-shade" aria-hidden="true"></span><span class="ha-top"><span class="ha-badge">${icon('sparkle')} 推荐歌手</span>${a.loading ? '<span class="ha-loading">同步中</span>' : ''}</span><span class="ha-bottom"><button class="ha-name-wrap" type="button" data-act="home-artist-open" title="查看 ${U.esc(a.name)} 的歌手主页"><span class="ha-name">${U.esc(a.name)}</span><span class="ha-meta">${U.esc(metaBits.join(' · '))}</span></button><span class="ha-acts"><button class="ha-act ha-like${liked ? ' is-active' : ''}" type="button" data-act="home-artist-like" title="${liked ? '取消喜欢这位歌手' : '喜欢这位歌手'}" aria-label="${liked ? '取消喜欢' : '喜欢'} ${U.esc(a.name)}" aria-pressed="${liked}">${icon(liked ? 'heart-fill' : 'heart')}</button><button class="ha-act ha-dislike" type="button" data-act="home-artist-dislike" title="不喜欢这位歌手，换一位推荐" aria-label="不喜欢 ${U.esc(a.name)}，换一位推荐">${icon('heart-off')}</button></span></span>`;
+    return `<button class="ha-open" type="button" data-act="home-artist-open" title="查看 ${U.esc(a.name)} 的歌手主页" aria-label="查看 ${U.esc(a.name)} 的歌手主页">${cover ? `<img src="${U.esc(cover)}" alt="" loading="lazy" decoding="async" draggable="false" data-fallback="1">` : `<span class="ha-ph">${icon('user')}</span>`}</button><span class="ha-shade" aria-hidden="true"></span><span class="ha-top"><span class="ha-badge">${icon('sparkle')} 心动歌手</span>${a.loading ? '<span class="ha-loading">同步中</span>' : ''}</span><span class="ha-bottom"><button class="ha-name-wrap" type="button" data-act="home-artist-open" title="查看 ${U.esc(a.name)} 的歌手主页"><span class="ha-name">${U.esc(a.name)}</span><span class="ha-meta">${U.esc(metaBits.join(' · '))}</span></button><span class="ha-acts"><button class="ha-act ha-like${liked ? ' is-active' : ''}" type="button" data-act="home-artist-like" title="${liked ? '取消喜欢这位歌手' : '喜欢这位歌手'}" aria-label="${liked ? '取消喜欢' : '喜欢'} ${U.esc(a.name)}" aria-pressed="${liked}">${icon(liked ? 'heart-fill' : 'heart')}</button><button class="ha-act ha-dislike" type="button" data-act="home-artist-dislike" title="不喜欢这位歌手，换一位心动歌手" aria-label="不喜欢 ${U.esc(a.name)}，换一位推荐">${icon('heart-off')}</button></span></span>`;
   }
   function patchCard() {
     const slot = document.getElementById('homeArtistSlot');

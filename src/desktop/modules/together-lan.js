@@ -93,13 +93,13 @@ function escText(s) {
 export function switchHtml(mode, locked, supported, hostInfo) {
   const lan = mode === 'lan';
   const desc = lan
-    ? '局域网直连：不走公网服务器，房主在本机开房间，同一 Wi-Fi / 局域网内的好友输入房间码即可点对点直连，延迟更低、不怕外网信令波动。'
-    : '云端模式：支持跨公网、异地好友加入，通过云端双通道信令自动协商直连，网络环境复杂时也能自动重试与切换线路。';
+    ? '局域网直连，同一 Wi-Fi 好友输码即可加入，延迟更低。'
+    : '跨公网自动直连，复杂网络自动重试切换。';
   const ipText = lan && locked && hostInfo && Array.isArray(hostInfo.ips) && hostInfo.ips.length
-    ? '<div class="tg-mode-ips">局域网直连已开启 · 本机局域网 IP：' + escText(hostInfo.ips.join(' / ')) + '</div>'
+    ? '<div class="tg-mode-ips">本机 IP：' + escText(hostInfo.ips.join(' / ')) + '</div>'
     : '';
   const fwTip = lan && locked
-    ? '<div class="tg-hint" style="margin-top:6px">提示：若其他电脑搜不到或连不上房间，请在 Windows 防火墙弹窗中允许本软件通信，并确认双方连同一网络且未开启访客隔离。</div>'
+    ? '<div class="tg-hint" style="margin-top:6px">若好友无法加入，请允许 Windows 防火墙通信，并确认在同一网络。</div>'
     : '';
   return '<div class="tg-mode-block">'
     + '<div class="tg-mode-head"><span class="tg-mode-title">连接模式</span><span class="tg-mode-badge">' + (lan ? '局域网模式' : '云端模式') + '</span></div>'
@@ -108,7 +108,7 @@ export function switchHtml(mode, locked, supported, hostInfo) {
     + '<button type="button" role="radio" aria-checked="' + (!lan ? 'true' : 'false') + '" data-tg-net-mode="cloud" class="' + (!lan ? 'is-on' : '') + '" ' + (locked ? 'disabled' : '') + '>云端模式</button>'
     + '<button type="button" role="radio" aria-checked="' + (lan ? 'true' : 'false') + '" data-tg-net-mode="lan" class="' + (lan ? 'is-on' : '') + '" ' + (locked || !supported ? 'disabled' : '') + ( !supported && !lan ? ' title="当前环境不可用局域网开房"' : '' ) + '>局域网模式</button>'
     + '</div>'
-    + '<div class="tg-hint tg-mode-desc">' + desc + (!supported ? '（当前环境暂不支持局域网开房）' : '') + (locked ? '（已在房间内，退出后可切换模式）' : '') + '</div>'
+    + '<div class="tg-hint tg-mode-desc">' + desc + (!supported ? '（当前环境暂不支持局域网）' : '') + (locked ? '（退出房间后可切换）' : '') + '</div>'
     + ipText
     + fwTip
     + '</div>';

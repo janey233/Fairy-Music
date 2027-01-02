@@ -46,7 +46,7 @@ contextBridge.exposeInMainWorld('sona', {
   playlistPublic: (platform, id, meta) => invoke('playlist:public', { platform, id, meta }),
   // v5.36：平台歌曲评论
   getComments: (platform, song, opts) => invoke('song:comments', { platform, song, ...(opts || {}) }),
-  resolveStream: (song) => invoke('stream:resolve', song),
+  resolveStream: (song, opts) => invoke('stream:resolve', song, opts || {}),
   // v2 第二阶段：播放失败自动换源（同曲置信度评分，仅用于兜底）
   streamFallback: (song) => invoke('stream:fallback', song),
   // v2 第二阶段：在线流响度增益缓存（uid + 音质档位）
@@ -54,7 +54,7 @@ contextBridge.exposeInMainWorld('sona', {
   loudnessSet: (payload) => invoke('loudness:set', payload || {}),
   loudnessBatchGet: (items) => invoke('loudness:batchGet', items || []),
   // v5.82：下一首预解析 + 预缓冲（后台调用，失败不影响播放）
-  prefetchStream: (song) => invoke('stream:prefetch', song),
+  prefetchStream: (song, opts) => invoke('stream:prefetch', song, opts || {}),
   // v5.73：MV / B 站视频检索与解析
   media: {
     mvSearch: (opts) => invoke('media:mvSearch', opts || {}),
