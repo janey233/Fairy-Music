@@ -113,6 +113,34 @@ function streamLabel(pick) {
   return { label: kbps ? `AAC ${kbps}kbps` : '流畅 AAC', detail: `流畅 AAC${kbps ? ' · ' + kbps + 'kbps' : ''}` };
 }
 
+// B 站 playurl 常同时给主地址与 backupUrl；其中 *.mcdn.bilivideo.* / *.szbdyd.com 属于 P2P 节点，
+// 容易断流。保持主/备候选同时，把正式 CDN 排到前面，P2P 节点仅作为最后兜底。
+const BILI_P2P_HOST_RE = /(?:^|\.)mcdn\.bilivideo\.(?:com|cn)$|(?:^|\.)szbdyd\.com$/i;
+function orderAudioUrls(rawList) {
+  const official = [];
+  const p2p = [];
+  const seen = new Set();
+  for (const raw of rawList || []) {
+    const u = String(raw == null ? '' : raw).trim();
+    if (!/^https?:\/\//i.test(u) || seen.has(u)) continue;
+    seen.add(u);
+    let host = '';
+    try { host = new URL(u).hostname; } catch { host = ''; }
+    (BILI_P2P_HOST_RE.test(host) ? p2p : official).push(u);
+  }
+  return official.concat(p2p);
+}
+function candidateUrlsFor(obj) {
+  if (!obj) return [];
+  const urls = [];
+  for (const key of ['baseUrl', 'base_url', 'backupUrl', 'backup_url']) {
+    const v = obj[key];
+    if (Array.isArray(v)) urls.push(...v);
+    else if (v) urls.push(v);
+  }
+  return orderAudioUrls(urls);
+}
+
 async function resolveUrl(song, opts = {}) {
   const requested = opts.quality && opts.quality !== 'auto' && isTier('bilibili', opts.quality) ? opts.quality : 'auto';
   const userCookie = opts.cookie || '';
@@ -150,8 +178,10 @@ async function resolveUrl(song, opts = {}) {
   if (!dash) {
     if (data?.durl && data.durl[0] && data.durl[0].url) {
       const eff = effectiveTier('bilibili', requested, ['b132']);
+      const durlCandidates = candidateUrlsFor(data.durl[0]);
       return {
-        url: data.durl[0].url,
+        url: durlCandidates[0] || data.durl[0].url,
+        candidateUrls: durlCandidates,
         ext: 'mp4',
         qualityTier: 'b132',
         quality: 'AAC',
@@ -173,12 +203,14 @@ async function resolveUrl(song, opts = {}) {
   const pick = streams
     .filter((s) => rankOf('bilibili', s.tier) <= effRank)
     .sort((a, b) => rankOf('bilibili', b.tier) - rankOf('bilibili', a.tier))[0] || streams[0];
-  const url = pick.obj.baseUrl || pick.obj.base_url;
+  const candidates = candidateUrlsFor(pick.obj);
+  const url = candidates[0] || pick.obj.baseUrl || pick.obj.base_url;
   const tier = pick.tier;
   const { label, detail } = streamLabel(pick);
   const target = requested === 'auto' ? eff : requested;
   return {
     url,
+    candidateUrls: candidates,
     ext: pick.ext,
     qualityTier: tier,
     quality: label,
@@ -833,4 +865,4 @@ async function comments(song, { page = 1, limit = 20 } = {}) {
   return { hot, list, total: Number(d?.page?.count || 0) || 0, more: list.length >= size, source: 'bilibili' };
 }
 
-module.exports = { meta, search, resolveUrl, lyric, mapVideo, getCookie, dailyRecommend, related, searchExt, albumSongs, playlistDetail, searchArtists, artistSongs, comments, subtitleToLrc, mergeBiliSubtitleItems, filterMusicBiliItems, parseLrcLastTime, detectBiliLyricLang, pickBiliSubtitle, isZhSubtitleLan };
+module.exports = { meta, search, resolveUrl, lyric, mapVideo, getCookie, dailyRecommend, related, searchExt, albumSongs, playlistDetail, searchArtists, artistSongs, comments, subtitleToLrc, mergeBiliSubtitleItems, filterMusicBiliItems, parseLrcLastTime, detectBiliLyricLang, pickBiliSubtitle, isZhSubtitleLan, __test: { orderAudioUrls, candidateUrlsFor } };

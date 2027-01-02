@@ -41,6 +41,31 @@ export function expandTurnServers(list) {
   return out;
 }
 
+/** 展开自建 STUN/TURN 列表：STUN 无需凭据，TURN 必须有完整凭据；按 URL 去重并保留顺序。 */
+export function expandIceServers(list) {
+  const out = [];
+  const seen = new Set();
+  for (const item of list || []) {
+    if (!item || !item.urls) continue;
+    const urls = Array.isArray(item.urls) ? item.urls : [item.urls];
+    const username = item.username ? String(item.username) : '';
+    const credential = item.credential ? String(item.credential) : '';
+    for (const raw of urls) {
+      const url = String(raw == null ? '' : raw).trim();
+      if (!/^(?:stuns?|turns?):/i.test(url) || seen.has(url)) continue;
+      const isTurn = /^turns?:/i.test(url);
+      if (isTurn && (!username || !credential)) continue;
+      seen.add(url);
+      out.push(isTurn ? { urls: url, username, credential } : { urls: url });
+    }
+  }
+  return out;
+}
+
+export function hasTurnServers(list) {
+  return expandIceServers(list).some((s) => /^turns?:/i.test(String(s.urls || '')));
+}
+
 /**
  * 房客侧线路方式：auto 自动（优先直连，失败回落中继）/ direct 仅 P2P 直连 / relay 强制 TURN 中继。
  */
@@ -57,10 +82,13 @@ export function normalizeLineMode(raw) {
 export function buildIceOptions(turnServers, policy) {
   const mode = String(policy == null ? '' : policy).trim().toLowerCase();
   const directOnly = mode === 'direct';
-  const turnEntries = expandTurnServers(turnServers);
-  const iceServers = ICE_STUN_SERVERS.slice();
+  const expanded = expandIceServers(turnServers);
+  const customStun = expanded.filter((e) => /^stuns?:/i.test(e.urls));
+  const turnEntries = expanded.filter((e) => /^turns?:/i.test(e.urls));
+  const iceServers = customStun.concat(ICE_STUN_SERVERS.slice());
   if (!directOnly) {
-    for (const entry of (turnEntries.length ? turnEntries : (turnServers || []))) {
+    const rawFallback = expanded.length ? [] : (turnServers || []);
+    for (const entry of turnEntries.concat(rawFallback)) {
       if (entry && entry.urls) iceServers.push(entry);
     }
   }

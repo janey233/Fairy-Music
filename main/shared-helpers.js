@@ -152,13 +152,38 @@ function installSharedHelpers(ctx) {
   });
 };
 
+  function customIceFromSettings(settings) {
+    const s = settings || {};
+    const urls = String(s.tgCustomIceUrl || '').split(/[\n,;]+/).map((x) => x.trim()).filter((x) => /^(?:stuns?|turns?):\S+$/i.test(x));
+    const username = String(s.tgCustomIceUser || '').trim();
+    const credential = String(s.tgCustomIceCred || '').trim();
+    const out = [];
+    for (const url of Array.from(new Set(urls)).slice(0, 8)) {
+      if (/^stuns?:/i.test(url)) out.push({ urls: url });
+      else if (username && credential) out.push({ urls: url, username, credential });
+    }
+    return out;
+  }
+
   ctx.getTurnCreds = function getTurnCreds(force = false) {
-  // Cloudflare 临时 TURN 凭据实际有效期约 5 分钟；超过后 TURN 分配会返回 400 Bad Request。
-  // 缓存上限压到 4 分钟，并在每次发起新连接（force=true）时于 20 秒后强制重新获取，
-  // 避免长时间停留后首次一起听必然中继失败。
+  // 自建 STUN/TURN 优先：配置后立即返回（云朵兜底仅在后台刷新，不阻塞开房/重连）。
+  const settings = (ctx.store && ctx.store.get('settings')) || {};
+  const custom = customIceFromSettings(settings);
   const TTL = 4 * 60 * 1000;
   const SOFT = 20 * 1000;
   const age = ctx.turnCredsCache.data ? Date.now() - ctx.turnCredsCache.at : Infinity;
+  if (custom.length) {
+    if (!ctx.turnCredsCache.inflight && (!ctx.turnCredsCache.data || age >= SOFT)) {
+      ctx.turnCredsCache.inflight = ctx.fetchTurnCredsFromCloudflare()
+        .then((data) => { ctx.turnCredsCache = { at: data.at || Date.now(), data, inflight: null }; return data; })
+        .catch(() => { ctx.turnCredsCache.inflight = null; return null; });
+    }
+    const cf = ctx.turnCredsCache.data && age < TTL && Array.isArray(ctx.turnCredsCache.data.iceServers) ? ctx.turnCredsCache.data.iceServers : [];
+    return Promise.resolve({ at: Date.now(), iceServers: custom.concat(cf) });
+  }
+  // Cloudflare 临时 TURN 凭据实际有效期约 5 分钟；超过后 TURN 分配会返回 400 Bad Request。
+  // 缓存上限压到 4 分钟，并在每次发起新连接（force=true）时于 20 秒后强制重新获取，
+  // 避免长时间停留后首次一起听必然中继失败。
   if (ctx.turnCredsCache.data && age < TTL && (!force || age < SOFT)) return Promise.resolve(ctx.turnCredsCache.data);
   if (ctx.turnCredsCache.inflight) return ctx.turnCredsCache.inflight;
   ctx.turnCredsCache.inflight = ctx.fetchTurnCredsFromCloudflare()

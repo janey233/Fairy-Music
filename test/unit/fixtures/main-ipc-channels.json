@@ -1,5 +1,5 @@
 {
-  "note": "IPC 通道契约快照（140 handle + 17 on = 157）；新增通道需同步登记，重构与后续演进不得意外丢失或重复",
+  "note": "IPC 通道契约快照（141 handle + 17 on = 158）；新增通道需同步登记，重构与后续演进不得意外丢失或重复",
   "handleChannels": [
     "account:cookieLogin",
     "account:dailyRecommend",
@@ -120,6 +120,7 @@
     "song:comments",
     "stream:fallback",
     "stream:prefetch",
+    "stream:register",
     "stream:resolve",
     "themes:pickSkin",
     "trayPanel:control",

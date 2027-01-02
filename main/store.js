@@ -206,6 +206,9 @@ const DEFAULTS = {
   settings: {
     theme: 'dark',
     tgGuestLine: 'auto',
+    tgCustomIceUrl: '',
+    tgCustomIceUser: '',
+    tgCustomIceCred: '',
     downloadDir: '',
     volume: 0.85,
     recentSearches: [],
@@ -495,6 +498,9 @@ function normalizeSettings(raw, base) {
   if (typeof out.outputDeviceId !== 'string') out.outputDeviceId = '';
   // 一起听房客线路方式：auto 自动 / direct 仅 P2P 直连 / relay 强制 TURN 中继
   if (!['auto', 'direct', 'relay'].includes(out.tgGuestLine)) out.tgGuestLine = 'auto';
+  out.tgCustomIceUrl = Array.from(new Set(String(out.tgCustomIceUrl || '').split(/[\n,;]+/).map((s) => s.trim()).filter((s) => /^(?:stuns?|turns?):\S+$/i.test(s)))).slice(0, 8).join('\n');
+  out.tgCustomIceUser = typeof out.tgCustomIceUser === 'string' ? out.tgCustomIceUser.trim().slice(0, 200) : '';
+  out.tgCustomIceCred = typeof out.tgCustomIceCred === 'string' ? out.tgCustomIceCred.trim().slice(0, 200) : '';
   out.exclusive = !!out.exclusive;
   out.weMirror = out.weMirror !== false;
   if (typeof out.mirrorDeviceId !== 'string') out.mirrorDeviceId = '';

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   ICE_STUN_SERVERS,
   expandTurnServers,
+  expandIceServers,
+  hasTurnServers,
   buildIceOptions,
   normalizeLineMode,
   tuneOpusLowLatencySdp,
@@ -57,6 +59,33 @@ test('buildIceOptions 合并 STUN 与 TURN 并保持 iceTransportPolicy 与返�
   const auto = buildIceOptions(turnList, 'auto');
   assert.equal(auto.config.iceServers.length, 5);
   assert.equal('iceTransportPolicy' in auto.config, false, 'auto 必须保持全候选且不设置非法 iceTransportPolicy');
+});
+
+test('自建 STUN/TURN 优先：STUN 无需凭据，TURN 必须有用户名密码并按顺序排在内置 STUN 之前', () => {
+  const expanded = expandIceServers([
+    { urls: 'stun:custom.example.com:3478' },
+    { urls: 'turns:custom.example.com:443?transport=tcp', username: 'u', credential: 'p' },
+    { urls: 'turn:noauth.example.com:3478' },
+    { urls: 'stun:custom.example.com:3478' },
+    null,
+  ]);
+  assert.deepEqual(expanded, [
+    { urls: 'stun:custom.example.com:3478' },
+    { urls: 'turns:custom.example.com:443?transport=tcp', username: 'u', credential: 'p' },
+  ]);
+  assert.equal(hasTurnServers(expanded), true);
+  assert.equal(hasTurnServers([{ urls: 'stun:custom.example.com:3478' }]), false);
+  assert.equal(hasTurnServers([{ urls: 'turn:noauth.example.com:3478' }]), false);
+  const auto = buildIceOptions(expanded, 'auto');
+  assert.equal(auto.config.iceServers[0].urls, 'stun:custom.example.com:3478', '自建 STUN 必须排在内置 STUN 前面');
+  assert.equal(auto.config.iceServers.length, 5);
+  assert.equal(auto.config.iceServers[4].urls, 'turns:custom.example.com:443?transport=tcp');
+  const direct = buildIceOptions(expanded, 'direct');
+  assert.ok(direct.config.iceServers.some((s) => s.urls === 'stun:custom.example.com:3478'));
+  assert.ok(direct.config.iceServers.every((s) => !/^turns?:/i.test(String(s.urls))), 'P2P 直连仍不得注入 TURN');
+  const relay = buildIceOptions(expanded, 'relay');
+  assert.equal(relay.config.iceTransportPolicy, 'relay');
+  assert.ok(relay.config.iceServers.some((s) => /^turns?:/i.test(String(s.urls))));
 });
 
 test('tuneOpusLowLatencySdp 写入 10ms/低延迟参数、保留其他参数并规范 a=ptime', () => {

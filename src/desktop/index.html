@@ -1371,6 +1371,25 @@
                     <button type="button" class="btn" id="setTgRelayClear">关闭</button>
                   </div>
                 </div>
+                <div class="set-group">
+                  <div class="set-row tg-relay-row">
+                    <div class="set-grow">
+                      <div class="set-title">自建穿透（STUN / TURN） <span class="set-state" id="setTgIceState">未配置</span></div>
+                      <div class="set-desc">可选：填入同省自建 STUN/TURN 地址，多个地址用换行或逗号分隔；TURN 需要同时填写用户名和密码。留空使用默认中继。</div>
+                    </div>
+                  </div>
+                  <div class="tg-ice-input-row">
+                    <input type="text" id="setTgIceUrl" maxlength="600" placeholder="stun:你的域名:3478, turns:你的域名:443?transport=tcp" aria-label="自建 STUN 或 TURN 地址">
+                  </div>
+                  <div class="tg-ice-input-row">
+                    <input type="text" id="setTgIceUser" maxlength="200" placeholder="TURN 用户名（仅 STUN 可留空）" aria-label="自建 TURN 用户名">
+                    <input type="password" id="setTgIceCred" maxlength="200" placeholder="TURN 密码" aria-label="自建 TURN 密码" autocomplete="new-password">
+                  </div>
+                  <div class="tg-ice-input-row">
+                    <button type="button" class="btn btn-primary" id="setTgIceSave">保存</button>
+                    <button type="button" class="btn" id="setTgIceClear">关闭</button>
+                  </div>
+                </div>
               </div>
 
               <!-- 插件（v5.32） -->
@@ -1406,7 +1425,7 @@
                             <div class="set-row about-changelog-row about-collapsed-card">
             <div class="about-changelog-head">
               <div class="set-title">更新内容</div>
-              <span class="about-ver-chip">v6.10.27</span>
+              <span class="about-ver-chip">v6.10.28</span>
             </div>
             <ul class="about-changelog about-changelog-latest">
               <li>主界面底部播放条新增整条上沿包裹卡片，只包裹播放栏顶部并承托进度条，去掉底部外框。</li>

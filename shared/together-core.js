@@ -396,6 +396,8 @@ export function addPendingQueueAdd(list, item, maxItems = 16) {
     play: !!item.play,
     at: Number(item.at) || Date.now(),
     ackedAt: 0,
+    baseRev: Math.max(0, Math.floor(Number(item.baseRev) || 0)),
+    lastSentAt: Number(item.lastSentAt) || 0,
   };
   const idx = out.findIndex((x) => x && x.id === id);
   if (idx >= 0) out[idx] = clean;
@@ -441,6 +443,17 @@ export function mergePendingQueueAdds(songs, pending, base = 0, nowMs = Date.now
   }
   try { pending.length = 0; for (const p of keep) pending.push(p); } catch { /* ignore */ }
   return out;
+}
+
+/** 未确认的乐观新增定时重发（沿用同一 id，房主按 id 幂等重放） */
+export function resendPendingQueueAdds(list, send, force, now = Date.now()) {
+  const pending = Array.isArray(list) ? list : [];
+  for (const p of pending) {
+    if (!p || p.ackedAt || !p.id) continue;
+    if (!force && now - (Number(p.lastSentAt) || Number(p.at) || 0) < 2500) continue;
+    p.lastSentAt = now;
+    try { send({ t: 'queue-add', id: p.id, song: p.song, next: !!p.next, play: !!p.play, pos: p.pos, rev: Number(p.baseRev) || 0 }); } catch { /* ignore */ }
+  }
 }
 
 export function sanitizeVoteMap(raw, maxSongs = 400) {

@@ -7,6 +7,7 @@ import {
   addPendingQueueAdd,
   settlePendingQueueAdd,
   mergePendingQueueAdds,
+  resendPendingQueueAdds,
 } from '../../shared/together-core.js';
 import { createTogetherSourceTransfer } from '../../src/desktop/modules/together-source.js';
 
@@ -83,6 +84,101 @@ test('一起听听众点歌：拒绝立即移除，超时待确认项不再遮�
   const expired = mergePendingQueueAdds([], pending, 0, 1000 + 16000);
   assert.equal(expired.length, 0);
   assert.equal(pending.length, 0);
+});
+
+test('一起听听众点歌：未确认请求按同一 id 定时重发并携带队列版本，已确认项不重复发送', () => {
+  const sent = [];
+  let pending = addPendingQueueAdd([], { id: 'q9', uid: 'n9', song: { uid: 'n9', title: 'N9' }, pos: 4, next: false, play: false, at: 1000, baseRev: 12, lastSentAt: 1000 });
+  assert.equal(pending[0].baseRev, 12);
+  resendPendingQueueAdds(pending, (m) => sent.push(m), false, 2000);
+  assert.equal(sent.length, 0, '未到 2.5 秒重发间隔不重复发送');
+  resendPendingQueueAdds(pending, (m) => sent.push(m), false, 3600);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0], { t: 'queue-add', id: 'q9', song: { uid: 'n9', title: 'N9' }, next: false, play: false, pos: 4, rev: 12 });
+  assert.equal(pending[0].lastSentAt, 3600);
+  resendPendingQueueAdds(pending, (m) => sent.push(m), true, 3700);
+  assert.equal(sent.length, 2, '重连后 force=true 立即重发同一 id');
+  pending = settlePendingQueueAdd(pending, 'q9', true);
+  resendPendingQueueAdds(pending, (m) => sent.push(m), true, 4000);
+  assert.equal(sent.length, 2, '已确认项只等权威快照，不再重发');
+});
+
+test('一起听队列一致性与共享直链接线契约', () => {
+  const app = fs.readFileSync(path.join(ROOT, 'src/desktop/app.js'), 'utf8');
+  assert.ok(app.includes('g.seenQueueOps'), '房主应按听众点歌 id 幂等重放确认/拒绝');
+  assert.ok(app.includes('const dup = id && g.seenQueueOps.get(id)'), '重复的 queue-add 必须返回首次结果而不重复执行');
+  assert.ok(app.includes('rev: Number(T.qRev) || 0'), '听众点歌携带基础队列版本');
+  assert.ok(app.includes('staleBase'), '房主检测到旧版本队列时按最新队列重放变更');
+  assert.ok(app.includes('TogetherCore.resendPendingQueueAdds'), '未确认点歌应定时重发');
+  assert.ok(app.includes("msg.t === 'src-links-req'") && app.includes('tgSrc.hostOnLinkRequest(g, msg)'), '房主应响应共享直链请求');
+  assert.ok(app.includes("msg.t === 'src-links'") && app.includes('guestOnControl(msg)'), '听众应接收房主共享直链');
+  assert.ok(app.includes('registerSharedStream'), '听众应通过本机代理注册房主共享直链');
+});
+
+test('房主共享直链：只返回 http(s) 候选并剥离 Cookie 等敏感头', () => {
+  const sent = [];
+  const mod = createTogetherSourceTransfer({
+    getHostSource: () => ({
+      uid: 'u1', url: 'http://source.test/a.mp3', quality: '极高', qualityTier: 'exhigh', qualityDetail: 'MP3 320k',
+      share: { candidates: [
+        { url: 'https://cdn.example.com/a.m4s', headers: { Referer: 'https://www.bilibili.com/', Cookie: 'SESS=secret', 'User-Agent': 'UA' } },
+        { url: 'file:///etc/passwd', headers: {} },
+        { url: 'https://cdn2.example.com/a.m4s', headers: {} },
+        { url: 'https://cdn.example.com/a.m4s', headers: {} },
+      ] },
+    }),
+    fetch: async () => { throw new Error('unused'); },
+  });
+  const conn = { open: true, send(o) { sent.push(o); } };
+  mod.hostOnLinkRequest({ conn }, { t: 'src-links-req', uid: 'u2' });
+  assert.deepEqual(sent.pop(), { t: 'src-links', uid: 'u2', links: [] }, '非当前歌曲不泄露直链');
+  mod.hostOnLinkRequest({ conn }, { t: 'src-links-req', uid: 'u1' });
+  const out = sent.pop();
+  assert.equal(out.t, 'src-links');
+  assert.equal(out.uid, 'u1');
+  assert.deepEqual(out.links.map((l) => l.url), ['https://cdn.example.com/a.m4s', 'https://cdn2.example.com/a.m4s']);
+  assert.equal(out.links[0].headers.Referer, 'https://www.bilibili.com/');
+  assert.equal(out.links[0].headers['User-Agent'], 'UA');
+  assert.equal(out.links[0].headers.Cookie, undefined, '共享直链不得携带 Cookie');
+  assert.equal(out.qualityTier, 'exhigh');
+});
+
+test('听众共享直链：本机解析失败后请求房主直链，首个候选失败自动换下一个并走本地代理播放', async () => {
+  const audio = makeAudio();
+  const reqs = [];
+  const registered = [];
+  const cachedCalls = [];
+  const conn = { open: true, send(o) { reqs.push(o); }, sendBinary() {} };
+  const mod = createTogetherSourceTransfer({
+    getGuestSongUid: () => 'u1', isGuestActive: () => true, isGuestPlaying: () => true,
+    getGuestConn: () => conn, getGuestAudio: () => audio, getGuestPositionSec: () => 12,
+    applyGuestVolume: () => {}, refreshTogetherUi: () => {}, toast: () => {},
+    getGuestSong: () => ({ uid: 'u1', title: 'Song' }),
+    resolveGuestSource: async () => null,
+    registerSharedStream: async (link) => { registered.push(link); return `http://127.0.0.1:999/s/${registered.length}`; },
+    createProbeAudio: () => ({}),
+    startProbe: (probe, url) => { setTimeout(() => { if (/\/s\/1$/.test(url)) probe.onerror && probe.onerror(); else probe.onloadedmetadata && probe.onloadedmetadata(); }, 5); },
+    onGuestCached: (e) => cachedCalls.push(e),
+  });
+  mod.guestOnState({ uid: 'u1' }, true);
+  await until(() => reqs.some((m) => m.t === 'src-links-req'), 3000);
+  assert.equal(reqs.find((m) => m.t === 'src-links-req').uid, 'u1');
+  mod.guestOnControl({ t: 'src-links', uid: 'u1', quality: '极高', qualityTier: 'exhigh', qualityDetail: 'MP3 320k', links: [
+    { url: 'https://cdn.example.com/bad.m4s', headers: { Referer: 'https://www.bilibili.com/' } },
+    { url: 'https://cdn2.example.com/good.m4s', headers: {} },
+  ] });
+  await until(() => cachedCalls.length === 1, 3000);
+  assert.deepEqual(registered.map((r) => r.url), ['https://cdn.example.com/bad.m4s', 'https://cdn2.example.com/good.m4s']);
+  assert.equal(registered[0].headers.Referer, 'https://www.bilibili.com/');
+  assert.equal(audio.src, 'http://127.0.0.1:999/s/2');
+  assert.equal(audio.paused, false);
+  assert.equal(mod.guestUsingCached(), true);
+  assert.equal(cachedCalls[0].shared, true);
+  assert.equal(cachedCalls[0].source, 'shared');
+  assert.ok(cachedCalls[0].url.startsWith('http://127.0.0.1:999/'));
+  assert.ok(mod.guestStatusText().includes('房主共享直链'));
+  assert.ok(!reqs.some((m) => m.t === 'src-req'), '共享直链成功后无需再请房主分片直传');
+  mod.reset();
 });
 
 test('一起听卡顿与延迟修复契约：本机可解析到的低档音源优先直连，队列确认与定位可见', () => {

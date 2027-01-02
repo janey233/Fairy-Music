@@ -46,6 +46,7 @@ export function createTogetherSourceTransfer(deps) {
     reqUid: '', disabledUid: '', nextReqAt: 0, busyCount: 0, loop: 0,
     lastUiAt: 0, switching: false, cachedAt: 0, relayFailedUid: '', finishingUid: '',
     localTried: '', localPending: false, localStartedAt: 0, localFailed: new Set(),
+    linksTried: '', linksPending: false, linksProbing: '', linksAt: 0, linksSeq: 0,
   };
   let sidSeq = 0;
 
@@ -129,6 +130,37 @@ export function createTogetherSourceTransfer(deps) {
     if (msg.sid && task.sid && String(msg.sid) !== task.sid) return;
     if (String(msg.uid || '') !== task.uid) return;
     task.relayOnly = true;
+  }
+
+  function hostOnLinkRequest(g, msg) {
+    if (!g || !g.conn) return;
+    const uid = String((msg && msg.uid) || '').slice(0, 300);
+    if (!uid) return;
+    let src = null;
+    try { src = typeof d.getHostSource === 'function' ? d.getHostSource() : null; } catch { src = null; }
+    const send = (payload) => { try { if (g.conn && g.conn.open) g.conn.send(payload); } catch { /* ignore */ } };
+    if (!src || src.unsupported || String(src.uid || '') !== uid || !src.share || !Array.isArray(src.share.candidates)) {
+      send({ t: 'src-links', uid, links: [] });
+      return;
+    }
+    const links = [];
+    const seen = new Set();
+    for (const c of src.share.candidates) {
+      const url = String((c && c.url) || '').trim();
+      if (!/^https?:\/\//i.test(url) || seen.has(url)) continue;
+      seen.add(url);
+      const headers = {};
+      const raw = c && c.headers;
+      if (raw && typeof raw === 'object') {
+        for (const k of ['Referer', 'Origin', 'User-Agent', 'Accept', 'Accept-Language']) {
+          const v = raw[k];
+          if (typeof v === 'string' && v && !/[\r\n]/.test(v)) headers[k] = v.slice(0, 512);
+        }
+      }
+      links.push({ url, headers });
+      if (links.length >= 4) break;
+    }
+    send({ t: 'src-links', uid, links, quality: src.quality || '', qualityTier: src.qualityTier || '', qualityDetail: src.qualityDetail || '' });
   }
 
   function hostOnRequest(g, msg) {
@@ -683,6 +715,11 @@ export function createTogetherSourceTransfer(deps) {
     gs.reqUid = '';
     gs.nextReqAt = 0;
     gs.busyCount = 0;
+    gs.linksTried = '';
+    gs.linksPending = false;
+    gs.linksProbing = '';
+    gs.linksAt = 0;
+    gs.linksSeq = (Number(gs.linksSeq) || 0) + 1;
     gs.switching = false;
   }
 
@@ -767,7 +804,11 @@ export function createTogetherSourceTransfer(deps) {
   }
 
   function failCachedEntry(entry, why) {
-    if (entry && entry.local) {
+    if (entry && entry.shared) {
+      gs.disabledUid = '';
+      gs.linksTried = entry.uid;
+      gs.nextReqAt = 0;
+    } else if (entry && entry.local) {
       gs.localFailed.add(entry.uid);
       gs.localPending = false;
     } else if (entry) {
@@ -778,7 +819,11 @@ export function createTogetherSourceTransfer(deps) {
 
   function revertToRealtime(why) {
     const entry = gs.cached;
-    if (entry && entry.local) {
+    if (entry && entry.shared) {
+      gs.disabledUid = '';
+      gs.linksTried = entry.uid;
+      gs.nextReqAt = 0;
+    } else if (entry && entry.local) {
       gs.localFailed.add(entry.uid);
       gs.localPending = false;
     } else if (entry) {
@@ -1048,6 +1093,7 @@ export function createTogetherSourceTransfer(deps) {
     if (!msg || typeof msg !== 'object') return;
     const uid = currentUid();
     if (!uid || !msg.uid || String(msg.uid) !== uid) return;
+    if (msg.t === 'src-links') { void handleSharedLinks(msg); return; }
     if (msg.t === 'src-busy') {
       if (gs.recv) return;
       gs.busyCount = (gs.busyCount || 0) + 1;
@@ -1275,6 +1321,68 @@ export function createTogetherSourceTransfer(deps) {
       });
   }
 
+  function requestSharedLinks(uid) {
+    if (!uid || gs.linksTried === uid || gs.linksPending || gs.linksProbing === uid) return false;
+    const conn = getConn();
+    if (!conn) return false;
+    gs.linksPending = true;
+    gs.linksAt = now();
+    try {
+      conn.send({ t: 'src-links-req', uid });
+      return true;
+    } catch {
+      gs.linksPending = false;
+      gs.linksTried = uid;
+      return false;
+    }
+  }
+
+  async function handleSharedLinks(msg) {
+    const uid = String((msg && msg.uid) || '');
+    if (!uid || uid !== currentUid() || !guestCanUse()) return;
+    const seq = (Number(gs.linksSeq) || 0) + 1;
+    gs.linksSeq = seq;
+    gs.linksPending = false;
+    gs.linksTried = uid;
+    const links = Array.isArray(msg && msg.links) ? msg.links.slice(0, 4) : [];
+    if (!links.length) { emitUi(true); return; }
+    gs.linksProbing = uid;
+    try {
+      for (const link of links) {
+        if (gs.linksSeq !== seq || currentUid() !== uid || !guestCanUse()) return;
+        if (gs.cached && gs.cached.uid === uid) return;
+        if (!link || !link.url || typeof d.registerSharedStream !== 'function') continue;
+        let proxyUrl = '';
+        try { proxyUrl = await d.registerSharedStream(link); } catch { proxyUrl = ''; }
+        if (!proxyUrl || gs.linksSeq !== seq || currentUid() !== uid || !guestCanUse()) continue;
+        const playable = await probeAudio(proxyUrl);
+        if (!playable || gs.linksSeq !== seq || currentUid() !== uid || !guestCanUse()) continue;
+        if (gs.cached && gs.cached.uid === uid) return;
+        const entry = {
+          uid, url: proxyUrl, source: 'shared', shared: true, local: false, size: 0, mime: '',
+          quality: msg.quality || '房主直链', qualityTier: msg.qualityTier || '', qualityDetail: msg.qualityDetail || msg.quality || '房主共享直链',
+        };
+        const old = gs.cached;
+        if (old && old !== entry) { if (old.streaming) destroyStreamEntry(old); else revokeUrl(old.url); }
+        abortRecv();
+        gs.cached = entry;
+        gs.disabledUid = '';
+        gs.reqUid = '';
+        gs.busyCount = 0;
+        const a = getAudio();
+        const playing = guestPlaying();
+        const ok = a ? applyCachedElement(a, playing, true) : false;
+        if (!ok) { gs.cached = null; continue; }
+        try { if (typeof d.onGuestCached === 'function') d.onGuestCached(entry); } catch { /* ignore */ }
+        emitUi(true);
+        return;
+      }
+    } finally {
+      if (gs.linksSeq === seq && gs.linksProbing === uid) gs.linksProbing = '';
+      emitUi(true);
+    }
+  }
+
   function guestTick() {
     const uid = currentUid();
     if (!uid) {
@@ -1295,6 +1403,12 @@ export function createTogetherSourceTransfer(deps) {
       if (t - (gs.localStartedAt || t) < 12000) { emitUi(false); return; }
       gs.localPending = false;
       gs.localFailed.add(uid);
+    }
+    if (!gs.cached && !gs.recv && gs.linksProbing === uid) { emitUi(false); return; }
+    if (!gs.cached && !gs.recv && gs.localFailed.has(uid) && gs.linksTried !== uid) {
+      if (!gs.linksPending && !requestSharedLinks(uid)) gs.linksTried = uid;
+      else if (gs.linksPending && t - (gs.linksAt || t) > 3500) { gs.linksPending = false; gs.linksTried = uid; }
+      else { emitUi(false); return; }
     }
     let needReq = false;
     if (gs.recv) {
@@ -1401,11 +1515,14 @@ export function createTogetherSourceTransfer(deps) {
         const pct = gs.recv && gs.recv.size > 0 ? Math.min(99, Math.round((gs.recv.bytes / gs.recv.size) * 100)) : 0;
         return `首段缓冲中 ${pct}%`;
       }
+      if (c.shared) return `房主共享直链 · ${c.quality || '直连'} · 时钟对齐`;
       if (c.local) return `本机音源 · ${c.quality || '极高'} · 时钟对齐`;
       if (c.streaming) return c.complete ? '完整音源边传边播 · 时钟对齐' : `边传边播 ${gs.recv && gs.recv.size > 0 ? Math.min(99, Math.round((gs.recv.bytes / gs.recv.size) * 100)) : 0}% · 时钟对齐`;
       return '完整音源已缓存 · 时钟对齐';
     }
     if (gs.localPending) return '正在解析本机可用音源…';
+    if (gs.linksProbing === uid) return '正在尝试房主共享直链…';
+    if (gs.linksPending) return '正在获取房主共享直链…';
     if (gs.recv && gs.recv.uid === uid) {
       const R = gs.recv;
       const pct = R.size > 0 ? Math.min(99, Math.round((R.bytes / R.size) * 100)) : 0;
@@ -1421,10 +1538,11 @@ export function createTogetherSourceTransfer(deps) {
     const uid = currentUid();
     if (uid && gs.cached && gs.cached.uid === uid) {
       if (gs.cached.local) return '本机音源优先直连，已按双方时钟对齐。';
+      if (gs.cached.shared) return '房主共享直链直连音频源，已按双方时钟对齐。';
       if (gs.cached.streaming) return '房主音源加密边传边播，按双方时钟对齐。';
       return '已缓存房主完整音源，按双方时钟对齐播放。';
     }
-    return '本机可解析音源优先直连；VIP 歌曲由房主兜底边传边播，弱网回落实时流。';
+    return '本机可解析音源优先直连；失败时尝试房主共享直链，VIP 歌曲再由房主兜底边传边播，弱网回落实时流。';
   }
 
   function reset() {
@@ -1453,11 +1571,16 @@ export function createTogetherSourceTransfer(deps) {
     gs.localPending = false;
     gs.localStartedAt = 0;
     gs.localFailed.clear();
+    gs.linksTried = '';
+    gs.linksPending = false;
+    gs.linksProbing = '';
+    gs.linksAt = 0;
+    gs.linksSeq = (Number(gs.linksSeq) || 0) + 1;
     emitUi(true);
   }
 
   return {
-    hostOnRequest, hostOnRelayAck, hostDropGuest, guestOnState, guestOnControl, guestOnBinary,
+    hostOnRequest, hostOnLinkRequest, hostOnRelayAck, hostDropGuest, guestOnState, guestOnControl, guestOnBinary,
     guestSetPlaying, guestTick, guestUsingCached, guestStatusText, guestFooterHint, reset,
   };
 }

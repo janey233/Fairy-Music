@@ -36,7 +36,7 @@ import { createTogetherSourceTransfer } from './modules/together-source.js';
 import { createTogetherRelay } from './modules/together-relay.js';
 import { createTogetherRelayUi } from './modules/together-relay-ui.js';
 import { createTogetherBento } from './modules/together-bento.js';
-import { createTogetherLineSwitch } from './modules/together-line.js';
+import { createTogetherLineSwitch } from './modules/together-line.js'; import { createTogetherIceUi } from './modules/together-ice-ui.js';
 import { createPlaylistMembership } from './modules/playlist-membership.js';
 
 /* ==========================================================================
@@ -57,7 +57,7 @@ import { createPlaylistMembership } from './modules/playlist-membership.js';
   let i18nMgr = null;
   let v610Ctrl = null;
   let homeArtistUi = null;
-  let tgSrc = null, togetherRelayUi = null, tgLineSwitch = null;
+  let tgSrc = null, togetherRelayUi = null, togetherIceUi = null, tgLineSwitch = null;
   let tgBento = null;
   let playlistMembership = null;
   const Engine = window.SonaEngine;
@@ -9354,7 +9354,7 @@ let shareSong = null;
     renderBackgroundSettings();
     renderLibrarySyncSettings();
     renderUpdatePanel();
-    try { if (togetherRelayUi) togetherRelayUi.render(); } catch { /* ignore */ }
+    try { if (togetherRelayUi) togetherRelayUi.render(); } catch { /* ignore */ } try { if (togetherIceUi) togetherIceUi.render(); } catch { /* ignore */ }
   }
 
   /* ----- v6.0：个人音乐库跨端同步 / 备份导入导出 ----- */
@@ -15799,9 +15799,7 @@ let shareSong = null;
     iceTurnState.inflight = (async () => {
       try {
         const r = await fetcher.call(host, force);
-        const list = r && r.ok && Array.isArray(r.iceServers)
-          ? r.iceServers.filter((s) => s && s.urls && (Array.isArray(s.urls) ? s.urls.length : s.urls) && s.username && s.credential)
-          : [];
+        const list = r && r.ok && Array.isArray(r.iceServers) ? r.iceServers.filter((s) => s && s.urls && (Array.isArray(s.urls) ? s.urls.length : s.urls) && (/^stuns?:/i.test(String(Array.isArray(s.urls) ? s.urls[0] || '' : s.urls)) || !!(s.username && s.credential))) : [];
         if (list.length) {
           iceTurnState.servers = list;
           iceTurnState.at = Date.now();
@@ -17629,9 +17627,7 @@ let shareSong = null;
     clearInterval(T.pingTimer);
     const send = () => {
       if (T.role !== 'guest' || T.gen !== seq || T.linkGen !== linkGen) return;
-      if (T.conn && T.conn.open) {
-        try { T.conn.send({ t: 'ping', cid: Date.now() }); } catch { /* ignore */ }
-      }
+      if (T.conn && T.conn.open) { try { T.conn.send({ t: 'ping', cid: Date.now() }); } catch { /* ignore */ } try { if (T.role === 'guest' && !T.selfDj && T.connected && !T.hostOffline) TogetherCore.resendPendingQueueAdds(T.pendingQueueAdds, (m) => T.conn.send(m), false); } catch { /* ignore */ } }
     };
     T.pingTimer = setInterval(() => { send(); tgSamplePlayoutAndLinkStats(); }, 1000);
     setTimeout(send, 120);
@@ -18750,8 +18746,8 @@ let shareSong = null;
         const rev = Number(msg.rev) || 0;
         if (rev) g.djEndedRev = Math.max(Number(g.djEndedRev) || 0, rev);
         if (T.guestDj && T.guestDj.peerId === peerId) tgHostEndGuestDj('guest-stop', { restoreHost: true, rev });
-      } else if (msg.t === 'src-req' || msg.t === 'src-relay-ack') {
-        if (tgSrc) { if (msg.t === 'src-req') tgSrc.hostOnRequest(g, msg); else if (tgSrc.hostOnRelayAck) tgSrc.hostOnRelayAck(g, msg); }
+      } else if (msg.t === 'src-req' || msg.t === 'src-relay-ack' || msg.t === 'src-links-req') {
+        if (tgSrc) { if (msg.t === 'src-req') tgSrc.hostOnRequest(g, msg); else if (msg.t === 'src-relay-ack') tgSrc.hostOnRelayAck(g, msg); else tgSrc.hostOnLinkRequest(g, msg); }
       }
     });
     conn.on('close', () => {
@@ -18983,8 +18979,9 @@ let shareSong = null;
     const T = state.together;
     if (T.role !== 'host' || !g) return;
     const id = msg && msg.id ? String(msg.id).slice(0, 60) : '';
-    const reply = (payload) => { try { if (g.conn && g.conn.open) g.conn.send(Object.assign({ t: 'queue-ack', id }, payload || {})); } catch { /* ignore */ } };
-    const deny = (reason) => { try { if (g.conn && g.conn.open) g.conn.send({ t: 'queue-denied', id, reason }); } catch { /* ignore */ } };
+    g.seenQueueOps = g.seenQueueOps || new Map(); const dup = id && g.seenQueueOps.get(id); if (dup) { try { if (g.conn && g.conn.open) g.conn.send(dup); } catch { /* ignore */ } return; } const remember = (m) => { if (!id) return m; if (g.seenQueueOps.size >= 160) g.seenQueueOps.delete(g.seenQueueOps.keys().next().value); g.seenQueueOps.set(id, m); return m; };
+    const reply = (payload) => { try { if (g.conn && g.conn.open) g.conn.send(remember(Object.assign({ t: 'queue-ack', id }, payload || {}))); } catch { /* ignore */ } };
+    const deny = (reason) => { try { if (g.conn && g.conn.open) g.conn.send(remember({ t: 'queue-denied', id, reason })); } catch { /* ignore */ } };
     const wantNext = !!(msg && msg.next);
     const wantPlay = !!(msg && msg.play) && !wantNext;
     if (!wantNext && T.guestDj) { deny('听众正在播放自己的歌，暂时只能由 TA 调整列表'); return; }
@@ -19012,7 +19009,9 @@ let shareSong = null;
     }
     const rl = T.rateLimiter || (T.rateLimiter = new TogetherCore.RoomRateLimiter());
     if (!rl.allowQueue(g.id || g.peerId, song.uid || song.id || song.title).ok) { deny('点歌过于频繁，或 30 秒内重复点了同一首歌，请稍后再试'); return; }
-    if (!tgHostAddQueueSong(song, { next: wantNext, pos: msg && msg.pos, fromGuest: true })) { deny('无法添加到播放列表'); return; }
+    const clientRev = Number(msg && msg.rev) || 0, staleBase = !!(clientRev && clientRev !== (Number(T.qRev) || 0));
+    const replayOpts = staleBase ? { next: wantNext || !wantPlay, pos: wantPlay ? state.queue.length : undefined, fromGuest: true } : { next: wantNext, pos: msg && msg.pos, fromGuest: true };
+    if (!tgHostAddQueueSong(song, replayOpts)) { deny('无法添加到播放列表'); return; }
     const addedIdx = state.queue.findIndex((q) => q && String(q.uid) === String(song.uid));
     reply({ kind: wantPlay ? 'play' : 'add', pos: addedIdx });
     tgHostQueueChanged();
@@ -19086,9 +19085,8 @@ let shareSong = null;
       return true;
     }
     const base = T.queue && T.queue.share ? (Number(T.queue.base) || 0) : 0;
-    T.pendingQueueAdds = TogetherCore.addPendingQueueAdd(T.pendingQueueAdds, { id, uid: clean.uid, song: clean, pos: base + pos, next: !!opts.next, play: wantPlay, at: Date.now() });
-    T.queueFocusUid = clean.uid;
-    try { T.conn.send({ t: 'queue-add', id, song: clean, next: !!opts.next, play: wantPlay, pos: base + pos }); }
+    T.pendingQueueAdds = TogetherCore.addPendingQueueAdd(T.pendingQueueAdds, { id, uid: clean.uid, song: clean, pos: base + pos, next: !!opts.next, play: wantPlay, at: Date.now(), baseRev: Number(T.qRev) || 0, lastSentAt: Date.now() });
+    T.queueFocusUid = clean.uid; try { T.conn.send({ t: 'queue-add', id, song: clean, next: !!opts.next, play: wantPlay, pos: base + pos, rev: Number(T.qRev) || 0 }); }
     catch {
       T.pendingQueueAdds = TogetherCore.settlePendingQueueAdd(T.pendingQueueAdds, id, false);
       tgQueueOfflinePush({ song: clean, next: !!opts.next });
@@ -19320,7 +19318,7 @@ let shareSong = null;
       T.hostEpoch = msg.epoch;
     }
     T.lastHostMsgAt = Date.now();
-    if (msg.t === 'src-meta' || msg.t === 'src-end' || msg.t === 'src-fail' || msg.t === 'src-busy') { if (tgSrc) tgSrc.guestOnControl(msg); return; }
+    if (msg.t === 'src-meta' || msg.t === 'src-end' || msg.t === 'src-fail' || msg.t === 'src-busy' || msg.t === 'src-links') { if (tgSrc) tgSrc.guestOnControl(msg); return; }
     if (msg.t === 'welcome') {
       const hf = cleanFriend(msg.host);
       const hn = sanitizeProfileName(msg.host && msg.host.name);
@@ -19330,7 +19328,7 @@ let shareSong = null;
       if (Array.isArray(msg.chat)) T.chat = tgSanitizeChatList(msg.chat);
       if (msg.state) applyTogetherState(msg.state);
       updateTogetherChrome();
-      setTimeout(() => { try { tgFlushOfflineNext(); } catch { /* ignore */ } }, 220);
+      setTimeout(() => { const T = state.together; try { tgFlushOfflineNext(); if (T.role === 'guest' && !T.selfDj && T.conn && T.conn.open) TogetherCore.resendPendingQueueAdds(T.pendingQueueAdds, (m) => T.conn.send(m), true); } catch { /* ignore */ } }, 220);
       return;
     }
     if (msg.t === 'state') {
@@ -23898,10 +23896,11 @@ let shareSong = null;
       tgSrc = createTogetherSourceTransfer({
         relay: createTogetherRelay({ getBaseUrl: () => (state.settings && state.settings.tgRelayUrl) || '' }),
         getHostRoom: () => (state.together && state.together.room) || '', getHostRoomKey: () => (state.together && state.together.roomKey) || '', getGuestRoomKey: () => (state.together && state.together.roomKey) || '',
-        getHostSource: () => { const s = state.current, cs = state.currentStream; if (!s || !cs || cs.together || !cs.url) return { unsupported: !!(cs && cs.together) }; const uid = s.uid || `tg-${s.platform || ''}-${s.id || ''}`; return { uid, url: cs.url, quality: cs.quality || '', qualityTier: cs.qualityTier || '', qualityDetail: cs.qualityDetail || '', name: s.title || s.name || '', duration: Number(state.duration) || 0 }; }, getGuestSongUid: () => { const s = state.current; return s ? String(s.uid || `tg-${s.platform || ''}-${s.id || ''}`) : ''; }, isHostGuestDj: () => !!(state.together && state.together.role === 'host' && state.together.guestDj),
+        getHostSource: () => { const s = state.current, cs = state.currentStream; if (!s || !cs || cs.together || !cs.url) return { unsupported: !!(cs && cs.together) }; const uid = s.uid || `tg-${s.platform || ''}-${s.id || ''}`; return { uid, url: cs.url, quality: cs.quality || '', qualityTier: cs.qualityTier || '', qualityDetail: cs.qualityDetail || '', name: s.title || s.name || '', duration: Number(state.duration) || 0, share: cs.share && Array.isArray(cs.share.candidates) ? cs.share : null }; }, getGuestSongUid: () => { const s = state.current; return s ? String(s.uid || `tg-${s.platform || ''}-${s.id || ''}`) : ''; }, isHostGuestDj: () => !!(state.together && state.together.role === 'host' && state.together.guestDj),
         isGuestActive: () => { const T = state.together; return !!(T && T.role === 'guest' && T.connected && !T.selfDj && !T.hostOffline); }, isGuestPlaying: () => { const T = state.together; return !!(T && T.role === 'guest' && T.connected && !T.selfDj && !T.hostOffline && state.isPlaying && T.state && T.state.playing); }, getGuestConn: () => { const T = state.together; const c = T && T.role === 'guest' ? T.conn : null; return c && c.open && typeof c.sendBinary === 'function' ? c : null; },
         getGuestAudio: () => state.together && state.together.audio, getGuestPositionSec: () => tgGuestPositionSec(), applyGuestVolume: (a) => { try { a.volume = effectiveVolume(); } catch { /* ignore */ } }, routeGuestAudio: (a) => tgRouteGuestAudio(a), refreshTogetherUi: () => { try { tgUpdateLinkRow(); } catch { /* ignore */ } }, toast: (msg) => { try { toast(msg, 'info', null, 2200); } catch { /* ignore */ } },
         getGuestSong: () => (state.current ? Object.assign({}, state.current) : null),
+        registerSharedStream: async (link) => { if (!api || typeof api.registerStream !== 'function' || !link || !link.url) return null; const r = await api.registerStream({ url: link.url, headers: link.headers || {} }); return r && (r.url || (r.data && r.data.url)) || null; },
         resolveGuestSource: async (song) => {
           if (!song || !song.uid) return null;
           const tier = song.local ? 'local' : togetherTargetTier(song.platform);
@@ -23913,10 +23912,10 @@ let shareSong = null;
           // 优先本机直连播放：即使当前账号只能解析到较低档位，也比把每首歌都走房主分片更稳、更低延迟
           return { url: st.url, quality: st.quality || '极高', qualityTier: gotTier || tier, qualityDetail: st.qualityDetail || st.quality || '' };
         },
-        onGuestCached: (e) => { const cur = state.currentStream || {}; const qd = e.qualityDetail || e.quality || ''; const isLocal = !!e.local; state.currentStream = Object.assign({}, cur, { url: e.url, quality: e.quality || cur.quality || (isLocal ? '极高' : '完整源'), qualityTier: e.qualityTier || '', qualityDetail: qd ? (isLocal ? `一起听 · 本机解析音源（${qd}）` : `一起听 · 房主完整音源（${qd}）`) : (isLocal ? '一起听 · 本机解析音源' : '一起听 · 房主完整音源 · 本机已缓存'), together: true, togetherCached: true }); try { renderCurrent(); } catch { /* ignore */ } } });
+        onGuestCached: (e) => { const cur = state.currentStream || {}; const qd = e.qualityDetail || e.quality || ''; const isLocal = !!e.local; const isShared = !!e.shared; const tag = isShared ? `一起听 · 房主共享直链（${qd || '直连'}）` : (isLocal ? `一起听 · 本机解析音源（${qd}）` : `一起听 · 房主完整音源（${qd}）`); state.currentStream = Object.assign({}, cur, { url: e.url, quality: e.quality || cur.quality || (isLocal ? '极高' : '完整源'), qualityTier: e.qualityTier || '', qualityDetail: isShared ? tag : (qd ? tag : (isLocal ? '一起听 · 本机解析音源' : '一起听 · 房主完整音源 · 本机已缓存')), together: true, togetherCached: true }); try { renderCurrent(); } catch { /* ignore */ } } });
       homeArtistUi = createHomeArtistUi({ state, api, U, icon, persistSettings, toast, openArtist: (p, id, meta, opts) => openArtist(p, id, meta, opts), resetPlaylistView, routeTo, renderPlaylistView, fetchArtistSongs, extCardHTML, hydrateIcons, isPlatformLogged: (p) => { const a = acctOf(p); return !!(a && a.loggedIn); } });
-      togetherRelayUi = createTogetherRelayUi({ getUrl: () => (state.settings && state.settings.tgRelayUrl) || '', setUrl: (u) => { state.settings.tgRelayUrl = u; return persistSettings({ tgRelayUrl: u }); }, toast: (m) => { try { toast(m, 'info', null, 2200); } catch { /* ignore */ } } }); togetherRelayUi.bind();
-      tgLineSwitch = createTogetherLineSwitch({ getState: () => state, toast: (m) => toast(m, 'info', null, 2400), persist: (p) => persistSettings(p), ensureIce: (f) => ensureIceServers(f), hasTurn: () => iceTurnState.servers.length > 0, closeLink: () => tgCloseGuestLink(false), pauseAudio: () => tgPauseGuestAudio(), clearPendingCmd: () => tgGuestClearPendingCmd(false), startAttempt: (seq) => tgGuestStartAttempt(seq, false), render: () => { const d = $('#tgDialog'); if (d) d.dataset.sig = ''; renderTogetherModal(); } });
+      togetherRelayUi = createTogetherRelayUi({ getUrl: () => (state.settings && state.settings.tgRelayUrl) || '', setUrl: (u) => { state.settings.tgRelayUrl = u; return persistSettings({ tgRelayUrl: u }); }, toast: (m) => { try { toast(m, 'info', null, 2200); } catch { /* ignore */ } } }); togetherRelayUi.bind(); togetherIceUi = createTogetherIceUi({ getValues: () => ({ urls: (state.settings && state.settings.tgCustomIceUrl) || '', username: (state.settings && state.settings.tgCustomIceUser) || '', credential: (state.settings && state.settings.tgCustomIceCred) || '' }), setValues: (v) => { state.settings = { ...state.settings, ...v }; iceTurnState.servers = []; iceTurnState.at = 0; return persistSettings(v).then(() => ensureIceServers(true).catch(() => {})); }, toast: (m) => { try { toast(m, 'info', null, 2200); } catch { /* ignore */ } } }); togetherIceUi.bind();
+      tgLineSwitch = createTogetherLineSwitch({ getState: () => state, toast: (m) => toast(m, 'info', null, 2400), persist: (p) => persistSettings(p), ensureIce: (f) => ensureIceServers(f), hasTurn: () => (TogetherTransport.hasTurnServers ? TogetherTransport.hasTurnServers(iceTurnState.servers) : iceTurnState.servers.length > 0), closeLink: () => tgCloseGuestLink(false), pauseAudio: () => tgPauseGuestAudio(), clearPendingCmd: () => tgGuestClearPendingCmd(false), startAttempt: (seq) => tgGuestStartAttempt(seq, false), render: () => { const d = $('#tgDialog'); if (d) d.dataset.sig = ''; renderTogetherModal(); } });
       playlistMembership = createPlaylistMembership({
         getState: () => state, api, U, icon, toast,
         platformName: (p) => { try { return U.platformName(p); } catch { return p; } },

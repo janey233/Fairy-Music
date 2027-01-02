@@ -1,6 +1,6 @@
 'use strict';
 // 第二阶段按 IPC 域行为等价拆分自 main/main.js registerIpc：歌曲评论、流地址解析预取、音频设备与 WASAPI 独占/均衡器及退出停采 IPC。
-// 通道注册数：9。原 registerIpc 的局部 helper 通过 ctx.ipc 共享，节流引用挂回 ctx。
+// 通道注册数：10。原 registerIpc 的局部 helper 通过 ctx.ipc 共享，节流引用挂回 ctx。
 const { app, BrowserWindow, ipcMain, shell, dialog, Menu, session, screen, globalShortcut, Tray, nativeImage, nativeTheme, desktopCapturer, clipboard } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -49,6 +49,32 @@ function sourceTimeout(p, ms) {
   let timer;
   const timeout = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('timeout')), ms); });
   return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
+}
+const SHARE_HEADER_KEYS = { referer: 'Referer', origin: 'Origin', 'user-agent': 'User-Agent', accept: 'Accept', 'accept-language': 'Accept-Language' };
+function sanitizeShareHeaders(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw)) {
+    const name = SHARE_HEADER_KEYS[String(k).toLowerCase()];
+    if (!name || typeof v !== 'string' || !v || /[\r\n]/.test(v)) continue;
+    out[name] = v.slice(0, 512);
+  }
+  return out;
+}
+function buildShareInfo(r) {
+  if (!r || !r.url) return null;
+  const headers = sanitizeShareHeaders(r.headers);
+  const candidates = [];
+  const seen = new Set();
+  const push = (u) => {
+    const s = String(u == null ? '' : u).trim();
+    if (!/^https?:\/\//i.test(s) || seen.has(s)) return;
+    seen.add(s);
+    candidates.push({ url: s, headers });
+  };
+  if (Array.isArray(r.candidateUrls)) for (const u of r.candidateUrls) push(u);
+  push(r.url);
+  return candidates.length ? { candidates: candidates.slice(0, 4) } : null;
 }
 
 function registerPlayerIpc(ctx) {
@@ -203,8 +229,15 @@ h('stream:resolve', async (_e, song, opts = {}) => {
         auto: quality === 'auto',
         topTier: r.topTier || '',
         available: Array.isArray(r.available) ? r.available : null,
+        share: buildShareInfo(r),
       },
     });
+  });
+h('stream:register', async (_e, payload = {}) => {
+    const raw = String((payload && payload.url) || '').trim();
+    if (!/^https?:\/\//i.test(raw)) throw new Error('无效的共享音源地址');
+    const url = ctx.streamServer.registerStream({ url: raw, headers: sanitizeShareHeaders(payload && payload.headers) });
+    return ctx.ok({ url });
   });
 h('stream:prefetch', async (_e, song, opts = {}) => {
     if (!song || !song.platform || song.local) return ctx.ok({ skipped: true });
@@ -233,6 +266,7 @@ h('stream:prefetch', async (_e, song, opts = {}) => {
         auto: quality === 'auto',
         topTier: r.topTier || '',
         available: Array.isArray(r.available) ? r.available : null,
+        share: buildShareInfo(r),
       };
       ctx.streamPrefetchCache.set(key, { at: Date.now(), stream });
       while (ctx.streamPrefetchCache.size > 4) {

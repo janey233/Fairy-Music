@@ -163,7 +163,7 @@ test('生命周期与领域模块纯装配可挂载全部跨模块函数到同�
   });
 });
 
-test('全部 157 个 IPC 通道（140 handle + 17 on）按域注册且与契约快照完全一致', async () => {
+test('全部 158 个 IPC 通道（141 handle + 17 on）按域注册且与契约快照完全一致', async () => {
   await withMockElectron(async ({ electronMock, loadMain }) => {
     const handleCalls = [];
     const onCalls = [];
@@ -196,9 +196,9 @@ test('全部 157 个 IPC 通道（140 handle + 17 on）按域注册且与契约�
       loadMain(file)[fn](ctx);
     }
 
-    assert.equal(handleCalls.length, 140, 'ipcMain.handle 注册数必须为 140');
+    assert.equal(handleCalls.length, 141, 'ipcMain.handle 注册数必须为 141');
     assert.equal(onCalls.length, 17, 'ipcMain.on 注册数必须为 17');
-    assert.equal(new Set(handleCalls.map((x) => x[0])).size, 140, 'handle 通道不得重复');
+    assert.equal(new Set(handleCalls.map((x) => x[0])).size, 141, 'handle 通道不得重复');
     assert.equal(new Set(onCalls.map((x) => x[0])).size, 17, 'on 通道不得重复');
 
     const actualHandle = handleCalls.map((x) => x[0]).sort();

@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "desktopVersion": "6.10.27",
+  "desktopVersion": "6.10.28",
   "generatedFrom": "main/preload.js (exposeInMainWorld sona)",
-  "topLevelCount": 50,
+  "topLevelCount": 51,
   "groupCount": 23,
-  "leafCount": 188,
+  "leafCount": 189,
   "apis": [
     {
       "path": "bootstrap",
@@ -65,6 +65,11 @@
       "path": "resolveStream",
       "kind": "invoke",
       "channel": "stream:resolve"
+    },
+    {
+      "path": "registerStream",
+      "kind": "invoke",
+      "channel": "stream:register"
     },
     {
       "path": "streamFallback",
