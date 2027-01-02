@@ -11,7 +11,7 @@
  * 瘦身点：
  *   - 不把测试夹具、预览图、tools（它们以 extra-resource 的 bin 形式单独进入 resources/bin）打进 app.asar
  *   - 剔除 kuromoji/test（22MB 测试词典）、kuromoji/build（未被 package.json main 引用）、doublearray/test
- *   - 剔除 Electron 自带 55 个语言包中除中/英（简繁 + 英美）以外的 51 个（省 ~46MB）
+ *   - 剔除 Electron 自带语言包，仅保留 electronLanguages = zh-CN / en-US（省 ~46MB）；同时剔除 layout-audit、theme-shots、pack_*.log 等非运行文件
  *   - 清掉运行期可能残留的 debug.log
  */
 import { spawnSync } from 'node:child_process';
@@ -36,7 +36,9 @@ const argv = process.argv.slice(2);
 const wantInstaller = argv.includes('--installer');
 const wantClean = argv.includes('--clean');
 
-const KEEP_LOCALES = new Set(['zh-CN.pak', 'zh-TW.pak', 'en-US.pak', 'en-GB.pak']);
+// electronLanguages：仅保留 zh-CN / en-US 两个 Electron 语言包
+const ELECTRON_LANGUAGES = Object.freeze(['zh-CN', 'en-US']);
+const KEEP_LOCALES = new Set(ELECTRON_LANGUAGES.map((l) => `${l}.pak`));
 
 function log(...a) {
   console.log('[pack]', ...a);
@@ -169,6 +171,9 @@ if (!fs.existsSync(packagerBin)) {
 // 需要从 app.asar 里排除的内容（正则相对项目根）
 const IGNORE = [
   '^/(dist|release|test|tests|tools|docs|预览图|build|installer)($|/)',
+  '^/(layout-audit|theme-shots)($|/)',
+  '^/pack_.*\\.log$',
+  '^/\\.gitattributes$',
   '^/\\.git($|/)', '^/\\.github($|/)',
   '^/(package-lock\\.json|\\.gitignore)$',
   '^/\\.cache($|/)',

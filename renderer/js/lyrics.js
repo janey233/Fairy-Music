@@ -55,6 +55,9 @@
       this.lines = [];
       this.els = [];
       this.chars = [];       // 每行的逐字 span 列表
+      this.textEls = [];     // 每行的 .lrc-text 节点
+      this.expanded = [];    // 当前行附近才展开逐字 span，远行保持纯文本（降低 DOM 与切歌分配）
+      this._winCenter = -1;
       this.active = -1;
       this.lit = 0;          // 当前行已点亮的字数
       this.pos = 0;          // 当前滚动位置（translateY）
@@ -88,7 +91,7 @@
       this.vel = 0;
       this.pos = 0;
       this.target = 0;
-      this.inner.style.transform = 'translateY(0)';
+      this.inner.style.transform = 'translate3d(0,0,0)';
       if (this.mode === 'multi' && this.active >= 0) {
         // 切到多段后立刻对齐到当前行
         this.scrollTo(this.lineTarget(this.active), true);
@@ -109,11 +112,14 @@
       this.lines = [];
       this.els = [];
       this.chars = [];
+      this.textEls = [];
+      this.expanded = [];
+      this._winCenter = -1;
       this.active = -1;
       this.lit = 0;
       this.pos = 0;
       this.target = 0;
-      this.inner.style.transform = 'translateY(0)';
+      this.inner.style.transform = 'translate3d(0,0,0)';
       this.inner.innerHTML = '';
       const box = document.createElement('div');
       box.className = 'lyrics-empty';
@@ -188,18 +194,23 @@
       this.lines = lines || [];
       this.els = [];
       this.chars = [];
+      this.textEls = [];
+      this.expanded = [];
+      this._winCenter = -1;
       this.active = -1;
       this.lit = 0;
       this.pos = 0;
       this.target = 0;
       this.inner.innerHTML = '';
-      this.inner.style.transform = 'translateY(0)';
+      this.inner.style.transform = 'translate3d(0,0,0)';
       this.syncModeClass();
       this.container.classList.remove('is-empty');
       if (!this.lines.length) {
         this.setMessage('纯音乐，无歌词，享受旋律的优美吧', '');
         return;
       }
+      // 只为每行建立轻量骨架（div + 纯文本 + 可选翻译）；逐字 span 仅在当前行附近按需展开，
+      // 切歌时不再一次性创建上千个 span，既降低常驻 DOM/内存，也消除切歌主线程卡顿。
       const frag = document.createDocumentFragment();
       this.lines.forEach((line, i) => {
         const el = document.createElement('div');
@@ -208,15 +219,7 @@
         el.style.setProperty('--li', String(Math.min(i, 16)));
         const tx = document.createElement('span');
         tx.className = 'lrc-text';
-        let spans;
-        if (line.segs && line.segs.length) {
-          const built = this.buildSegs(tx, line.segs);
-          spans = built.spans;
-          if (built.hasRuby) el.classList.add('has-ruby');
-        } else {
-          spans = this.buildChars(tx, line.text);
-        }
-        this.chars.push(spans);
+        tx.textContent = line.text || '';
         el.appendChild(tx);
         if (line.trans) {
           const tr = document.createElement('span');
@@ -228,9 +231,58 @@
           if (this.onSeek) this.onSeek(line.t);
         });
         this.els.push(el);
+        this.textEls.push(tx);
+        this.chars.push([]);
+        this.expanded.push(false);
         frag.appendChild(el);
       });
       this.inner.appendChild(frag);
+      this.updateWindow(0, true);
+    }
+
+    /** 展开某一行的逐字 span（注音分段或普通逐字） */
+    expandLine(i) {
+      const line = this.lines[i];
+      const tx = this.textEls[i];
+      const el = this.els[i];
+      if (!line || !tx || !el || this.expanded[i]) return;
+      tx.textContent = '';
+      if (line.segs && line.segs.length) {
+        const built = this.buildSegs(tx, line.segs);
+        this.chars[i] = built.spans;
+        el.classList.toggle('has-ruby', !!built.hasRuby);
+      } else {
+        this.chars[i] = this.buildChars(tx, line.text);
+      }
+      this.expanded[i] = true;
+    }
+
+    /** 收回远行的逐字 span，恢复为单个文本节点 */
+    collapseLine(i) {
+      const line = this.lines[i];
+      const tx = this.textEls[i];
+      const el = this.els[i];
+      if (!line || !tx || !el || !this.expanded[i]) return;
+      tx.textContent = line.text || '';
+      this.chars[i] = [];
+      this.expanded[i] = false;
+      el.classList.remove('has-ruby');
+    }
+
+    /** 以当前行为中心维护 ±EXPAND 行展开、±KEEP 行保留的滑动窗口 */
+    updateWindow(center, force) {
+      const n = this.lines.length;
+      if (!n) return;
+      const c = center < 0 ? 0 : Math.min(n - 1, Math.max(0, center));
+      if (!force && c === this._winCenter) return;
+      this._winCenter = c;
+      const EXPAND = 6;
+      const KEEP = 9;
+      for (let i = 0; i < n; i++) {
+        const d = Math.abs(i - c);
+        if (d <= EXPAND && !this.expanded[i]) this.expandLine(i);
+        else if (d > KEEP && this.expanded[i]) this.collapseLine(i);
+      }
     }
 
     /** 注入读音注释分段（与 this.lines 等长；某项为 null 表示该行保持纯文本），重建 DOM 并保持当前激活行与点亮进度 */
@@ -268,8 +320,9 @@
         el.classList.toggle('is-near', d === 1);
         el.classList.toggle('is-far', d >= 4);
         if (wasActive && i !== a) {
-          // 离开当前行后保持整行已唱完的亮度
-          for (const ch of this.chars[i]) ch.classList.add('on');
+          // 离开当前行后保持整行已唱完的亮度（远行可能已收回 span，只处理仍展开的行）
+          const chars = this.chars[i] || [];
+          for (const ch of chars) ch.classList.add('on');
         }
       }
     }
@@ -279,11 +332,12 @@
       this.active = index;
       this.lit = 0;
       this.lastP = 0;
+      this.updateWindow(index);
       this.paintDistance();
       if (index < 0 || !this.els[index]) return;
       // 新的一行从第一个字开始重新点亮
       this.lit = 0;
-      const chars = this.chars[index];
+      const chars = this.chars[index] || [];
       for (const ch of chars) ch.classList.remove('on');
       this.scrollTo(this.lineTarget(index), false);
     }
@@ -292,6 +346,7 @@
     setProgress(progress, lineElapsedSec) {
       const idx = this.active;
       if (idx < 0) return;
+      if (!this.expanded[idx]) { this.updateWindow(idx); }
       const chars = this.chars[idx];
       if (!chars || !chars.length) return;
       const p = Math.max(0, Math.min(1, Number(progress) || 0));
@@ -339,7 +394,7 @@
         this.target = 0;
         this.pos = 0;
         this.vel = 0;
-        this.inner.style.transform = 'translateY(0)';
+        this.inner.style.transform = 'translate3d(0,0,0)';
         return;
       }
       this.target = target;
@@ -348,7 +403,7 @@
         this.stopSpring();
         this.pos = target;
         this.vel = 0;
-        this.inner.style.transform = `translateY(${-target}px)`;
+        this.inner.style.transform = `translate3d(0,${-target}px,0)`;
         return;
       }
       if (!this.raf) {
@@ -364,7 +419,7 @@
         this.pos = this.target;
         this.vel = 0;
         this.lastTs = 0;
-        this.inner.style.transform = `translateY(${-this.pos}px)`;
+        this.inner.style.transform = `translate3d(0,${-this.pos}px,0)`;
         return;
       }
       const dt = this.lastTs ? Math.min(0.05, Math.max(0.001, (ts - this.lastTs) / 1000)) : 0.016;
@@ -378,10 +433,10 @@
         this.pos = this.target;
         this.vel = 0;
         this.lastTs = 0;
-        this.inner.style.transform = `translateY(${-this.pos}px)`;
+        this.inner.style.transform = `translate3d(0,${-this.pos}px,0)`;
         return;
       }
-      this.inner.style.transform = `translateY(${-this.pos.toFixed(2)}px)`;
+      this.inner.style.transform = `translate3d(0,${-this.pos.toFixed(2)}px,0)`;
       this.raf = requestAnimationFrame((t) => this.step(t));
     }
 

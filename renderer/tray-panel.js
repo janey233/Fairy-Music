@@ -335,4 +335,30 @@
     }).catch(() => {});
     api.onState((state) => render(state));
   }
+
+  /* v6.10.21：任务栏弹窗展开 / 缩回动画（170ms 弹出，110ms 轻收） */
+  {
+    const stage = document.querySelector('.stage');
+    let openTimer = 0;
+    const playOpen = () => {
+      if (!stage) return;
+      clearTimeout(openTimer);
+      stage.classList.remove('is-closing', 'is-opening');
+      void stage.offsetWidth;
+      stage.classList.add('is-opening');
+      openTimer = setTimeout(() => stage.classList.remove('is-opening'), 190);
+    };
+    const playClose = () => {
+      if (!stage) return;
+      clearTimeout(openTimer);
+      stage.classList.remove('is-opening', 'is-closing');
+      void stage.offsetWidth;
+      stage.classList.add('is-closing');
+      openTimer = setTimeout(() => stage.classList.remove('is-closing'), 120);
+    };
+    document.addEventListener('win:throttle', (e) => {
+      if (e && e.detail && e.detail.paused === false) playOpen();
+    });
+    document.addEventListener('tray-panel-closing', playClose);
+  }
 })();

@@ -144,3 +144,95 @@ html[data-fairy-theme-kind="hifi"] #nowplaying.np-tone-light .np-controls .np-pl
 html[data-fairy-theme-kind="hifi"] #nowplaying.np-tone-light .np-controls .np-play > svg { color: #f4c264 !important; }
 html[data-fairy-theme-kind="hifi"] #nowplaying.np.open.np-focus.np-tone-light #npFocusBar .np-fb-s-play > button { background: #2b2824 !important; color: #f4c264 !important; }
 html[data-fairy-theme-kind="hifi"] #nowplaying.np.open.np-focus.np-tone-light #npFocusBar .np-fb-s-play > button svg { color: #f4c264 !important; }
+
+/* v6.10.22：墨黑声场歌词页硬件台控件 + 封面氛围色（保留实色炭灰/刻度键帽/琥珀 LED，不退回玻璃圆球） */
+html[data-fairy-theme-kind="hifi"] #nowplaying.np .np-veil {
+  background:
+    radial-gradient(70% 56% at 80% 16%, rgba(var(--np-c1-rgb, 216, 166, 87), 0.20), transparent 66%),
+    radial-gradient(58% 48% at 16% 84%, rgba(var(--np-c2-rgb, 140, 150, 170), 0.13), transparent 72%),
+    linear-gradient(180deg, rgba(12, 13, 16, 0.72), rgba(12, 13, 16, 0.88)) !important;
+}
+html[data-fairy-theme-kind="hifi"] #nowplaying.np-tone-light .np-veil {
+  background:
+    radial-gradient(70% 56% at 80% 16%, rgba(var(--np-c1-rgb, 216, 166, 87), 0.16), transparent 66%),
+    radial-gradient(58% 48% at 16% 84%, rgba(var(--np-c2-rgb, 140, 150, 170), 0.10), transparent 72%),
+    rgba(240, 238, 232, 0.84) !important;
+}
+html[data-fairy-theme-kind="hifi"] #nowplaying .np-controls > button:not(.np-play) { color: #cfd3dc !important; border-radius: 6px !important; }
+html[data-fairy-theme-kind="hifi"] #nowplaying .np-controls > button:not(.np-play)::before {
+  border-radius: 6px !important;
+  background: linear-gradient(180deg, #202229 0%, #17181d 100%) !important;
+  box-shadow: inset 0 0 0 1px #2e313a, inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 0 #08090c !important;
+}
+html[data-fairy-theme-kind="hifi"] #nowplaying .np-controls > button:not(.np-play):hover::before {
+  background: linear-gradient(180deg, #2a2d36 0%, #1d1f26 100%) !important;
+  box-shadow: inset 0 0 0 1px #454a56, inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 2px 0 #08090c !important;
+}
+html[data-fairy-theme-kind="hifi"] #nowplaying .np-controls .np-play {
+  border-radius: 7px !important;
+  background: linear-gradient(180deg, #2b2e37 0%, #17181d 100%) !important;
+  color: var(--accent, #f4c264) !important;
+  box-shadow: inset 0 0 0 1px #3c404b, inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 3px 0 #07080a, 0 0 14px color-mix(in srgb, var(--accent, #f4c264) 30%, transparent) !important;
+}
+html[data-fairy-theme-kind="hifi"] #nowplaying .np-controls .np-play > svg { color: var(--accent, #f4c264) !important; fill: currentColor; }
+html[data-fairy-theme-kind="hifi"] #nowplaying.np-tone-light .np-controls > button:not(.np-play) { color: #2b2824 !important; }
+html[data-fairy-theme-kind="hifi"] #nowplaying.np-tone-light .np-controls > button:not(.np-play)::before {
+  border-radius: 6px !important;
+  background: linear-gradient(180deg, #faf8f3 0%, #e9e5dc 100%) !important;
+  box-shadow: inset 0 0 0 1px rgba(40, 34, 24, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 2px 0 rgba(40, 34, 24, 0.12) !important;
+}
+html[data-fairy-theme-kind="hifi"] #nowplaying.np-tone-light .np-controls > button:not(.np-play):hover::before { background: linear-gradient(180deg, #fffdf9 0%, #efebe3 100%) !important; }
+html[data-fairy-theme-kind="hifi"] #nowplaying.np-tone-light .np-controls .np-play {
+  background: linear-gradient(180deg, #34302a 0%, #1f1c18 100%) !important;
+  color: #f4c264 !important;
+  box-shadow: inset 0 0 0 1px #4a4132, 0 3px 0 rgba(30, 24, 16, 0.35), 0 0 12px rgba(244, 194, 100, 0.28) !important;
+}
+html[data-fairy-theme-kind="hifi"] #nowplaying.np-tone-light .np-controls .np-play > svg { color: #f4c264 !important; }
+html[data-fairy-theme-kind="hifi"] #nowplaying #npFocusBar.np-fb .np-fb-shell {
+  border-radius: 8px !important;
+  background: #17181d !important;
+  border-color: #2f323b !important;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 0 0 1px #24262d !important;
+}
+html[data-fairy-theme-kind="hifi"] #nowplaying.np-tone-light #npFocusBar.np-fb .np-fb-shell {
+  background: #f2f0ec !important;
+  border-color: rgba(40, 34, 24, 0.18) !important;
+  box-shadow: 0 8px 20px rgba(40, 34, 24, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.75) !important;
+}
+html[data-fairy-theme-kind="hifi"] #nowplaying #npFocusBar.np-fb .np-fb-s-play > button {
+  border-radius: 7px !important;
+  background: linear-gradient(180deg, #2b2e37 0%, #17181d 100%) !important;
+  color: var(--accent, #f4c264) !important;
+  box-shadow: inset 0 0 0 1px #3c404b, 0 2px 0 #07080a, 0 0 12px color-mix(in srgb, var(--accent, #f4c264) 28%, transparent) !important;
+}
+html[data-fairy-theme-kind="hifi"] #nowplaying #npFocusBar.np-fb .np-fb-s-play > button svg { color: var(--accent, #f4c264) !important; }
+html[data-fairy-theme-kind="hifi"] #nowplaying.np-tone-light #npFocusBar.np-fb .np-fb-s-play > button {
+  background: linear-gradient(180deg, #34302a 0%, #1f1c18 100%) !important;
+  color: #f4c264 !important;
+  box-shadow: inset 0 0 0 1px #4a4132, 0 2px 0 rgba(30, 24, 16, 0.3), 0 0 10px rgba(244, 194, 100, 0.24) !important;
+}
+html[data-fairy-theme-kind="hifi"] #nowplaying.np-tone-light #npFocusBar.np-fb .np-fb-s-play > button svg { color: #f4c264 !important; }
+html[data-fairy-theme-kind="hifi"] #nowplaying #npFocusBar.np-fb .np-fb-rail-fill { background: var(--accent, #f4c264) !important; }
+html[data-fairy-theme-kind="hifi"] #nowplaying .np-side-dock {
+  border-radius: 8px !important;
+  background: #15161b !important;
+  border: 1px solid #2a2c34 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05) !important;
+}
+html[data-fairy-theme-kind="hifi"] #nowplaying.np-tone-light .np-side-dock {
+  background: #f2f0ec !important;
+  border-color: rgba(40, 34, 24, 0.16) !important;
+  box-shadow: 0 8px 20px rgba(40, 34, 24, 0.12) !important;
+}
+html[data-fairy-theme-kind="hifi"] #nowplaying .np-wave-hud {
+  border-radius: 6px !important;
+  background: #17181d !important;
+  border: 1px solid #2f323b !important;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45) !important;
+}
+html[data-fairy-theme-kind="hifi"] #nowplaying .np-wave-hud .np-hud-play {
+  border-radius: 6px !important;
+  background: linear-gradient(180deg, #2b2e37 0%, #17181d 100%) !important;
+  color: var(--accent, #f4c264) !important;
+}
+html[data-fairy-theme-kind="hifi"] #nowplaying .np-wave-hud .np-hud-play svg { color: var(--accent, #f4c264) !important; }

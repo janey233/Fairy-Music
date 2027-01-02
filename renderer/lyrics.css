@@ -1382,3 +1382,9 @@ html[data-fairy-theme-kind="poweramp"] #nowplaying.np.np-tone-light .np-more-men
 html[data-fairy-theme-kind="poweramp"] #nowplaying.np.np-tone-light .np-more-menu .np-more-item { color: #22262e !important; }
 html[data-fairy-theme-kind="poweramp"] #nowplaying.np.np-tone-light .np-more-menu .np-more-item.is-on { color: var(--pa-accent) !important; }
 html[data-fairy-theme-kind="paper"] #nowplaying.np[data-np-tone="dark"] .np-lyrics .lyric-line.active, html[data-fairy-theme-kind="paper"] #nowplaying.np[data-np-tone="dark"] .np-lyrics .lyric-line.active .lrc-text, html[data-fairy-theme-kind="paper"] #nowplaying.np[data-np-tone="dark"] .np-lyrics .lyric-line.active .ch, html[data-fairy-theme-kind="paper"] #nowplaying.np[data-np-tone="dark"] .np-lyrics .lyric-line.active .ch.on { color: #fffaf0 !important; }
+
+/* v6.10.20 perf: 歌词行级渲染隔离与视口裁剪；窗口失焦时暂停全部装饰动画 */
+#nowplaying .lyric-line { contain: layout paint style; content-visibility: auto; contain-intrinsic-size: auto 68px; }
+#nowplaying .np-lyrics { content-visibility: auto; }
+#nowplaying .lyrics-inner { contain: layout style; }
+html.win-blur *, html.win-blur *::before, html.win-blur *::after { animation-play-state: paused !important; }

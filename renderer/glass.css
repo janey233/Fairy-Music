@@ -298,7 +298,7 @@ html[data-theme] #nowplaying { --lg-fill: rgba(20, 22, 27, 0.26); --lg-fill-pill
 #nowplaying .np-lyrics.lyrics-single .lyric-line.active { display: flex !important; flex-direction: column; align-items: flex-start; justify-content: center; max-width: 100%; padding: 10px 40px 10px 4px; color: #ffffff; opacity: 1; transform: none !important; filter: none !important; text-shadow: none !important; pointer-events: auto; animation: npLyricSingleIn var(--motion-slow) cubic-bezier(0.22, 1, 0.36, 1) both; }
 #nowplaying .np-lyrics.lyrics-single .lyric-line .lrc-text { display: block; width: 100%; text-wrap: balance; overflow-wrap: anywhere; font-family: inherit; font-size: calc(clamp(26px, 3.1vw, 48px) * var(--lyr-scale, 0.9)); font-weight: 700; line-height: 1.34; letter-spacing: -0.024em; color: #ffffff; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; text-shadow: none !important; filter: none !important; -webkit-text-stroke: 0 !important; background: none !important; -webkit-background-clip: border-box !important; background-clip: border-box !important; }
 #nowplaying .np-lyrics.lyrics-single .lyric-line.has-ruby .lrc-text { line-height: 1.62; padding-top: 0.22em; }
-#nowplaying .np-lyrics.lyrics-single .lyric-line .ch { color: rgba(255, 255, 255, 0.34); text-shadow: none !important; filter: none !important; transition: color var(--motion-base) linear; }
+#nowplaying .np-lyrics.lyrics-single .lyric-line .ch { color: rgba(255, 255, 255, 0.34); text-shadow: none !important; filter: none !important; transition: none; }
 #nowplaying .np-lyrics.lyrics-single .lyric-line.active .ch.on, #nowplaying.no-karaoke .np-lyrics.lyrics-single .lyric-line.active .ch { color: #ffffff; }
 #nowplaying .np-lyrics.lyrics-single .lyric-line ruby.rb { ruby-position: over; ruby-align: center; margin: 0 0.02em; background: none !important; }
 #nowplaying .np-lyrics.lyrics-single .lyric-line rt { margin: 0 0 0.1em; font-size: 0.32em; font-weight: 500; line-height: 1.1; letter-spacing: 0.02em; color: rgba(255, 255, 255, 0.68) !important; text-shadow: none !important; filter: none !important; opacity: 1 !important; transform: none !important; text-align: center; }
@@ -435,7 +435,7 @@ html[data-motion="reduced"] #nowplaying .np-queue.np-side-panel, html[data-motio
 #nowplaying .np-lyrics.lyrics-three .lyric-line .lrc-text { display: block; width: 100%; text-wrap: balance; overflow-wrap: anywhere; font-family: inherit; font-size: calc(clamp(19px, 2.05vw, 32px) * var(--lyr-scale, 0.9)); font-weight: 600; line-height: 1.36; letter-spacing: -0.02em; color: rgba(255, 255, 255, 0.86); text-align: left; white-space: pre-wrap; text-shadow: none !important; filter: none !important; -webkit-text-stroke: 0 !important; background: none !important; }
 #nowplaying .np-lyrics.lyrics-three .lyric-line.active .lrc-text { font-size: calc(clamp(26px, 3.1vw, 48px) * var(--lyr-scale, 0.9)); font-weight: 700; line-height: 1.34; letter-spacing: -0.024em; color: #ffffff; }
 #nowplaying .np-lyrics.lyrics-three .lyric-line.has-ruby .lrc-text { line-height: 1.62; padding-top: 0.22em; }
-#nowplaying .np-lyrics.lyrics-three .lyric-line .ch { color: rgba(255, 255, 255, 0.34); text-shadow: none !important; filter: none !important; transition: color var(--motion-base) linear; }
+#nowplaying .np-lyrics.lyrics-three .lyric-line .ch { color: rgba(255, 255, 255, 0.34); text-shadow: none !important; filter: none !important; transition: none; }
 #nowplaying .np-lyrics.lyrics-three .lyric-line.is-near .ch { color: inherit; }
 #nowplaying .np-lyrics.lyrics-three .lyric-line.active .ch.on, #nowplaying.no-karaoke .np-lyrics.lyrics-three .lyric-line.active .ch { color: #ffffff; }
 #nowplaying .np-lyrics.lyrics-three .lyric-line ruby.rb { ruby-position: over; ruby-align: center; margin: 0 0.02em; background: none !important; }
@@ -587,7 +587,8 @@ html[data-glass="off"] #ambient::before { opacity: 0.5; }
 .ap-sw { position: relative; width: 36px; height: 36px; flex: none; border-radius: 50%; overflow: hidden; display: block; background: var(--p, var(--accent)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3), 0 6px 14px rgba(0, 0, 0, 0.2); }
 .ap-sw i { position: absolute; inset: 0; display: block; pointer-events: none; }
 .ap-sw i:first-child { background: var(--s, var(--accent-2)); clip-path: polygon(100% 0, 100% 100%, 0 100%); }
-.ap-sw i:last-child { background: radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.52), transparent 52%); }
+.ap-sw i:nth-child(2) { background: var(--t, var(--accent-3)); clip-path: polygon(0 100%, 100% 100%, 0 46%); }
+.ap-sw i:last-child { background: radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.46), transparent 52%); }
 .ap-tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ap-tx b { font-size: var(--fs-13); font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ap-tx i { font-style: normal; font-size: var(--fs-11); color: var(--text-2); opacity: 0.82; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -968,7 +969,7 @@ html[data-motion="reduced"] .cmt-dialog { transition: none; }
 #nowplaying .np-lyrics.lyrics-multi .lyric-line.active { color: #ffffff; opacity: 1; transform: scale(1); text-shadow: none !important; }
 #nowplaying .np-lyrics.lyrics-multi .lyric-line .lrc-text { display: block; width: 100%; text-wrap: pretty; overflow-wrap: anywhere; font-size: 1em; font-weight: inherit; line-height: inherit; letter-spacing: -0.018em; color: inherit; white-space: pre-wrap; text-shadow: none !important; filter: none !important; }
 #nowplaying .np-lyrics.lyrics-multi .lyric-line.active .lrc-text { font-size: calc(clamp(25px, 2.9vw, 44px) * var(--lyr-scale, 0.9)); font-weight: 720; letter-spacing: -0.024em; color: #ffffff; }
-#nowplaying .np-lyrics.lyrics-multi .lyric-line .ch { color: rgba(255, 255, 255, 0.34); text-shadow: none !important; filter: none !important; transition: color var(--motion-base) linear; }
+#nowplaying .np-lyrics.lyrics-multi .lyric-line .ch { color: rgba(255, 255, 255, 0.34); text-shadow: none !important; filter: none !important; transition: none; }
 #nowplaying .np-lyrics.lyrics-multi .lyric-line.active .ch.on, #nowplaying.no-karaoke .np-lyrics.lyrics-multi .lyric-line.active .ch { color: #ffffff; }
 #nowplaying .np-lyrics.lyrics-multi .lyric-line .trans { display: block; margin-top: 5px; padding: 0; font-size: 0.84em; font-weight: 500; line-height: 1.42; color: rgba(255, 255, 255, 0.5); text-shadow: none !important; background: none !important; }
 #nowplaying .np-lyrics.lyrics-multi .lyric-line.active .trans { margin-top: 9px; font-size: 0.754em; color: rgba(255, 255, 255, 0.68); }

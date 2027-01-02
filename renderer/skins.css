@@ -1580,3 +1580,925 @@ html[data-theme][data-fairy-theme-kind="glass"]:not([data-theme-style="flat"]):n
   background: #ffffff;
   box-shadow: 0 1px 4px rgba(22, 30, 52, 0.24), 0 0 0 1px rgba(22, 30, 52, 0.06);
 }
+
+/* v6.10.20：自动性能档位（仅低配设备降模糊半径，高档保持全部玻璃特效） */
+html[data-perf="low"] { --glass-l1-blur: blur(12px) saturate(140%); --glass-l2-blur: blur(16px) saturate(140%); }
+html[data-perf="low"] #nowplaying .np-bg, html[data-perf="low"] #nowplaying .np-backdrop .np-bg { filter: brightness(0.62) saturate(1.08); }
+/* ===== v6.10.21：本轮 UI / 动画改进 ===== */
+
+/* 1) 心动电波：波浪形状并持续向右流动（位移 80 单位正好一个完整起伏，首尾无缝） */
+.hw-arc-wave { overflow: visible; }
+.hw-arc-wave .hw-ecg-live { animation: none !important; stroke-dasharray: none !important; opacity: 0.94; }
+.hw-arc-wave .hw-wave-run { animation: hwWaveFlow 2s linear infinite; will-change: transform; }
+@keyframes hwWaveFlow { from { transform: translateX(0); } to { transform: translateX(-80px); } }
+.hw-arc-line:hover .hw-wave-run { animation-duration: 1.25s; }
+.view:not(.active) .hw-wave-run,
+body:has(#nowplaying.open) .hw-wave-run,
+html.win-blur .hw-wave-run { animation-play-state: paused; }
+html[data-motion="reduced"] .hw-wave-run { animation: none !important; }
+
+/* 2) 雷达歌单两侧灰色箭头框：去掉毛玻璃底与边框，只保留轻量箭头 */
+#homeBody .hpl-sec .home-car-btn {
+  width: 30px;
+  height: 30px;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  outline: none;
+  color: color-mix(in srgb, var(--text) 52%, transparent) !important;
+}
+#homeBody .hpl-sec .home-car-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 12%, transparent) !important;
+  box-shadow: none !important;
+  color: var(--accent) !important;
+}
+#homeBody .hpl-sec .home-car-btn:disabled { opacity: 0; pointer-events: none; }
+#homeBody .hpl-sec .home-carousel { border: 0; box-shadow: none; background: transparent; }
+
+/* 3) 歌曲列表悬停播放按钮：按主题与强调色适配，不再固定墨黑底 */
+.song-row:hover .row-play,
+.song-row:focus-visible .row-play {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent);
+}
+.song-row:hover .row-play .rp-play,
+.song-row.playing:hover .row-play .rp-play { color: var(--accent); }
+.song-row.playing:hover .row-play { background: color-mix(in srgb, var(--accent) 21%, transparent); }
+html[data-theme="light"] .song-row:hover .row-play,
+html[data-theme="light"] .song-row:focus-visible .row-play {
+  background: color-mix(in srgb, var(--accent) 12%, #ffffff);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+html[data-fairy-theme-kind="paper"] .song-row:hover .row-play,
+html[data-fairy-theme-kind="paper"] .song-row:focus-visible .row-play {
+  background: color-mix(in srgb, var(--accent) 16%, #f3ead7);
+  color: color-mix(in srgb, var(--accent) 78%, #5d3c1e);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, #c9b89a);
+}
+html[data-fairy-theme-kind="hifi"] .song-row:hover .row-play,
+html[data-fairy-theme-kind="hifi"] .song-row:focus-visible .row-play {
+  background: color-mix(in srgb, var(--accent) 20%, #1b1a17);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 52%, transparent);
+}
+html[data-fairy-theme-kind="poweramp"] .song-row:hover .row-play,
+html[data-fairy-theme-kind="poweramp"] .song-row:focus-visible .row-play {
+  background: var(--pa-accent-soft, rgba(127, 127, 134, 0.16));
+  color: var(--pa-accent, var(--accent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pa-accent, var(--accent)) 45%, transparent);
+}
+.pl-row:hover .pl-row-play,
+.pl-row:focus-visible .pl-row-play {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  color: #fff;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 46%, transparent);
+}
+html[data-theme="light"] .pl-row:hover .pl-row-play {
+  background: color-mix(in srgb, var(--accent) 18%, rgba(255, 255, 255, 0.86));
+  color: var(--accent);
+}
+html[data-fairy-theme-kind="paper"] .pl-row:hover .pl-row-play {
+  background: color-mix(in srgb, var(--accent) 20%, #f3ead7);
+  color: color-mix(in srgb, var(--accent) 76%, #5d3c1e);
+}
+html[data-fairy-theme-kind="poweramp"] .pl-row:hover .pl-row-play {
+  background: var(--pa-accent-soft, rgba(127, 127, 134, 0.16));
+  color: var(--pa-accent, var(--accent));
+}
+
+/* 4) 音乐库「导入外部歌单」弹窗重排 */
+.v610-modal.v610-import-modal { width: min(580px, calc(100vw - 36px)); padding: 0; overflow: hidden; border-radius: 24px; }
+.v610-import-hero {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 20px 22px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 12%, transparent), transparent 62%);
+}
+.v610-import-hero-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.v610-import-hero-ico svg { width: 21px; height: 21px; }
+.v610-import-hero-txt { min-width: 0; flex: 1; }
+.v610-import-hero-txt h3 { margin: 0; font-size: var(--fs-16); font-weight: 700; letter-spacing: 0.01em; color: var(--text); }
+.v610-import-hero-txt p { margin: 4px 0 0; font-size: var(--fs-12); color: color-mix(in srgb, var(--text) 56%, transparent); }
+.v610-import-x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  color: color-mix(in srgb, var(--text) 58%, transparent);
+  transition: background 160ms ease-out, color 160ms ease-out, transform 160ms ease-out;
+}
+.v610-import-x svg { width: 15px; height: 15px; }
+.v610-import-x:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.v610-import-x:active { transform: scale(0.9); }
+.v610-import-body { display: flex; flex-direction: column; gap: 11px; padding: 18px 22px 6px; }
+.v610-import-label { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: var(--fs-12); font-weight: 650; color: var(--text); }
+.v610-import-label em { font-style: normal; font-weight: 500; font-size: var(--fs-11); color: color-mix(in srgb, var(--text) 48%, transparent); }
+.v610-import-inputwrap { position: relative; }
+.v610-import-inputico {
+  position: absolute;
+  left: 13px;
+  top: 13px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  color: color-mix(in srgb, var(--text) 42%, transparent);
+  pointer-events: none;
+}
+.v610-import-inputico svg { width: 15px; height: 15px; }
+.v610-import-inputwrap .v610-textarea {
+  width: 100%;
+  min-height: 104px;
+  margin: 0;
+  padding: 12px 14px 12px 38px;
+  border-radius: 14px;
+  resize: vertical;
+  line-height: 1.55;
+  font-size: var(--fs-12);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 11%, transparent);
+  transition: border-color 160ms ease-out, background 160ms ease-out;
+}
+.v610-import-inputwrap .v610-textarea:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 58%, transparent);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+.v610-import-tip { display: flex; align-items: flex-start; gap: 7px; font-size: var(--fs-11); line-height: 1.45; color: color-mix(in srgb, var(--text) 52%, transparent); }
+.v610-import-tip svg { flex: none; width: 14px; height: 14px; margin-top: 1px; color: color-mix(in srgb, var(--accent) 72%, transparent); }
+.v610-import-platform {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px 10px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+}
+.v610-import-platform-label { font-size: var(--fs-12); font-weight: 600; color: var(--text); }
+.v610-import-selectwrap { position: relative; min-width: 154px; }
+.v610-import-selectwrap::after {
+  content: "";
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-right: 1.6px solid color-mix(in srgb, var(--text) 55%, transparent);
+  border-bottom: 1.6px solid color-mix(in srgb, var(--text) 55%, transparent);
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
+.v610-import-select {
+  width: 100%;
+  height: 34px;
+  padding: 0 30px 0 11px;
+  border-radius: 10px;
+  appearance: none;
+  -webkit-appearance: none;
+  font-size: var(--fs-12);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+  color: var(--text);
+  cursor: pointer;
+}
+.v610-import-select:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.v610-import-status {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  margin-top: 2px;
+  padding: 8px 12px;
+  border-radius: 11px;
+  font-size: var(--fs-12);
+  line-height: 1.45;
+  color: color-mix(in srgb, var(--text) 62%, transparent);
+  background: color-mix(in srgb, var(--text) 3.5%, transparent);
+}
+.v610-import-status:empty { display: none; }
+.v610-import-status.is-busy { color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.v610-import-status.is-error { color: #ff6b7e; background: color-mix(in srgb, #ff6b7e 10%, transparent); }
+.v610-import-foot { display: flex; justify-content: flex-end; gap: 9px; padding: 14px 22px 20px; margin: 0; }
+.v610-import-foot .btn { min-width: 88px; height: 36px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.v610-import-foot .btn-accent { min-width: 120px; box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 26%, transparent); }
+.v610-import-foot .btn svg { width: 15px; height: 15px; }
+.v610-import-foot .btn:active { transform: scale(0.97); }
+.v610-import-foot .btn:disabled { opacity: 0.55; cursor: default; }
+
+/* 5) 封面切换动画备选：让切换帧只走合成层 */
+#npArt { will-change: transform, opacity; }
+
+/* v6.10.22：心动电波单波浪线 + 封面在波浪上横排左倾 25° 堆叠，每张露出 40% */
+.hw-arc-line .hw-line-wave {
+  height: 46px;
+  overflow: visible;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.hw-arc-line .hw-arc-wave { height: 100%; opacity: 0.78; }
+.hw-arc-line .hw-arc-wave .hw-ecg-live { stroke-width: 2; opacity: 0.9; }
+.hw-wave-covers {
+  position: absolute;
+  inset: 0 10% 0 12%;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.hw-wave-cover {
+  --hw-cover: 46px;
+  flex: none;
+  width: var(--hw-cover);
+  height: var(--hw-cover);
+  margin-left: calc(var(--hw-cover) * -0.6);
+  border-radius: 10px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  box-shadow: 0 5px 14px rgba(10, 14, 24, 0.22), 0 0 0 2px rgba(255, 255, 255, 0.78);
+  transform: rotate(-25deg);
+  transform-origin: 50% 50%;
+}
+.hw-wave-cover:first-child { margin-left: 0; }
+.hw-wave-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+html[data-theme="dark"] .hw-wave-cover { box-shadow: 0 5px 14px rgba(0, 0, 0, 0.42), 0 0 0 2px rgba(255, 255, 255, 0.22); }
+@media (max-width: 720px) { .hw-wave-covers { display: none; } }
+
+/* 收起歌词页时释放离屏模糊层与频谱画布图层，降低常驻显存/内存 */
+#nowplaying:not(.open) .np-bg,
+#nowplaying:not(.open) .np-spec-canvas { display: none !important; }
+
+/* v6.10.22：扁平风主题（浅色不过曝 / 深色同调）歌词页控件 + 封面氛围色
+   扁平风主题 kind 同为 poweramp，这里用双属性选择器压过 poweramp.css 的通用规则 */
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying.np .np-backdrop {
+  background:
+    radial-gradient(74% 62% at 82% 14%, rgba(var(--np-c1-rgb, 240, 92, 136), 0.13), transparent 66%),
+    radial-gradient(60% 52% at 16% 86%, rgba(var(--np-c2-rgb, 120, 140, 190), 0.10), transparent 72%),
+    var(--pa-bg, #eceef4) !important;
+}
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying.np .np-veil {
+  background:
+    radial-gradient(74% 62% at 82% 14%, rgba(var(--np-c1-rgb, 240, 92, 136), 0.12), transparent 66%),
+    radial-gradient(60% 52% at 16% 86%, rgba(var(--np-c2-rgb, 120, 140, 190), 0.08), transparent 72%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.12), rgba(0, 0, 0, 0.04)) !important;
+}
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying .np-controls > button:not(.np-play)::before {
+  border-radius: 12px !important;
+  background: color-mix(in srgb, var(--accent, #e0446c) 9%, color-mix(in srgb, var(--text, #1d1d1f) 9%, transparent)) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text, #1d1d1f) 12%, transparent) !important;
+}
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying .np-controls > button:not(.np-play):hover::before {
+  background: color-mix(in srgb, var(--accent, #e0446c) 20%, color-mix(in srgb, var(--text, #1d1d1f) 12%, transparent)) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent, #e0446c) 32%, transparent) !important;
+}
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying .np-controls .np-play {
+  border-radius: 14px !important;
+  background: var(--accent, #e0446c) !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 14px color-mix(in srgb, var(--accent, #e0446c) 24%, transparent) !important;
+}
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying .np-controls .np-play > svg { color: #ffffff !important; fill: currentColor; }
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-controls > button:not(.np-play) { color: color-mix(in srgb, var(--text, #1d1d1f) 82%, #000) !important; }
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-controls > button:not(.np-play)::before {
+  background: color-mix(in srgb, var(--accent, #e0446c) 7%, rgba(24, 32, 52, 0.07)) !important;
+  box-shadow: inset 0 0 0 1px rgba(24, 32, 52, 0.10) !important;
+}
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-controls > button:not(.np-play):hover::before {
+  background: color-mix(in srgb, var(--accent, #e0446c) 16%, rgba(24, 32, 52, 0.11)) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent, #e0446c) 28%, transparent) !important;
+}
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light :is(#npWin button, #npCollapse, #npHeart, #npInfo, #npToolsBtn, #npMoreBtn, .np-extra > button, .np-extra-icons > button, .np-lt-fab, .np-restore) { color: #252e44 !important; }
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light :is(#npWin button, #npCollapse, #npHeart, #npInfo, #npToolsBtn, #npMoreBtn, .np-extra > button, .np-extra-icons > button):hover {
+  background: color-mix(in srgb, var(--accent, #e0446c) 11%, rgba(24, 32, 52, 0.08)) !important;
+  color: #111726 !important;
+}
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-side-dock {
+  background: color-mix(in srgb, var(--pa-bg, #eceef4) 76%, transparent) !important;
+  border-color: rgba(24, 32, 52, 0.10) !important;
+  box-shadow: 0 8px 20px rgba(18, 26, 48, 0.06) !important;
+}
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying #npFocusBar.np-fb .np-fb-shell {
+  background: color-mix(in srgb, var(--pa-bg, #eceef4) 88%, #ffffff) !important;
+  border-color: rgba(24, 32, 52, 0.10) !important;
+  box-shadow: 0 8px 20px rgba(18, 26, 48, 0.08) !important;
+  border-radius: 14px !important;
+}
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying #npFocusBar.np-fb .np-fb-s-play > button { border-radius: 12px !important; background: var(--accent, #e0446c) !important; color: #ffffff !important; box-shadow: 0 4px 10px color-mix(in srgb, var(--accent, #e0446c) 26%, transparent) !important; }
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying #npFocusBar.np-fb .np-fb-s-play > button svg { color: #ffffff !important; }
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying #npFocusBar.np-fb .np-fb-rail-fill { background: var(--accent, #e0446c) !important; }
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-wave-hud { background: color-mix(in srgb, var(--pa-bg, #eceef4) 88%, #ffffff) !important; border-color: rgba(24, 32, 52, 0.10) !important; }
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-wave-hud button { color: #252e44 !important; }
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying .np-wave-hud .np-hud-play { background: var(--accent, #e0446c) !important; color: #ffffff !important; border-radius: 10px !important; }
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying .np-wave-hud .np-hud-play svg { color: #ffffff !important; }
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-more-menu { --npm-bg: color-mix(in srgb, var(--pa-bg, #eceef4) 88%, #ffffff) !important; background: color-mix(in srgb, var(--pa-bg, #eceef4) 88%, #ffffff) !important; box-shadow: 0 14px 30px rgba(18, 26, 48, 0.12) !important; }
+
+/* v6.10.22b：扁平风浅色歌词页避免白 accent/白按钮过曝，统一冷墨文字与深色可读播放键 */
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-controls > button:not(.np-play) { color: #263044 !important; }
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-controls > button:not(.np-play)::before {
+  background: color-mix(in srgb, var(--accent, #e0446c) 6%, rgba(24, 32, 52, 0.085)) !important;
+  box-shadow: inset 0 0 0 1px rgba(24, 32, 52, 0.11) !important;
+}
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-controls > button:not(.np-play):hover::before {
+  background: color-mix(in srgb, var(--accent, #e0446c) 15%, rgba(24, 32, 52, 0.12)) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent, #e0446c) 26%, rgba(24, 32, 52, 0.16)) !important;
+}
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-controls .np-play {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent, #e0446c) 42%, #1a2438), color-mix(in srgb, var(--accent, #e0446c) 28%, #101827)) !important;
+  color: #ffffff !important;
+  box-shadow: 0 5px 12px rgba(16, 24, 40, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+}
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-controls .np-play > svg { color: #ffffff !important; }
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light #npFocusBar.np-fb .np-fb-s-play > button,
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-wave-hud .np-hud-play {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent, #e0446c) 42%, #1a2438), color-mix(in srgb, var(--accent, #e0446c) 28%, #101827)) !important;
+  color: #ffffff !important;
+}
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light #npFocusBar.np-fb .np-fb-s-play > button svg,
+html[data-fairy-theme="flat"][data-fairy-theme-kind="poweramp"] #nowplaying.np-tone-light .np-wave-hud .np-hud-play svg { color: #ffffff !important; }
+
+/* 虚拟滚动占位（不参与命中与绘制） */
+.song-list > .sl-pad { flex: none; width: 100%; height: 0; pointer-events: none; }
+
+
+/* v6.10.22c：心动电波封面改为平台歌单式的舒展横排 —— 保留左倾 25°，不再叠成一坨 */
+.hw-arc-line .hw-line-wave { height: 50px; }
+.hw-wave-covers {
+  inset: 0 6% 0 8%;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 6px;
+}
+.hw-wave-cover {
+  --hw-cover: 48px;
+  margin-left: 0;
+  border-radius: 12px;
+  transform: rotate(-25deg);
+}
+@media (max-width: 1080px) {
+  .hw-wave-cover:nth-child(n + 8) { display: none; }
+}
+@media (max-width: 860px) {
+  .hw-wave-cover:nth-child(n + 6) { display: none; }
+}
+
+/* 收起歌词页时整页脱离布局与合成，释放隐藏的歌词/封面/模糊图层 */
+#nowplaying.np:not(.open) { display: none !important; }
+
+
+/* v6.10.23：心动电波重做为大气横幅 —— 宽幅渐变卡片 + 大标题 + 舒展的 5 张封面横排，波浪线贯穿其后 */
+.hw-line.hw-arc-line {
+  position: relative;
+  overflow: hidden;
+  min-height: 96px;
+  padding: 14px 18px 14px 20px;
+  gap: 18px;
+  border-radius: 22px;
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--surface-border, rgba(255, 255, 255, 0.12)));
+  background:
+    linear-gradient(118deg,
+      color-mix(in srgb, var(--accent) 12%, var(--surface-2, rgba(255, 255, 255, 0.06))) 0%,
+      color-mix(in srgb, var(--accent) 4%, var(--surface-1, rgba(255, 255, 255, 0.04))) 48%,
+      color-mix(in srgb, var(--accent) 10%, transparent) 100%);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--accent) 10%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+html[data-theme="dark"] .hw-line.hw-arc-line {
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.hw-arc-line::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(46% 130% at 8% 50%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 70%),
+    radial-gradient(42% 130% at 92% 50%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 72%);
+  opacity: 0.8;
+}
+.hw-arc-line > * { position: relative; z-index: 1; }
+.hw-arc-line .hw-line-head { gap: 14px; }
+.hw-arc-line .hw-line-ic {
+  width: 46px;
+  height: 46px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.hw-arc-line .hw-arc-ic .hw-ring-svg { width: 28px; height: 28px; }
+.hw-arc-line .hw-line-tx { gap: 3px; }
+.hw-arc-line .hw-line-tx b {
+  font-size: var(--fs-20);
+  font-weight: 760;
+  letter-spacing: 0.02em;
+}
+.hw-arc-line .hw-line-tx i {
+  font-size: var(--fs-12);
+  color: color-mix(in srgb, var(--text) 58%, transparent);
+  max-width: 220px;
+}
+.hw-arc-line .hw-line-wave { height: 72px; min-width: 200px; opacity: 1; }
+.hw-arc-line .hw-arc-wave { height: 42px; opacity: 0.85; }
+.hw-arc-line .hw-arc-wave .hw-ecg-live { stroke-width: 1.8; opacity: 0.8; }
+.hw-wave-covers {
+  inset: 0 3% 0 2%;
+  justify-content: space-evenly;
+  gap: 12px;
+  padding: 0 8px;
+}
+.hw-wave-cover {
+  --hw-cover: 54px;
+  margin-left: 0;
+  border-radius: 14px;
+  transform: none;
+  box-shadow: 0 8px 18px rgba(12, 18, 32, 0.20), 0 0 0 2px rgba(255, 255, 255, 0.82);
+  transition: transform 160ms ease-out;
+}
+.hw-wave-cover:nth-child(odd) { transform: translateY(-3px); }
+.hw-wave-cover:nth-child(even) { transform: translateY(3px); }
+.hw-arc-line:hover .hw-wave-cover { transform: translateY(-4px) scale(1.03); }
+.hw-arc-line:hover .hw-wave-cover:nth-child(even) { transform: translateY(2px) scale(1.03); }
+html[data-theme="dark"] .hw-wave-cover { box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45), 0 0 0 2px rgba(255, 255, 255, 0.22); }
+.hw-arc-line .hw-line-go {
+  width: 36px;
+  height: 36px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+.hw-arc-line .hw-line-go svg { width: 17px; height: 17px; }
+@media (max-width: 1080px) {
+  .hw-wave-cover:nth-child(n + 5) { display: none; }
+}
+@media (max-width: 860px) {
+  .hw-wave-cover:nth-child(n + 4) { display: none; }
+}
+
+/* v6.10.24：心动电波大改 —— 电台直播横幅（左侧大标题 + CTA，右侧旋转唱片与流动声波） */
+.hw-line.hw-radio-hero {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  min-height: 176px;
+  padding: 24px 28px 24px 32px;
+  gap: 24px;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  border-radius: 28px;
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, rgba(255, 255, 255, 0.55));
+  background:
+    linear-gradient(112deg,
+      color-mix(in srgb, var(--accent) 26%, var(--surface-1, #ffffff)) 0%,
+      color-mix(in srgb, var(--accent) 9%, var(--surface-2, #f7f4f7)) 50%,
+      color-mix(in srgb, #8d7bff 12%, var(--surface-1, #ffffff)) 100%);
+  box-shadow: 0 18px 42px color-mix(in srgb, var(--accent) 16%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  color: var(--text);
+}
+html[data-theme="dark"] .hw-line.hw-radio-hero {
+  border-color: color-mix(in srgb, var(--accent) 22%, rgba(255, 255, 255, 0.1));
+  background:
+    linear-gradient(112deg,
+      color-mix(in srgb, var(--accent) 22%, #1d1d27) 0%,
+      color-mix(in srgb, var(--accent) 8%, #15151d) 50%,
+      color-mix(in srgb, #7b8cff 14%, #171722) 100%);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.hw-radio-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(46% 130% at 8% 12%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+    radial-gradient(40% 110% at 90% 88%, color-mix(in srgb, #7b8cff 18%, transparent), transparent 72%);
+  opacity: 0.85;
+}
+.hw-radio-hero::after {
+  content: "";
+  position: absolute;
+  right: -54px;
+  top: -74px;
+  width: 250px;
+  height: 250px;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: 0 0 0 34px color-mix(in srgb, var(--accent) 5%, transparent), 0 0 0 68px color-mix(in srgb, var(--accent) 3%, transparent);
+}
+.hw-radio-main {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+  max-width: 52%;
+}
+.hw-radio-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-11);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.hw-radio-kicker b {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: color-mix(in srgb, var(--text) 60%, transparent);
+}
+.hw-radio-live {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
+  animation: hwRadioPulse 2s ease-in-out infinite;
+}
+@keyframes hwRadioPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.72); opacity: 0.5; }
+}
+.hw-radio-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.hw-radio-title {
+  font-size: var(--fs-32);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.1;
+  color: var(--text);
+}
+.hw-radio-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: var(--fs-11);
+  font-weight: 600;
+  color: color-mix(in srgb, var(--accent) 78%, var(--text));
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.hw-radio-badge svg { width: 13px; height: 13px; }
+.hw-radio-sub {
+  font-size: var(--fs-13);
+  color: color-mix(in srgb, var(--text) 64%, transparent);
+}
+.hw-radio-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  margin-top: 6px;
+  padding: 0 18px 0 14px;
+  border-radius: 999px;
+  font-size: var(--fs-13);
+  font-weight: 650;
+  color: #ffffff;
+  background: var(--accent);
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 28%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  transition: transform 160ms ease-out, box-shadow 160ms ease-out;
+}
+.hw-radio-cta svg { width: 15px; height: 15px; fill: currentColor; }
+.hw-radio-visual {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 48%;
+  align-self: stretch;
+  min-width: 320px;
+  max-width: 600px;
+  min-height: 132px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+.hw-radio-wave {
+  position: absolute;
+  left: -6%;
+  right: 6%;
+  bottom: 4px;
+  width: 100%;
+  height: 58px;
+  opacity: 0.68;
+}
+.hw-radio-wave .hw-wave-run { animation: hwWaveFlow 3.6s linear infinite; will-change: transform; }
+.hw-radio-wave .hw-ecg-live {
+  stroke: color-mix(in srgb, var(--accent) 62%, #ffffff);
+  stroke-width: 1.7;
+  opacity: 0.72;
+}
+.hw-radio-orbit {
+  position: absolute;
+  right: 58px;
+  top: 50%;
+  width: 170px;
+  height: 170px;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  border: 1px dashed color-mix(in srgb, var(--accent) 30%, transparent);
+  opacity: 0.75;
+}
+.hw-radio-orbit::before,
+.hw-radio-orbit::after {
+  content: "";
+  position: absolute;
+  inset: 14px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.hw-radio-orbit::after {
+  inset: 30px;
+  border-color: color-mix(in srgb, #7b8cff 22%, transparent);
+}
+.hw-radio-disc {
+  position: relative;
+  width: 126px;
+  height: 126px;
+  margin-right: 78px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 34% 28%,
+    color-mix(in srgb, var(--accent) 28%, #343746) 0%,
+    #232430 38%,
+    #14151c 74%,
+    #0c0d12 100%);
+  box-shadow: 0 20px 38px rgba(10, 14, 28, 0.32), 0 0 0 9px color-mix(in srgb, var(--accent) 10%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  animation: hwRadioSpin 24s linear infinite;
+}
+@keyframes hwRadioSpin { to { transform: rotate(360deg); } }
+.hw-radio-disc::before {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  border-radius: 50%;
+  background: repeating-radial-gradient(circle, rgba(255, 255, 255, 0.055) 0 1px, transparent 1px 4px);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+.hw-radio-disc::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  z-index: 2;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #0e0f15;
+  border: 2px solid rgba(255, 255, 255, 0.65);
+}
+.hw-radio-disc img {
+  position: relative;
+  z-index: 1;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.72), 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+.hw-radio-disc-ph {
+  position: relative;
+  z-index: 1;
+  width: 58px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #ffffff;
+  background: var(--accent);
+}
+.hw-radio-disc-ph svg { width: 24px; height: 24px; }
+.hw-radio-go {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  z-index: 2;
+  width: 38px;
+  height: 38px;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.hw-radio-go svg { width: 17px; height: 17px; }
+.hw-radio-hero:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 22px 48px color-mix(in srgb, var(--accent) 22%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+.hw-radio-hero:hover .hw-radio-cta { transform: translateX(3px); box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 34%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.34); }
+.hw-radio-hero:hover .hw-radio-go { background: var(--accent); color: #ffffff; transform: translateY(-50%) translateX(2px); }
+.view:not(.active) .hw-radio-disc,
+.view:not(.active) .hw-radio-wave .hw-wave-run,
+.view:not(.active) .hw-radio-live { animation-play-state: paused; }
+html.win-blur .hw-radio-disc,
+html.win-blur .hw-radio-wave .hw-wave-run,
+html.win-blur .hw-radio-live { animation-play-state: paused; }
+html[data-motion="reduced"] .hw-radio-disc,
+html[data-motion="reduced"] .hw-radio-wave .hw-wave-run,
+html[data-motion="reduced"] .hw-radio-live { animation: none !important; }
+html[data-fairy-theme-kind="paper"] .hw-radio-hero {
+  background: linear-gradient(112deg, color-mix(in srgb, var(--accent) 12%, #fbf5ec) 0%, #f8f2e8 52%, color-mix(in srgb, #7b8cff 8%, #f5eee4) 100%);
+  border-color: rgba(38, 34, 28, 0.14);
+  box-shadow: 0 12px 30px rgba(60, 45, 20, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+html[data-fairy-theme-kind="hifi"] .hw-radio-hero {
+  background: linear-gradient(112deg, #1d1e24 0%, #14151a 58%, #1a1b22 100%);
+  border-color: #2f323b;
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  color: #eef0f4;
+}
+html[data-fairy-theme-kind="hifi"] .hw-radio-hero .hw-radio-title { color: #eef0f4; }
+html[data-fairy-theme-kind="hifi"] .hw-radio-hero .hw-radio-sub { color: rgba(238, 240, 244, 0.62); }
+@media (max-width: 980px) {
+  .hw-radio-hero { min-height: 152px; padding: 20px 22px; }
+  .hw-radio-title { font-size: var(--fs-24); }
+  .hw-radio-visual { min-width: 230px; }
+  .hw-radio-disc { width: 104px; height: 104px; margin-right: 56px; }
+  .hw-radio-orbit { right: 40px; width: 140px; height: 140px; }
+  .hw-radio-disc img, .hw-radio-disc-ph { width: 48px; height: 48px; }
+}
+@media (max-width: 760px) {
+  .hw-radio-main { max-width: 100%; }
+  .hw-radio-visual { display: none; }
+}
+
+/* 修正心动电波声波线只描边不填充，保持轻盈的线条感 */
+.hw-radio-wave path {
+  fill: none !important;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.hw-radio-wave .hw-ecg-live { stroke-width: 1.8; opacity: 0.85; }
+
+/* 心电波声波线提高与浅色横幅的对比度 */
+.hw-radio-wave .hw-ecg-live { stroke: var(--accent) !important; stroke-width: 2.2 !important; opacity: 0.58 !important; }
+
+
+/* 清除旧 ECG 虚线裁切，让整条声波完整显示 */
+.hw-radio-wave .hw-ecg-live { animation: none !important; stroke-dasharray: none !important; stroke-dashoffset: 0 !important; }
+
+
+/* 雷达歌单：彻底移除左右翻页按钮，避免任何主题/宽度下出现灰黑框位 */
+#homeBody .hpl-sec .home-car-btn { display: none !important; }
+#homeBody .hpl-sec .home-carousel { border: 0 !important; box-shadow: none !important; background: transparent !important; }
+
+
+/* ==========================================================================
+   v6.10.26：首页双卡片（心动电波折叠方块 + 推荐歌手玻璃封面卡）与歌手详情筛选
+   ========================================================================== */
+.home-duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-bottom: 18px; align-items: stretch; }
+.home-duo .hw-line.hw-radio-hero { min-height: 238px; height: 100%; padding: 26px 28px; border-radius: 28px; align-items: stretch; justify-content: flex-start; gap: 0; }
+.home-duo .hw-radio-hero .hw-radio-main { max-width: 100%; width: 100%; height: 100%; flex: 1 1 auto; justify-content: space-between; gap: 10px; }
+.home-duo .hw-radio-hero .hw-radio-title { font-size: var(--fs-32); }
+.home-duo .hw-radio-hero .hw-radio-sub { max-width: 92%; line-height: 1.65; }
+.home-duo .hw-radio-hero .hw-radio-cta { margin-top: 2px; }
+.home-duo .hw-radio-hero::after { right: -72px; top: -92px; width: 280px; height: 280px; }
+.home-duo .hw-radio-hero:hover .hw-radio-cta { transform: translateX(3px); }
+
+/* 推荐歌手卡片：满溢封面 + 玻璃质感叠层（不新增 backdrop-filter，用半透明渐变与高光描边实现玻璃质感） */
+.home-artist-card { position: relative; overflow: hidden; min-height: 238px; border-radius: 28px; border: 1px solid rgba(255, 255, 255, 0.56); background: linear-gradient(135deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.10) 38%, rgba(255, 255, 255, 0.04) 62%, rgba(255, 255, 255, 0.20) 100%), color-mix(in srgb, var(--surface-1, #ffffff) 26%, transparent); box-shadow: 0 18px 42px rgba(24, 28, 46, 0.20), 0 2px 8px rgba(24, 28, 46, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.78), inset 0 -1px 0 rgba(255, 255, 255, 0.12); color: #ffffff; transition: transform 200ms ease-out, box-shadow 200ms ease-out; }
+.home-artist-card::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; border-radius: inherit; background: linear-gradient(118deg, rgba(255, 255, 255, 0.38) 0%, rgba(255, 255, 255, 0.08) 22%, transparent 42%, transparent 82%, rgba(255, 255, 255, 0.14) 100%); mix-blend-mode: screen; opacity: 0.68; }
+.home-artist-card:hover { transform: translateY(-2px); box-shadow: 0 22px 48px rgba(24, 28, 46, 0.26), 0 2px 8px rgba(24, 28, 46, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.86), inset 0 -1px 0 rgba(255, 255, 255, 0.14); }
+.home-artist-card.is-empty { background: linear-gradient(140deg, color-mix(in srgb, hsl(var(--h1) 58% 68%) 44%, var(--surface-1, #ffffff)) 0%, color-mix(in srgb, hsl(var(--h2) 56% 58%) 32%, var(--surface-2, #f4f1f6)) 100%); }
+.ha-open { position: absolute; inset: 0; z-index: 0; display: block; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; border-radius: inherit; overflow: hidden; background: transparent; cursor: pointer; }
+.ha-open img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 30%; transform: scale(1.015); transition: transform 420ms cubic-bezier(0.22, 0.8, 0.24, 1); }
+.home-artist-card:hover .ha-open img { transform: scale(1.06); }
+.ha-ph { display: grid; place-items: center; width: 100%; height: 100%; background: linear-gradient(140deg, color-mix(in srgb, var(--accent) 46%, #7b8cff) 0%, color-mix(in srgb, var(--accent) 74%, #23263a) 100%); color: rgba(255, 255, 255, 0.86); }
+.ha-ph svg { width: 62px; height: 62px; opacity: 0.72; }
+.ha-shade { position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(180deg, rgba(10, 12, 20, 0.12) 0%, rgba(10, 12, 20, 0.02) 30%, rgba(10, 12, 20, 0.28) 58%, rgba(8, 10, 18, 0.82) 100%); }
+.ha-top { position: absolute; z-index: 3; left: 20px; right: 20px; top: 18px; display: flex; align-items: center; justify-content: space-between; gap: 10px; pointer-events: none; }
+.ha-badge, .ha-loading { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 11px; border-radius: 999px; font-size: var(--fs-11); font-weight: 650; letter-spacing: 0.04em; color: rgba(255, 255, 255, 0.96); background: linear-gradient(135deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.12)); border: 1px solid rgba(255, 255, 255, 0.42); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 4px 12px rgba(10, 12, 20, 0.14); text-shadow: 0 1px 2px rgba(10, 12, 20, 0.18); }
+.ha-badge svg { width: 13px; height: 13px; }
+.ha-loading { color: rgba(255, 255, 255, 0.86); background: rgba(10, 12, 20, 0.32); }
+.ha-bottom { position: absolute; z-index: 4; left: 22px; right: 20px; bottom: 18px; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; pointer-events: none; }
+.ha-name-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; max-width: 68%; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; pointer-events: auto; }
+.ha-name { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: "STXingkai", "华文行楷", "Segoe Script", "Brush Script MT", "KaiTi", "楷体", cursive; font-style: italic; font-weight: 400; font-size: var(--fs-32); line-height: 1.12; letter-spacing: 0.03em; color: #ffffff; text-shadow: 0 2px 14px rgba(0, 0, 0, 0.56), 0 1px 2px rgba(0, 0, 0, 0.45); }
+.ha-meta { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-11); line-height: 1.3; color: rgba(255, 255, 255, 0.76); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5); }
+.ha-acts { display: inline-flex; align-items: center; gap: 8px; flex: none; pointer-events: auto; }
+.ha-act { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.46); background: linear-gradient(140deg, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.10)); color: #ffffff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 6px 16px rgba(8, 10, 18, 0.22); cursor: pointer; transition: transform 160ms ease-out, background 160ms ease-out, color 160ms ease-out, border-color 160ms ease-out; }
+.ha-act svg { width: 19px; height: 19px; }
+.ha-act:hover { transform: translateY(-1px); background: linear-gradient(140deg, rgba(255, 255, 255, 0.48), rgba(255, 255, 255, 0.18)); }
+.ha-like.is-active { background: linear-gradient(140deg, #ff6b8d, #f04e77); border-color: rgba(255, 255, 255, 0.72); color: #ffffff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 6px 18px rgba(240, 78, 119, 0.42); }
+.ha-dislike:hover { background: linear-gradient(140deg, rgba(24, 26, 36, 0.72), rgba(24, 26, 36, 0.48)); color: #ffd3dc; }
+
+/* 深色 / 奶油纸感 / 墨黑声场适配 */
+html[data-theme="dark"] .home-artist-card { border-color: rgba(255, 255, 255, 0.22); box-shadow: 0 18px 42px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.22); }
+html[data-fairy-theme-kind="paper"] .home-artist-card { border-color: rgba(60, 48, 30, 0.22); box-shadow: 0 12px 30px rgba(60, 45, 20, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.7); }
+html[data-fairy-theme-kind="hifi"] .home-artist-card { border-radius: 12px; border-color: #3a3d47; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 12px 26px rgba(0, 0, 0, 0.34); }
+html[data-fairy-theme-kind="hifi"] .home-artist-card .ha-badge, html[data-fairy-theme-kind="hifi"] .home-artist-card .ha-act { border-radius: 6px; }
+html[data-fairy-theme-kind="hifi"] .home-artist-card .ha-name { font-style: normal; font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; letter-spacing: 0.08em; }
+
+/* 歌手详情：简介面板与作品筛选 */
+.pl-artist-intro { margin: 4px 0 14px; padding: 18px 20px; border-radius: 20px; border: 1px solid color-mix(in srgb, var(--glass-stroke-2, rgba(255, 255, 255, 0.46)) 72%, transparent); background: linear-gradient(135deg, color-mix(in srgb, var(--surface-1, #ffffff) 68%, transparent), color-mix(in srgb, var(--accent) 6%, var(--surface-2, #f6f3f7))); box-shadow: 0 10px 26px rgba(24, 28, 46, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.58); }
+.pl-artist-intro[hidden] { display: none !important; }
+.pl-artist-intro-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.pl-artist-intro-title { display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-13); font-weight: 700; color: var(--text); }
+.pl-artist-intro-title svg { width: 16px; height: 16px; color: var(--accent); }
+.pl-artist-intro-src { font-size: var(--fs-11); color: color-mix(in srgb, var(--text) 56%, transparent); }
+.pl-artist-intro-text { margin: 0; max-height: 118px; overflow: auto; font-size: var(--fs-13); line-height: 1.8; color: color-mix(in srgb, var(--text) 78%, transparent); white-space: pre-wrap; scrollbar-width: thin; }
+.pl-artist-intro-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.pl-artist-intro-tags span { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; font-size: var(--fs-11); color: color-mix(in srgb, var(--accent) 76%, var(--text)); background: color-mix(in srgb, var(--accent) 10%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent); }
+#plArtistSort { flex-wrap: wrap; }
+.pl-artist-albums-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 2px 0 14px; padding: 0 2px; font-size: var(--fs-13); font-weight: 700; color: var(--text); }
+.pl-artist-albums-head span { display: inline-flex; align-items: center; gap: 7px; }
+.pl-artist-albums-head svg { width: 16px; height: 16px; color: var(--accent); }
+.pl-artist-albums-head em { font-style: normal; font-size: var(--fs-11); font-weight: 500; color: color-mix(in srgb, var(--text) 54%, transparent); }
+.pl-artist-album-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 18px 16px; padding: 2px 2px 22px; }
+.pl-artist-album-grid .pl-card { width: 100%; min-width: 0; }
+@media (max-width: 980px) {
+  .home-duo { grid-template-columns: 1fr; gap: 14px; }
+  .home-duo .hw-line.hw-radio-hero, .home-artist-card { min-height: 210px; }
+}
+@media (max-width: 760px) {
+  .home-duo .hw-line.hw-radio-hero { min-height: 186px; padding: 20px 22px; }
+  .home-artist-card { min-height: 200px; }
+  .ha-name { font-size: var(--fs-24); }
+}
+html[data-motion="reduced"] .home-artist-card, html[data-motion="reduced"] .ha-open img, html[data-motion="reduced"] .ha-act { transition: none !important; }
+
+/* v6.10.27：歌手简介弹窗（由歌手页操作栏「歌手简介」按钮打开，替代原内联简介面板） */
+.ai-layer { position: fixed; inset: 0; z-index: 9400; display: flex; align-items: center; justify-content: center; padding: 24px; visibility: hidden; opacity: 0; pointer-events: none; transition: opacity 180ms ease-out, visibility 0s linear 180ms; }
+.ai-layer.open { visibility: visible; opacity: 1; pointer-events: auto; transition: opacity 180ms ease-out; }
+.ai-backdrop { position: absolute; inset: 0; background: rgba(5, 6, 10, 0.46); }
+html[data-theme="light"] .ai-backdrop { background: rgba(34, 22, 52, 0.30); }
+.ai-dialog { position: relative; width: min(560px, 100%); max-height: calc(100vh - 96px); overflow-y: auto; padding: 24px 24px 22px; border-radius: 26px; color: var(--text); background: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0) 42%), var(--lg-fill-float, rgba(18, 20, 25, 0.86)); border: 1px solid var(--lg-line, rgba(255, 255, 255, 0.2)); box-shadow: 0 30px 74px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.16); transform: translateY(16px) scale(0.97); opacity: 0.65; transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out; scrollbar-width: thin; outline: none; }
+html[data-theme="light"] .ai-dialog { background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(252, 252, 255, 0.94)); border-color: rgba(255, 255, 255, 0.96); box-shadow: 0 32px 84px rgba(40, 44, 70, 0.24), 0 0 0 1px rgba(60, 70, 110, 0.08), inset 0 1px 0 #ffffff; }
+.ai-layer.open .ai-dialog { transform: none; opacity: 1; }
+.ai-x { position: absolute; top: 16px; right: 16px; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); background: color-mix(in srgb, var(--surface-1, #ffffff) 42%, transparent); color: var(--text); cursor: pointer; transition: transform 160ms ease-out, background 160ms ease-out; }
+.ai-x svg { width: 17px; height: 17px; }
+.ai-x:hover { transform: rotate(6deg) scale(1.04); background: color-mix(in srgb, var(--accent) 16%, var(--surface-1, #ffffff)); }
+.ai-head { display: flex; align-items: center; gap: 16px; padding-right: 42px; }
+.ai-avatar { width: 78px; height: 78px; flex: none; border-radius: 50%; object-fit: cover; border: 2px solid rgba(255, 255, 255, 0.66); box-shadow: 0 10px 24px rgba(20, 24, 40, 0.24); background: color-mix(in srgb, var(--accent) 20%, var(--surface-2, #ece8f0)); }
+.ai-avatar-ph { display: grid; place-items: center; color: var(--accent); }
+.ai-avatar-ph svg { width: 34px; height: 34px; }
+.ai-head-main { min-width: 0; }
+.ai-name-row { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.ai-name { margin: 0; font-size: var(--fs-24); font-weight: 800; line-height: 1.25; color: var(--text); }
+.ai-badge { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px; border-radius: 999px; font-size: var(--fs-11); font-weight: 600; color: color-mix(in srgb, var(--accent) 78%, var(--text)); background: color-mix(in srgb, var(--accent) 11%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent); }
+.ai-badge svg { width: 12px; height: 12px; }
+.ai-sub { margin-top: 5px; font-size: var(--fs-11); line-height: 1.4; color: color-mix(in srgb, var(--text) 56%, transparent); }
+.ai-body { margin-top: 18px; }
+.ai-desc { margin: 0; max-height: 46vh; overflow-y: auto; padding-right: 6px; font-size: var(--fs-13); line-height: 1.85; color: color-mix(in srgb, var(--text) 80%, transparent); white-space: pre-wrap; word-break: break-word; scrollbar-width: thin; }
+.ai-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.ai-tags span { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; font-size: var(--fs-11); color: color-mix(in srgb, var(--accent) 76%, var(--text)); background: color-mix(in srgb, var(--accent) 10%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent); }
+@media (max-width: 760px) { .ai-dialog { padding: 20px 18px 18px; border-radius: 22px; } .ai-avatar { width: 62px; height: 62px; } }
+html[data-motion="reduced"] .ai-layer, html[data-motion="reduced"] .ai-dialog, html[data-motion="reduced"] .ai-x { transition: none !important; }
+
+/* v6.10.28：歌单推荐改为 4 列舒展网格（12 条/组，4/3/2 列均可铺满整行，消除右侧空位与组间断层） */
+#plDiscoverSec .home-sec-sub { display: inline-block !important; font-size: var(--fs-12); color: var(--text-3); margin-left: 2px; }
+#plDiscoverSec .pl-discover-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 28px 22px; padding: 6px 0 0; }
+#plDiscoverSec .pl9-stack { gap: 26px; }
+#plDiscoverSec .pl9-cover { margin: 22px 0 8px; }
+#plDiscoverSec .pl9-name { margin-top: 8px; font-size: var(--fs-14); font-weight: 650; letter-spacing: -0.005em; }
+#plDiscoverSec .pl9-meta { margin-top: 3px; font-size: var(--fs-12); }
+@media (max-width: 1280px) {
+  #plDiscoverSec .pl-discover-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 26px 20px; }
+}
+@media (max-width: 900px) {
+  #plDiscoverSec .pl-discover-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 22px 16px; }
+  #plDiscoverSec .home-sec-sub { display: none !important; }
+}
+
+/* v6.10.28：主色 + 辅色 + 点缀色三色渐变（强调控件、进度、播放键与背景光晕随三色联动） */
+.brand-mark { background: var(--accent-grad); }
+.pb-controls .pb-play, .pb-controls .pb-play:hover { background: radial-gradient(118% 92% at 27% 13%, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0.16) 26%, rgba(255, 255, 255, 0) 50%), radial-gradient(96% 96% at 78% 98%, rgba(var(--accent-3-rgb), 0.6) 0%, rgba(var(--accent-3-rgb), 0) 58%), linear-gradient(155deg, var(--accent-3) 0%, var(--accent-2) 40%, var(--accent) 76%, var(--accent-deep) 100%); }
+#nowplaying .np-controls .np-play, #nowplaying .np-controls .np-play:hover { background: radial-gradient(112% 92% at 27% 11%, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0.18) 24%, rgba(255, 255, 255, 0) 52%), radial-gradient(96% 88% at 72% 102%, rgba(var(--accent-3-rgb), 0.62) 0%, rgba(var(--accent-3-rgb), 0) 62%), linear-gradient(155deg, color-mix(in srgb, var(--accent-3) 92%, transparent) 0%, color-mix(in srgb, var(--accent-2) 93%, transparent) 42%, color-mix(in srgb, var(--accent) 93%, transparent) 78%, color-mix(in srgb, var(--accent-deep) 92%, transparent) 100%); }
+.pb-progress .pb-fill, .pb-bar > i, .np-progress-fill, .hc-bar > i, .locp-fill, .np-bar-fill { background: linear-gradient(90deg, var(--accent), var(--accent-2) 52%, var(--accent-3)) !important; }
+#setAccentPrimaryHex, #setAccentSecondaryHex, #setAccentTertiaryHex { min-width: 52px; text-align: center; }
+.set-group-accent .accent-custom { gap: 8px; }
+.set-group-accent .accent-pick { padding: 5px 10px 5px 7px; }
+.set-group-accent .accent-reset { height: 32px; }

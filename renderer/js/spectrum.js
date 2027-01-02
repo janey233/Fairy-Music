@@ -18,6 +18,7 @@
   var levels = new Float32Array(MAX_BARS);
   var targets = new Float32Array(MAX_BARS);
   var raf = 0;
+  var tickTimer = 0;
   var running = false;
   var lastTs = 0;
   var idleStartTs = 0;
@@ -96,25 +97,19 @@
     if (!np) return;
     var root = document.documentElement;
     var rootCS = getComputedStyle(root);
+    var npCS = getComputedStyle(np);
     var kind = root.getAttribute('data-fairy-theme-kind') || '';
-    var accent = null;
-    var accent2 = null;
     var glass = kind !== 'poweramp';
-    if (kind === 'poweramp') {
-      accent = resolveColor(rootCS.getPropertyValue('--pa-accent')) || [250, 45, 72];
-      accent2 = resolveColor(rootCS.getPropertyValue('--pa-accent2')) || mix(accent, [255, 255, 255], 0.28);
-    } else if (kind && kind !== 'glass') {
-      /* 自制主题：优先使用主题强调色；没有覆盖时回落到封面主色 */
-      accent = resolveColor(rootCS.getPropertyValue('--accent')) || [250, 45, 72];
-      accent2 = resolveColor(rootCS.getPropertyValue('--accent-2')) || mix(accent, [255, 255, 255], 0.34);
-    } else {
-      var npCS = getComputedStyle(np);
-      accent = parseRgbText(npCS.getPropertyValue('--np-c1-rgb')) ||
-        parseRgbText(rootCS.getPropertyValue('--np-c1-rgb')) ||
-        resolveColor(rootCS.getPropertyValue('--accent')) || [250, 45, 72];
-      accent2 = mix(accent, [255, 255, 255], 0.5);
-    }
-    var accent3 = resolveColor(rootCS.getPropertyValue("--accent-2")) || mix(accent, [92, 110, 245], 0.42);
+    // 所有主题的频谱都跟随当前封面取色（此前非玻璃主题固定用主题强调色，切歌时频谱不变）
+    var accent = parseRgbText(npCS.getPropertyValue('--np-c1-rgb')) ||
+      parseRgbText(rootCS.getPropertyValue('--cover-c1')) ||
+      parseRgbText(rootCS.getPropertyValue('--np-c1-rgb')) ||
+      resolveColor(rootCS.getPropertyValue('--accent')) || [250, 45, 72];
+    var accent2 = parseRgbText(npCS.getPropertyValue('--np-c2-rgb')) || parseRgbText(rootCS.getPropertyValue('--cover-c2')) || resolveColor(rootCS.getPropertyValue('--accent-2')) || mix(accent, [255, 255, 255], 0.5);
+    var accent3 = parseRgbText(npCS.getPropertyValue('--np-c3-rgb')) ||
+      parseRgbText(rootCS.getPropertyValue('--cover-c3')) ||
+      resolveColor(rootCS.getPropertyValue('--accent-3')) ||
+      resolveColor(rootCS.getPropertyValue('--accent-2')) || mix(accent, [92, 110, 245], 0.42);
     palette = { accent: accent, accent2: accent2, accent3: accent3, glass: glass };
     gradFill = null;
     gradIdle = null;
@@ -752,32 +747,41 @@
     }
   }
 
+  function frameGap(playing) {
+    var eco = document.documentElement && document.documentElement.classList.contains('perf-eco');
+    if (eco) return 56;
+    if (box && box.classList.contains('is-bg-spec')) return 40;
+    return playing ? 28 : 46;
+  }
+  function scheduleLoop(delay) {
+    if (!running || tickTimer) return;
+    tickTimer = setTimeout(function () {
+      tickTimer = 0;
+      if (!running) return;
+      if (!isActive()) { running = false; return; }
+      // 每个目标帧只在定时器到点后借一次 rAF 对齐显示刷新；
+      // 不再像旧版那样在 240Hz 屏幕上每个 vsync 空转 rAF 再跳帧。
+      raf = requestAnimationFrame(loop);
+    }, delay);
+  }
   function loop(ts) {
     raf = 0;
     if (!running) return;
     if (!isActive()) { running = false; return; }
     var playing = playingNow();
-    /* v5.91：播放时限制到约 33fps（原 60fps），暂停时约 20fps；柔和律动观感基本不变，GPU / CPU 占用明显降低 */
-    var eco = document.documentElement && document.documentElement.classList.contains('perf-eco');
-    // 背景律动样式铺满整页，限制在约 25fps，进一步降低 CPU/GPU 占用
-    var bgLayer = box.classList.contains('is-bg-spec');
-    var minGap = eco ? 56 : (bgLayer ? 40 : (playing ? 28 : 46));
-    if (lastTs && ts - lastTs < minGap) {
-      raf = requestAnimationFrame(loop);
-      return;
-    }
-    var dt = lastTs ? Math.min(80, ts - lastTs) : 16.67;
+    // v6.10.20：按目标帧间隔（播放 28-40ms / 暂停 46ms / eco 56ms）由定时器排程，
+    // 暂停落位 1.5s 后彻底停止；失焦/隐藏/尺寸变化由 syncRun/ResizeObserver 控制启停。
+    var gap = frameGap(playing);
+    var dt = lastTs ? Math.min(80, Math.max(0, ts - lastTs)) : 16.67;
     lastTs = ts;
     draw(ts, playing, dt);
-    // v6.5.2：未播放时只做 1.5s 柔和落位，随后冻结保留最后一帧曲线并停止 rAF（尺寸/主题/开关变化由 syncRun 重新唤醒）。
-    // 避免暂停态每 50ms 重绘画布触发歌词页毛玻璃整屏重采样，显著降低 renderer 原生绘制与 GPU 占用。
     if (playing) {
       idleStartTs = 0;
-      raf = requestAnimationFrame(loop);
+      scheduleLoop(gap);
     } else {
       if (!idleStartTs) idleStartTs = ts;
       if (ts - idleStartTs >= 1500) { running = false; idleStartTs = 0; return; }
-      raf = requestAnimationFrame(loop);
+      scheduleLoop(gap);
     }
   }
   function startLoop() {
@@ -785,10 +789,17 @@
     running = true;
     lastTs = 0;
     idleStartTs = 0;
-    raf = requestAnimationFrame(loop);
+    scheduleLoop(0);
+  }
+  function kickLoop() {
+    if (!running) { startLoop(); return; }
+    if (tickTimer) { clearTimeout(tickTimer); tickTimer = 0; }
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    scheduleLoop(0);
   }
   function stopLoop() {
     running = false;
+    if (tickTimer) { clearTimeout(tickTimer); tickTimer = 0; }
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     levels.fill(0);
   }
@@ -824,7 +835,7 @@
       attributeFilter: ['data-theme', 'data-fairy-theme', 'data-fairy-theme-kind', 'data-fairy-theme-tone', 'data-cover-shape', 'style'],
     });
     if (window.ResizeObserver) {
-      ro = new ResizeObserver(function () { needResize = true; resize(); syncRun(); });
+      ro = new ResizeObserver(function () { needResize = true; resize(); if (isActive()) kickLoop(); else syncRun(); });
       ro.observe(box);
       var artCol = document.querySelector('#nowplaying .np-art-col');
       if (artCol) ro.observe(artCol);
@@ -834,7 +845,7 @@
     document.addEventListener('win:throttle', () => { syncRun(); });
     return offState;
   }
-  function onWinResize() { needResize = true; syncPlacement(false); resize(); syncRun(); }
+  function onWinResize() { needResize = true; syncPlacement(false); resize(); if (isActive()) kickLoop(); else syncRun(); }
   function onVis() {
     // 动态 MV 封面与频谱都依赖页面可见状态
     try { window.dispatchEvent(new CustomEvent('fairy-visibility', { detail: { hidden: document.hidden } })); } catch (err) { /* ignore */ }

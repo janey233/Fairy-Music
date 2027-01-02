@@ -459,9 +459,11 @@ class StreamServer {
       return res.end('expired');
     }
     // v5.82：如果这个流已经预缓冲过且播放器从第 0 字节开始请求，直接吃预缓冲数据（秒开切歌）
+    // 一起听音源直传 / 多路并发请求：预缓冲队列只能被首个消费者独占，后续并发请求必须直连上游独立拉流，
+    // 否则多个请求共享 pre.chunks 会互相 splice 导致后到的请求被截断（音源缓存 93% 后重试的根因）
     const rangeRaw = req.headers.range ? String(req.headers.range).trim() : '';
     const wholeFromZero = !rangeRaw || /^bytes=0-$/.test(rangeRaw);
-    if (item.pre && wholeFromZero && req.method !== 'HEAD') {
+    if (item.pre && wholeFromZero && req.method !== 'HEAD' && !item.pre.consumed && !item.pre.serving) {
       const pre = item.pre;
       const ready = await this.waitPrefetchReady(pre);
       if (ready && item.pre === pre) {

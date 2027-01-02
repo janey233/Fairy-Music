@@ -31,6 +31,8 @@ import { createListenStatsModule } from './modules/listen-stats.js';
 import { createFxDeckPanelModule } from './modules/fx-deck-panel.js';
 import { createSpeedSleepModule } from './modules/speed-sleep.js';
 import { createInitialState } from './modules/initial-state.js';
+import { createHomeArtistUi } from './modules/home-artist.js';
+import { createTogetherSourceTransfer } from './modules/together-source.js';
 
 /* ==========================================================================
    Fairy Music — 渲染进程主逻辑
@@ -49,6 +51,8 @@ import { createInitialState } from './modules/initial-state.js';
   let v610LyricTools = null;
   let i18nMgr = null;
   let v610Ctrl = null;
+  let homeArtistUi = null;
+  let tgSrc = null;
   const Engine = window.SonaEngine;
   /* v6.8 诊断日志：渲染层关键事件与错误上报（同一错误 60s 去重、每分钟最多 10 条） */
   let diagReportTimes = [];
@@ -679,13 +683,12 @@ import { createInitialState } from './modules/initial-state.js';
     if (btn) btn.title = name ? `当前全局字体：${name}（点击更换）` : '选择全局字体';
   }
 
-  /* ------------------------------------------------------------------ v5.33：主题色（主色 + 副色可自定义） */
+  /* ------------------------------------------------------------------ v5.33 / v6.10.28：主题色（主色 + 辅色 + 点缀色，可自定义并混合渐变） */
   const ACCENT_PRESETS = [
-    { id: 'red', name: '绯红', sub: 'Fairy Red', primary: '#fa2d48', secondary: '#ff5f73' },
-    { id: 'teal', name: '青绿', sub: 'Jade Teal', primary: '#0fb5a3', secondary: '#58e2cb' },
-    { id: 'sky', name: '天蓝', sub: 'Sky Blue', primary: '#2f8bfd', secondary: '#6fc0ff' },
+    { id: 'red', name: '绯红', sub: 'Fairy Red', primary: '#fa2d48', secondary: '#ff5f73', tertiary: '#ffb35c' }, { id: 'teal', name: '青绿', sub: 'Jade Teal', primary: '#0fb5a3', secondary: '#58e2cb', tertiary: '#7cc6ff' }, { id: 'sky', name: '天蓝', sub: 'Sky Blue', primary: '#2f8bfd', secondary: '#6fc0ff', tertiary: '#8f7bff' },
+    { id: 'sunset', name: '晚霞', sub: 'Sunset Glow', primary: '#ff6a3d', secondary: '#ff3f8e', tertiary: '#ffc247' }, { id: 'violet', name: '紫雾', sub: 'Violet Mist', primary: '#7b61ff', secondary: '#cf63ff', tertiary: '#3fd0ff' }, { id: 'forest', name: '森屿', sub: 'Forest Isle', primary: '#1eaa76', secondary: '#9ad85a', tertiary: '#f2cf4a' },
   ];
-  const ACCENT_DEFAULT = { primary: ACCENT_PRESETS[0].primary, secondary: ACCENT_PRESETS[0].secondary };
+  const ACCENT_DEFAULT = { primary: ACCENT_PRESETS[0].primary, secondary: ACCENT_PRESETS[0].secondary, tertiary: ACCENT_PRESETS[0].tertiary };
   const HEX6_RE = /^#[0-9a-fA-F]{6}$/;
   function normHex(v, fb) {
     const s = String(v == null ? '' : v).trim();
@@ -699,19 +702,15 @@ import { createInitialState } from './modules/initial-state.js';
     const ch = (a, b) => Math.round(a + (b - a) * ratio).toString(16).padStart(2, '0');
     return `#${ch(c.r, target[0])}${ch(c.g, target[1])}${ch(c.b, target[2])}`;
   }
-  function accentColors() {
-    const s = state.settings || {};
-    return {
-      primary: normHex(s.accentPrimary, ACCENT_DEFAULT.primary),
-      secondary: normHex(s.accentSecondary, ACCENT_DEFAULT.secondary),
-    };
-  }
+  function accentToneFallback(primary, secondary) { const p = ACCENT_PRESETS.find((x) => x.primary === primary && x.secondary === secondary); return p ? p.tertiary : mixHex(secondary, [255, 255, 255], 0.28); }
+  function accentColors() { const s = state.settings || {}, primary = normHex(s.accentPrimary, ACCENT_DEFAULT.primary), secondary = normHex(s.accentSecondary, ACCENT_DEFAULT.secondary); return { primary, secondary, tertiary: normHex(s.accentTertiary, '') || accentToneFallback(primary, secondary) }; }
   function matchAccentPreset(c) {
-    return ACCENT_PRESETS.find((p) => p.primary === c.primary && p.secondary === c.secondary) || null;
+    return ACCENT_PRESETS.find((p) => p.primary === c.primary && p.secondary === c.secondary && p.tertiary === c.tertiary) || null;
   }
   /* v5.56：把当前主题风格 / 明暗 / 主题色解析成快照同步给托盘迷你播放器与桌面悬浮小组件 */
   const TRAY_THEME_VAR_KEYS = [
-    '--accent', '--accent-2', '--accent-rgb', '--accent-deep', '--accent-soft', '--accent-glow',
+    '--accent', '--accent-2', '--accent-3', '--accent-rgb', '--accent-2-rgb', '--accent-3-rgb', '--accent-tertiary',
+    '--accent-deep', '--accent-soft', '--accent-glow',
     '--pa-bg', '--pa-bg2', '--pa-accent', '--pa-accent2', '--pa-card', '--pa-border',
     '--pa-text', '--pa-text2', '--pa-on-accent', '--pa-radius', '--pa-accent-soft', '--pa-accent-glow',
     '--pa-font', '--pa-icon-stroke', '--pa-gap',
@@ -752,20 +751,27 @@ import { createInitialState } from './modules/initial-state.js';
     const c = accentColors();
     const p = hexToRgb(c.primary);
     const s = hexToRgb(c.secondary);
+    const t = hexToRgb(c.tertiary);
+    const t2 = hexToRgb(mixHex(c.primary, c.tertiary, 0.5));
     const kindNow = root.dataset.fairyThemeKind || '';
     const forcedTone = (['poweramp', 'hifi', 'paper'].includes(kindNow) && root.dataset.fairyThemeTone) ? root.dataset.fairyThemeTone : '';
     const dark = (forcedTone || root.dataset.theme) !== 'light';
     syncGlassTintUi();
     root.style.setProperty('--accent', c.primary);
     root.style.setProperty('--accent-2', c.secondary);
+    root.style.setProperty('--accent-3', c.tertiary);
+    root.style.setProperty('--accent-tertiary', c.tertiary);
     root.style.setProperty('--accent-rgb', `${p.r}, ${p.g}, ${p.b}`);
     root.style.setProperty('--accent-2-rgb', `${s.r}, ${s.g}, ${s.b}`);
+    root.style.setProperty('--accent-3-rgb', `${t.r}, ${t.g}, ${t.b}`);
     root.style.setProperty('--accent-soft', `rgba(${p.r}, ${p.g}, ${p.b}, ${dark ? 0.17 : 0.11})`);
     root.style.setProperty('--accent-deep', mixHex(c.primary, [0, 0, 0], 0.24));
     root.style.setProperty('--accent-glow', `rgba(${p.r}, ${p.g}, ${p.b}, ${dark ? 0.42 : 0.34})`);
-    // 背景光晕也跟着主题色走，控件和背景不再撞色
+    // 背景光晕跟着主色 / 辅色 / 点缀色三色走，控件、渐变和背景不再撞色
     root.style.setProperty('--amb-1', `rgba(${s.r}, ${s.g}, ${s.b}, ${dark ? 0.44 : 0.5})`);
     root.style.setProperty('--amb-2', `rgba(${p.r}, ${p.g}, ${p.b}, ${dark ? 0.42 : 0.46})`);
+    root.style.setProperty('--amb-3', `rgba(${t.r}, ${t.g}, ${t.b}, ${dark ? 0.34 : 0.42})`);
+    root.style.setProperty('--amb-4', `rgba(${t2.r}, ${t2.g}, ${t2.b}, ${dark ? 0.32 : 0.36})`);
     // v5.38：主题风格（液态玻璃 / 扁平风皮肤）在主题色之后重新套用
     try { if (window.FairyThemes && window.FairyThemes.reapply) window.FairyThemes.reapply(); } catch (e) {}
     // v5.58：扁平风皮肤自带明暗基调，data-theme 与皮肤基调保持一致（滚动条、原生控件、托盘同步都跟着变）
@@ -1014,54 +1020,31 @@ import { createInitialState } from './modules/initial-state.js';
   function renderAccentSetting() {
     const c = accentColors();
     const preset = matchAccentPreset(c);
-    $$('#setAccentPresets button').forEach((b) => {
-      const on = !!preset && b.dataset.accentPreset === preset.id;
-      b.classList.toggle('is-active', on);
-      b.setAttribute('aria-checked', String(on));
-    });
-    const pi = $('#setAccentPrimary');
-    const si = $('#setAccentSecondary');
-    if (pi && document.activeElement !== pi) pi.value = c.primary;
-    if (si && document.activeElement !== si) si.value = c.secondary;
-    const ph = $('#setAccentPrimaryHex');
-    const sh = $('#setAccentSecondaryHex');
-    if (ph) ph.textContent = c.primary.toUpperCase();
-    if (sh) sh.textContent = c.secondary.toUpperCase();
+    $$('#setAccentPresets button').forEach((b) => { const on = !!preset && b.dataset.accentPreset === preset.id; b.classList.toggle('is-active', on); b.setAttribute('aria-checked', String(on)); });
+    const pick = (id, v) => { const el = $(id); if (el && document.activeElement !== el) el.value = v; };
+    pick('#setAccentPrimary', c.primary); pick('#setAccentSecondary', c.secondary); pick('#setAccentTertiary', c.tertiary);
+    const hexCap = (id, v) => { const el = $(id); if (el) el.textContent = v.toUpperCase(); };
+    hexCap('#setAccentPrimaryHex', c.primary); hexCap('#setAccentSecondaryHex', c.secondary); hexCap('#setAccentTertiaryHex', c.tertiary);
     const st = $('#setAccentState');
     if (st) st.textContent = preset ? preset.name : '自定义';
     renderSavedThemeColors();
   }
   let accentSaveTimer = 0;
-  function commitAccent(primary, secondary, opts = {}) {
+  function commitAccent(primary, secondary, tertiary, opts = {}) {
     const prev = accentColors();
-    const next = {
-      primary: normHex(primary, prev.primary),
-      secondary: normHex(secondary, prev.secondary),
-    };
-    state.settings.accentPrimary = next.primary;
-    state.settings.accentSecondary = next.secondary;
-    applyAccentColors();
-    renderAccentSetting();
+    const next = { primary: normHex(primary, prev.primary), secondary: normHex(secondary, prev.secondary), tertiary: normHex(tertiary, prev.tertiary) };
+    Object.assign(state.settings, { accentPrimary: next.primary, accentSecondary: next.secondary, accentTertiary: next.tertiary });
+    applyAccentColors(); renderAccentSetting();
     clearTimeout(accentSaveTimer);
-    const save = () => {
-      accentSaveTimer = 0;
-      persistSettings({ accentPrimary: next.primary, accentSecondary: next.secondary });
-    };
-    if (opts.immediate) save();
-    else accentSaveTimer = setTimeout(save, 160);
+    const save = () => { accentSaveTimer = 0; persistSettings({ accentPrimary: next.primary, accentSecondary: next.secondary, accentTertiary: next.tertiary }); };
+    if (opts.immediate) save(); else accentSaveTimer = setTimeout(save, 160);
     if (opts.toast) toast(opts.toast, 'ok', null, 2000);
   }
-  function applyAccentPreset(id) {
-    const p = ACCENT_PRESETS.find((x) => x.id === id);
-    if (!p) return;
-    const cur = accentColors();
-    if (cur.primary === p.primary && cur.secondary === p.secondary) return;
-    commitAccent(p.primary, p.secondary, { immediate: true, toast: `主题色已切换为「${p.name}」` });
-  }
+  function applyAccentPreset(id) { const p = ACCENT_PRESETS.find((x) => x.id === id); if (!p) return; const cur = accentColors(); if (cur.primary === p.primary && cur.secondary === p.secondary && cur.tertiary === p.tertiary) return; commitAccent(p.primary, p.secondary, p.tertiary, { immediate: true, toast: `主题色已切换为「${p.name}」` }); }
   function resetAccentColors() {
     const cur = accentColors();
-    if (cur.primary === ACCENT_DEFAULT.primary && cur.secondary === ACCENT_DEFAULT.secondary) return;
-    commitAccent(ACCENT_DEFAULT.primary, ACCENT_DEFAULT.secondary, { immediate: true, toast: '已恢复默认主题色「绯红」' });
+    if (cur.primary === ACCENT_DEFAULT.primary && cur.secondary === ACCENT_DEFAULT.secondary && cur.tertiary === ACCENT_DEFAULT.tertiary) return;
+    commitAccent(ACCENT_DEFAULT.primary, ACCENT_DEFAULT.secondary, ACCENT_DEFAULT.tertiary, { immediate: true, toast: '已恢复默认主题色「绯红」' });
   }
 
   /* ------------------------------------------------------------------ v5.59.3：保存 / 一键套用配色 */
@@ -1072,18 +1055,20 @@ import { createInitialState } from './modules/initial-state.js';
     const list = state.settings && Array.isArray(state.settings[key]) ? state.settings[key] : [];
     return list.filter((it) => it && it.id && it.name);
   }
+  function savedThemeTone(it) { const primary = normHex(it && it.primary, ACCENT_DEFAULT.primary), secondary = normHex(it && it.secondary, ACCENT_DEFAULT.secondary); return { primary, secondary, tertiary: normHex(it && it.tertiary, '') || accentToneFallback(primary, secondary) }; }
   function renderSavedThemeColors() {
     const box = $('#setSavedThemeColors');
     if (!box) return;
     const list = savedColorList('savedThemeColors');
     if (!list.length) {
-      box.innerHTML = '<div class="color-save-empty">还没有保存的主题配色，调好上面的主色与副色后点「保存当前配色」。</div>';
+      box.innerHTML = '<div class="color-save-empty">还没有保存的主题配色，调好上面的主色、辅色与点缀色后点「保存当前配色」。</div>';
       return;
     }
     const cur = accentColors();
     box.innerHTML = list.map((it) => {
-      const on = cur.primary === it.primary && cur.secondary === it.secondary;
-      return `<div class="color-chip${on ? ' is-active' : ''}" role="button" tabindex="0" data-saved-theme="${U.esc(it.id)}" title="套用「${U.esc(it.name)}」"> <span class="color-chip-sw"><i style="background:${U.esc(it.primary)}"></i><i style="background:${U.esc(it.secondary)}"></i></span> <span class="color-chip-name">${U.esc(it.name)}</span>
+      const tone = savedThemeTone(it);
+      const on = cur.primary === tone.primary && cur.secondary === tone.secondary && cur.tertiary === tone.tertiary;
+      return `<div class="color-chip${on ? ' is-active' : ''}" role="button" tabindex="0" data-saved-theme="${U.esc(it.id)}" title="套用「${U.esc(it.name)}」"> <span class="color-chip-sw"><i style="background:${U.esc(tone.primary)}"></i><i style="background:${U.esc(tone.secondary)}"></i><i style="background:${U.esc(tone.tertiary)}"></i></span> <span class="color-chip-name">${U.esc(it.name)}</span>
         ${on ? '<span class="color-chip-on">当前</span>' : ''}
         <button class="color-chip-x" type="button" data-del-theme-color="${U.esc(it.id)}" title="删除这个配色">${icon('close')}</button> </div>`;
     }).join('');
@@ -1108,17 +1093,20 @@ import { createInitialState } from './modules/initial-state.js';
   function openSaveThemeColorDialog() {
     const c = accentColors();
     const list = savedColorList('savedThemeColors');
-    const dup = list.find((it) => it.primary === c.primary && it.secondary === c.secondary);
+    const dup = list.find((it) => {
+      const tone = savedThemeTone(it);
+      return tone.primary === c.primary && tone.secondary === c.secondary && tone.tertiary === c.tertiary;
+    });
     if (dup) { toast(`当前配色已经保存为「${dup.name}」`, 'info', null, 2000); return; }
     if (list.length >= 24) { toast('最多保存 24 组主题配色，请先删除不用的配色', 'info', null, 2400); return; }
     const defName = `我的配色 ${list.length + 1}`;
     openPromptDialog({
       title: '保存主题配色', icon: 'palette',
-      desc: `保存当前主色 ${c.primary.toUpperCase()} 与副色 ${c.secondary.toUpperCase()}，之后在设置里点一下色卡就能套用。`,
+      desc: `保存当前主色 ${c.primary.toUpperCase()}、辅色 ${c.secondary.toUpperCase()} 与点缀色 ${c.tertiary.toUpperCase()}，之后在设置里点一下色卡就能套用。`,
       label: '配色名称', value: defName, maxLength: 24, placeholder: '例如：晚霞 / 薄荷夏日',
       confirmText: '保存配色', emptyTip: '请给这套配色起个名字',
       onSubmit: (name) => {
-        const item = { id: newSavedColorId('tc_'), name: String(name).trim().slice(0, 24) || defName, primary: c.primary, secondary: c.secondary };
+        const item = { id: newSavedColorId('tc_'), name: String(name).trim().slice(0, 24) || defName, primary: c.primary, secondary: c.secondary, tertiary: c.tertiary };
         const next = [...savedColorList('savedThemeColors'), item].slice(0, 24);
         state.settings.savedThemeColors = next;
         renderSavedThemeColors();
@@ -1130,7 +1118,8 @@ import { createInitialState } from './modules/initial-state.js';
   function applySavedThemeColor(id) {
     const it = savedColorList('savedThemeColors').find((x) => x.id === id);
     if (!it) return;
-    commitAccent(it.primary, it.secondary, { immediate: true, toast: `已套用主题配色「${it.name}」` });
+    const tone = savedThemeTone(it);
+    commitAccent(tone.primary, tone.secondary, tone.tertiary, { immediate: true, toast: `已套用主题配色「${it.name}」` });
   }
   function deleteSavedThemeColor(id) {
     const it = savedColorList('savedThemeColors').find((x) => x.id === id);
@@ -1895,7 +1884,7 @@ import { createInitialState } from './modules/initial-state.js';
           const info = PLATFORM_ACCOUNT_INFO[p] || { name: U.platformName(p), color: U.platformColor(p) };
           const a = acctOf(p);
           const inner = a.avatar
-            ? `<img src="${U.esc(U.imgProxy(a.avatar, p))}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">`
+            ? `<img src="${U.esc(U.imgProxy(a.avatar, p, 96))}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">`
             : icon(p);
           return `<span class="hs-peek-i" style="--pc:${info.color}" title="${U.esc(info.name)}">${inner}</span>`;
         }).join('')}${logged.length > 5 ? `<span class="hs-peek-more">+${logged.length - 5}</span>` : ''}</span>`
@@ -1905,7 +1894,7 @@ import { createInitialState } from './modules/initial-state.js';
       const a = acctOf(p);
       if (a.loggedIn) {
         const av = a.avatar
-          ? `<img class="hs-ava-img" src="${U.esc(U.imgProxy(a.avatar, p))}" alt="" data-fallback="1" draggable="false">`
+          ? `<img class="hs-ava-img" src="${U.esc(U.imgProxy(a.avatar, p, 96))}" alt="" data-fallback="1" draggable="false">`
           : `<span class="hs-ava-ph">${U.esc((a.nickname || info.name || '?').slice(0, 1))}</span>`;
         const subTxt = [a.nickname || '已同步', a.vip && a.vipLabel ? a.vipLabel : ''].filter(Boolean).join(' · ');
         return `<div class="hs-card is-on" style="--pc:${info.color}"> <button class="hs-card-main" type="button" data-act="home-open-plat" data-platform="${p}" title="进入${U.esc(info.name)} · 我的音乐"> <span class="hs-ava">${av}<span class="hs-plat">${icon(p)}</span></span> <span class="hs-tx"><span class="hs-name">${U.esc(info.name)}</span><span class="hs-sub">${U.esc(subTxt)}</span></span> </button> <span class="hs-on-dot" title="已同步" aria-label="已同步"></span> </div>`;
@@ -1937,8 +1926,10 @@ import { createInitialState } from './modules/initial-state.js';
     </section>`;
   }
   /* v5.48：首页横向滑动栏目（继续播放 / 雷达歌单）统一使用左右两侧的毛玻璃箭头 */
-  function homeCarouselHTML(trackCls, inner, extraCls = '', label = '横向列表') {
-    return `<div class="home-carousel${extraCls ? ` ${extraCls}` : ''}"> <button class="home-car-btn car-prev" type="button" data-act="home-carousel-scroll" data-dir="-1" title="向左滑动" aria-label="${U.esc(label)}向左滑动">${icon('chevron-right')}</button> <div class="${trackCls} home-car-track">${inner}</div> <button class="home-car-btn car-next" type="button" data-act="home-carousel-scroll" data-dir="1" title="向右滑动" aria-label="${U.esc(label)}向右滑动">${icon('chevron-right')}</button> </div>`;
+  function homeCarouselHTML(trackCls, inner, extraCls = '', label = '横向列表', showArrows = true) {
+    const prev = showArrows ? `<button class="home-car-btn car-prev" type="button" data-act="home-carousel-scroll" data-dir="-1" title="向左滑动" aria-label="${U.esc(label)}向左滑动">${icon('chevron-right')}</button>` : '';
+    const next = showArrows ? `<button class="home-car-btn car-next" type="button" data-act="home-carousel-scroll" data-dir="1" title="向右滑动" aria-label="${U.esc(label)}向右滑动">${icon('chevron-right')}</button>` : '';
+    return `<div class="home-carousel${extraCls ? ` ${extraCls}` : ''}"> ${prev} <div class="${trackCls} home-car-track">${inner}</div> ${next} </div>`;
   }
   function updateHomeCarousel(car) {
     if (!car) return;
@@ -2094,25 +2085,22 @@ import { createInitialState } from './modules/initial-state.js';
     for (const p of PICK_RADIO_PLATFORMS) if (logged.includes(p)) return p;
     return '';
   }
-  /* v5.59：首页心动电波改为「圆环弧线 + 弧线波浪」——不再是直角 ECG 心电折线 */
+  /* v6.10.26：首页心动电波折叠成圆角方块卡片（去掉黑胶唱片），与推荐歌手卡片并排 */
   function homeRadioHTML() {
     const p = homeRadioPlatform();
     if (!p) return '';
     const info = PLATFORM_ACCOUNT_INFO[p] || { name: U.platformName(p), color: U.platformColor(p) };
-    // 平滑弧线波浪（每个波段都是圆弧过渡，无尖角）
-    const wave = 'M0 17 C 12 3 28 3 40 17 S 68 31 80 17 S 108 3 120 17 S 148 31 160 17 S 188 3 200 17 S 228 31 240 17 S 268 3 280 17 S 308 31 320 17 S 348 3 360 17 S 388 31 400 17 S 428 3 440 17 S 468 31 480 17 S 508 3 520 17 S 548 31 560 17 S 588 3 600 17';
-    const ring = '<svg class="hw-ring-svg" viewBox="0 0 24 24" aria-hidden="true"><circle class="hw-ring-track" cx="12" cy="12" r="8.2"/><circle class="hw-ring-arc" cx="12" cy="12" r="8.2" pathLength="100"/><circle class="hw-ring-core" cx="12" cy="12" r="2.1"/></svg>';
-    return `<button class="hw-line hw-arc-line" type="button" data-act="home-radio-open" data-platform="${p}" style="--pc:${info.color}" title="心动电波 · ${U.esc(info.name)}｜点击接收今日电波" aria-label="心动电波：${U.esc(info.name)}，点击接收今日电波"> <span class="hw-line-head"> <span class="hw-line-ic hw-arc-ic">${ring}</span> <span class="hw-line-tx"><b>心动电波</b><i>${U.esc(info.name)} · 点击接收</i></span> </span> <span class="hw-line-wave" aria-hidden="true"> <svg class="hw-ecg hw-arc-wave" viewBox="0 0 600 34" preserveAspectRatio="none"> <path class="hw-ecg-base" pathLength="600" d="${wave}"/> <path class="hw-ecg-live" pathLength="600" d="${wave}"/> </svg> </span> <span class="hw-line-go">${icon('chevron-right')}</span> </button>`;
+    return `<button class="hw-line hw-radio-hero" type="button" data-act="home-radio-open" data-platform="${p}" style="--pc:${info.color}" title="心动电波 · ${U.esc(info.name)}｜点击接收今日电波" aria-label="心动电波：${U.esc(info.name)}，点击接收今日电波"> <span class="hw-radio-main"> <span class="hw-radio-kicker"><i class="hw-radio-live"></i><span>ON AIR</span><b>${U.esc(info.name)}</b></span> <span class="hw-radio-title-row"><strong class="hw-radio-title">心动电波</strong><span class="hw-radio-badge">${icon('wave')} 今日推荐电台</span></span> <span class="hw-radio-sub">点击接收今日电波，让好歌顺着频率找到你</span> <span class="hw-radio-cta">${icon('play')}<span>立即收听</span></span> </span> </button>`;
   }
   function homeRadarPlsHTML(feed) {
     const list = (feed && feed.radarPlaylists) || [];
     if (!list.length) return '';
     const cards = list.map((pl, i) => {
-      const cover = pl.cover ? U.imgProxy(pl.cover, 'netease') : '';
+      const cover = pl.cover ? U.imgProxy(pl.cover, 'netease', 240) : '';
       const meta = [pl.creator || '网易云音乐', pl.songCount ? `${pl.songCount} 首` : ''].filter(Boolean).join(' · ');
       return `<button class="hr-pl" type="button" data-act="home-radar-pl" data-index="${i}" style="--pc:${U.platformColor('netease')}" title="${U.esc(pl.name)}"> <span class="hr-pl-cover">${cover ? `<img src="${U.esc(cover)}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">` : `<span class="hr-pl-ph">${icon('radar')}</span>`}<span class="hr-pl-play">${icon('play')}</span></span> <span class="hr-pl-name">${U.esc(pl.name)}</span> <span class="hr-pl-meta">${U.esc(meta)}</span> </button>`;
     }).join('');
-    return homeSecHTML('wave', '雷达歌单', '顺着你的口味蔓延出的歌单', homeCarouselHTML('hr-pl-row', cards, '', '雷达歌单'), 'hpl-sec');
+    return homeSecHTML('wave', '雷达歌单', '顺着你的口味蔓延出的歌单', homeCarouselHTML('hr-pl-row', cards, '', '雷达歌单', false), 'hpl-sec');
   }
   function homeForYouHTML(feed) {
     const songs = (feed && feed.forYou) || [];
@@ -2196,8 +2184,9 @@ import { createInitialState } from './modules/initial-state.js';
     const v610Feed = filterDislikedHomeFeed(feed);
     const radarHtml = homeRadarSectionHTML(v610Feed);
     const radioHtml = homeRadioHTML();
+    const artistHtml = homeArtistUi ? homeArtistUi.cardHTML() : '';
     if (radarHtml) html += `<div class="home-radar-grid is-single">${radarHtml}</div>`;
-    if (radioHtml) html += radioHtml;
+    if (radioHtml || artistHtml) html += `<div class="home-duo">${radioHtml}${artistHtml}</div>`;
     html += homeDailyHTML(v610Feed);
     html += homeRadarPlsHTML(feed);
     html += homeForYouHTML(feed);
@@ -2205,6 +2194,7 @@ import { createInitialState } from './modules/initial-state.js';
     wireLists(box);
     refreshAllRowStates();
     if (v610Ui) v610Ui.afterHomeRender(box, v610Feed);
+    if (homeArtistUi) homeArtistUi.afterHomeRender(box);
     // v5.66：首页「为你推荐」直接拼行，不走 renderSongRowsChunked，单独补一次平台喜欢状态同步
     const forYouSongs = state.customSongs.get('home-foryou');
     if (forYouSongs && forYouSongs.length) ensurePlatformLikesBatch(forYouSongs).catch(() => {});
@@ -2938,7 +2928,7 @@ import { createInitialState } from './modules/initial-state.js';
   /* ------------------------------------------------------------------ v5.33：搜索页「猜你喜欢」 */
   function maybeArtistBtnHTML(a) {
     const p = a.platform || 'netease';
-    const cover = a.cover ? U.imgProxy(a.cover, p) : '';
+    const cover = a.cover ? U.imgProxy(a.cover, p, 240) : '';
     const avatar = cover
       ? `<img src="${U.esc(cover)}" alt="" loading="lazy" decoding="async" data-fallback="1" draggable="false">`
       : `<span class="ma-ph">${icon('user')}</span>`;
@@ -3673,57 +3663,51 @@ import { createInitialState } from './modules/initial-state.js';
   function renderSongRowsChunked(box, songs, opts, listSrc, tailHtml = '') {
     const token = ++rowFeedToken;
     const scroller = box.closest('.view');
-    const prevScroll = scroller ? scroller.scrollTop : 0;
-    const ROW_H = 68;
+    const host = scroller || window;
+    const prevScroll = scroller ? scroller.scrollTop : (window.scrollY || 0);
     const total = songs.length;
-    const first = SharedVirtualList.computeInitialRenderCount(total, prevScroll, !!scroller, scroller ? scroller.clientHeight : 0, ROW_H, 36);
-    const rowsHTML = (from, to) => {
-      let h = '';
-      for (let i = from; i < to; i++) h += songRowHTML(songs[i], i, opts);
-      return h;
-    };
-    box.innerHTML = `<div class="song-list" data-src="${listSrc}">${rowsHTML(0, first)}</div>${tailHtml}`;
+    const rowsHTML = (from, to) => { let h = ''; for (let i = from; i < to; i++) h += songRowHTML(songs[i], i, opts); return h; };
+    const initEnd = Math.min(total, 36);
+    box.innerHTML = `<div class="song-list" data-src="${listSrc}">${rowsHTML(0, initEnd)}</div>${tailHtml}`;
     const listEl = box.querySelector('.song-list');
     if (!listEl) return;
-    wireLists(box);
-    hydrateIcons(box);
-    const applyMsSel = (listEl, listSrc, row) => {
-      if (!row || !listEl || listSrc !== 'playlist' || !msActive() || state.ms.src !== 'playlist') return;
-      const on = state.ms.sel.has(row.dataset.uid);
-      if (!on) return;
-      row.classList.add('ms-sel');
-      const c = row.querySelector('.ms-check');
-      if (c) c.setAttribute('aria-pressed', 'true');
-    };
-    const kids = listEl.children;
-    for (let i = 0; i < first; i++) { refreshRow(kids[i]); applyMsSel(listEl, listSrc, kids[i]); }
-    // v5.66：所有歌曲列表统一对齐平台喜欢状态（缓存优先、只补查未知项），
-    // 避免「平台与软件都收藏」在首页 / 歌单 / 搜索 / 本地自建歌单里停在黄心
+    wireLists(box); hydrateIcons(box);
+    const applyMsSel = (row) => { if (!row || listSrc !== 'playlist' || !msActive() || state.ms.src !== 'playlist') return; const on = state.ms.sel.has(row.dataset.uid); if (!on) return; row.classList.add('ms-sel'); const c = row.querySelector('.ms-check'); if (c) c.setAttribute('aria-pressed', 'true'); };
+    const hydrateRows = () => { for (const row of listEl.children) { if (row.classList.contains('sl-pad')) continue; refreshRow(row); applyMsSel(row); } hydrateIcons(listEl); };
     ensurePlatformLikesBatch(songs).catch(() => {});
-    if (prevScroll > 0 && scroller) scroller.scrollTop = prevScroll;
-    if (first >= total) return;
-    let idx = first;
-    const alive = () => token === rowFeedToken && listEl.isConnected && listEl.parentNode === box;
-    const schedule = () => {
-      if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(step, { timeout: 180 });
-      else setTimeout(() => step(null), 16);
+    if (total <= 80) {
+      for (let i = initEnd; i < total; i++) listEl.insertAdjacentHTML('beforeend', rowsHTML(i, i + 1));
+      hydrateRows();
+      if (prevScroll && scroller) scroller.scrollTop = prevScroll;
+      return;
+    }
+    // v6.10.22：长列表虚拟化 —— 只保留可视区 ±6 行（约 25 行）在 DOM 中，上下用占位高度撑起滚动条，
+    // 1234 首收藏从 4 万多节点降到约 1100 节点，切歌/切页不再被整表布局与内存拖慢。
+    const firstRow = listEl.querySelector('.song-row');
+    const rowH = Math.max(40, Math.round((firstRow && firstRow.getBoundingClientRect().height) || 68));
+    let lastStart = -1, lastEnd = -1, raf = 0;
+    const renderWindow = (top, force) => {
+      if (token !== rowFeedToken || !listEl.isConnected) return;
+      const viewH = (scroller ? scroller.clientHeight : window.innerHeight) || 800;
+      const win = SharedVirtualList.computeVirtualWindow({ scrollTop: Math.max(0, top || 0), viewportHeight: viewH, itemHeight: rowH, count: total, overscan: 6 });
+      if (!force && win.start === lastStart && win.end === lastEnd) return;
+      lastStart = win.start; lastEnd = win.end;
+      const padBot = Math.max(0, win.totalHeight - win.end * rowH);
+      listEl.innerHTML = `<div class="sl-pad" style="height:${win.offsetTop}px"></div>${rowsHTML(win.start, win.end)}<div class="sl-pad" style="height:${padBot}px"></div>`;
+      hydrateRows();
     };
-    const step = (deadline) => {
-      if (!alive()) return;
-      let guard = 0;
-      do {
-        const end = SharedVirtualList.computeBatchEnd(idx, total, 30);
-        listEl.insertAdjacentHTML('beforeend', rowsHTML(idx, end));
-        const c = listEl.children;
-        for (let i = idx; i < end; i++) { refreshRow(c[i]); applyMsSel(listEl, listSrc, c[i]); }
-        idx = end;
-        guard++;
-        if (idx >= total) return;
-        if (deadline && deadline.didTimeout) break;
-      } while (deadline && deadline.timeRemaining() > 14 && guard < 3);
-      schedule();
+    renderWindow(prevScroll, true);
+    if (scroller) scroller.scrollTop = prevScroll;
+    else if (prevScroll) window.scrollTo(0, prevScroll);
+    renderWindow(scroller ? scroller.scrollTop : (window.scrollY || 0), true);
+    if (host.__slScroll) host.removeEventListener('scroll', host.__slScroll);
+    const onScroll = () => {
+      if (token !== rowFeedToken || !listEl.isConnected) { host.removeEventListener('scroll', onScroll); if (host.__slScroll === onScroll) host.__slScroll = null; return; }
+      if (raf) return;
+      raf = requestAnimationFrame(() => { raf = 0; renderWindow(scroller ? scroller.scrollTop : (window.scrollY || 0), false); });
     };
-    schedule();
+    host.__slScroll = onScroll;
+    host.addEventListener('scroll', onScroll, { passive: true });
   }
 
   /* ------------------------------------------------------------------ 收藏（星标）+ 平台喜欢（爱心）同步 */
@@ -4938,8 +4922,8 @@ import { createInitialState } from './modules/initial-state.js';
 
   function renderCurrent() {
     const s = state.current;
-    const cover = s ? U.coverSrc(s) : '';
-    setImg($('#pbCover'), cover);
+    const cover = s ? U.coverSrc(s, 480) : '';
+    setImg($('#pbCover'), s ? U.coverSrc(s, 160) : '');
     setImg($('#npCover'), cover);
     // v5.79：主界面播放栏左侧恢复双行排版 —— 上行歌名（粗体）/ 下行歌手名（细体），并同步 title 方便悬停查看完整文字
     const pbt = $('#pbTitle');
@@ -8920,7 +8904,7 @@ let shareSong = null;
     if (coverSong && coverSong.cover) {
       coverWrap.classList.remove('is-ph');
       coverWrap.style.background = '';
-      const src = U.imgProxy(coverSong.cover, coverSong.platform);
+      const src = U.imgProxy(coverSong.cover, coverSong.platform, 320);
       coverImg.dataset.fallback = '1';
       if (coverImg.getAttribute('src') !== src) coverImg.src = src;
       coverGlyph.style.display = 'none';
@@ -12680,17 +12664,16 @@ let shareSong = null;
 
   async function resolveSelectedSinkId() {
     const dev = selectedDevice();
+    // 默认输出无需枚举 Chromium 设备，避免 Windows 拉起常驻约 140MB 的 VideoCaptureService
+    if (dev && dev.default) return { dev, sinkId: '' };
     let sinkId = chromiumSinkIdFor(dev);
-    if (dev && !sinkId) {
-      await loadChromiumSinks();
-      sinkId = chromiumSinkIdFor(dev);
-    }
+    if (dev && !sinkId) { await loadChromiumSinks(); sinkId = chromiumSinkIdFor(dev); }
     return { dev, sinkId };
   }
 
   async function applySharedSink(showToast) {
     const { dev, sinkId } = await resolveSelectedSinkId();
-    if (dev && !sinkId) {
+    if (dev && !dev.default && !sinkId) {
       if (showToast) toast(`共享模式下未能定位「${dev.name}」，仍使用系统默认输出`, 'warn', null, 3400);
       await Engine.setSink('');
       return;
@@ -12704,9 +12687,11 @@ let shareSong = null;
   let sharedSinkReadyFor = '';
   /** 惰性确保共享输出设备就绪：只有实际播放 / 切换设备 / 一起听听众端需要时才枚举 Chromium 输出，避免 VideoCaptureService 常驻 */
   async function ensureSharedSinkReady() {
-    const want = state.settings.outputDeviceId || '';
-    if (!want) return;
+    const want = state.settings.outputDeviceId || ''; if (!want) return;
     if (sharedSinkReadyFor === want && Engine.sinkId) return;
+    if (!state.devicesLoaded) { try { await refreshDevices(); } catch { /* ignore */ } }
+    const selDev = selectedDevice();
+    if (selDev && selDev.default) { if (sharedSinkReadyFor !== want || Engine.sinkId) { try { await Engine.setSink(''); } catch { /* ignore */ } sharedSinkReadyFor = want; } return; }
     if (!state.chromiumSinks || !state.chromiumSinks.length) await loadChromiumSinks();
     await applySharedSink(false);
     sharedSinkReadyFor = want;
@@ -13214,7 +13199,7 @@ let shareSong = null;
     const info = PLATFORM_ACCOUNT_INFO[p];
     const a = acctOf(p);
     if (a.loggedIn) {
-      const avatar = a.avatar ? `<img class="acct-avatar" src="${U.esc(U.imgProxy(a.avatar, p))}" alt="" data-fallback="1" draggable="false">` : `<span class="acct-avatar acct-avatar-ph" style="--pc:${info.color}">${U.esc((a.nickname || info.name).slice(0, 1))}</span>`;
+      const avatar = a.avatar ? `<img class="acct-avatar" src="${U.esc(U.imgProxy(a.avatar, p, 96))}" alt="" data-fallback="1" draggable="false">` : `<span class="acct-avatar acct-avatar-ph" style="--pc:${info.color}">${U.esc((a.nickname || info.name).slice(0, 1))}</span>`;
       const badges = [];
       if (a.vip) badges.push(`<span class="acct-vip"><span class="acct-vip-ic">${icon('crown')}</span>${U.esc(a.vipLabel || '会员')}</span>`);
       if (a.verified === false) badges.push('<span class="acct-vip acct-vip-soft">凭证已保存</span>');
@@ -13655,7 +13640,7 @@ let shareSong = null;
   /* v5.21 / v5.59：列表视图的单行歌单（右侧改为每日推荐同款横向重叠封面） */
   function plRowHTML(pl) {
     const hasCover = !!pl.cover;
-    const coverSrc = hasCover ? U.imgProxy(pl.cover, pl.platform || 'local') : '';
+    const coverSrc = hasCover ? U.imgProxy(pl.cover, pl.platform || 'local', 240) : '';
     const cover = hasCover
       ? `<img src="${U.esc(coverSrc)}" alt="" loading="lazy" data-fallback="1" draggable="false">`
       : `<span class="pl-ph" style="background:${U.gradientFor((pl.platform || 'local') + pl.id)}">${icon((pl.localFav || pl.special) ? 'heart-fill' : (pl.mine ? 'list' : 'note'))}</span>`;
@@ -14277,7 +14262,7 @@ let shareSong = null;
   function syncPlTools(pl, viewSongs) {
     const toolsEl = $('#plTools');
     if (!toolsEl || !pl) return;
-    const showTools = pl.songs.length > 0;
+    const showTools = pl.songs.length > 0 || !!(homeArtistUi && homeArtistUi.isAlbumsMode(pl));
     toolsEl.hidden = !showTools;
     if (!showTools) return;
     const view = viewSongs || (state.plOnlyDl ? playlistViewSongs(pl) : pl.songs);
@@ -14298,7 +14283,7 @@ let shareSong = null;
       const isArtist = pl.kind === 'artist' && pl.artistSource === 'platform';
       asEl.hidden = !isArtist;
       if (isArtist) {
-        const cur = pl.artistSort === 'new' ? 'new' : 'hot';
+        const cur = pl.artistSort === 'new' ? 'new' : pl.artistSort === 'albums' ? 'albums' : 'hot';
         $$('button[data-sort]', asEl).forEach((b) => {
           const on = b.dataset.sort === cur;
           b.classList.toggle('active', on);
@@ -14395,7 +14380,8 @@ let shareSong = null;
       platform,
       id,
       kind: 'album',
-      origin: opts.origin === 'mymusic' ? 'mymusic' : 'search',
+      origin: opts.origin === 'mymusic' ? 'mymusic' : opts.origin === 'artist' ? 'artist' : 'search',
+      artistBack: opts.artistBack || null,
       meta,
       name: meta.name || '专辑',
       cover: meta.cover || '',
@@ -14462,10 +14448,12 @@ let shareSong = null;
       platform,
       id: String(id),
       kind: 'artist',
-      origin: opts.origin === 'mymusic' ? 'mymusic' : 'search',
+      origin: opts.origin === 'mymusic' ? 'mymusic' : opts.origin === 'home' ? 'home' : 'search',
       artistSource: 'platform',
-      // v5.36：歌手歌曲排序 hot=最受欢迎 / new=最新
+      // v5.36：歌手歌曲排序 hot=最受欢迎 / new=最新；v6.10.26 增加 albums=专辑分类
       artistSort: 'hot',
+      albumsLoading: false,
+      artistAlbumsList: null,
       backTab: 'artists',
       meta,
       name: meta.name || '歌手',
@@ -14768,14 +14756,15 @@ let shareSong = null;
     const kind = pl.kind || 'playlist';
     // v5.31：该歌单没有添加时间数据时，排序回落到默认；viewSongs 是当前显示顺序（筛选 + 排序后的列表）
     if ((state.plSort === 'added-desc' || state.plSort === 'added-asc') && !plHasAdded(pl.songs)) state.plSort = 'default';
-    const viewSongs = playlistViewSongs(pl);
+    const artistAlbumsMode = !!(homeArtistUi && homeArtistUi.isAlbumsMode(pl));
+    const viewSongs = artistAlbumsMode ? [] : playlistViewSongs(pl);
     const info = PLATFORM_ACCOUNT_INFO[pl.platform] || { name: U.platformName(pl.platform), color: U.platformColor(pl.platform) };
     if (hero) {
       hero.dataset.kind = kind;
       hero.style.setProperty('--pc', info.color);
     }
     const kindEl = $('#plKind');
-    const origin = pl.origin === 'search' ? 'search' : pl.origin === 'home' ? 'home' : pl.origin === 'favorites' ? 'favorites' : 'mymusic';
+    const origin = pl.origin === 'search' ? 'search' : pl.origin === 'home' ? 'home' : pl.origin === 'artist' ? 'artist' : pl.origin === 'favorites' ? 'favorites' : 'mymusic';
     const kindName =
       origin === 'favorites' ? '我的歌 · 专辑'
         : kind === 'daily' ? '每日推荐'
@@ -14788,7 +14777,7 @@ let shareSong = null;
     // v5.21：返回按钮跟着来源走（搜索结果 → 搜索页；首页推荐 → 首页；平台我的音乐 → 对应分类）
     const backBtn = $('#plBack');
     if (backBtn) {
-      const backLabel = origin === 'search' ? '返回搜索' : origin === 'home' ? '返回首页' : origin === 'favorites' ? '返回我的歌' : `返回${info.name}`;
+      const backLabel = origin === 'search' ? '返回搜索' : origin === 'home' ? '返回首页' : origin === 'artist' ? `返回${(pl.artistBack && pl.artistBack.name) || '歌手'}` : origin === 'favorites' ? '返回我的歌' : `返回${info.name}`;
       if (backBtn.dataset.label !== backLabel) {
         backBtn.dataset.label = backLabel;
         backBtn.removeAttribute('data-icon');
@@ -14797,7 +14786,8 @@ let shareSong = null;
     }
     $('#plName').textContent = pl.name || (kind === 'radio' ? '心动电波' : kind === 'radar' ? '私人雷达' : kind === 'daily' ? '每日推荐' : kind === 'album' ? '专辑' : kind === 'artist' ? '歌手' : '歌单');
     $('#plDesc').textContent = pl.desc || '';
-    $('#plDesc').style.display = pl.desc ? '' : 'none';
+    $('#plDesc').style.display = pl.desc && kind !== 'artist' ? '' : 'none';
+    if (homeArtistUi) homeArtistUi.syncPlaylistHeader(pl, info);
     // v5.30：简介超过两行时给「展开 / 收起」，对齐主流播放器
     const descEl = $('#plDesc');
     let descToggle = view.querySelector('.pl-desc-toggle');
@@ -14868,7 +14858,7 @@ let shareSong = null;
     if (pl.cover) {
       coverWrap.classList.remove('is-ph');
       coverWrap.style.background = '';
-      const src = U.imgProxy(pl.cover, pl.platform);
+      const src = U.imgProxy(pl.cover, pl.platform, 240);
       coverImg.dataset.fallback = '1';
       if (coverImg.getAttribute('src') !== src) coverImg.src = src;
     } else {
@@ -14890,12 +14880,12 @@ let shareSong = null;
     } else if (glyphEl) {
       glyphEl.remove();
     }
-    if (playBtn) playBtn.disabled = !viewSongs.length;
+    if (playBtn) playBtn.disabled = artistAlbumsMode || !viewSongs.length;
     // v5.30：随机播放（除了电波只给「换一批」）
     const shufflePlayBtn = $('#plShufflePlay');
     if (shufflePlayBtn) {
       shufflePlayBtn.hidden = kind === 'radio';
-      shufflePlayBtn.disabled = !viewSongs.length || !!pl.loading;
+      shufflePlayBtn.disabled = artistAlbumsMode || !viewSongs.length || !!pl.loading;
     }
     if (shuffleBtn) {
       shuffleBtn.hidden = kind !== 'radio';
@@ -14913,6 +14903,7 @@ let shareSong = null;
     if (!box) return;
     // v5.31：排序 / 只看已下载 工具条
     syncPlTools(pl, viewSongs);
+    if (artistAlbumsMode) { homeArtistUi.renderAlbums(box, pl); return; }
     if (pl.error && !pl.songs.length) {
       const title = kind === 'radio' ? '心动电波暂时没有信号' : kind === 'radar' ? '私人雷达读取失败' : kind === 'daily' ? '每日推荐读取失败' : kind === 'album' ? '专辑内容读取失败' : kind === 'artist' ? '歌手歌曲读取失败' : '歌单内容读取失败';
       box.innerHTML = `<div class="my-empty"><div class="my-empty-ic">${icon('info')}</div><div class="my-empty-title">${title}</div><div class="my-empty-desc">${U.esc(pl.error)}</div><button class="btn" data-act="pl-retry" data-icon="retry">重试</button></div>`;
@@ -15842,7 +15833,8 @@ let shareSong = null;
                 if (enc) {
                   let dirty = false;
                   const _t = state.together || {};
-                  const _br = _t.netTier === 'weak' ? 48000 : _t.netTier === 'mid' ? 96000 : 160000;
+                  // 房主侧按听众回报的网络档位单独限速时，以该连接已应用的码率为准，避免重连/ICE 事件把弱网听众又抬回 160k
+                  const _br = Number(pc._tgAppliedBitrate) || (_t.netTier === 'weak' ? 48000 : _t.netTier === 'mid' ? 96000 : 160000);
                   if (enc.maxBitrate !== _br) { enc.maxBitrate = _br; dirty = true; }
                   if ('networkPriority' in enc && enc.networkPriority !== 'high') { enc.networkPriority = 'high'; dirty = true; }
                   if (dirty) { const pr = s.setParameters(p); if (pr && pr.catch) pr.catch(() => {}); }
@@ -15891,25 +15883,11 @@ let shareSong = null;
   // 房主暂停时远端元素持续拉流并用 muted 静音，避免 a.pause() 造成 RTP 缓冲积压与恢复播放时进度漂移。
   function tgSetGuestPlaying(playing) {
     try {
-      const a = state.together.audio;
-      if (!a) return;
+      const a = state.together.audio; if (!a) return; if (tgSrc && tgSrc.guestSetPlaying(a, playing)) return;
       if (playing) {
-        tgRouteGuestAudio(a);
-        a.muted = false;
-        a.volume = effectiveVolume();
-        if (a.paused) {
-          const pr = a.play();
-          if (pr && pr.catch) pr.catch(() => setTimeout(() => {
-            const cur = state.together;
-            if (cur.role === 'guest' && cur.audio === a && a.srcObject && state.isPlaying && !cur.hostOffline && a.paused) { try { const p2 = a.play(); if (p2 && p2.catch) p2.catch(() => {}); } catch { /* ignore */ } }
-          }, 1200));
-        }
-      } else if (a.srcObject) {
-        a.muted = true;
-      } else {
-        a.muted = false;
-        a.pause();
-      }
+        tgRouteGuestAudio(a); a.muted = false; a.volume = effectiveVolume();
+        if (a.paused) { const pr = a.play(); if (pr && pr.catch) pr.catch(() => setTimeout(() => { const cur = state.together; if (cur.role === 'guest' && cur.audio === a && a.srcObject && state.isPlaying && !cur.hostOffline && a.paused) { try { const p2 = a.play(); if (p2 && p2.catch) p2.catch(() => {}); } catch { /* ignore */ } } }, 1200)); }
+      } else if (a.srcObject) a.muted = true; else { a.muted = false; a.pause(); }
     } catch { /* ignore */ }
   }
   function tgPauseGuestAudio() {
@@ -15934,7 +15912,8 @@ let shareSong = null;
         if (!shim.open || !dc || dc.readyState !== 'open') throw new Error('data channel closed');
         dc.send(JSON.stringify(obj));
       },
-      bufferedAmount() { try { return (dc && dc.bufferedAmount) || 0; } catch { return 0; } },
+      bufferedAmount() { try { return (dc && dc.bufferedAmount) || 0; } catch { return 0; } }, supportsBinary: true,
+      sendBinary(buf) { if (!shim.open || !dc || dc.readyState !== 'open') throw new Error('data channel closed'); dc.send(buf); },
       close() {
         if (shim._closed) return;
         shim._closed = true;
@@ -15953,8 +15932,9 @@ let shareSong = null;
         dc.onopen = fireOpen;
         dc.onmessage = (ev) => {
           if (shim._closed) return;
+          if (typeof ev.data !== 'string') { try { shim.emit('binary', ev.data); } catch { /* ignore */ } return; }
           let msg = null;
-          try { msg = JSON.parse(typeof ev.data === 'string' ? ev.data : new TextDecoder().decode(ev.data)); } catch { return; }
+          try { msg = JSON.parse(ev.data); } catch { return; }
           shim.emit('data', msg);
         };
         dc.onclose = () => {
@@ -16596,14 +16576,14 @@ let shareSong = null;
   }
   // 一起听 2.1：延迟/线路只改数字和样式，不重建整个房间弹窗（输入框和聊天滚动位置都不会被打断）
   function tgUpdateLinkRow() {
-    const T = state.together;
-    if (T.role !== 'guest') return;
-    const row = $('#tgLinkRow');
-    if (!row) return;
+    const T = state.together; if (T.role !== 'guest') return;
+    const row = $('#tgLinkRow'); if (!row) return;
     const lq = tgLinkInfo(T.rtt, T.transport, T.linkKind);
-    row.className = `tg-link-row ${lq.cls}`;
-    const label = row.querySelector('.tg-link-label');
-    if (label) label.textContent = `线路 ${lq.label}${lq.ms ? ` · ${lq.ms} ms` : ''} · ${lq.transport}`;
+    const tierLabel = T.netTier === 'weak' ? '弱网省流' : T.netTier === 'mid' ? '均衡码率' : lq.label;
+    const srcTxt = tgSrc ? tgSrc.guestStatusText() : '';
+    row.className = `tg-link-row ${T.netTier === 'weak' ? 'weak' : lq.cls}`;
+    const label = row.querySelector('.tg-link-label'); if (label) label.textContent = `线路 ${tierLabel}${lq.ms ? ` · ${lq.ms} ms` : ''} · ${lq.transport}${srcTxt ? ` · ${srcTxt}` : ''}`;
+    const hint = $('#tgFootHint'); if (hint && tgSrc) hint.textContent = tgSrc.guestFooterHint();
   }
   /* ---------- 一起听 2.1：房间聊天 ---------- */
   const TG_CHAT_MAX = 120;
@@ -17559,7 +17539,7 @@ let shareSong = null;
       elapsed = (Date.now() - (T.recvAt || Date.now())) / 1000;
     }
     elapsed = Math.max(0, Math.min(elapsed, 30));
-    const pos = base + elapsed - Math.max(0, Number(T.playoutLagSec) || 0);
+    const pos = base + elapsed - (tgSrc && tgSrc.guestUsingCached() ? 0 : Math.max(0, Number(T.playoutLagSec) || 0));
     return dur > 0 ? Math.max(0, Math.min(dur, pos)) : Math.max(0, pos);
   }
   function tgApplyClockSample(cid, hostNow) {
@@ -17636,6 +17616,7 @@ let shareSong = null;
     }
     if (!pc || typeof pc.getSenders !== 'function') return;
     const target = Math.max(24, Math.min(320, Number(kbps) || 160)) * 1000;
+    g.netTier = Number(kbps) <= 48 ? 'weak' : Number(kbps) <= 96 ? 'mid' : 'good';
     if (pc._tgAppliedBitrate === target) return;
     pc._tgAppliedBitrate = target;
     try {
@@ -18323,7 +18304,7 @@ let shareSong = null;
       ${T.selfDj ? `<div class="tg-dj-bar"><span>你正在播放自己的歌，房间里的人都在听</span><button class="tg-btn tg-btn-primary" id="tgStopOwn" type="button">结束播放，切回房主</button></div>` : ''}
       <div style="margin-top:10px">${tgMembersBlock('房间成员')}</div> <div style="margin-top:10px">${tgChatBlock()}</div>
       ${tgFriendsBlock()}
-      <div class="tg-foot"> <span class="tg-hint">声音来自房主实时传过来的音频流，音量跟随本机音量滑杆；断线时会自动暂停并重连。</span> <button class="tg-btn tg-btn-danger" id="tgLeave" type="button">退出一起听</button> </div>`;
+      <div class="tg-foot"> <span class="tg-hint" id="tgFootHint">${U.esc(tgSrc ? tgSrc.guestFooterHint() : '声音来自房主实时传过来的音频流，音量跟随本机音量滑杆；断线时会自动暂停并重连。')}</span> <button class="tg-btn tg-btn-danger" id="tgLeave" type="button">退出一起听</button> </div>`;
     body.innerHTML = html;
       if (prevIdentityBlock) { body.appendChild(prevIdentityBlock); }
     hydrateIcons(body);
@@ -18416,6 +18397,16 @@ let shareSong = null;
   }
   function tgResetState(keepModalStatus) {
     const T = state.together;
+    const guestLeave = T.role === 'guest';
+    const leaveConn = guestLeave ? T.conn : null;
+    const leaveBus = guestLeave ? T.mqttBus : null;
+    const leavePc = guestLeave ? T.mqttPc : null;
+    const leaveSig = guestLeave ? T.mqttGuestSig : '';
+    if (guestLeave) {
+      try { if (leaveConn && leaveConn.open) leaveConn.send({ t: 'bye' }); } catch { /* ignore */ }
+      try { if (leaveBus && leaveSig && T.room) leaveBus.publish({ v: 1, room: T.room, from: 'g:' + leaveSig, to: 'h', kind: 'bye' }); } catch { /* ignore */ }
+    }
+    if (tgSrc) { try { tgSrc.reset(); } catch { /* ignore */ } }
     tgGuestClearPendingCmd(false);
     // 房主在听众 DJ 期间关闭房间：先恢复房主原本的播放现场，避免离开房间后停在空流上
     if (T.role === 'host' && T.hostHandover) {
@@ -18435,23 +18426,15 @@ let shareSong = null;
     clearInterval(T.tick);
     clearInterval(T.pingTimer);
     clearInterval(T.watchdog);
-    // v5.76：听众主动退出时先通知房主，避免房主侧残留听众与音频连接
-    if (T.role === 'guest') {
-      try { if (T.conn && T.conn.open) T.conn.send({ t: 'bye' }); } catch { /* ignore */ }
-      try {
-        if (T.mqttBus && T.mqttGuestSig && T.room) {
-          T.mqttBus.publish({ v: 1, room: T.room, from: 'g:' + T.mqttGuestSig, to: 'h', kind: 'bye' });
-        }
-      } catch { /* ignore */ }
-    }
+    // v5.76：听众主动退出时先通知房主，避免房主侧残留听众与音频连接（已于函数开头发送并延后关闭传输，避免 bye 被立即断连吞掉）
     // v5.76：房主关闭房间时，先向所有听众（含 MQTT 备用线路）发送 bye，再关闭连接
     try {
       for (const g of T.guests.values()) {
         try { if (g.conn && g.conn.open) g.conn.send({ t: 'bye' }); } catch { /* ignore */ }
       }
     } catch { /* ignore */ }
-    try { if (T.mqttBus) T.mqttBus.close(); } catch { /* ignore */ }
-    try { if (T.mqttPc) { T.mqttPc.onicecandidate = null; T.mqttPc.ontrack = null; T.mqttPc.onconnectionstatechange = null; T.mqttPc.close(); } } catch { /* ignore */ }
+    try { if (T.mqttBus && !guestLeave) T.mqttBus.close(); } catch { /* ignore */ }
+    try { if (T.mqttPc && !guestLeave) { T.mqttPc.onicecandidate = null; T.mqttPc.ontrack = null; T.mqttPc.onconnectionstatechange = null; T.mqttPc.close(); } } catch { /* ignore */ }
     tgHostMqttStop(T, 380);
     try {
       for (const g of T.guests.values()) {
@@ -18462,8 +18445,16 @@ let shareSong = null;
       }
     } catch { /* ignore */ }
     try { for (const call of T.calls.values()) { try { call.close(); } catch { /* ignore */ } } } catch { /* ignore */ }
-    try { if (T.conn) T.conn.close(); } catch { /* ignore */ }
-    try { if (T.call) T.call.close(); } catch { /* ignore */ }
+    if (!guestLeave) {
+      try { if (T.conn) T.conn.close(); } catch { /* ignore */ }
+      try { if (T.call) T.call.close(); } catch { /* ignore */ }
+    } else {
+      setTimeout(() => {
+        try { if (leaveConn) leaveConn.close(); } catch { /* ignore */ }
+        try { if (leaveBus) leaveBus.close(); } catch { /* ignore */ }
+        try { if (leavePc) { leavePc.onicecandidate = null; leavePc.ontrack = null; leavePc.onconnectionstatechange = null; leavePc.close(); } } catch { /* ignore */ }
+      }, 320);
+    }
     try { if (T.peer) T.peer.destroy(); } catch { /* ignore */ }
     tgStopGuestOutStream();
     const st = keepModalStatus ? { status: T.status, statusType: T.statusType } : { status: '', statusType: '' };
@@ -18669,6 +18660,7 @@ let shareSong = null;
       tgHostEndGuestDj('guest-left', { restoreHost: true, toast: true });
     }
     T.guests.delete(peerId);
+    if (tgSrc) { try { tgSrc.hostDropGuest(g); } catch { /* ignore */ } }
     if (T.role === 'host' && tgDropVotesByVoter(g.id || peerId)) {
       try { tgBroadcastSoon(); } catch { /* ignore */ }
     }
@@ -18836,6 +18828,8 @@ let shareSong = null;
         const rev = Number(msg.rev) || 0;
         if (rev) g.djEndedRev = Math.max(Number(g.djEndedRev) || 0, rev);
         if (T.guestDj && T.guestDj.peerId === peerId) tgHostEndGuestDj('guest-stop', { restoreHost: true, rev });
+      } else if (msg.t === 'src-req') {
+        if (tgSrc) tgSrc.hostOnRequest(g, msg);
       }
     });
     conn.on('close', () => {
@@ -19296,7 +19290,7 @@ let shareSong = null;
       if (hf) rememberTogetherFriend(hf, false);
     }
     if (!song) {
-      statsEndSession();
+      statsEndSession(); if (tgSrc) tgSrc.guestOnState(null, true);
       if (state.current) stopPlayback();
       tgPauseGuestAudio();
       state.isPlaying = false;
@@ -19332,6 +19326,7 @@ let shareSong = null;
       loadLyric(state.current, seq);
     }
     state.loading = false;
+    if (tgSrc) { try { tgSrc.guestOnState(state.current, changed); } catch { /* ignore */ } }
     state.isPlaying = !!ts.playing;
     state.wantPlay = !!ts.playing;
     state.duration = Number(ts.duration) || state.duration || 0;
@@ -19358,6 +19353,7 @@ let shareSong = null;
       T.hostEpoch = msg.epoch;
     }
     T.lastHostMsgAt = Date.now();
+    if (msg.t === 'src-meta' || msg.t === 'src-end' || msg.t === 'src-fail' || msg.t === 'src-busy') { if (tgSrc) tgSrc.guestOnControl(msg); return; }
     if (msg.t === 'welcome') {
       const hf = cleanFriend(msg.host);
       const hn = sanitizeProfileName(msg.host && msg.host.name);
@@ -20090,6 +20086,10 @@ let shareSong = null;
         if (!isCur() || done || T.conn !== targetConn) return;
         tgGuestOnData(msg, targetConn);
       });
+      targetConn.on('binary', (buf) => {
+        if (!isCur() || done || T.conn !== targetConn) return;
+        if (tgSrc) tgSrc.guestOnBinary(buf);
+      });
       targetConn.on('close', () => {
         if (!isCur() || done || T.kicked || T.intentionalClose) return;
         if (conn === targetConn) conn = null;
@@ -20789,7 +20789,7 @@ let shareSong = null;
     const canQr = info.methods.includes('qr');
     const head = `<div class="acct-head"> <div class="acct-head-title"><span class="res-dot" style="background:${info.color}"></span><span>关联${U.esc(info.name)}账号</span></div> <button class="acct-close" data-act="acct-close" title="关闭" data-icon="x"></button> </div>`;
     if (a.loggedIn && !state.acctRelink && mode !== 'share' && mode !== 'recv') {
-      const avatar = a.avatar ? `<img class="acct-avatar lg" src="${U.esc(U.imgProxy(a.avatar, platform))}" alt="" data-fallback="1" draggable="false">` : `<span class="acct-avatar acct-avatar-ph lg" style="--pc:${info.color}">${U.esc((a.nickname || info.name).slice(0, 1))}</span>`;
+      const avatar = a.avatar ? `<img class="acct-avatar lg" src="${U.esc(U.imgProxy(a.avatar, platform, 96))}" alt="" data-fallback="1" draggable="false">` : `<span class="acct-avatar acct-avatar-ph lg" style="--pc:${info.color}">${U.esc((a.nickname || info.name).slice(0, 1))}</span>`;
       dlg.innerHTML = `${head}
         <div class="acct-current">
           ${avatar}
@@ -21396,14 +21396,11 @@ let shareSong = null;
     {
       const pi = $('#setAccentPrimary');
       const si = $('#setAccentSecondary');
-      if (pi) {
-        pi.addEventListener('input', () => commitAccent(pi.value, accentColors().secondary));
-        pi.addEventListener('change', () => commitAccent(pi.value, accentColors().secondary, { immediate: true }));
-      }
-      if (si) {
-        si.addEventListener('input', () => commitAccent(accentColors().primary, si.value));
-        si.addEventListener('change', () => commitAccent(accentColors().primary, si.value, { immediate: true }));
-      }
+      const ti = $('#setAccentTertiary');
+      const bindToneInput = (el, pick) => { if (!el) return; el.addEventListener('input', () => { const c = accentColors(); commitAccent(...pick(c, el.value)); }); el.addEventListener('change', () => { const c = accentColors(); commitAccent(...pick(c, el.value), { immediate: true }); }); };
+      bindToneInput(pi, (c, v) => [v, c.secondary, c.tertiary]);
+      bindToneInput(si, (c, v) => [c.primary, v, c.tertiary]);
+      bindToneInput(ti, (c, v) => [c.primary, c.secondary, v]);
       const rs = $('#setAccentReset');
       if (rs) rs.addEventListener('click', resetAccentColors);
       // v5.59.3：保存 / 套用 / 删除主题配色
@@ -22218,6 +22215,7 @@ let shareSong = null;
     // 我的音乐 / 歌单（歌单在登录后自动同步，不再有手动刷新按钮）
     $('#plBack').addEventListener('click', () => {
       const pl = state.playlist;
+      if (pl && pl.origin === 'artist' && pl.artistBack) { state.playlist = pl.artistBack; renderPlaylistView(); return; }
       if (pl && pl.origin === 'favorites') {
         state.favDetailId = '';
         state.favView = 'albums';
@@ -22344,23 +22342,12 @@ let shareSong = null;
     });
     $('#plSortBtn').addEventListener('click', openPlSortMenu);
     $('#plOnlyDl').addEventListener('click', togglePlOnlyDl);
-    // v5.36：歌手歌曲排序（最受欢迎 / 最新）
+    // v6.10.26：歌手作品筛选（热门曲目 / 近期新歌 / 专辑分类），逻辑在 home-artist 模块
     {
       const asEl = $('#plArtistSort');
       if (asEl) asEl.addEventListener('click', (e) => {
         const b = e.target.closest('button[data-sort]');
-        if (!b) return;
-        const pl = state.playlist;
-        if (!pl || pl.kind !== 'artist' || pl.artistSource !== 'platform') return;
-        const next = b.dataset.sort === 'new' ? 'new' : 'hot';
-        if ((pl.artistSort || 'hot') === next) return;
-        if (pl.fetching) { toast('歌曲还在加载，请稍候再切换排序', 'info', null, 1800); return; }
-        pl.artistSort = next;
-        pl.songs = [];
-        pl.loading = true;
-        pl.error = '';
-        syncPlTools(pl, []);
-        fetchArtistSongs(false);
+        if (b && homeArtistUi) homeArtistUi.onArtistSortClick(b);
       });
     }
     $('#plShuffle').addEventListener('click', () => {
@@ -23254,6 +23241,9 @@ let shareSong = null;
       case 'home-radio-open':
         openPick(actEl.dataset.platform || homeRadioPlatform() || 'netease', 'radio', null, 'home');
         return;
+      case 'home-artist-open': case 'home-artist-like': case 'home-artist-dislike':
+        if (homeArtistUi) homeArtistUi.handleHomeAction(actEl.dataset.act);
+        return;
       case 'open-repo':
         if (api && typeof api.openExternal === 'function') api.openExternal('https://github.com/janey233/Fairy-Music');
         return;
@@ -23426,8 +23416,9 @@ let shareSong = null;
       case 'ext-album': {
         const alMeta = state.extMeta.album.get(actEl.dataset.ext);
         if (!alMeta) return;
+        const backArtist = state.route === 'playlist' && state.playlist && state.playlist.kind === 'artist' ? { ...state.playlist } : null;
         if (state.route === 'mymusic') { state.myTab = 'albums'; openAlbum(alMeta.platform, alMeta.id, alMeta, { origin: 'mymusic' }); }
-        else openAlbum(alMeta.platform, alMeta.id, alMeta);
+        else openAlbum(alMeta.platform, alMeta.id, alMeta, backArtist ? { origin: 'artist', artistBack: backArtist } : {});
         return;
       }
       case 'ext-artist': {
@@ -23501,6 +23492,7 @@ let shareSong = null;
       case 'pl-retry':
         if (state.playlist) {
           if (state.playlist.kind === 'daily' || state.playlist.kind === 'radio') fetchPick(false);
+          else if (homeArtistUi && homeArtistUi.isAlbumsMode(state.playlist)) homeArtistUi.fetchAlbums(state.playlist);
           else if (state.playlist.kind === 'artist' && state.playlist.artistSource === 'platform') fetchArtistSongs(false);
           else fetchPlaylistSongs(false);
         }
@@ -23930,6 +23922,12 @@ let shareSong = null;
         setCoverShape: (s) => setCoverShape(s),
       });
       v610Ui.init();
+      tgSrc = createTogetherSourceTransfer({
+        getHostSource: () => { const s = state.current, cs = state.currentStream; if (!s || !cs || cs.together || !cs.url) return { unsupported: !!(cs && cs.together) }; const uid = s.uid || `tg-${s.platform || ''}-${s.id || ''}`; return { uid, url: cs.url, quality: cs.quality || '', qualityTier: cs.qualityTier || '', qualityDetail: cs.qualityDetail || '', name: s.title || s.name || '' }; }, getGuestSongUid: () => { const s = state.current; return s ? String(s.uid || `tg-${s.platform || ''}-${s.id || ''}`) : ''; }, isHostGuestDj: () => !!(state.together && state.together.role === 'host' && state.together.guestDj),
+        isGuestActive: () => { const T = state.together; return !!(T && T.role === 'guest' && T.connected && !T.selfDj && !T.hostOffline); }, isGuestPlaying: () => { const T = state.together; return !!(T && T.role === 'guest' && T.connected && !T.selfDj && !T.hostOffline && state.isPlaying && T.state && T.state.playing); }, getGuestConn: () => { const T = state.together; const c = T && T.role === 'guest' ? T.conn : null; return c && c.open && typeof c.sendBinary === 'function' ? c : null; },
+        getGuestAudio: () => state.together && state.together.audio, getGuestPositionSec: () => tgGuestPositionSec(), applyGuestVolume: (a) => { try { a.volume = effectiveVolume(); } catch { /* ignore */ } }, routeGuestAudio: (a) => tgRouteGuestAudio(a), refreshTogetherUi: () => { try { tgUpdateLinkRow(); } catch { /* ignore */ } }, toast: (msg) => { try { toast(msg, 'info', null, 2200); } catch { /* ignore */ } },
+        onGuestCached: (e) => { const cur = state.currentStream || {}; const qd = e.qualityDetail || e.quality || ''; state.currentStream = Object.assign({}, cur, { url: e.url, quality: e.quality || cur.quality || '完整源', qualityTier: e.qualityTier || '', qualityDetail: qd ? `一起听 · 房主完整音源（${qd}）` : '一起听 · 房主完整音源 · 本机已缓存', together: true, togetherCached: true }); try { renderCurrent(); } catch { /* ignore */ } } });
+      homeArtistUi = createHomeArtistUi({ state, api, U, icon, persistSettings, toast, openArtist: (p, id, meta, opts) => openArtist(p, id, meta, opts), resetPlaylistView, routeTo, renderPlaylistView, fetchArtistSongs, extCardHTML, hydrateIcons, isPlatformLogged: (p) => { const a = acctOf(p); return !!(a && a.loggedIn); } });
       window.FairySolarLight = () => v610Ui.isAutoLightNow();
       const langHost = document.getElementById('langSettingsHost');
       if (langHost) v610Ui.buildLanguagePanel(langHost);

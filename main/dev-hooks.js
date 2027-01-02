@@ -134,6 +134,23 @@ function installDevHooks(ctx) {
       })(),
     }),
   };
+  // 轻量常驻内存/CPU 采样：仅开发版且显式开启 SONA_METRICS_LOG=1 时启用，便于回归对比（打包版不执行）
+  if (process.env.SONA_METRICS_LOG === '1') {
+    const intervalMs = Math.max(2000, Number(process.env.SONA_METRICS_INTERVAL_MS) || 10000);
+    const timer = setInterval(() => {
+      try {
+        const processes = app.getAppMetrics().map((m) => ({
+          pid: m.pid, type: m.type, service: m.serviceName || m.name || '',
+          cpu: m.cpu ? m.cpu.percentCPUUsage : 0,
+          privateMB: m.memory ? +(m.memory.privateBytes / 1024).toFixed(1) : 0,
+          workingSetMB: m.memory ? +(m.memory.workingSetSize / 1024).toFixed(1) : 0,
+        }));
+        console.log('[metrics]', JSON.stringify({ ts: Date.now(), processes }));
+      } catch { /* ignore */ }
+    }, intervalMs);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+    ctx.metricsSampler = timer;
+  }
 };
 }
 

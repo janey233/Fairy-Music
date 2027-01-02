@@ -384,11 +384,15 @@ function installWindowManager(ctx) {
   } else {
     const p = ctx.bootHex(s.accentPrimary, '#fa2d48');
     const q = ctx.bootHex(s.accentSecondary, '#ff5f73');
+    const t = ctx.bootHex(s.accentTertiary, '#ffb35c');
     const dark = theme !== 'light';
     vars['--accent'] = p;
     vars['--accent-2'] = q;
+    vars['--accent-3'] = t;
+    vars['--accent-tertiary'] = t;
     vars['--accent-rgb'] = ctx.bootRgb(p);
     vars['--accent-2-rgb'] = ctx.bootRgb(q);
+    vars['--accent-3-rgb'] = ctx.bootRgb(t);
     vars['--accent-soft'] = `rgba(${ctx.bootRgb(p)}, ${dark ? 0.17 : 0.11})`;
     vars['--accent-glow'] = `rgba(${ctx.bootRgb(p)}, ${dark ? 0.42 : 0.34})`;
   }
@@ -526,8 +530,10 @@ function installWindowManager(ctx) {
     ctx.scheduleTrayPanelIdleDispose();
   });
   ctx.win.on('blur', () => {
-    // 用户切到别的软件（往往下一步就是去点 / 悬停任务栏）：延迟 0.9 秒确认真的失焦后，在屏幕外预热任务栏面板
-    ctx.warmTrayPanelAfterBlur(900);
+    // v6.10.22：不再在失焦时于屏幕外预热迷你面板 —— 隐藏的托盘面板会常驻一个约 120–140MB 的渲染进程；
+    // 改为首次悬停任务栏图标时按需创建，牺牲一次首开延迟换取常驻内存大幅下降。
+    clearTimeout(ctx.trayWarmOnBlurTimer);
+    ctx.trayWarmOnBlurTimer = 0;
   });
   ctx.win.on('session-end', () => { ctx.appQuitting = true; });
   ctx.win.on('closed', () => {

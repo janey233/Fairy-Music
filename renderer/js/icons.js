@@ -149,6 +149,7 @@
     repeat1: `<path d="${L(17.1, 2.9, 20.4, 6.2, 0.8)} ${L(17.2, 9.55, 20.45, 6.2, 0.8)}"/><path d="M3.7 11.3V10.05a4.1 4.15 0 0 1 4.1-4.15H20.3"/><path d="${L(7.0, 21.05, 3.65, 17.75, 0.8)} ${L(6.9, 14.45, 3.65, 17.75, 0.8)}"/><path d="M20.35 12.5v1.4a4.1 4.05 0 0 1-4.1 4.05H3.75"/><path d="${L(11.2, 10.85, 12.8, 9.6, 0.6)} ${L(12.8, 9.6, 12.75, 14.65, 0.6)}" stroke-width="1.55"/>`,
     heart: FLAT.heart,
     'heart-fill': FLAT['heart-fill'],
+    'heart-off': `<path d="${HEART}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M5.2 4.9 18.8 19.1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>`,
     /* v5.26：软件内「我喜欢」星形 / 平台爱心改为扁平图形 */
     star: FLAT.star,
     'star-fill': FLAT['star-fill'],

@@ -502,39 +502,50 @@ async function artistSongs(id, metaIn = {}, opts = {}) {
     albumCount: Number(metaIn.albumCount) || 0,
   };
   const fix = (s) => mapSong({ ...s, dt: s.dt || (Number(s.duration) > 10000 ? Number(s.duration) : 0) });
+  // v6.10.26：旧 /api/artists 已返回 404，改走 head/info/get 拿真实简介、头像、别名与作品数
+  try {
+    const h = await json(`https://music.163.com/api/artist/head/info/get?id=${encodeURIComponent(aid)}`, { headers: HEADERS });
+    const a = h && h.data && h.data.artist;
+    if (a) {
+      info.name = a.name || info.name;
+      info.cover = normalizeCover(a.avatar || a.cover || info.cover || '', '?param=400y400');
+      const aliases = [...(a.alias || []), ...(a.transNames || [])].filter(Boolean);
+      info.alias = aliases.join(' / ') || info.alias;
+      info.desc = a.briefDesc || info.desc || '';
+      info.songCount = Number(a.musicSize || info.songCount) || info.songCount || 0;
+      info.albumCount = Number(a.albumSize || info.albumCount) || info.albumCount || 0;
+    }
+  } catch { /* 简介接口失败不影响歌曲读取 */ }
   let songs = [];
-  // v5.36：「最新」走网易云歌手歌曲时间排序接口；失败时回落到 hotSongs 后按专辑发行时间排
+  // v5.36：「最新」走网易云歌手歌曲时间排序接口；为空时改用热门歌曲并按发行时间倒序
   if (sort === 'new') {
     try {
-      const t = await json(`https://music.163.com/api/artist/songs?id=${encodeURIComponent(aid)}&order=time&limit=100&offset=0`, { headers: HEADERS });
-      songs = (t?.songs || []).map(fix);
+      const t = await json(`https://music.163.com/api/v1/artist/songs?id=${encodeURIComponent(aid)}&order=time&limit=100&offset=0`, { headers: HEADERS });
+      songs = (t && t.songs || []).map(fix);
     } catch { /* ignore */ }
     if (!songs.length) {
       try {
-        const j = await json(`https://music.163.com/api/artists?id=${encodeURIComponent(aid)}`, { headers: HEADERS });
-        const arr = (j?.hotSongs || []).slice().sort((a, b) => (Number(b?.al?.publishTime) || 0) - (Number(a?.al?.publishTime) || 0));
-        songs = arr.map(fix);
+        const t = await json(`https://music.163.com/api/artist/top/song?id=${encodeURIComponent(aid)}`, { headers: HEADERS });
+        songs = (t && t.songs || []).map(fix).sort((a, b) => (Number(b.publishTime) || 0) - (Number(a.publishTime) || 0));
       } catch { /* ignore */ }
     }
     return { info, songs };
   }
   try {
-    const j = await json(`https://music.163.com/api/artists?id=${encodeURIComponent(aid)}`, { headers: HEADERS });
-    const a = j?.artist;
-    if (a) {
-      info.name = a.name || info.name;
-      info.cover = normalizeCover(a.picUrl || a.img1v1Url || info.cover || '', '?param=400y400');
-      info.alias = (a.alias || []).join(' / ') || info.alias;
-      info.desc = a.briefDesc || info.desc || '';
-      info.songCount = Number(a.musicSize || info.songCount) || info.songCount || 0;
-      info.albumCount = Number(a.albumSize || info.albumCount) || info.albumCount || 0;
-    }
-    songs = (j?.hotSongs || []).map(fix);
+    const t = await json(`https://music.163.com/api/artist/top/song?id=${encodeURIComponent(aid)}`, { headers: HEADERS });
+    songs = (t && t.songs || []).map(fix);
   } catch { /* 走下面的兜底接口 */ }
   if (!songs.length) {
     try {
-      const t = await json(`https://music.163.com/api/artist/top/song?id=${encodeURIComponent(aid)}`, { headers: HEADERS });
-      songs = (t?.songs || []).map(fix);
+      const j = await json(`https://music.163.com/api/artists?id=${encodeURIComponent(aid)}`, { headers: HEADERS });
+      const a = j && j.artist;
+      if (a) {
+        info.name = a.name || info.name;
+        info.cover = normalizeCover(a.picUrl || a.img1v1Url || info.cover || '', '?param=400y400');
+        info.alias = (a.alias || []).join(' / ') || info.alias;
+        info.desc = a.briefDesc || info.desc || '';
+      }
+      songs = (j && j.hotSongs || []).map(fix);
     } catch { /* ignore */ }
   }
   return { info, songs };

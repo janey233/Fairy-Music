@@ -198,3 +198,82 @@ html[data-fairy-theme-kind="paper"] #app {
     var(--paper-bg, #f3efe6) !important;
   background-repeat: no-repeat !important;
 }
+
+/* v6.10.22：奶油纸感歌词页控件与封面氛围色（跟随封面取色，保持纸面杂志调性） */
+html[data-fairy-theme-kind="paper"] #nowplaying.np .np-veil {
+  background:
+    radial-gradient(70% 56% at 82% 14%, rgba(var(--np-c1-rgb, 201, 106, 75), 0.16), transparent 68%),
+    radial-gradient(56% 46% at 16% 86%, rgba(var(--np-c2-rgb, 196, 150, 90), 0.10), transparent 72%),
+    rgba(244, 240, 231, 0.90) !important;
+}
+html[data-fairy-theme-kind="paper"] #nowplaying[data-np-tone="dark"] .np-veil {
+  background:
+    radial-gradient(70% 56% at 82% 14%, rgba(var(--np-c1-rgb, 201, 106, 75), 0.22), transparent 68%),
+    linear-gradient(180deg, rgba(36, 33, 29, 0.84), rgba(36, 33, 29, 0.92)) !important;
+}
+html[data-fairy-theme-kind="paper"] #nowplaying:not([data-np-tone="dark"]) .np-controls > button:not(.np-play) { color: #3a332a !important; }
+html[data-fairy-theme-kind="paper"] #nowplaying:not([data-np-tone="dark"]) .np-controls > button:not(.np-play)::before {
+  border-radius: 12px !important;
+  background: #fbf8f2 !important;
+  box-shadow: 0 1px 2px rgba(65, 50, 25, 0.07), inset 0 0 0 1px rgba(38, 34, 28, 0.14) !important;
+}
+html[data-fairy-theme-kind="paper"] #nowplaying:not([data-np-tone="dark"]) .np-controls > button:not(.np-play):hover::before {
+  background: #fffdf8 !important;
+  box-shadow: 0 2px 5px rgba(65, 50, 25, 0.09), inset 0 0 0 1px rgba(38, 34, 28, 0.24) !important;
+}
+html[data-fairy-theme-kind="paper"] #nowplaying .np-controls .np-play {
+  border-radius: 16px !important;
+  background: var(--accent) !important;
+  color: #fff8ec !important;
+  box-shadow: 0 7px 16px rgba(120, 56, 30, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.26) !important;
+}
+html[data-fairy-theme-kind="paper"] #nowplaying .np-controls .np-play > svg { color: #fff8ec !important; fill: currentColor; }
+html[data-fairy-theme-kind="paper"] #nowplaying:not([data-np-tone="dark"]) :is(#npWin button, #npCollapse, #npHeart, #npInfo, #npToolsBtn, #npMoreBtn, .np-extra > button, .np-extra-icons > button, .np-lt-fab, .np-restore) { color: #3a332a !important; }
+html[data-fairy-theme-kind="paper"] #nowplaying:not([data-np-tone="dark"]) :is(#npWin button, #npCollapse, #npHeart, #npInfo, #npToolsBtn, #npMoreBtn, .np-extra > button, .np-extra-icons > button):hover {
+  background: #efe8da !important;
+  color: #1f1a14 !important;
+}
+html[data-fairy-theme-kind="paper"] #nowplaying .np-side-dock {
+  border-radius: 16px !important;
+  background: linear-gradient(180deg, #fdfbf7 0%, #f4eee3 100%) !important;
+  border: 1px solid rgba(38, 34, 28, 0.14) !important;
+  box-shadow: 0 14px 30px rgba(60, 45, 20, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+}
+html[data-fairy-theme-kind="paper"] #nowplaying #npFocusBar.np-fb .np-fb-shell {
+  border-radius: 14px !important;
+  background: #fbf8f2 !important;
+  border-color: rgba(38, 34, 28, 0.14) !important;
+  box-shadow: 0 10px 24px rgba(60, 45, 20, 0.13), inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+}
+html[data-fairy-theme-kind="paper"] #nowplaying #npFocusBar.np-fb .np-fb-s-play > button {
+  border-radius: 12px !important;
+  background: var(--accent) !important;
+  color: #fff8ec !important;
+  box-shadow: 0 4px 12px rgba(120, 56, 30, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
+}
+html[data-fairy-theme-kind="paper"] #nowplaying #npFocusBar.np-fb .np-fb-s-play > button svg { color: #fff8ec !important; }
+html[data-fairy-theme-kind="paper"] #nowplaying #npFocusBar.np-fb .np-fb-rail-fill { background: var(--accent) !important; }
+html[data-fairy-theme-kind="paper"] #nowplaying .np-wave-hud {
+  background: #fbf8f2 !important;
+  border-color: rgba(38, 34, 28, 0.12) !important;
+  box-shadow: 0 8px 20px rgba(60, 45, 20, 0.12) !important;
+}
+html[data-fairy-theme-kind="paper"] #nowplaying .np-wave-hud button { color: #3a332a !important; }
+html[data-fairy-theme-kind="paper"] #nowplaying .np-wave-hud .np-hud-play { border-radius: 12px !important; background: var(--accent) !important; color: #fff8ec !important; }
+html[data-fairy-theme-kind="paper"] #nowplaying .np-wave-hud .np-hud-play svg { color: #fff8ec !important; }
+html[data-fairy-theme-kind="paper"] #nowplaying.np-tone-light .np-more-menu { --npm-bg: #fbf8f2 !important; background: #fbf8f2 !important; border-color: rgba(38, 34, 28, 0.12) !important; box-shadow: 0 16px 34px rgba(60, 45, 20, 0.14) !important; }
+html[data-fairy-theme-kind="paper"] #nowplaying.np-tone-light .np-more-menu .np-more-item { color: #342e25 !important; }
+
+/* v6.10.22b：纸感控件改为暖米纸卡而非亮白块 */
+html[data-fairy-theme-kind="paper"] #nowplaying:not([data-np-tone="dark"]) .np-controls > button:not(.np-play)::before {
+  background: #f4eee2 !important;
+  box-shadow: 0 1px 2px rgba(65, 50, 25, 0.08), inset 0 0 0 1px rgba(38, 34, 28, 0.18) !important;
+}
+html[data-fairy-theme-kind="paper"] #nowplaying:not([data-np-tone="dark"]) .np-controls > button:not(.np-play):hover::before {
+  background: #fffaf0 !important;
+  box-shadow: 0 2px 6px rgba(65, 50, 25, 0.1), inset 0 0 0 1px rgba(38, 34, 28, 0.28) !important;
+}
+html[data-fairy-theme-kind="paper"] #nowplaying .np-side-dock {
+  background: linear-gradient(180deg, #fbf6ec 0%, #f0e8d8 100%) !important;
+}
+html[data-fairy-theme-kind="paper"] #nowplaying #npFocusBar.np-fb .np-fb-shell { background: #f7f1e6 !important; }

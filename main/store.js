@@ -186,8 +186,11 @@ function normalizeSavedColors(raw, mode) {
     if (mode === 'theme') {
       const p = String(c.primary || '').trim();
       const s = String(c.secondary || '').trim();
+      const t = String(c.tertiary || '').trim();
       if (!HEX.test(p) || !HEX.test(s)) continue;
-      out.push({ id, name, primary: p.toLowerCase(), secondary: s.toLowerCase() });
+      const item = { id, name, primary: p.toLowerCase(), secondary: s.toLowerCase() };
+      if (HEX.test(t)) item.tertiary = t.toLowerCase();
+      out.push(item);
     } else {
       const col = String(c.color || '').trim();
       if (!HEX.test(col)) continue;
@@ -289,9 +292,10 @@ const DEFAULTS = {
     lastRoute: 'search',
     // v5.32：插件启用状态 { [id]: boolean }
     pluginsEnabled: {},
-    // v5.33：主题色（主色 / 副色，六位十六进制）
+    // v5.33 / v6.10.28：主题色（主色 / 辅色 / 点缀色，六位十六进制）
     accentPrimary: '#fa2d48',
     accentSecondary: '#ff5f73',
+    accentTertiary: '#ffb35c',
     // v5.38：主题风格（默认液态玻璃；插件主题写入对应主题 id）
     themeStyle: 'glass',
     glassTint: 'standard',
@@ -684,6 +688,16 @@ function normalizeSettings(raw, base) {
     };
     out.accentPrimary = hex(out.accentPrimary, '#fa2d48');
     out.accentSecondary = hex(out.accentSecondary, '#ff5f73');
+    const tonePresets = {
+      '#fa2d48|#ff5f73': '#ffb35c', '#0fb5a3|#58e2cb': '#7cc6ff', '#2f8bfd|#6fc0ff': '#8f7bff',
+      '#ff6a3d|#ff3f8e': '#ffc247', '#7b61ff|#cf63ff': '#3fd0ff', '#1eaa76|#9ad85a': '#f2cf4a',
+    };
+    const toneFb = tonePresets[`${out.accentPrimary}|${out.accentSecondary}`] || (() => {
+      const n = parseInt(out.accentSecondary.slice(1), 16);
+      const ch = (v) => Math.round(v + (255 - v) * 0.28).toString(16).padStart(2, '0');
+      return `#${ch((n >> 16) & 255)}${ch((n >> 8) & 255)}${ch(n & 255)}`;
+    })();
+    out.accentTertiary = hex(out.accentTertiary, toneFb);
     // v5.59.3：已保存的主题配色 / 歌词配色（非法条目忽略，最多各 24 组）
     out.savedThemeColors = normalizeSavedColors(out.savedThemeColors, 'theme');
     out.savedLyricColors = normalizeSavedColors(out.savedLyricColors, 'lyric');

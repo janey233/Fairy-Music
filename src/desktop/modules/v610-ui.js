@@ -159,94 +159,9 @@ export function createV610Ui(deps) {
     setTimeout(() => document.addEventListener('pointerdown', onDocDown, true), 30);
   }
 
-  /* ---------------- 不喜欢按钮注入（仅限首页每日推荐 / 心动电波 / 私人雷达） ---------------- */
+  /* v6.10.24：按用户要求移除首页漂浮的「不喜欢」注入控件，不再在每日推荐 / 私人雷达 / 心动电波旁挂按钮 */
   function enhanceHomeSections(box) {
-    if (!box) return;
-    // 每日推荐：在标题行放「不喜欢」管理小按钮
-    const hdHead = box.querySelector('.hd-sec .home-sec-head');
-    if (hdHead && !hdHead.querySelector('.v610-dislike-trigger')) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'v610-dislike-trigger btn btn-quiet btn-sm';
-      btn.dataset.dislikePop = '1';
-      btn.title = '不喜欢每日推荐里的歌曲或歌手';
-      btn.innerHTML = `${ic('heart')}<span>不喜欢</span>`;
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const daily = (box._v610Feed && box._v610Feed.daily) || [];
-        const songs = [];
-        for (const d of daily) if (Array.isArray(d.songs)) songs.push(...d.songs.slice(0, 8));
-        openDislikePopover(btn, '不喜欢 · 每日推荐', songs);
-      });
-      hdHead.appendChild(btn);
-    }
-    // 私人雷达：小按钮管理 + 预览列表直接不喜欢
-    const hrActions = box.querySelector('.hr-sec .hr-actions');
-    if (hrActions && !hrActions.querySelector('.v610-dislike-trigger')) {
-      const r = (box._v610Feed && box._v610Feed.radar) || {};
-      const songs = Array.isArray(r.songs) ? r.songs : [];
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'btn btn-sm btn-quiet v610-dislike-trigger';
-      btn.dataset.dislikePop = '1';
-      btn.innerHTML = `${ic('heart')}<span>不喜欢</span>`;
-      btn.title = '屏蔽私人雷达中的歌曲或歌手';
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openDislikePopover(btn, '不喜欢 · 私人雷达', songs);
-      });
-      hrActions.appendChild(btn);
-      const lis = box.querySelectorAll('.hr-sec .hr-preview li');
-      lis.forEach((li, idx) => {
-        if (li.querySelector('.hr-dislike-mini') || !songs[idx]) return;
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'hr-dislike-mini';
-        b.dataset.dislikePop = '1';
-        b.title = `不喜欢「${songs[idx].title}」`;
-        b.innerHTML = ic('x');
-        b.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          openDislikePopover(b, '不喜欢这首歌或歌手', [songs[idx]]);
-        });
-        li.appendChild(b);
-      });
-    }
-    // 心动电波：在入口行右侧加一个独立按钮（避免 button 内嵌 button），打开当前电台候选
-    const hw = box.querySelector('.hw-line');
-    if (hw && !hw.dataset.dislikeWrapped) {
-      hw.dataset.dislikeWrapped = '1';
-      const wrap = document.createElement('div');
-      wrap.className = 'hw-line-wrap';
-      hw.parentNode.insertBefore(wrap, hw);
-      wrap.appendChild(hw);
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'btn btn-sm btn-quiet hw-dislike-btn';
-      b.dataset.dislikePop = '1';
-      b.title = '不喜欢心动电波中的歌曲或歌手';
-      b.innerHTML = `${ic('heart')}<span>不喜欢</span>`;
-      b.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const plat = hw.dataset.platform || 'netease';
-        let candidates = [];
-        if (state.current) candidates.push(state.current);
-        // 从心动电波视图缓存里取候选（若已加载过）
-        for (const [k, arr] of (state.customSongs ? state.customSongs.entries() : [])) {
-          if (typeof k === 'string' && k.includes('radio') && Array.isArray(arr)) { candidates = candidates.concat(arr); break; }
-        }
-        const pfm = candidates.filter((s) => s && s.platform === plat);
-        if (!pfm.length) {
-          // 打开心动电波页面让用户在具体曲目上操作
-          if (openRadioView) openRadioView(plat);
-          else if (routeTo) routeTo('playlist');
-          toast('已进入心动电波，可在列表内使用「不喜欢」筛选', 'info', null, 2400);
-          return;
-        }
-        openDislikePopover(b, '不喜欢 · 心动电波', pfm);
-      });
-      wrap.appendChild(b);
-    }
+    void box;
   }
 
   /* ---------------- 日出日落主题 ---------------- */
@@ -477,7 +392,8 @@ export function createV610Ui(deps) {
     groupsData: [], loading: false, errCount: 0, autoFill: 0, page: 0,
     io: null, groupIo: null, host: null, sentinel: null, sec: null, scrollBound: false, retryTimer: null,
   };
-  const DISCOVER_META_GROUPS_MAX = 12; // 内存里最多保留 12 组元数据（108 条轻量对象），不存任何 DOM/图片
+  const DISCOVER_BATCH = 12; // 每组 12 条：桌面 4 列 / 中屏 3 列 / 小屏 2 列都能正好铺满整数行，不留空位
+  const DISCOVER_META_GROUPS_MAX = 12; // 内存里最多保留 12 组元数据（144 条轻量对象），不存任何 DOM/图片
   function canDiscoverWork() {
     if (document.hidden) return false;
     const view = document.getElementById('view-home');
@@ -493,7 +409,7 @@ export function createV610Ui(deps) {
     const gap = 20;
     const cols = Math.max(2, Math.floor((w + gap) / (216 + gap)));
     const cardW = Math.max(140, (w - gap * (cols - 1)) / cols);
-    const rows = Math.max(1, Math.ceil(9 / cols));
+    const rows = Math.max(1, Math.ceil(DISCOVER_BATCH / cols));
     const coverH = cardW * 0.59 + 24;
     return Math.round(rows * (coverH + 66) + (rows - 1) * 26 + 10);
   }
@@ -502,7 +418,7 @@ export function createV610Ui(deps) {
     const grp = document.createElement('div');
     grp.className = 'pl-discover-grid pl9-group';
     grp.dataset.built = '0';
-    grp._v610Items = items.slice(0, 9);
+    grp._v610Items = items.slice(0, DISCOVER_BATCH);
     grp.style.minHeight = estimateGroupHeight(grp) + 'px';
     discover.host.appendChild(grp);
     if (discover.groupIo) discover.groupIo.observe(grp);
@@ -616,7 +532,7 @@ export function createV610Ui(deps) {
       sec.id = 'plDiscoverSec';
       sec.innerHTML = `
       <div class="home-sec-head">
-        <div class="home-sec-title"><span class="home-sec-ic">${ic('disc')}</span><h2>歌单推荐</h2></div>
+        <div class="home-sec-title"><span class="home-sec-ic">${ic('disc')}</span><h2>歌单推荐</h2><span class="home-sec-sub">从歌单广场持续发现下一首循环，向下滑动继续加载</span></div>
       </div>
       <div class="pl9-stack" id="plDiscoverGrid"></div>
       <div class="pl-discover-more"><div id="plDiscoverSentinel" class="pl-discover-sentinel">继续下滑加载更多歌单</div></div>`;
@@ -666,7 +582,7 @@ export function createV610Ui(deps) {
     if (discover.sentinel) discover.sentinel.textContent = '正在发现更多歌单…';
     try {
       let slice = [];
-      for (let attempt = 0; attempt < 3 && slice.length < 9; attempt++) {
+      for (let attempt = 0; attempt < 3 && slice.length < DISCOVER_BATCH; attempt++) {
         if (!force && !canDiscoverWork()) break;
         const cat = DISCOVER_CATS[discover.catIdx % DISCOVER_CATS.length];
         const off = discover.offsets[cat] || 0;
@@ -682,7 +598,7 @@ export function createV610Ui(deps) {
           discover.seen.add(key);
           if (ck) discover.seenCovers.add(ck);
           slice.push(it);
-          if (slice.length >= 9) break;
+          if (slice.length >= DISCOVER_BATCH) break;
         }
         if (!list.length) break;
       }
@@ -696,9 +612,9 @@ export function createV610Ui(deps) {
         } else discover.errCount = 0;
         return;
       }
-      mountGroupShell(slice.slice(0, 9));
+      mountGroupShell(slice.slice(0, DISCOVER_BATCH));
       // 只留最后一组的数据用于回滚恢复，同时维持 seen 去重集合体积有界
-      discover.groupsData.push(slice.slice(0, 9));
+      discover.groupsData.push(slice.slice(0, DISCOVER_BATCH));
       if (discover.groupsData.length > DISCOVER_META_GROUPS_MAX) discover.groupsData.splice(0, discover.groupsData.length - DISCOVER_META_GROUPS_MAX);
       if (discover.seen.size > 6000) discover.seen = new Set(Array.from(discover.seen).slice(-4000));
       if (discover.seenCovers.size > 6000) discover.seenCovers = new Set(Array.from(discover.seenCovers).slice(-4000));
@@ -767,22 +683,36 @@ export function createV610Ui(deps) {
     closeModalMask('v610ImportMask');
     const mask = makeModalMask('v610ImportMask');
     mask.innerHTML = `
-      <div class="v610-modal v610-glass" role="dialog" aria-modal="true">
-        <div class="v610-modal-head"><h3>导入外部歌单</h3><button type="button" class="btn btn-sm btn-quiet" data-close="1">取消</button></div>
-        <div class="set-desc v610-import-desc">支持网易云音乐、QQ音乐、酷狗音乐的歌单链接，以及 B 站收藏夹链接或纯数字歌单 ID。导入后自动创建到「音乐库」。</div>
-        <textarea class="v610-textarea" id="v610ImportText" rows="3" placeholder="粘贴歌单链接，例如：https://music.163.com/playlist?id=123456789&#10;或直接粘贴数字 ID（配合下方默认平台）"></textarea>
-        <div class="v610-import-row">
-          <label>纯数字 ID 所属平台：
-            <select class="set-input" id="v610ImportFallback">
-              <option value="netease">网易云音乐</option>
-              <option value="qq">QQ音乐</option>
-              <option value="kugou">酷狗音乐</option>
-              <option value="bilibili">B站</option>
-            </select>
-          </label>
+      <div class="v610-modal v610-glass v610-import-modal" role="dialog" aria-modal="true" aria-labelledby="v610ImportTitle">
+        <div class="v610-import-hero">
+          <div class="v610-import-hero-ico">${ic('list')}</div>
+          <div class="v610-import-hero-txt">
+            <h3 id="v610ImportTitle">导入外部歌单</h3>
+            <p>把其他平台的歌单搬进 Fairy Music 音乐库</p>
+          </div>
+          <button type="button" class="v610-import-x" data-close="1" aria-label="关闭">${ic('x')}</button>
         </div>
-        <div class="v610-import-status" id="v610ImportStatus"></div>
-        <div class="v610-modal-foot">
+        <div class="v610-import-body">
+          <div class="v610-import-label"><span>歌单链接 / ID</span><em>支持网易云 · QQ · 酷狗 · B站</em></div>
+          <div class="v610-import-inputwrap">
+            <span class="v610-import-inputico">${ic('link')}</span>
+            <textarea class="v610-textarea" id="v610ImportText" rows="4" placeholder="粘贴歌单链接，例如：https://music.163.com/playlist?id=123456789&#10;或直接粘贴纯数字歌单 ID"></textarea>
+          </div>
+          <div class="v610-import-tip">${ic('info')}<span>纯数字 ID 需要选择所属平台；完整链接会自动识别平台。</span></div>
+          <div class="v610-import-platform">
+            <label class="v610-import-platform-label" for="v610ImportFallback">纯数字 ID 所属平台</label>
+            <div class="v610-import-selectwrap">
+              <select class="set-input v610-import-select" id="v610ImportFallback">
+                <option value="netease">网易云音乐</option>
+                <option value="qq">QQ 音乐</option>
+                <option value="kugou">酷狗音乐</option>
+                <option value="bilibili">B 站</option>
+              </select>
+            </div>
+          </div>
+          <div class="v610-import-status" id="v610ImportStatus"><span>粘贴链接后点击「开始导入」</span></div>
+        </div>
+        <div class="v610-modal-foot v610-import-foot">
           <button type="button" class="btn btn-quiet" data-close="1">关闭</button>
           <button type="button" class="btn btn-accent" id="v610ImportGo">${ic('download')}<span>开始导入</span></button>
         </div>
@@ -792,15 +722,22 @@ export function createV610Ui(deps) {
     });
     const go = mask.querySelector('#v610ImportGo');
     const stEl = mask.querySelector('#v610ImportStatus');
+    const taEl = mask.querySelector('#v610ImportText');
+    setTimeout(() => { try { taEl.focus(); } catch { /* ignore */ } }, 30);
+    taEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go.click(); }
+    });
     go.addEventListener('click', async () => {
       const text = mask.querySelector('#v610ImportText').value.trim();
       const fb = mask.querySelector('#v610ImportFallback').value;
-      if (!text) { stEl.textContent = '请先粘贴歌单链接或歌单 ID'; return; }
+      if (!text) { stEl.className = 'v610-import-status is-error'; stEl.textContent = '请先粘贴歌单链接或歌单 ID'; return; }
       go.disabled = true;
+      stEl.className = 'v610-import-status is-busy';
       stEl.textContent = '正在解析链接并拉取歌单曲目，请稍候…';
       try {
         const r = await api.v610.importPlaylistLink(text, fb);
         if (!r || !r.ok || !Array.isArray(r.songs)) {
+          stEl.className = 'v610-import-status is-error';
           stEl.textContent = '导入失败：' + ((r && (r.error || r.message)) || '未识别到有效歌单链接');
           go.disabled = false;
           return;
@@ -816,6 +753,7 @@ export function createV610Ui(deps) {
           openFavDetail(pl.id);
         }
       } catch (err) {
+        stEl.className = 'v610-import-status is-error';
         stEl.textContent = '导入异常：' + (err && err.message ? err.message : String(err));
         go.disabled = false;
       }

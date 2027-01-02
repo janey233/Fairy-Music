@@ -156,9 +156,10 @@ export function createInitialState(NAV_DEFAULT_ORDER) {
       startRoute: 'last',
       lastRoute: 'home',
       pluginsEnabled: {},
-      // v5.33：主题色（主色 / 副色）
+      // v5.33 / v6.10.28：主题色（主色 / 辅色 / 点缀色）
       accentPrimary: '#fa2d48',
       accentSecondary: '#ff5f73',
+      accentTertiary: '#ffb35c',
       // v5.59.3：保存的主题配色 / 歌词配色
       savedThemeColors: [],
       savedLyricColors: [],

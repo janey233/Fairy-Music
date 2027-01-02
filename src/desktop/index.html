@@ -212,6 +212,7 @@
               <div class="pl-actions">
                 <button class="btn btn-accent" id="plPlayAll" data-icon="play">播放全部</button>
                 <button class="btn" id="plShufflePlay" data-icon="shuffle">随机播放</button>
+                <button class="btn" id="plArtistIntroBtn" data-icon="user" hidden>歌手简介</button>
                 <button class="btn" id="plShuffle" data-icon="retry" hidden>换一批</button>
                 <button class="btn" id="plOpenOfficial" data-icon="external">在官方打开</button>
               </div>
@@ -230,9 +231,10 @@
                 <span>只看已下载</span>
                 <span class="chip-count" id="plDlCount">0</span>
               </button>
-              <div class="segmented artist-sort-seg" id="plArtistSort" role="group" aria-label="歌手歌曲排序" hidden>
-                <button data-sort="hot" type="button">最受欢迎</button>
-                <button data-sort="new" type="button">最新</button>
+              <div class="segmented artist-sort-seg" id="plArtistSort" role="group" aria-label="歌手作品筛选" hidden>
+                <button data-sort="hot" type="button">热门曲目</button>
+                <button data-sort="new" type="button">近期新歌</button>
+                <button data-sort="albums" type="button">专辑分类</button>
               </div>
               <button class="chip-btn" id="plSelectBtn" type="button" title="多选歌曲">
                 <span class="chip-ic" data-icon="check"></span>
@@ -572,26 +574,38 @@
                     <span class="gf-preview-text">Fairy Music · 夜曲 / 歌词预览 Aa 123</span>
                   </div>
                                   </div>
-                <!-- v5.33：主题色（三套官方配色 + 自定义主色 / 副色色盘） -->
+                <!-- v5.33 / v6.10.28：主题色（六套官方配色 + 自定义主色 / 辅色 / 点缀色色盘，三色混出更自然的渐变） -->
                 <div class="set-group set-group-accent">
                   <div class="set-row">
                     <div class="set-grow">
                       <div class="set-title">主题色 <span class="set-state" id="setAccentState">绯红</span></div>
-                      <div class="set-desc">主色与辅色</div>
+                      <div class="set-desc">主色、辅色与点缀色共同混合出渐变、光晕与控件配色</div>
                     </div>
                   </div>
                   <div class="accent-presets" id="setAccentPresets" role="radiogroup" aria-label="官方配色">
                     <button type="button" data-accent-preset="red" class="is-active" role="radio" aria-checked="true">
-                      <span class="ap-sw" style="--p:#fa2d48;--s:#ff5f73"><i></i><i></i></span>
+                      <span class="ap-sw" style="--p:#fa2d48;--s:#ff5f73;--t:#ffb35c"><i></i><i></i><i></i></span>
                       <span class="ap-tx"><b>绯红</b><i>Fairy Red</i></span>
                     </button>
                     <button type="button" data-accent-preset="teal" role="radio" aria-checked="false">
-                      <span class="ap-sw" style="--p:#0fb5a3;--s:#58e2cb"><i></i><i></i></span>
+                      <span class="ap-sw" style="--p:#0fb5a3;--s:#58e2cb;--t:#7cc6ff"><i></i><i></i><i></i></span>
                       <span class="ap-tx"><b>青绿</b><i>Jade Teal</i></span>
                     </button>
                     <button type="button" data-accent-preset="sky" role="radio" aria-checked="false">
-                      <span class="ap-sw" style="--p:#2f8bfd;--s:#6fc0ff"><i></i><i></i></span>
+                      <span class="ap-sw" style="--p:#2f8bfd;--s:#6fc0ff;--t:#8f7bff"><i></i><i></i><i></i></span>
                       <span class="ap-tx"><b>天蓝</b><i>Sky Blue</i></span>
+                    </button>
+                    <button type="button" data-accent-preset="sunset" role="radio" aria-checked="false">
+                      <span class="ap-sw" style="--p:#ff6a3d;--s:#ff3f8e;--t:#ffc247"><i></i><i></i><i></i></span>
+                      <span class="ap-tx"><b>晚霞</b><i>Sunset Glow</i></span>
+                    </button>
+                    <button type="button" data-accent-preset="violet" role="radio" aria-checked="false">
+                      <span class="ap-sw" style="--p:#7b61ff;--s:#cf63ff;--t:#3fd0ff"><i></i><i></i><i></i></span>
+                      <span class="ap-tx"><b>紫雾</b><i>Violet Mist</i></span>
+                    </button>
+                    <button type="button" data-accent-preset="forest" role="radio" aria-checked="false">
+                      <span class="ap-sw" style="--p:#1eaa76;--s:#9ad85a;--t:#f2cf4a"><i></i><i></i><i></i></span>
+                      <span class="ap-tx"><b>森屿</b><i>Forest Isle</i></span>
                     </button>
                   </div>
                   <div class="accent-custom" id="setAccentCustom">
@@ -601,9 +615,14 @@
                       <code id="setAccentPrimaryHex">#FA2D48</code>
                     </label>
                     <label class="accent-pick">
-                      <span class="accent-pick-cap">副色</span>
-                      <span class="accent-pick-sw"><input type="color" id="setAccentSecondary" value="#ff5f73" aria-label="自定义副色"></span>
+                      <span class="accent-pick-cap">辅色</span>
+                      <span class="accent-pick-sw"><input type="color" id="setAccentSecondary" value="#ff5f73" aria-label="自定义辅色"></span>
                       <code id="setAccentSecondaryHex">#FF5F73</code>
+                    </label>
+                    <label class="accent-pick">
+                      <span class="accent-pick-cap">点缀色</span>
+                      <span class="accent-pick-sw"><input type="color" id="setAccentTertiary" value="#ffb35c" aria-label="自定义点缀色"></span>
+                      <code id="setAccentTertiaryHex">#FFB35C</code>
                     </label>
                     <button class="btn btn-sm accent-reset" id="setAccentReset" type="button" data-icon="retry">恢复默认</button>
                   </div>
@@ -1373,7 +1392,7 @@
                             <div class="set-row about-changelog-row about-collapsed-card">
             <div class="about-changelog-head">
               <div class="set-title">更新内容</div>
-              <span class="about-ver-chip">v6.10.19</span>
+              <span class="about-ver-chip">v6.10.20</span>
             </div>
             <ul class="about-changelog about-changelog-latest">
               <li>主界面底部播放条新增整条上沿包裹卡片，只包裹播放栏顶部并承托进度条，去掉底部外框。</li>
@@ -1572,7 +1591,7 @@
     <footer id="playerbar">
       <div class="pb-left">
         <button class="pb-cover" id="pbCoverBtn" title="展开播放页">
-          <img id="pbCover" alt="" draggable="false">
+          <img id="pbCover" alt="" draggable="false" decoding="async">
           <span class="pb-cover-hint" data-icon="chevron-up"></span>
         </button>
         <div class="pb-meta">
@@ -1592,12 +1611,11 @@
               <stop class="cs2" offset="0.38" stop-color="#f4f7fc"/>
               <stop class="cs3" offset="1" stop-color="#e7edf7"/>
             </linearGradient>
-            <linearGradient id="pbLiquidGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="600" y2="0" spreadMethod="repeat">
+            <linearGradient id="pbLiquidGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="600" y2="0" spreadMethod="repeat" gradientTransform="translate(0 0)">
               <stop offset="0%" stop-color="rgb(var(--cover-c1, 250, 45, 72))"/>
               <stop offset="33%" stop-color="rgb(var(--cover-c2, 120, 110, 245))"/>
               <stop offset="67%" stop-color="rgb(var(--cover-c3, 80, 205, 185))"/>
               <stop offset="100%" stop-color="rgb(var(--cover-c1, 250, 45, 72))"/>
-              <animateTransform attributeName="gradientTransform" type="translate" from="0 0" to="600 0" dur="6.5s" repeatCount="indefinite"/>
             </linearGradient>
           </defs>
           <path class="pb-card-plate" d="M -25.05 50.4 A 27 50.4 0 0 1 1.95 0 L 1198.05 0 A 27 50.4 0 0 1 1225.05 50.4 A 24.35 36.4 0 0 0 1200.7 14 L -0.7 14 A 24.35 36.4 0 0 0 -25.05 50.4 Z"/>
@@ -1671,7 +1689,7 @@
         <div class="np-art-col">
           <div class="np-artwrap" id="npArt" role="button" tabindex="0" title="点击查看 / 下载封面" aria-label="查看歌曲封面">
             <span class="np-disc" aria-hidden="true">
-              <img id="npCover" alt="" draggable="false">
+              <img id="npCover" alt="" draggable="false" decoding="async">
               <div class="np-art-rim" aria-hidden="true"></div>
             </span>
             <video id="npMvVideo" class="np-mv-video" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"></video>
@@ -2157,6 +2175,9 @@
   <script src="js/lru-cache.js"></script>
   <script src="js/scheduler.js"></script>
   <script src="dist-web/app.js"></script>
+<script src="js/pb-liquid.js"></script>
+<script src="js/auto-perf.js"></script>
+<script src="js/track-motion.js"></script>
   <script src="js/plugins.js"></script>
 </body>
 </html>

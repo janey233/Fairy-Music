@@ -33,7 +33,7 @@ test('Design Token：全局 :root 集中定义 9 级字号阶梯、配对行高�
     const css = read('renderer/' + standalone);
     assert.ok(css.includes('--fs-10: 10px;') && css.includes('--fs-28: 28px;'), `${standalone} 缺少统一 --fs-* 变量`);
   }
-  assert.ok(motion.includes('--dur-hover: 140ms') && motion.includes('--dur-pop: 220ms') && motion.includes('--dur-page: 300ms'));
+  assert.ok(motion.includes('--dur-hover: 160ms') && motion.includes('--dur-pop: 200ms') && motion.includes('--dur-page: 240ms'));
   assert.ok(motion.includes('--ease-standard: cubic-bezier(0.22, 1, 0.36, 1)'));
   // L2 深浅色不透明度区间 0.78～0.86
   assert.ok(skins.includes('rgba(28, 29, 36, 0.84)') && skins.includes('rgba(247, 248, 252, 0.86)'));

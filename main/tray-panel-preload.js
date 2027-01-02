@@ -20,6 +20,10 @@ ipcRenderer.on('win:throttle', (_e, data) => {
   applyWinAnimPausedClass();
   try { document.dispatchEvent(new CustomEvent('win:throttle', { detail: { paused: winAnimPaused } })); } catch { /* ignore */ }
 });
+/* 缩回动画：主进程在 park 到屏幕外之前先通知页面做 110ms 收起过渡 */
+ipcRenderer.on('trayPanel:closing', () => {
+  try { document.dispatchEvent(new CustomEvent('tray-panel-closing')); } catch { /* ignore */ }
+});
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applyWinAnimPausedClass, { once: true });
 
 contextBridge.exposeInMainWorld('sonaTray', {

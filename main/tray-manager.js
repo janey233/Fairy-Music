@@ -100,13 +100,16 @@ function installTrayManager(ctx) {
   const hexRe = /^#[0-9a-fA-F]{6}$/;
   const prim = hexRe.test(String(s.accentPrimary || '')) ? s.accentPrimary : '#fa2d48';
   const sec = hexRe.test(String(s.accentSecondary || '')) ? s.accentSecondary : '#ff5f73';
+  const tert = hexRe.test(String(s.accentTertiary || '')) ? s.accentTertiary : '#ffb35c';
   const mode = ctx.trayPanelTheme();
   const pref = s.theme === 'light' || s.theme === 'dark' || s.theme === 'auto' ? s.theme : 'dark';
   if (ctx.trayThemeInfo) {
     const vars = { ...ctx.trayThemeInfo.vars };
     if (!vars['--accent']) vars['--accent'] = prim;
     if (!vars['--accent-2']) vars['--accent-2'] = sec;
+    if (!vars['--accent-3']) vars['--accent-3'] = tert;
     if (!vars['--accent-rgb']) vars['--accent-rgb'] = ctx.hexToRgbTriplet(vars['--accent']);
+    if (!vars['--accent-3-rgb']) vars['--accent-3-rgb'] = ctx.hexToRgbTriplet(vars['--accent-3']);
     return {
       ...ctx.trayThemeInfo,
       vars,
@@ -124,7 +127,9 @@ function installTrayManager(ctx) {
     vars: {
       '--accent': prim,
       '--accent-2': sec,
+      '--accent-3': tert,
       '--accent-rgb': ctx.hexToRgbTriplet(prim),
+      '--accent-3-rgb': ctx.hexToRgbTriplet(tert),
     },
     mode,
     pref,
@@ -160,10 +165,11 @@ function installTrayManager(ctx) {
     themeInfo: ctx.buildTrayThemeInfo(),
     // v5.53：全局字体同步到托盘迷你播放器与桌面悬浮小组件
     font: String(st.uiFont || '').replace(/[\r\n]/g, '').trim().slice(0, 80),
-    // v5.33：主题色（主色 / 副色）同步到托盘迷你播放器
+    // v5.33 / v6.10.28：主题色（主色 / 辅色 / 点缀色）同步到托盘迷你播放器
     accent: {
       primary: hexRe.test(String(st.accentPrimary || '')) ? st.accentPrimary : '#fa2d48',
       secondary: hexRe.test(String(st.accentSecondary || '')) ? st.accentSecondary : '#ff5f73',
+      tertiary: hexRe.test(String(st.accentTertiary || '')) ? st.accentTertiary : '#ffb35c',
     },
   };
 };
@@ -562,6 +568,8 @@ function installTrayManager(ctx) {
   if (!panel || panel.isDestroyed() || ctx.appQuitting) return;
   clearTimeout(ctx.trayPanelParkDisposeTimer);
   ctx.trayPanelParkDisposeTimer = 0;
+  clearTimeout(ctx.trayPanelHideDelayTimer);
+  ctx.trayPanelHideDelayTimer = 0;
   ctx.cancelTrayPanelIdleDispose();
   ctx.trayPanelAnchor = anchor || null;
   ctx.trayPanelRevealed = true;
@@ -646,12 +654,20 @@ function installTrayManager(ctx) {
   ctx.trayHoverHideTimer = 0;
   if (!ctx.trayPanel || ctx.trayPanel.isDestroyed()) return;
   if (!wasRevealed) { ctx.setWinPaused(ctx.trayPanel, true, { throttle: true }); return; }
-  // v5.89：不调用 hide()（会触发再次显示时的系统打开动画），改为停回屏幕外（parkTrayPanel 内部同步暂停动画/节流）
-  ctx.parkTrayPanel(ctx.trayPanel);
-  try { if (ctx.trayPanel.isFocused()) ctx.trayPanel.blur(); } catch { /* ignore */ }
+  // v6.10.21：先让页面播放 110ms 的缩回过渡，再停回屏幕外；期间若再次悬停 reveal 会取消定时器
   ctx.trayPanelLastHideAt = Date.now();
-  if (ctx.win && !ctx.win.isDestroyed() && ctx.win.isVisible() && ctx.win.isFocused()) ctx.scheduleTrayPanelIdleDispose();
-  else ctx.scheduleTrayPanelParkDispose();
+  try { ctx.trayPanel.webContents.send('trayPanel:closing'); } catch { /* ignore */ }
+  clearTimeout(ctx.trayPanelHideDelayTimer);
+  ctx.trayPanelHideDelayTimer = setTimeout(() => {
+    ctx.trayPanelHideDelayTimer = 0;
+    if (ctx.appQuitting || !ctx.trayPanel || ctx.trayPanel.isDestroyed() || ctx.trayPanelRevealed) return;
+    // v5.89：不调用 hide()（会触发再次显示时的系统打开动画），改为停回屏幕外（parkTrayPanel 内部同步暂停动画/节流）
+    ctx.parkTrayPanel(ctx.trayPanel);
+    try { if (ctx.trayPanel.isFocused()) ctx.trayPanel.blur(); } catch { /* ignore */ }
+    if (ctx.win && !ctx.win.isDestroyed() && ctx.win.isVisible() && ctx.win.isFocused()) ctx.scheduleTrayPanelIdleDispose();
+    else ctx.scheduleTrayPanelParkDispose();
+  }, 110);
+  if (ctx.trayPanelHideDelayTimer && typeof ctx.trayPanelHideDelayTimer.unref === 'function') ctx.trayPanelHideDelayTimer.unref();
 };
 
   ctx.scheduleClassicTrayIdleDispose = function scheduleClassicTrayIdleDispose() {

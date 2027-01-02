@@ -214,7 +214,7 @@
   const COLOR_KEYS = ['c1', 'c2', 'c3'];
 
   function stopTween() {
-    if (V.tween) cancelAnimationFrame(V.tween);
+    if (V.tween) { clearTimeout(V.tween); try { cancelAnimationFrame(V.tween); } catch { /* ignore */ } }
     V.tween = 0;
     V._rootVars = false;
   }
@@ -238,7 +238,7 @@
     const DUR = 900;
     V._rootVars = true;
     V._rootT = 0;
-    const step = (now) => {
+    const step = () => {
       if (document.hidden || (document.documentElement && document.documentElement.classList.contains('win-anim-paused'))) {
         // 后台/窗口暂停时不再逐帧补间（避免恢复后颜色卡在半途），直接落终值
         stopTween();
@@ -247,7 +247,7 @@
         emitCoverPalette(target, true);
         return;
       }
-      const k = clamp((now - start) / DUR, 0, 1);
+      const k = clamp((performance.now() - start) / DUR, 0, 1);
       const e = 1 - Math.pow(1 - k, 3); // easeOutCubic
       if (k >= 1) {
         V._rootVars = false;
@@ -269,9 +269,10 @@
       }
       V.shown = cur;
       writeVars(cur);
-      V.tween = requestAnimationFrame(step);
+      // 约 20fps 推进取色过渡：足够呈现「绿缓缓变蓝」的渐变，同时避免每次重写大量 CSS 变量导致频谱与切歌卡顿
+      V.tween = setTimeout(step, 50);
     };
-    V.tween = requestAnimationFrame(step);
+    V.tween = setTimeout(step, 50);
   }
 
   /** v6.10.18：优先交给主进程 Rust 边车取色（结果带 LRU 缓存），不可用时回退旧 canvas 采样 */
@@ -326,14 +327,19 @@
     get colors() { return V.shown; },
     /** 从封面地址取色；取不到时按歌名生成一组稳定配色。换封面时颜色平滑过渡 */
     async setCover(src, key) {
-      applyPalette(paletteFromKey(key), false, false);
       const token = ++V.coverToken;
-      if (!src) return;
+      if (!src) {
+        applyPalette(paletteFromKey(key), false, false);
+        return;
+      }
+      // 不再先切到「按 uid 生成」的占位色再切到封面取色，避免切歌时两次颜色补间造成闪烁与卡顿；
+      // 新取色就绪后直接从旧封面颜色平滑过渡到新封面颜色（例如绿 → 蓝）。
       let pal = await extractFromSidecar(src);
       if (token !== V.coverToken) return;
       if (!pal) pal = await extractFromImage(src);
       if (token !== V.coverToken) return;
       if (pal) applyPalette(pal, false, true);
+      else applyPalette(paletteFromKey(key), false, false);
     },
     _samplePixels: samplePixels,
     /** 播放状态：只用来控制顶栏小律动与播放页的呼吸，不再驱动任何光效 */
